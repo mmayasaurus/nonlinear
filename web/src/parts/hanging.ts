@@ -67,7 +67,7 @@ export function keepBack(event: KeyboardEvent) {
 /** Whether this key only writes into what has the focus: a field or a text. A box to tick is
     none. Enter is a new line in a text of several lines. In a field of one line it does
     something: it chooses a line of a menu, or leads to what was found. */
-function isWrittenIn(target: EventTarget | null, key: string): boolean {
+export function isWrittenIn(target: EventTarget | null, key: string): boolean {
   if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
 }
@@ -83,7 +83,7 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
     Elsewhere an arrow can open something, as on a button with a menu. With ⌥ it moves the thing
     itself, such as a bar of the timeline by a day, and that changes something. */
 function isMove({ key, altKey, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && !altKey && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
+  return MOVES.includes(key) && !altKey && target instanceof Element && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
@@ -134,7 +134,8 @@ interface HangingProps {
   /** What it hangs on, as it is on the page now. */
   on: () => Element | null | undefined
   isOpen: boolean | undefined
-  onOpenChange: ((isOpen: boolean) => void) | undefined
+  /** `byItself`: nobody closed it. What it hangs on went away, or can't be used any more. */
+  onOpenChange: ((isOpen: boolean, byItself?: boolean) => void) | undefined
   /** What opens it can't be used now. */
   isOff: boolean
   returnTo: ReturnTo | undefined
@@ -159,10 +160,10 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const isOpen = given ?? own
   /** Somebody closed it: with a choice, with Esc, or with a press beside it. */
   const isClosed = useRef(false)
-  const change = (now: boolean) => {
+  const change = (now: boolean, byItself = false) => {
     isClosed.current = !now
     setOwn(now)
-    onOpenChange?.(now)
+    onOpenChange?.(now, byItself)
   }
 
   const restoreFocus = useFocusBack(isOpen, returnTo)
@@ -172,7 +173,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
     if (!isAnswerInThisTurn(id)) restKeys()
-    change(false)
+    change(false, true)
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
@@ -246,7 +247,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     if (mustClose && !mayStay()) close()
   }, [mustClose])
 
-  return { open: { isOpen, onOpenChange: change }, pop: { className: 'pop', 'data-pop': id, restoreFocus } }
+  return { open: { isOpen, onOpenChange: (now: boolean) => { change(now) } }, pop: { className: 'pop', 'data-pop': id, restoreFocus } }
 }
 
 function hasMoved(from: DOMRectReadOnly | undefined, to: DOMRectReadOnly | undefined): boolean {

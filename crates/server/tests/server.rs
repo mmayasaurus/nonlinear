@@ -7,8 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Method;
@@ -19,8 +21,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Report, ShownInTrash, Sign, SignInTo,
-    Start, TrashId, TrashKind, What, WindowOp, name_key,
+    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, Report, ShownInTrash, Sign,
+    SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -185,6 +187,196 @@ async fn a_companion_can_end_its_run_before_the_retired_key_leaves_the_file() {
         s.one::<i64>("SELECT count(companion_heard) FROM sessions"),
         0
     );
+}
+
+/// A companion can be stopped together with its program. The next round notices, and only what has
+/// really ended is over.
+#[tokio::test]
+async fn a_round_ends_the_run_of_a_program_that_has_ended_without_a_word() {
+    let s = Server::new();
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let mut runs = Vec::new();
+    let on = json!({"sign_on": {"wrapped": true}});
+    for name in ["agent-a", "agent-b"] {
+        let program = Command::new("/bin/cat").stdin(Stdio::piped()).spawn();
+        let program = program.unwrap();
+        let process = Process::find(program.id()).expect("the system says what runs");
+        let agent = s.agent(name).await.run(&format!("run of {name}"));
+        s.call(&agent, on.clone()).await.ok();
+        let runs_as = json!({"runs_as": {"process": process}});
+        assert_eq!(s.call(&agent, runs_as).await.ok(), true);
+        runs.push((agent, program));
+    }
+    jobs.round();
+    for (agent, _) in &runs {
+        let next = agent.run("the next one");
+        let refused = s.call(&next, on.clone()).await;
+        assert_eq!(refused.stand_down(), Some("name_in_use"));
+    }
+    let (a, mut ended) = runs.remove(0);
+    let (b, mut goes_on) = runs.remove(0);
+    ended.kill().unwrap();
+    ended.wait().unwrap();
+    jobs.round();
+    s.call(&a.run("the next one"), on.clone()).await.ok();
+    let refused = s.call(&b.run("the next one"), on).await;
+    assert_eq!(refused.stand_down(), Some("name_in_use"));
+    goes_on.kill().unwrap();
+    goes_on.wait().unwrap();
+}
+
+/// What says it is in a container can have the number of any other process here. The end of that
+/// one says nothing about the agent.
+#[tokio::test]
+async fn a_process_that_isnt_the_one_it_is_said_to_be_is_not_followed() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("run-1");
+    let mut other = Command::new("/bin/cat")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let process = json!({"pid": other.id(), "began": "at another time"});
+    let on = json!({"sign_on": {"wrapped": true}});
+    s.call(&a, on.clone()).await.ok();
+    let runs_as = json!({"runs_as": {"process": process}});
+    assert_eq!(s.call(&a, runs_as).await.ok(), false);
+    other.kill().unwrap();
+    other.wait().unwrap();
+    Jobs::new(Arc::clone(&s.app)).round();
+    let next = s.call(&a.run("run-2"), on).await;
+    assert_eq!(next.stand_down(), Some("name_in_use"));
+}
+
+/// Where `ps` isn't allowed, or says nothing, only the companion shows that the program is there.
+/// While it does, the run goes on. Once it says nothing any more, the next one can start.
+#[tokio::test]
+async fn a_run_whose_process_nobody_can_name_goes_by_what_its_companion_says() {
+    let s = Server::with(|settings| settings.companion = Duration::from_millis(1));
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let a = s.agent("agent-a").await.run("run-1");
+    let on = json!({"sign_on": {"wrapped": true}});
+    s.call(&a, on.clone()).await.ok();
+    let next = a.run("run-2");
+    for _ in 0..3 {
+        // It was heard since the last round, so its time begins anew in this one.
+        s.clock.advance(1);
+        s.call(&a, json!(Op::Run(Report::Running))).await.ok();
+        jobs.round();
+        std::thread::sleep(Duration::from_millis(5));
+        let refused = s.call(&next, on.clone()).await;
+        assert_eq!(refused.stand_down(), Some("name_in_use"));
+    }
+    jobs.round();
+    s.call(&next, on).await.ok();
+}
+
+/// The log says so for each program that runs and that nobody can name, and once for each. Not if
+/// this server only couldn't check what it heard: the companion says that again. And not about a
+/// program that is over, or whose process is known by now.
+#[tokio::test]
+async fn the_log_says_once_of_each_running_program_that_nobody_can_name_it() {
+    let s = Server::with(|settings| settings.what_runs = |_| None);
+    let about = || {
+        let lines = s.lines.all();
+        let about = lines.iter().filter(|line| line.contains("which process"));
+        about.count()
+    };
+    let on = json!({"sign_on": {"wrapped": true}});
+    let nobody_can_say = json!({"runs_as": {"process": null}});
+    let mut runs = Vec::new();
+    for (at, name) in ["agent-a", "agent-b", "agent-c"].into_iter().enumerate() {
+        let run = s.agent(name).await.run(&format!("run of {name}"));
+        s.call(&run, on.clone()).await.ok();
+        let named = Process {
+            pid: 7,
+            began: "at some time".into(),
+        };
+        let named = json!(Op::RunsAs {
+            process: Some(named)
+        });
+        assert_eq!(s.call(&run, named).await.ok(), false);
+        runs.push(run);
+        if at == 2 {
+            break;
+        }
+        assert_eq!(
+            about(),
+            at,
+            "this server couldn't check it, and that is all"
+        );
+        for _ in 0..2 {
+            assert_eq!(s.call(&runs[at], nobody_can_say.clone()).await.ok(), false);
+        }
+        assert_eq!(about(), at + 1);
+    }
+    s.call(&runs[2], json!(Op::Run(Report::Ended))).await.ok();
+    assert_eq!(s.call(&runs[2], nobody_can_say).await.ok(), false);
+    assert_eq!(about(), 2);
+}
+
+/// The Mac was started again, and the number of a program from before is another one's by now. If
+/// the system says nothing at the first look, the next round looks again as closely.
+#[tokio::test]
+async fn the_close_look_is_repeated_until_the_system_has_answered() {
+    static ANSWERS: AtomicBool = AtomicBool::new(false);
+    let s = Server::with(|settings| {
+        settings.what_runs = |pids| match ANSWERS.load(Ordering::SeqCst) {
+            true => Process::find_all(pids),
+            false => None,
+        };
+    });
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let a = s.agent("agent-a").await.run("run-1");
+    let on = json!({"sign_on": {"wrapped": true}});
+    s.call(&a, on.clone()).await.ok();
+    let from_before = Process {
+        pid: std::process::id(),
+        began: "before the Mac was started again".into(),
+    };
+    assert!(s.store.runs_as(1, "run-1", &from_before).unwrap());
+    let next = a.run("run-2");
+    for _ in 0..2 {
+        jobs.round();
+        let refused = s.call(&next, on.clone()).await;
+        assert_eq!(refused.stand_down(), Some("name_in_use"));
+    }
+    ANSWERS.store(true, Ordering::SeqCst);
+    jobs.round();
+    s.call(&next, on).await.ok();
+}
+
+/// The number is still taken, by another program or by one whose end nobody has asked for.
+#[tokio::test]
+async fn ten_minutes_after_a_full_look_the_number_alone_isnt_enough() {
+    for reused in [true, false] {
+        let s = Server::with(|settings| {
+            settings.what_runs = if reused {
+                |pids| {
+                    Some(vec![Process {
+                        pid: pids[0],
+                        began: "later".into(),
+                    }])
+                }
+            } else {
+                |_| Some(Vec::new())
+            };
+        });
+        let mut jobs = Jobs::new(Arc::clone(&s.app));
+        jobs.round();
+        let a = s.agent("agent-a").await.run("run-1");
+        s.call(&a, json!({"sign_on": {"wrapped": true}})).await.ok();
+        let process = Process {
+            pid: std::process::id(),
+            began: "earlier".into(),
+        };
+        assert!(s.store.runs_as(1, "run-1", &process).unwrap());
+        s.clock.advance(10 * MINUTE - 1);
+        jobs.round();
+        assert_eq!(s.store.launched().unwrap().len(), 1);
+        s.clock.advance(1);
+        jobs.round();
+        assert!(s.store.launched().unwrap().is_empty(), "reused: {reused}");
+    }
 }
 
 #[tokio::test]
@@ -436,6 +628,11 @@ fn owner_ops() -> Vec<OwnerOp> {
             anyway: true,
             blocked_by: Vec::new(),
         },
+        OwnerOp::AddTeamLike {
+            prefix: "TSV".into(),
+            name: "Next".into(),
+            like: "TST".into(),
+        },
     ]
 }
 
@@ -464,6 +661,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::CallOwner { .. } => 18,
         OwnerOp::JoinLabels { .. } => 19,
         OwnerOp::FileIssue { .. } => 20,
+        OwnerOp::AddTeamLike { .. } => 21,
     }
 }
 
@@ -741,6 +939,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (Op::RunsAs { process: None }, false),
     ]
 }
 
@@ -788,6 +987,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Projects => 37,
         Op::LeftOut { .. } => 38,
         Op::NameInFolder { .. } => 39,
+        Op::RunsAs { .. } => 40,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -937,6 +1137,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             // What only makes sense for an agent, the core says so.
             Op::SignOn { .. }
             | Op::SignOff
+            | Op::RunsAs { .. }
             | Op::Heard { .. }
             | Op::Run(_)
             | Op::Told { .. }

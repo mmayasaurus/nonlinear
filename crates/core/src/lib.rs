@@ -178,9 +178,10 @@ pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
-pub use nonlinear_wire::{Filed, Had, Joining, NewFile};
+pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
+pub use runs::{Launched, Nameless};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

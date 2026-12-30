@@ -390,6 +390,26 @@ fn a_backup_of_each_earlier_version_is_put_back() {
     }
 }
 
+#[test]
+fn a_team_from_the_first_version_can_be_copied_after_an_upgrade() {
+    let dir = TempDir::new().unwrap();
+    let old = open(&dir, &MIGRATIONS[..1]);
+    old.start_worked().unwrap();
+    old.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    old.add_status(&owner_ctx(), "TST", "Soon", "todo").unwrap();
+    old.fold_in_the_log().unwrap();
+    drop(old);
+
+    let new = open(&dir, MIGRATIONS);
+    new.start_worked().unwrap();
+    let made = new
+        .add_team_like(&owner_ctx(), "TSU", "Next", "TST")
+        .unwrap();
+    let teams = new.basics(crate::CopyKind::Test).unwrap().teams;
+    assert_eq!(teams[1].id, made.team);
+    assert!(teams[1].statuses.iter().any(|s| s.name == "Soon"));
+}
+
 /// A database of each earlier version, with work in it, becomes the newest one. Nothing of the
 /// work is lost, what came later can be used at once, and the copy from before is there.
 #[test]

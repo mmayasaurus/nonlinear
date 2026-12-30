@@ -74,7 +74,7 @@ Money and rights are always in sight. The first choice is in bold.
 | One person's live day | **5 percent of the day** / any number / No end | "One person can then use up your day." | At the person, folded | 2 |
 | Hold back what looks like a key while it is typed | **Yes** / No | "A key is then at the others before you have finished it." | Behind the faces, in sight | 2 |
 | Work live in this | **Yes** / No, then changes go as in 9f's Task 7b | "What you type is at the others at once. Only what looks like a key waits." | At the first letter typed while others are there, then behind the faces, in sight | 2, 5 |
-| Show where I am | **Yes** / Only that I am here / No | "Others then don't see your cursor." | People, in sight | 5 |
+| Where I am in a page or a canvas, the second line of 9f's part "Who is where" | **Yes** / Only that I am here / No | "Others then don't see your cursor." | People, in sight | 5 |
 
 # The build plan
 
@@ -207,7 +207,7 @@ In Excalidraw 0.18.1, by its source, there are `isCollaborating`, `onPointerUpda
 
 ### Task 5: Who is here, and what is new
 **Files:** Create: `web/src/live/{Faces,Cursors,Since}.tsx`. Modify: `web/src/screens/{docs,canvas,issue,preferences}/`, `web/src/phone/`. Test: `web/tests/live-look.spec.ts`
-- [ ] **Step 1: Write the failing tests:** faces at the top, folded from the fourth on, each with its name for VoiceOver; a cursor shows its name for 2 seconds after it moved and covers no text after that; a press goes there, "Follow" ends with one's own first move, and says whom one follows; more than 10 in a room: names and pointers only of those who change something or whom one follows (10 is a guess: 25 stand-ins and a person who looks decide it); "Person B isn't connected right now. What you write is kept."; "Since you were last here" marks what is new by color and in words until it was seen; "Versions" names all; "Show where I am" off: a face without a cursor, or none; less motion; contrast of the colors in every theme; phone, and 960 by 640.
+- [ ] **Step 1: Write the failing tests:** faces at the top, folded from the fourth on, each with its name for VoiceOver; a cursor shows its name for 2 seconds after it moved and covers no text after that; a press goes there, "Follow" ends with one's own first move, and says whom one follows; more than 10 in a room: names and pointers only of those who change something or whom one follows (10 is a guess: 25 stand-ins and a person who looks decide it); "Person B isn't connected right now. What you write is kept."; "Since you were last here" marks what is new by color and in words until it was seen; "Versions" names all; "Where I am in a page or a canvas" off: a face without a cursor, or none; less motion; contrast of the colors in every theme; phone, and 960 by 640.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "web: see who is here and what is new"`
 
 ### Task 6: The attack, the proof, the yes

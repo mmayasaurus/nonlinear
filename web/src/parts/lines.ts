@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
+import { isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
 import { wasPressedOn } from './press.ts'
 import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
 
@@ -14,6 +14,10 @@ interface LinesProps {
   shown: readonly ShownLines[]
   /** Whether whoever sits here took this line away, and not an agent. */
   isOwn: (key: string) => boolean
+  /** Which part of a line takes the focus that comes back to it: in a table the cell of the
+      column that somebody is in. Without it, the cell in the column that had the focus,
+      or where there are no columns the line itself. */
+  takes?: ((line: HTMLElement) => HTMLElement) | undefined
   /** The other lists of this one, by their ids, the nearest first: for the focus, if a line goes
       and none is left in its list. What came into that list in the same moment comes before them. Without it they come in the order in which they stand. */
   nearest?: (list: string) => readonly string[]
@@ -28,6 +32,8 @@ const SETTLES = 4
 const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 /** What hangs on a line: a menu, a small window, a question. */
 const HANGS = '.pop, [role=dialog], [role=alertdialog]'
+/** What React Aria calls a list whose lines have parts, and a tree of such lines. */
+const LIST = '[role=grid], [role=treegrid]'
 /** Nothing has the focus, or only the page as a whole. */
 function isNowhere(): boolean {
   const has = document.activeElement
@@ -117,7 +123,7 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
 
     `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
     and for the focus after it: that finds the line wherever it is by then, or the next one. */
-export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
+export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesProps) {
   /** The line that somebody works on, in which list it is, and what comes after it if it goes.
       `had` is where it had the focus: the element, and the list. */
   const at = useRef<{
@@ -172,6 +178,13 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
     bring: () => at.current !== null && bring(at.current.key),
   }
 
+  /** What the list says, or in a table the cell of the row in the same column as before. */
+  const takes = (one: HTMLElement) => {
+    if (given) return given(one)
+    const column = at.current?.had.one instanceof Element ? at.current.had.one.closest<HTMLElement>('[data-column-index]')?.dataset['columnIndex'] : undefined
+    return column === undefined ? one : ([...one.querySelectorAll<HTMLElement>('[data-column-index]')].find((cell) => cell.dataset['columnIndex'] === column) ?? one)
+  }
+
   /** Gives the focus to the first of these that shows, as soon as it is drawn. */
   const give = (keys: readonly string[]) => {
     cancelAnimationFrame(frame.current)
@@ -193,8 +206,9 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
       const line = key === undefined ? undefined : find(key)
       if (line) {
         wanted.current = null
-        line.focus()
-        line.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const target = takes(line)
+        target.focus()
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (++tries > TRIES) {
         leave()
         document.querySelector('main')?.focus()
@@ -264,6 +278,9 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
         // If it was taken away, the focus stays.
         line.hasLeft = false
       }
+      // If the list itself handed focus to a neighbor before `onShown` ran because the line went
+      // away by somebody else's hand, rest the keys at once.
+      if (line?.hasFocus && line.key !== key && !listOf(shown, line.key) && !isOwn(line.key)) restKeys()
       // It comes to another line than the one that had it, from a line or from outside.
       if (seen.current?.key !== key) {
         const left = relatedTarget instanceof Element && around.current?.contains(relatedTarget) ? lineOf(relatedTarget) : null
@@ -273,7 +290,7 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
         // can't have seen that, however long ago it was. So for them it goes now.
         if (line?.isGone) changes.current.push({ at: performance.now(), lists: [line.list] })
       }
-      const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
+      const had = { list: list.id, box: (target as Element).closest(LIST), one: target }
       at.current = { key, list: list.id, next: after(shown, key, nearest), hasFocus: true, had }
       // Nothing may move under the pointer while somebody presses.
       stayInSight(() => (target as Element).closest('[data-key]')?.hasAttribute('data-focus-visible') === true)
@@ -328,8 +345,11 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
       // again with it. So a run of arrows without a pause stays one run.
       if (isUnseen(performance.now(), seen.current, changes.current, now.current.map(({ id }) => id))) keepBack(event)
       // Such a key means the line that stands where it leads. So with it the focus comes
-      // anew, also if it leads nowhere now and the same line keeps it.
-      if (MOVES.includes(key) && !metaKey && !ctrlKey && !altKey) seen.current = { key: has, at: performance.now(), from: list.id, to: list.id }
+      // anew, also if it leads nowhere now and the same line keeps it. Inside a text input the
+      // arrows move the caret, not the row.
+      if (MOVES.includes(key) && !metaKey && !ctrlKey && !altKey && !isWrittenIn(document.activeElement, key)) {
+        seen.current = { key: has, at: performance.now(), from: list.id, to: list.id }
+      }
     }
     window.addEventListener('keydown', onKey, true)
     // The note that a line left its list is only for the way back. Whoever presses something,
@@ -417,10 +437,11 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
     const its = first === undefined ? undefined : find(first)
     // A list of React Aria doesn't let the focus come back to a line that it is told. It
     // gives it to the one that had it last in that list, or to none. So this does it.
-    if (its) its.focus()
+    const to = its && takes(its)
+    if (to) to.focus()
     // It isn't drawn yet, or it is far down. The page itself has the focus until then.
     else give(keys)
-    return its ?? null
+    return to ?? null
   }
   return {
     line,
@@ -467,7 +488,7 @@ function scrollNear(key: string, keys: readonly string[], drawn: readonly HTMLEl
     return i < 0 ? [] : [{ one, i, box: one.getBoundingClientRect() }]
   })
   const [nearest] = [...mine].sort((a, b) => Math.abs(a.i - to) - Math.abs(b.i - to))
-  const scroller = nearest?.one.closest('[role=grid]')
+  const scroller = nearest?.one.closest(LIST)
   if (!nearest || !scroller) return
   const height = mine.reduce((sum, { box }) => sum + box.height, 0) / mine.length
   const view = scroller.getBoundingClientRect()

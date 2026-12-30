@@ -1,18 +1,21 @@
 //! Calls: what each one is, who may make it, which session it comes from, and
 //! which part of the core does it.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp,
+    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Process, Report, SettingsOf, WindowOp,
     is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -21,7 +24,7 @@ use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
-use crate::{accounts, hooks, jobs, window};
+use crate::{accounts, hooks, jobs, still_runs, window};
 
 /// What the log calls a call that can't be read.
 pub(crate) const UNREADABLE: &str = "unreadable call";
@@ -87,6 +90,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         // For whoever asks it only says something. The question is Nonlinear's own.
         Op::NameInFolder { .. } => ("name in folder", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
+        Op::RunsAs { .. } => ("runs as", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
         Op::Run(_) => ("run", Shift),
@@ -110,6 +114,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Done { .. } => ("done", Works),
         Op::Learn { .. } => ("learn", Works),
         Op::Owner(OwnerOp::AddTeam { .. }) => ("add team", Owner),
+        Op::Owner(OwnerOp::AddTeamLike { .. }) => ("add team like", Owner),
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
         Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
@@ -257,6 +262,8 @@ pub(crate) struct Arrived {
     request_id: Uuid,
     place: Place,
     op: Result<Op, serde_json::Error>,
+    /// Whether the process that it names, if it names one, is there and is that one.
+    is_there: bool,
 }
 
 impl Arrived {
@@ -273,6 +280,7 @@ impl Arrived {
             request_id: call.request_id,
             place: call.place,
             op,
+            is_there: false,
         })
     }
 }
@@ -337,6 +345,18 @@ pub(crate) async fn answer(
     };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
+    // So is the process that it speaks of. That can take a while on a busy Mac, and the agent's
+    // next command doesn't wait for it.
+    let is_there = match &call.op {
+        Ok(Op::RunsAs {
+            process: Some(said),
+        }) => {
+            let (what_runs, said) = (app.settings.what_runs, said.clone());
+            blocking(move || still_runs::is_there(what_runs, said)).await?
+        }
+        _ => false,
+    };
+    let call = Arrived { is_there, ..call };
     // Then comes its turn, from finding its session to the end, and only then a
     // place among those that are worked on. So whoever has a place waits for no
     // turn, and the places can't fill up with calls that wait for one without a
@@ -393,6 +413,7 @@ fn work_on(
             app,
             caller,
             place: &call.place,
+            is_there: call.is_there,
             visitor: None,
             ctx: Ctx {
                 actor: caller.actor(),
@@ -471,6 +492,51 @@ fn work_on(
     })
 }
 
+/// How many look-ups of one folder may wait for its disk at once, and how many of all folders
+/// together. Each keeps a thread until the disk answers, which may be never, and there are 512
+/// for everything that the server does. Whoever is behind them waits without one.
+const AT_ONE_FOLDER: usize = 8;
+const AT_ALL_FOLDERS: usize = 256;
+
+/// A folder that a request comes from, and its worktree.
+type ComesFrom = (PathBuf, Option<PathBuf>);
+
+/// The folders that are being looked up.
+pub(crate) struct LookingUp {
+    each: Mutex<BTreeMap<ComesFrom, Arc<Semaphore>>>,
+    all: Arc<Semaphore>,
+}
+
+impl Default for LookingUp {
+    fn default() -> LookingUp {
+        LookingUp {
+            each: Mutex::default(),
+            all: Arc::new(Semaphore::new(AT_ALL_FOLDERS)),
+        }
+    }
+}
+
+impl LookingUp {
+    /// Waits for a turn at this folder, and only then for one of all, so that a folder on a bad
+    /// disk takes no more of those than it may use. `others` is so while only other folders are
+    /// in the way.
+    async fn turn(&self, place: &Place, others: &AtomicBool) -> Option<[OwnedSemaphorePermit; 2]> {
+        let here = {
+            let mut each = self.each.lock().unwrap_or_else(PoisonError::into_inner);
+            // Nobody has one of the others in hand or waits for it.
+            each.retain(|_, turns| Arc::strong_count(turns) > 1);
+            let from = (place.folder.clone(), place.worktree.clone());
+            let turns = each.entry(from);
+            Arc::clone(turns.or_insert_with(|| Arc::new(Semaphore::new(AT_ONE_FOLDER))))
+        };
+        let here = here.acquire_owned().await.ok()?;
+        others.store(true, Ordering::SeqCst);
+        let all = Arc::clone(&self.all).acquire_owned().await.ok()?;
+        others.store(false, Ordering::SeqCst);
+        Some([here, all])
+    }
+}
+
 /// An agent that asks for something, and where it is.
 pub(crate) struct Visitor {
     crew: i64,
@@ -492,9 +558,25 @@ pub(crate) async fn visitor(
     if app.is_only_looked_at() {
         return Ok(None);
     }
-    let (look_up, place) = (app.settings.look_up, place.clone());
-    match timeout(LOOK_UP, blocking(move || look_up(&place))).await {
+    let (look_up, from) = (app.settings.look_up, place.clone());
+    let others = AtomicBool::new(false);
+    let looked = async {
+        let turn = app.looking_up.turn(place, &others).await;
+        blocking(move || {
+            let spot = look_up(&from);
+            // Not before the disk has answered, also if nobody waits for it any more.
+            drop(turn);
+            spot
+        })
+        .await
+    };
+    match timeout(LOOK_UP, looked).await {
         Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
+        Err(_) if others.load(Ordering::SeqCst) => Err(Refusal::invalid(
+            "Nonlinear couldn't look at the folder that this comes from, so nothing was done. That \
+             isn't about your folder: too many others are on a disk that doesn't answer. Carry on \
+             with your work and try again later. The owner can wake that disk or take it out.",
+        )),
         Err(_) => Err(Refusal::invalid(
             "The folder that this comes from doesn't answer, so nothing was done. The disk it is \
              on may be asleep, or gone. Try again in a moment, or work in another folder.",
@@ -567,6 +649,8 @@ struct Asked<'a> {
     app: &'a App,
     caller: Caller,
     place: &'a Place,
+    /// As in `Arrived`.
+    is_there: bool,
     /// The agent, if one asks and it is known where it is.
     visitor: Option<Visitor>,
     ctx: Ctx,
@@ -600,9 +684,16 @@ impl Asked<'_> {
             // before its program is there, and is about no session at all. Nor is whether a name
             // counts, before anybody has it.
             (_, None)
-            | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn | Op::NameInFolder { .. }), _) => {
-                Ok(None)
-            }
+            | (
+                Ok(
+                    Op::SignOn { .. }
+                    | Op::RunsAs { .. }
+                    | Op::Run(_)
+                    | Op::RunsOn
+                    | Op::NameInFolder { .. },
+                ),
+                _,
+            ) => Ok(None),
             // Check that another run isn't answering for this one. The command or hook
             // that printed the notice already counted. Its receipt says nothing more.
             (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
@@ -674,6 +765,28 @@ impl Asked<'_> {
         }
     }
 
+    /// Notes which process the program of `non run` is. If this server couldn't check that just
+    /// now, the companion says it again. If even that one can't say it, the log has a line about
+    /// this run, as long as it isn't over: from then on only its companion shows that it is there.
+    fn runs_as(&self, process: Option<Process>) -> Result<bool, Refusal> {
+        let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
+        let Some(run) = &self.place.session else {
+            return Ok(false);
+        };
+        let store = &self.app.store;
+        let Some(process) = process else {
+            let nameless = store.nameless()?;
+            let runs = nameless.iter().any(|it| it.is_run_of(who.crew, run));
+            let told = self.app.unnamed.lock();
+            let mut told = told.unwrap_or_else(PoisonError::into_inner);
+            if runs && told.insert(run.clone()) {
+                self.app.settings.log.line(still_runs::NAMELESS);
+            }
+            return Ok(false);
+        };
+        Ok(self.is_there && store.runs_as(who.crew, run, &process)?)
+    }
+
     fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
@@ -703,6 +816,7 @@ impl Asked<'_> {
             } => value(Ok(
                 self.sign_on(self.signing_on(hooked, wrapped, take_over))?
             )),
+            Op::RunsAs { process } => value(Ok(self.runs_as(process)?)),
             Op::RunsOn => {
                 let places = self.app.settings.places.as_ref();
                 let crew = match self.caller {
@@ -872,6 +986,9 @@ impl Asked<'_> {
         let keys = &self.app.keys;
         match op {
             OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
+            OwnerOp::AddTeamLike { prefix, name, like } => {
+                value(store.add_team_like(ctx, &prefix, &name, &like))
+            }
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))

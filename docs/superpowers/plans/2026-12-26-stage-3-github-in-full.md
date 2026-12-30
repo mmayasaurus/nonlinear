@@ -59,7 +59,7 @@ Read on 2026-12-26 at `docs.github.com` ("Rate limits and query limits for the G
 | **The hourly limit** (`GitHubLimit`): how much Nonlinear used and how much is left | `rateLimit { cost remaining resetAt }` in each question. Nonlinear adds up its own costs until the reset; the rest was somebody else | In memory |
 | Finished worktrees are the fourth tab of "Crew and accounts" (`Worktrees`) | | |
 
-**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` moves into the grouped left list under **Tools** once Crew and accounts passes six sections (waits for the owner). `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Nobody has to check"` under `Who checks`.
+**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` moves into the grouped left list under **Tools** once Crew and accounts passes six sections (waits for the owner). `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Who checks an agent's work"` stands beside them.
 
 **What GitHub can't say as it is drawn.** These drawings change by a few words, in Task 1:
 
@@ -120,7 +120,7 @@ Those of 1b and 1c, and:
 - **One thing is removed from the Mac: a worktree, by git, after a yes.** Our code removes no file in a repository. No `prune`, `gc` or `branch -d`, and never `--force`: at "Take it away anyway" the folder goes into the Mac's Trash, and git then only forgets this one worktree.
 - **When GitHub was last looked at is no history.** It lives in memory, so after a start everything is "not known" until the first look.
 - **What every change in the core needs:** a new kind of event stands in `changes.rs` (`changed_by`), or every window loads everything anew; in `history.rs`, or nobody can read it; and the name of each `Store::write` stands in `CALLS` of `undo_rules.rs`, with whether it can be taken back.
-- **Copies stay quiet.** A backup that is looked into, and the practice copy, never ask GitHub.
+- **Copies stay quiet.** A backup that is looked into, and "Practice", never ask GitHub.
 - Oldest git: 2.36, for `git worktree list --porcelain -z`. Oldest `gh`: 2.96.0. Reading by REST was tried with it, GraphQL not yet.
 
 ## Review Focus
