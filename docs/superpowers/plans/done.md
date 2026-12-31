@@ -77,17 +77,17 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
-| 4/3 | begun | #0 | Issue start dates, first work claims, blockers and date checks are in place. Snooze is still open. |
+| 4/3 | begun | #227 | Issue start dates, first work claims, blockers and date checks are in place. Snooze is still open. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
 | 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
 | 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
 | 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181, #0 | The table uses real issues and keeps column choices. Custom fields still need Task 4. |
-| 4/11 | begun | #148, #0 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
-| 4/12 | begun | #148, #0 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
-| 4/13 | begun | #140, #0 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
+| 4/10 | begun | #150, #181, #227 | The table uses real issues and keeps column choices. Custom fields still need Task 4. |
+| 4/11 | begun | #148, #227 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
+| 4/12 | begun | #148, #227 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
+| 4/13 | begun | #140, #227 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
 | 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
