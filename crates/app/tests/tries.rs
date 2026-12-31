@@ -3869,7 +3869,7 @@ fn the_menus_do_what_they_say() {
     } else {
         let texts = app.alert()["texts"].to_string();
         assert!(
-            texts.contains("Licenses") && texts.contains("for tests"),
+            texts.contains("Licenses") && texts.contains("test build"),
             "{texts}"
         );
         app.press("OK");

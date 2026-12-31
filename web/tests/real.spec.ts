@@ -57,6 +57,13 @@ test.describe('the list and the board', () => {
       await seen(page)
       await page.keyboard.press('ArrowDown')
       await expect(page.locator(`${issue}[data-issue="${wanted}"]`)).toBeFocused()
+      if (view === 'timeline') {
+        // This one has no dates, so it has no bar of its own.
+        await page.getByRole('searchbox', { name: 'Search in this view' }).fill('cloth')
+        await seen(page)
+        await page.keyboard.press('ArrowDown')
+        await expect(page.getByRole('row', { name: '1 issue without dates' })).toBeFocused()
+      }
       expect(page.url()).toBe(address)
     }
   })
