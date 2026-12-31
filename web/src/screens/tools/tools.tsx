@@ -72,7 +72,7 @@ function SetUp({ account, off, returnTo }: { account: ToolAccount; off: boolean;
       <p>{off ? 'Turn the server on in this account’s MCP settings.' : 'Add the server to this account with the settings from its maker.'}</p>
       {line && <>
         <p>{program === 'kimi' ? 'Open MCP settings in Kimi Code' : 'For setup help in Terminal'} · <code>{line}</code></p>
-        <Button size="small" look="text" label={`Copy instructions for ${account.label}`} onPress={() => {
+        <Button size="small" look="text" label={`${copied ? 'Copied' : 'Copy'} instructions for ${account.label}`} onPress={() => {
           copyHere(line).then(() => { setCopied(true) }, () => { setCopied(false) })
         }}>{copied ? 'Copied' : 'Copy'}</Button>
         {copied === false && <p role="alert">Couldn’t copy the line. Select it and press ⌘C.</p>}
@@ -125,8 +125,8 @@ function Entry({ row, accounts }: { row: ToolRow; accounts: ToolAccount[] }) {
   const summary = () => {
     if (folder) return 'Only in one folder'
     if (needsHelp && account) return <>{state[needsHelp.state]} on <AsNamed>{account.label}</AsNamed></>
-    if (row.kind === 'plug_in' && only && !missing && !unknown) return `Only for ${programs[only.program].title}`
     if (on.size === accounts.length) return on.size === 1 ? 'On your account' : `On all ${String(on.size)} accounts`
+    if (row.kind === 'plug_in' && only && !missing && !unknown) return `Only for ${programs[only.program].title}`
     const names = accounts.filter((_, i) => on.has(i)).map((one) => one.label)
     return <>On {on.size} of {accounts.length} accounts{names.length > 0 && <> · <AsNamed>{names.join(', ')}</AsNamed></>}{unknown > 0 && <>. Not known for {unknown}.</>}</>
   }
@@ -212,6 +212,10 @@ function Comparison({ question, accounts, answers }: { question: ToolQuestion; a
   )
 }
 
+function AccountActions({ children }: { children: ReactNode }) {
+  return <div className="tools-actions" ref={useGoesAway<HTMLDivElement>()}>{children}</div>
+}
+
 export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onCheck, problem, off, answers }: Props) {
   const { accounts, rows, questions, at } = inventory
   const skills = tab === 'skills'
@@ -236,10 +240,10 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
   const row = (one: ToolRow) => <Entry key={one.id} row={one} accounts={accounts} />
   const compare = (one: ToolQuestion) => <Comparison key={one.pair.one + one.pair.other} question={one} accounts={accounts} answers={answers} />
   const action = accounts.length > 0 && (
-    <>
+    <AccountActions>
       <Segments label="Show" choices={tabs} value={tab} onChange={onTab} />
       <Button look="text" data-setting="check-tools" off={off} isPending={checking} onPress={onCheck}>Check now</Button>
-    </>
+    </AccountActions>
   )
   return (
     <CrewScreen page="tools" action={action}>
@@ -253,7 +257,12 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
         foot={accounts.length > 0 && <>Checked <Ago at={at} />. These lists show what’s configured. Online connectors and project settings may be missing.</>}
       >
         {problem !== undefined && <li className="tools-note" role="alert">{problem}</li>}
-        {!accounts.length && <SettingsLine name="Add an AI account to see its tools and skills." action={<Button href={accountsHref}>AI accounts</Button>} />}
+        {!accounts.length && (
+          <SettingsLine
+            name="Add an AI account to see its tools and skills."
+            action={<AccountActions><Button href={accountsHref}>AI accounts</Button></AccountActions>}
+          />
+        )}
         {accounts.length > 0 && shown.length === 0 && (
           <SettingsLine name={skills ? 'No skills found' : 'No tools or plug-ins found'} state={unknown.length ? 'Some lists couldn’t be read. Check More options below.' : 'Check your AI program’s settings, then choose Check now.'} />
         )}

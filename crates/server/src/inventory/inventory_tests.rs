@@ -153,14 +153,24 @@ fn a_link_or_unreadable_list_is_unknown_and_accounts_stay_separate() {
         ".gemini/config/mcp_config.json",
         r#"{"mcpServers":{"one":{"command":"local"}}}"#,
     );
+    put(root, ".gemini/config/plugins/odd·name/plugin.json", "{}");
+    put(
+        root,
+        ".gemini/config/plugins/odd·name/skills/bundled/SKILL.md",
+        "private",
+    );
     let found = super::inventory(&b.store, Some(&places)).unwrap();
     assert_eq!(found.rows.len(), 2);
     let row = |name: &str| found.rows.iter().find(|r| r.name == name).unwrap();
     assert!(row("one").missing.is_empty());
+    assert!(row("visible").missing.is_empty());
     // A bad config hides the activation switch, not the folder itself.
     assert_eq!(row("visible").on[0].state, SeenState::NotKnown);
     for account in &found.accounts {
-        if matches!(account.program, AiProgram::Codex | AiProgram::Claude) {
+        if matches!(
+            account.program,
+            AiProgram::Codex | AiProgram::Claude | AiProgram::Antigravity
+        ) {
             assert!(account.unknown.contains(&SeenKind::Tool));
             assert!(account.unknown.contains(&SeenKind::Skill));
         }

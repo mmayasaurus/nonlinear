@@ -1,4 +1,8 @@
 @layer screens {
+  .tools-actions {
+    display: contents;
+  }
+
   .tools-kind {
     margin-left: 6px;
     color: var(--mut);

@@ -442,9 +442,14 @@ impl Look<'_> {
                 self.unknown(kinds);
                 continue;
             };
+            if !installed {
+                continue;
+            }
             let on = !self.options.off_plugins.contains(&name);
-            if installed && self.named(SeenKind::PlugIn, &name, None, on, SeenWhere::Folder) {
+            if self.named(SeenKind::PlugIn, &name, None, on, SeenWhere::Folder) {
                 self.contents(&folder, &name, on);
+            } else {
+                self.unknown(&[SeenKind::Tool, SeenKind::Skill]);
             }
         }
     }

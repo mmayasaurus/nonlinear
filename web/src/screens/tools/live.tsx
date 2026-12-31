@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import { useSentIt } from '../../parts/hanging.ts'
 import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import type { ToolInventory } from '../../wire/ToolInventory.ts'
 import type { ToolPair } from '../../wire/ToolPair.ts'
 import { CrewScreen } from '../crew/head.tsx'
 import { useAskedOnReturn, useCrewLinks } from '../crew/live-asks.ts'
@@ -36,15 +37,23 @@ export function LiveTools() {
     <ToolsPage
       inventory={answer} accountsHref={accounts} tab={tab} onTab={setTab} off={off}
       checking={asking} onCheck={check} problem={problem}
-      answers={(question) => <LiveAnswers pair={question.pair} missing={!question.first || !question.second} />}
+      answers={(question) => <LiveAnswers pair={question.pair} missing={!question.first || !question.second} inventory={answer} problem={problem} />}
     />
   )
 }
 
-function LiveAnswers({ pair, missing }: { pair: ToolPair; missing: boolean }) {
+function LiveAnswers({ pair, missing, inventory, problem }: {
+  pair: ToolPair
+  missing: boolean
+  inventory: ToolInventory
+  problem: string | undefined
+}) {
   const undoing = useUndoing()
   const { send, refused, isSaving, forget } = useSend(undoing.sent)
-  const sent = useSentIt(isSaving)
+  // A saved answer can arrive before the next check of the settings files.
+  const [waiting, setWaiting] = useState<ToolInventory>()
+  const saving = isSaving || (waiting === inventory && problem === undefined)
+  const sent = useSentIt(saving)
   const [from, setFrom] = useState(pair.same)
   const stale = refused !== undefined && from !== pair.same
   const letGo = useEffectEvent(forget)
@@ -54,11 +63,13 @@ function LiveAnswers({ pair, missing }: { pair: ToolPair; missing: boolean }) {
   const off = useNotNow()
   return (
     <Answers
-      pair={pair} missing={missing} refused={stale ? undefined : refused} saving={isSaving} off={off} isOwn={sent.isOwn}
+      pair={pair} missing={missing} refused={stale ? undefined : refused} saving={saving} off={off} isOwn={sent.isOwn}
       onAnswer={(same) => {
+        if (saving) return
         setFrom(pair.same)
         sent.sent()
         send({ window: { same_tool: { pair, same } } }, (events) => {
+          setWaiting(inventory)
           if (pair.same === null || same === null) sent.taken()
           undoing.changed(same === null ? 'Cleared your answer.' : same ? 'Grouped the two tools.' : 'Kept the tools separate.', events ?? [], [])
         })
