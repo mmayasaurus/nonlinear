@@ -50,7 +50,7 @@ fn view(b: &Bench, id: &str) -> IssueView {
 
 fn invalid(error: CoreError) -> String {
     match error {
-        CoreError::Invalid(message) => message,
+        CoreError::Invalid(message) | CoreError::InvalidField { message, .. } => message,
         other => panic!("expected Invalid, got {other:?}"),
     }
 }

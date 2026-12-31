@@ -41,7 +41,7 @@ fn own_work<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result.unwrap_err() {
-        CoreError::Invalid(message) => message,
+        CoreError::Invalid(message) | CoreError::InvalidField { message, .. } => message,
         other => panic!("not invalid: {other:?}"),
     }
 }
