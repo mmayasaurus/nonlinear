@@ -1034,17 +1034,21 @@ test.describe('Waiting on you', () => {
   })
 
   test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
+    // The newest version of each file can't play.
+    const unplayable = /^failed: http:\/\/127\.0\.0\.1:\d+\/[0-9a-f-]{36}$/
     const agent = await nonlinear.asAgent('agent-a')
     const good = await toCheck(nonlinear, agent, 'Dye the wool', 'dye.mp4', readFileSync(new URL('../src/gallery/film.mp4', import.meta.url)))
     const bad = await toCheck(nonlinear, agent, 'Card the fleece', 'card.wav', Buffer.from(await (await tone()).arrayBuffer()))
     const player = async (where: Page, kind: 'video' | 'audio') => {
-      await where.locator('.file-player').scrollIntoViewIfNeeded()
-      const media = where.locator(`.file-player ${kind}`)
+      // An issue has two: its newest version among its files, which can't play here, and below, the
+      // one that was named as proof.
+      await where.locator('.file-player').last().scrollIntoViewIfNeeded()
+      const media = where.locator('.file-player').last().locator(kind)
       await expect.poll(() => media.evaluate((one: HTMLMediaElement) => one.duration)).toBeGreaterThan(0)
       expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
       return media.elementHandle()
     }
-    const issue = await openWindow({ path: `/issue/${good}` })
+    const issue = await openWindow({ path: `/issue/${good}`, causes: [unplayable] })
     const before = await player(issue, 'video')
     await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
     await issue.locator('.issue-top').evaluate((top: HTMLElement) => {
@@ -1057,7 +1061,7 @@ test.describe('Waiting on you', () => {
     await back.focus()
     await back.dispatchEvent('error')
     await expect(issue.getByRole('main')).toBeFocused()
-    await player(await openWindow({ path: `/issue/${bad}` }), 'audio')
+    await player(await openWindow({ path: `/issue/${bad}`, causes: [unplayable] }), 'audio')
     const page = await openWindow({ path: `/waiting?open=check-${good}` })
     await expect(number(page)).toHaveText('2')
     await expect(opened(page)).toContainText('agent-a finished this')
