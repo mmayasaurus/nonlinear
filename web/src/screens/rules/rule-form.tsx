@@ -5,7 +5,9 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { isDay } from '../../parts/ago.tsx'
 import { asTyped } from '../table/typed.ts'
 import { read } from '../yours/field-values.ts'
-import type { OwnBy } from '../issues/view.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
+import { capital } from '../planning/words.ts'
+import { isOwn, type OwnBy } from '../issues/view.ts'
 import { Field } from '../../parts/field.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
@@ -19,7 +21,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { MANY, TickSections } from '../issues/choices.tsx'
 import { conditionChoices, conditionKind, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, notOutside, type EffectKind, type RuleKnown } from './kinds.tsx'
 import { defaults, conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleView, type Tried } from './made-of.ts'
-import { sentence, allHaveToBe, clashOf, clashSaid, effectName, isForOutside, valueName } from './words.ts'
+import { sentence, triggerField, allHaveToBe, clashOf, clashSaid, effectName, isForOutside, valueName } from './words.ts'
 
 export interface RuleFormProps extends RuleKnown {
   live?: boolean | undefined
@@ -58,6 +60,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
   const close = useRef<HTMLButtonElement>(null)
   const isGone = Boolean(gone)
   const was = draft.id === null ? undefined : rules.find(({ id }) => id === draft.id)
+  const { begins, isStill } = useRestsForNewWords(hasConflict && was ? JSON.stringify([was.name, was.on, was.options, was.only_if, was.then]) : '')
   // What is on its way stays as it was sent.
   const set = (change: Partial<RuleDraft>) => {
     if (!isSaving) onChange({ ...draft, ...change })
@@ -79,7 +82,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
     return true
   }) && [options.hour, options.minute].every(validLimit)
   const replaceEffect = (i: number, action: Effect) => { set({ then: draft.then.map((other, index) => index === i ? action : other) }) }
-  const isDone = draft.then.some((effect) => 'leave_triage' in effect && given.team.statuses.find(({ name }) => name === effect.leave_triage.to)?.kind === 'done')
+  const isDone = draft.then.some((effect) => 'leave_triage' in effect && given.team.statuses.find(({ name, id }) => effect.leave_triage.id === undefined ? name === effect.leave_triage.to : id === effect.leave_triage.id)?.kind === 'done')
   const outside = isForOutside(draft.only_if)
   const cant = outside ? notOutside : {}
   /** One of those was chosen before the rule was one for what comes from outside. */
@@ -91,7 +94,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
     if (its) return cant[its.kind] ?? []
     return outside && !('comment' in effect || 'tell' in effect) ? ['Remove this action or change who filed the issue.'] : []
   })
-  const title = isGone ? 'This rule is no longer available' : live ? (draft.id === null ? 'New automation' : 'Edit automation') : draft.id === null ? 'Add triage rule' : 'Edit triage rule'
+  const title = isGone ? (live ? 'This automation is no longer available' : 'This rule is no longer available') : live ? (draft.id === null ? 'New automation' : 'Edit automation') : draft.id === null ? 'Add triage rule' : 'Edit triage rule'
   const asks = JSON.stringify([when, draft.only_if, draft.then.map((effect) =>
     'comment' in effect ? 'comment' : 'tell' in effect ? 'tell' : 'accept' in effect ? 'accept' : effect)])
   const look = useEffectEvent(() => {
@@ -122,7 +125,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
       actions={isGone ? <Button ref={close} look="primary" onPress={onClose}>Close</Button> : (
         <>
           <Button onPress={onCancel}>Cancel</Button>
-          <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off ?? whyNot} onPress={onSave}>
+          <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off ?? whyNot} onPressStart={begins} onPress={() => { if (isStill()) onSave() }}>
             {hasConflict ? 'Replace saved automation' : was?.on ? 'Save' : live ? 'Save and switch on' : 'Enable rule'}
           </Button>
         </>
@@ -131,7 +134,14 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
       <p className="unseen" role="status">{said}</p>
       {isGone ? gone : (
         <div className="rule-form">
-          {hasConflict && <p role="alert">This automation changed in another window. Saving will replace that version with your edits.</p>}
+          {hasConflict && was && <div role="alert">
+            <p>This automation changed in another window. Review the saved version before replacing it with your edits below.</p>
+            <strong><Words>{was.name}</Words> · {was.on ? 'On' : 'Off'}</strong>
+            <p><Words>{sentence(was, known)}</Words></p>
+            {was.then.map((action, index) => 'comment' in action || 'tell' in action
+              ? <p key={index}>{'comment' in action ? 'Comment' : 'Inbox message'} · <Words>{effectName(action, known)}</Words></p> : null)}
+            <p>Runs per minute · {was.options?.minute ?? 'No limit'} · Runs per issue per hour · {was.options?.hour ?? 'No limit'}</p>
+          </div>}
           <div className="rule-form-name">
             <Field label={live ? 'Automation name' : 'Rule name'} autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
           </div>
@@ -141,11 +151,13 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
                 <Button key={id} aria-pressed={when === id} look={when === id ? 'primary' : 'plain'} onPress={() => { trigger(id) }}>{name}</Button>)}
               <Picker label="Status changes to" none="Status changes to…" caret choices={given.team.statuses.filter((one) => !one.hidden)}
                 value={typeof when === 'object' && 'becomes' in when ? when.becomes : null} onChange={(becomes) => { trigger({ becomes }) }} />
-              <Picker label="Field changes" none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'status', 'priority', 'owners', 'labels', 'due_on', 'estimate', 'proof_level', 'own'] as const).map((id) => ({ id, name: id === 'own' ? 'Any custom field' : id === 'due_on' ? 'Due date' : id.replaceAll('_', ' ') }))}
+              <Picker label="Field changes" none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'status', 'priority', 'owners', 'labels', 'due_on', 'estimate', 'proof_level', 'own'] as const).map((id) => ({ id, name: capital(triggerField(id)) }))}
                 value={typeof when === 'object' && 'changed' in when ? when.changed : null} onChange={(changed) => { trigger({ changed }) }} />
             </div>
           </Part>}
           <Part name={live ? 'Only if' : 'If'} note={live ? 'Leave empty to match every issue on this team.' : allHaveToBe(only_if.length)}>
+            {live && only_if.some(({ by }) => isOwn(by) && !fields.some((field) => field.id === Number(by.slice(4)))) &&
+              <p>A custom field is in Trash. This automation won’t run until you restore the field or remove its condition.</p>}
             <Fits
               all={only_if.map((one) => ({
                 key: one.by,
@@ -244,7 +256,7 @@ export function RuleForm({ live, endTrial, hasConflict, isOpen, draft, onChange,
                   <strong><Words>{clashSaid(clash, known).what}</Words></strong>
                   <p><Words>{clashSaid(clash, known).why}</Words></p>
                 </div>
-                <Button onPress={() => { set({ before: clash.rule.id }) }}>Move above this rule</Button>
+                <Button onPress={() => { set({ before: clash.rule.id }) }}>{live ? 'Move above this automation' : 'Move above this rule'}</Button>
               </div>
             )}
           </div>

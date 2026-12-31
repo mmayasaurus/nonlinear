@@ -91,7 +91,7 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
           {text === undefined ? (
             <AskToShow name={name}>
               <Answers sending={isSending ? 'show' : undefined} answers={[
-                { id: 'show', name: 'Show it anyway', onPress: onShow },
+                { id: 'show', name: 'Show file anyway', onPress: onShow },
                 { id: 'closed', name: 'Keep closed', onPress: onClose },
               ]} />
             </AskToShow>

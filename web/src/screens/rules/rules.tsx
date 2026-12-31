@@ -9,6 +9,7 @@ import { useDragList } from '../../parts/drag.ts'
 import { Field } from '../../parts/field.tsx'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import type { Draft } from '../../parts/drafts.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
@@ -26,7 +27,7 @@ import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
 import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveHandOnsInTurn, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
 import type { RuleKnown } from './kinds.tsx'
-import type { RuleDraft, RuleView, Tried } from './made-of.ts'
+import type { RuleDraft, RuleView, RuleWords, Tried } from './made-of.ts'
 import { RuleForm } from './rule-form.tsx'
 import { sentence, circleSaid, plainly, ruleSaid } from './words.ts'
 import './rules.css'
@@ -41,6 +42,7 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick
     returnFrom?: number | undefined
     endTrial: () => void
     runs: readonly import('../../wire/AutomationRun.ts').AutomationRun[]
+    scheduleDrafts?: Readonly<Record<string, Draft>>
     onSchedule: (id: number) => void
     onSkip: (rule: number, at: number) => Promise<unknown>
     onRuns: (id: number) => void
@@ -82,7 +84,12 @@ function another(name: string, isTaken: (its: string) => boolean): string {
   return `${OTHER}${name} ${String(next)}`
 }
 const emptyRule: RuleDraft = { id: null, name: '', only_if: [], then: [], before: null, from: null }
-const GONE = 'edits to a rule that’s no longer available'
+// Status names can change without changing the action. Only the ID is saved.
+export function sameAutomation(from: RuleWords, rule: RuleView) {
+  const version = (words: RuleWords) => textOf({ ...words, before: null, then: words.then.map((effect) =>
+    'leave_triage' in effect && effect.leave_triage.id !== undefined ? { leave_triage: { ...effect.leave_triage, to: '' } } : effect) })
+  return version(from) === version(wordsOf(rule))
+}
 
 /** What is begun of the rules of this team. */
 function useBegun({ team, rules, useDrafts, write }: RulesProps) {
@@ -176,10 +183,13 @@ export function Rules(props: RulesProps) {
   const ruleOf = (its: string) => given.find(({ id }) => String(id) === its)
   const rule = ruleOf(key)
   const isGone = key !== NEW && rule === undefined
-  const { said, setSaid } = useSaid(isOpen ? rule : undefined, 'The rule ', (id) => given.some((one) => one.id === id))
+  const subject = live ? 'The automation' : 'The rule'
+  const gone = live ? 'edits to an automation that’s no longer available' : 'edits to a rule that’s no longer available'
+  const { said, setSaid } = useSaid(isOpen ? rule : undefined, `${subject} `, (id) => given.some((one) => one.id === id))
   const begun = begunOf(key)
   const shown = isOpen ? from : (rule ?? from)
   const draft = begun?.draft ?? (shown ? draftOf(key, { words: wordsOf(shown), from: wordsOf(shown) }) : emptyRule)
+  const hasConflict = !!(isOpen && live && rule && draft.from && !sameAutomation(draft.from, rule))
   if (isOpen && key === NEW && madeId !== undefined) setBegun({ key: String(madeId), from: ruleOf(String(madeId)) ?? null })
   /** The draft that the open dialog had. If it goes, the server has just that. */
   const [had, setHad] = useState<RuleDraft | null>(null)
@@ -188,7 +198,7 @@ export function Rules(props: RulesProps) {
     setHad(has)
     if (isOpen && !has && had && !isGone) {
       setOpen(false)
-      setSaid(`The rule “${had.name.trim()}” is on.`)
+      setSaid(`${subject} “${had.name.trim()}” is on.`)
     }
   }
   /** Which dialog is open (and still showing the form) when an answer comes. */
@@ -228,7 +238,7 @@ export function Rules(props: RulesProps) {
       return name === HAND_ON || !isTaken(name) ? name : another(name, isTaken)
     },
     // The dialog says it by itself.
-    gone: (name) => (name.startsWith(OTHER) ? 'a saved draft of a rule change' : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : GONE),
+    gone: (name) => (name.startsWith(OTHER) ? (live ? 'a saved automation draft' : 'a saved draft of a rule change') : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : gone),
   })
 
   const begin = (its: string) => {
@@ -274,7 +284,7 @@ export function Rules(props: RulesProps) {
         throw why
       }
     }, () => {
-      setSaid(`The rule “${now.name}” is on.`)
+      setSaid(`${subject} “${now.name}” is on.`)
       if (name === NEW && saved !== undefined) {
         // A new rule that was written on is a change of that rule by now.
         if (noteMadeRule(about, text, saved)) writing.putAway(name, text)
@@ -293,7 +303,9 @@ export function Rules(props: RulesProps) {
   }
   const again = (its: string) => {
     const one = begunOf(its)
-    if (one) save(its, one.draft, one.name, one.text)
+    const latest = ruleOf(its)
+    if (live && latest && one?.draft.from && !sameAutomation(one.draft.from, latest)) begin(its)
+    else if (one) save(its, one.draft, one.name, one.text)
   }
   const fresh = begunOf(NEW)
   const freshLine = lineOf(NEW)
@@ -365,7 +377,7 @@ export function Rules(props: RulesProps) {
       if (!was || !wasCutShort) return
       const { rules: current, off: whyOff } = dragNow.current
       const still = current.some((one) => one.id === was.id)
-      if (!still) setSaid(`The rule “${was.name}” is gone. Nothing moved.`)
+      if (!still) setSaid(`${subject} “${was.name}” is gone. Nothing moved.`)
       else if (whyOff !== undefined) setSaid(`${whyOff}, so nothing was moved.`)
       setStopped(was)
     },
@@ -393,6 +405,7 @@ export function Rules(props: RulesProps) {
       </> : <p className="rules-intro">Rules run from top to bottom on new arrivals in Triage. If two rules set the same field, the first one wins.</p>}
       <div ref={box} className={live && !rules.length ? undefined : 'rules-box'}>
         {rules.length > 0 && (
+          <WhileHere returnTo={() => add.current ?? box.current?.querySelector<HTMLElement>('.rules-add')}>
           <GridList
             {...lettersAreShortcuts}
             dragAndDropHooks={dragAndDropHooks}
@@ -411,7 +424,7 @@ export function Rules(props: RulesProps) {
                     rule={rule}
                     isOn={isSending ? (turned[rule.id] ?? rule.on) : rule.on}
                     problem={no}
-                    begun={lineOf(String(rule.id))}
+                    begun={live?.scheduleDrafts?.[String(rule.id)] ? { isChanged: true, problem: undefined } : lineOf(String(rule.id))}
                     onAgain={() => {
                       again(String(rule.id))
                     }}
@@ -427,6 +440,7 @@ export function Rules(props: RulesProps) {
               )
             }}
           </GridList>
+          </WhileHere>
         )}
         {!live && <MayBeOff className="rules-add" off={off} onPress={() => { begin(NEW) }}>
           <Icon name="plus" size={16} />
@@ -448,7 +462,7 @@ export function Rules(props: RulesProps) {
       <RuleForm
         live={!!live}
         endTrial={live?.endTrial}
-        hasConflict={!!(live && rule && draft.from && !isSame(draft.from, wordsOf(rule)))}
+        hasConflict={hasConflict}
         {...{ known, team, types, areas, rows: props.rows, draft, rules, tried, onTry, off }}
         isOpen={isOpen}
         onChange={(now) => {
@@ -460,12 +474,12 @@ export function Rules(props: RulesProps) {
         returnTo={() => box.current?.querySelector<HTMLElement>(`[data-rule="${key}"] .rule-name`) ?? add.current ?? box.current?.querySelector<HTMLElement>('.rules-add')}
         gone={isGone && (
           begun
-            ? <YouWereWriting {...kept} write={() => undefined} gone={(name) => (name === key ? GONE : null)} />
-            : <p>This rule was removed while you were viewing it. Your changes are safe.</p>
+            ? <YouWereWriting {...kept} write={() => undefined} gone={(name) => (name === key ? gone : null)} />
+            : <p>{live ? 'This automation is in Trash.' : 'This rule was removed while you were viewing it. Your changes are safe.'}</p>
         )}
         said={said}
         onSave={() => {
-          save(key, live && rule ? { ...draft, from: wordsOf(rule) } : draft, begun?.name, begun?.text)
+          save(key, hasConflict ? { ...draft, from: wordsOf(rule) } : draft, begun?.name, begun?.text)
         }}
         isSaving={isSaving}
         refused={stateOf(`save ${key}`).problem}
@@ -557,7 +571,7 @@ function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain
               <Button look="text" isPending={stateOf('skip').isSending} off={off} onPress={() => {
                 const at = rule.nextAt
                 if (at != null) send('skip', { no: 'Couldn’t skip this issue.' }, () => live.onSkip(rule.id, at))
-              }}>Skip the next one</Button></>}
+              }}>Skip next issue</Button></>}
             {live.historyState ?? (last ? <Button look="text" data-runs label={`View runs for ${name}`} onPress={() => { live.onRuns(rule.id) }}>
               {last.failed ? 'Couldn’t run' : 'Last ran'} <Ago at={last.at} />{times > 0 && <> · {times} in 30 days</>}
             </Button> : <span>No runs in 30 days</span>)}
@@ -577,7 +591,7 @@ function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain
             <Button off={off} onPress={onChange}>{live ? 'Edit automation…' : 'Edit triage rule…'}</Button>
             {live && missing ? <Button off={off} isPending={stateOf('restore').isSending} onPress={() => {
               send('restore', { no: 'Couldn’t restore this item.' }, () => live.restore(missing))
-            }}>Restore from Trash</Button> : <Button off={off} onPress={() => { onTurn(true) }}>{live ? 'Turn back on' : 'Re-enable rule'}</Button>}
+            }}>Restore from Trash</Button> : <Button off={off} onPress={() => { onTurn(true) }}>{live ? 'Save and switch on' : 'Re-enable rule'}</Button>}
             <Refused what="Couldn’t restore this item.">{stateOf('restore').problem}</Refused>
             {trash}
           </WhyItIsOff>

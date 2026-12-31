@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -13,13 +15,13 @@ import { PausedBar, PausedList, PauseNew } from './pause.tsx'
 import { TakeBack } from './take-back.tsx'
 import { sinceChoices } from './times.ts'
 
-export function LivePause({ start = 'all', fixed = false, onClose }: { start?: PauseWhat; fixed?: boolean; onClose: () => void }) {
+export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: { start?: PauseWhat; returnTo?: ReturnTo | undefined; fixed?: boolean; onClose: () => void }) {
   const { teams, projects, crew } = useBasics()
   const { answer, problem } = useAnswer(ACCOUNTS, byCrew)
   const undoing = useUndoing()
   const saving = useSend(undoing.sent)
   useClosesWithItsData(true, onClose)
-  return <PauseNew {...{ teams, projects, crew, start, onClose }} accounts={answer?.accounts ?? []} isFixed={fixed}
+  return <PauseNew {...{ teams, projects, crew, start, onClose, returnTo }} accounts={answer?.accounts ?? []} isFixed={fixed}
     saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow()}
     onPause={(what, until) => {
       saving.send({ owner: { pause: { what, until } } }, (events) => {
@@ -70,7 +72,7 @@ export function PauseAbove({ team, project }: { team: string | undefined; projec
   </>
 }
 
-export function LiveTakeBack({ crew, onClose }: { crew: CrewView; onClose: () => void }) {
+export function LiveTakeBack({ crew, onClose, returnTo }: { crew: CrewView; returnTo: ReturnTo; onClose: () => void }) {
   const store = useStore()
   const undoing = useUndoing()
   const saving = useSend(undoing.sent)
@@ -100,11 +102,11 @@ export function LiveTakeBack({ crew, onClose }: { crew: CrewView; onClose: () =>
     setChanged(false)
     setFrom({ since, before })
   }
-  return <TakeBack crew={crew} since={from.since} all={all} trouble={problem} off={off} onClose={onClose}
+  return <TakeBack returnTo={returnTo} crew={crew} since={from.since} all={all} trouble={problem} off={off} onClose={onClose}
     onSince={(since) => { look(since, null) }} onAgain={() => { look(from.since, from.before) }}
     onNewest={from.before === null ? undefined : () => { look(from.since, null) }}
     onOlder={() => { if (all) look(from.since, all.before) }}
-    saving={{ ...saving, refused: saving.refused ?? (changed ? 'The list changed. Review it before undoing anything.' : undefined) }}
+    saving={{ ...saving, changed: () => { saving.changed(); setChanged(false) }, refused: saving.refused ?? (changed ? 'The list changed. Review it before undoing anything.' : undefined) }}
     onTakeBack={(events) => {
       if (!all) return
       const also = events.filter((event) => all.moved_on.some((line) => line.event === event))
@@ -114,7 +116,8 @@ export function LiveTakeBack({ crew, onClose }: { crew: CrewView; onClose: () =>
           setChanged(true)
           return
         }
-        undoing.changed(`Undid changes by ${crew.name}.`, done?.events ?? [], [])
+        if (done) undoing.changed(`Undid changes by ${crew.name}.`, done.events, [])
+        else toast({ text: 'The reply expired. Check History to see what changed.' })
         onClose()
       })
     }} />

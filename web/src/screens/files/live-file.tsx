@@ -177,7 +177,7 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
         onAction={() => {
           // What was refused is said by the window, with the server's own words.
           undoing.sent(store.send({ owner: { trash: [{ kind: 'file', id: String(id) }] } }, (events) => {
-            undoing.changed(`“${name}” is in the trash.`, events ?? [], [...changes])
+            undoing.changed(`“${name}” is in Trash.`, events ?? [], [...changes])
           }).answer)
         }}
       >

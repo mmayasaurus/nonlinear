@@ -15,6 +15,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { weekdayOf } from '../../parts/typed-day.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import { MoreOptions } from '../team/step.tsx'
 import { useSending } from '../panes/sending.tsx'
@@ -22,6 +23,12 @@ import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
 import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
 import { beginOn, dueAfter, everyFrom, timeWords, turnWords, typedTimes, unitOf, usualRepeat, type Unit } from './words.ts'
 import './repeats.css'
+
+export interface ScheduleDraft {
+  draft: RepeatDraft
+  who: Who
+  wait: boolean
+}
 
 export interface ComeBackProps {
   /** What comes back: an issue that is there already, by its title, or one of the team's templates. */
@@ -37,7 +44,9 @@ export interface ComeBackProps {
   onSave: (draft: RepeatDraft, wait: boolean) => Promise<unknown>
   schedule?: {
     wait: boolean
-    conflict: boolean
+    editing: ScheduleDraft | undefined
+    onChange: (next: ScheduleDraft) => void
+    conflict: string
     preview: (id: number) => ReactNode
   }
   onClose: () => void
@@ -47,15 +56,22 @@ export interface ComeBackProps {
 
 /** Lets an issue come back on certain days. */
 export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, onClose, isOpen, off }: ComeBackProps) {
-  const [wait, setWait] = useState(schedule?.wait ?? false)
-  const [draft, setDraft] = useState(() => first ?? usualRepeat(today))
+  const [local, setLocal] = useState<ScheduleDraft>(() => {
+    const draft = first ?? usualRepeat(today)
+    return { draft, wait: schedule?.wait ?? false, who: draft.turns.length === 0 ? 'free' : draft.turns.length === 1 ? 'same' : 'turns' }
+  })
+  const { draft, wait, who } = schedule?.editing ?? local
+  const { begins, isStill } = useRestsForNewWords(schedule?.conflict ?? '')
   /** Fields for a number, with something in them that is none. */
   const [odd, setOdd] = useState<readonly string[]>([])
-  const [who, setWho] = useState<Who>(draft.turns.length === 0 ? 'free' : draft.turns.length === 1 ? 'same' : 'turns')
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('save')
-  const change = (more: Partial<RepeatDraft>) => { setDraft((now) => ({ ...now, ...more })) }
-  const setRepeat = (more: Partial<Repeat>) => { setDraft((now) => ({ ...now, repeat: { ...now.repeat, ...more } })) }
+  const write = (more: Partial<ScheduleDraft>) => {
+    if (schedule) schedule.onChange({ draft, wait, who, ...more })
+    else setLocal((now) => ({ ...now, ...more }))
+  }
+  const change = (more: Partial<RepeatDraft>) => { write({ draft: { ...draft, ...more } }) }
+  const setRepeat = (more: Partial<Repeat>) => { change({ repeat: { ...draft.repeat, ...more } }) }
   const isOdd = (name: string) => (is: boolean) => { setOdd((all) => (is ? [...all.filter((one) => one !== name), name] : all.filter((one) => one !== name))) }
   const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
   const { every } = draft.repeat
@@ -77,7 +93,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
         today={today}
         value={draft.first_on}
         // It always begins on some day.
-        onChange={(day) => { if (day !== null) setDraft((now) => beginOn(now, day)) }}
+        onChange={(day) => { if (day !== null) write({ draft: beginOn(draft, day) }) }}
         button={<Button size="snug" icon="calendar" off={off}><span className="unseen">Start date: </span>{dayInWords(draft.first_on, today, 'plain')}<Opens /></Button>}
       />
     </Line>
@@ -104,13 +120,13 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       {(onLook || schedule) && <>
         <Line name="Due date"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
         <Line name="Assignment">
-          <WhoPick useTemplate={!!schedule} {...{ who, crew, off }} turns={draft.turns} onWho={setWho} onTurns={(now) => { change({ turns: now }) }} />
+          <WhoPick useTemplate={!!schedule} {...{ who, crew, off }} turns={draft.turns} onWho={(next) => { write({ who: next }) }} onTurns={(now) => { change({ turns: now }) }} />
         </Line>
       </>}
       {schedule && <Line name="If still open">
         <Segments label="If the previous issue is still open" off={off} value={wait ? 'wait' : 'file'}
           choices={[{ id: 'wait', name: 'Wait until it closes' }, { id: 'file', name: 'File another issue' }]}
-          onChange={(choice) => { setWait(choice === 'wait') }} />
+          onChange={(choice) => { write({ wait: choice === 'wait' }) }} />
       </Line>}
       {(!schedule || missing) && <div className="repeat-next" role="status">
         <Icon name="calendar" size={17} />
@@ -123,7 +139,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
   )
   const actions = <>
     <Button onPress={onClose}>Cancel</Button>
-    <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPress={save}>
+    <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPressStart={begins} onPress={() => { if (!schedule || isStill()) save() }}>
       {schedule?.conflict ? 'Replace saved schedule' : first && 'templates' in what ? 'Save' : 'Schedule issue'}
     </Button>
   </>
@@ -135,7 +151,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       {start}
       <p>Uses your Mac’s local time. If your Mac misses several dates, Nonlinear files one issue when it wakes up.</p>
     </MoreOptions>
-    {schedule.conflict && <p role="alert">The schedule changed in another window. Saving will replace that version with your edits.</p>}
+    {schedule.conflict && <p role="alert">This schedule changed in another window. Review the saved version before replacing it. <Words>{schedule.conflict}</Words></p>}
     <div className="automation-actions">{actions}</div>
   </div>
   return (

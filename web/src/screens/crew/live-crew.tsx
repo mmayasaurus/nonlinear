@@ -40,8 +40,8 @@ interface SignOn {
   returnTo?: ReturnTo
 }
 type Open =
-  | { what: 'pause'; crew: CrewView | undefined }
-  | { what: 'undo'; crew: CrewView }
+  | { what: 'pause'; crew: CrewView | undefined; returnTo: ReturnTo | undefined }
+  | { what: 'undo'; crew: CrewView; returnTo: ReturnTo }
   | { what: 'add' }
   /** `before`: the page that led to this form, and that comes back after it. */
   | { what: 'change'; id: number; before?: SignOn }
@@ -141,12 +141,12 @@ export function LiveCrew() {
   const form = { onAskAgain, crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>
-      {open?.what === 'pause' && <LivePause start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
-      {open?.what === 'undo' && <LiveTakeBack crew={open.crew} onClose={close} />}
+      {open?.what === 'pause' && <LivePause returnTo={open.returnTo} start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
+      {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
       <CrewPage
         paused={<LivePaused accounts={accounts ?? []} />}
-        onPause={(crew) => { setOpen({ what: 'pause', crew }) }}
-        onTakeBack={(crew) => { setOpen({ what: 'undo', crew }) }}
+        onPause={(crew) => { setOpen({ what: 'pause', crew, returnTo: crew && lineOrNext(crew.id) }) }}
+        onTakeBack={(crew) => { setOpen({ what: 'undo', crew, returnTo: lineOrNext(crew.id) }) }}
         members={members}
         onAskAgain={onAskAgain}
         moving={move.isSaving}

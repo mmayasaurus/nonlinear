@@ -1,4 +1,5 @@
 import { labelName, priorities, priorityName } from '../../icons/marks.tsx'
+import { listed } from '../../parts/listed.ts'
 import { repeatWords } from '../repeats/words.ts'
 import { isOwn, type OwnBy, type Known } from '../issues/view.ts'
 import { ownName } from '../issues/arrange.ts'
@@ -53,7 +54,7 @@ export function effectName(effect: Effect, known: Known): string {
     const field = known.fields?.find((f) => f.id === effect.own)
     return !field ? 'Field unavailable' : effect.value === null ? 'Choose a value' : wordsOf(field, effect.value)
   }
-  if ('leave_triage' in effect) return effect.leave_triage.to
+  if ('leave_triage' in effect) return known.teams.flatMap((team) => team.statuses).find((status) => status.id === effect.leave_triage.id)?.name ?? effect.leave_triage.to
   if ('to_team' in effect) return known.teams.find(({ prefix }) => prefix === effect.to_team)?.name ?? GONE
   if ('comment' in effect) return effect.comment
   if ('tell' in effect) return effect.tell
@@ -236,13 +237,15 @@ export function allHaveToBe(count: number): string | undefined {
 }
 
 
+export const triggerField = (field: string) => field === 'own' ? 'any custom field' : field === 'due_on' ? 'due date' : field.replaceAll('_', ' ')
+
 export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>, known: Known): string {
   const trigger = rule.options?.when ?? 'enters_triage'
   if (typeof trigger === 'object' && 'clock' in trigger) return `${repeatWords({ ...trigger.clock, each: 1 })}, file an issue from “${rule.name}”.`
   const start = typeof trigger === 'string' ? {
     enters_triage: 'an issue enters Triage', filed: 'an issue is created', got_stuck: 'an issue gets stuck',
     sent_back: 'an issue is sent back for the second time', parts_ended: 'the last sub-issue closes',
-  }[trigger] : 'changed' in trigger ? trigger.changed === 'own' ? 'a custom field changes' : `the ${trigger.changed.replaceAll('_', ' ')} changes` :
+  }[trigger] : 'changed' in trigger ? trigger.changed === 'own' ? 'a custom field changes' : `the ${triggerField(trigger.changed)} changes` :
     `the status changes to ${known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE}`
   const conditions = plainly(between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and'))
   const actions = rule.then.map((effect) => {
@@ -259,5 +262,5 @@ export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | '
     if (effect.set.field === 'owners') return `assign it to ${name}`
     return `set the ${effect.set.field} to ${name}`
   })
-  return `When ${start}${conditions ? ` and ${conditions}` : ''}, ${actions.join(' and ')}.`
+  return `When ${start}${conditions ? ` and ${conditions}` : ''}, ${listed(actions, 'and')}.`
 }
