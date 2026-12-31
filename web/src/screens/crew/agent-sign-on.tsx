@@ -64,7 +64,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
   const help: Said = ['For everything else: ', `${runs ? 'non' : as} --help`]
   const message: readonly Said[] = runs
     ? [greeting, ['See what you could do: ', 'non next'], help]
-    : [greeting, ['Start every command with ', as], ['Sign on first: ', `${as} sign-on`], ['Then see what you could do: ', `${as} next`], help]
+    : [greeting, ['Start every Nonlinear command with ', as], ['Sign on first: ', `${as} sign-on`], ['Then see what you could do: ', `${as} next`], help]
 
   const copy = (lines: readonly Said[]) => {
     const text = asText(lines)
@@ -123,7 +123,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
         {link && !link.non.linked && !hasNoAccount && !isUnknown && (
           <div className="agent-link">
             <p>
-              {link.non.problem ?? link.failure ?? <>Agents talk to Nonlinear with the command <code>non</code>. You can link it or use the full path below.</>}
+              {link.non.problem ?? link.failure ?? <>Agents talk to Nonlinear with the command <code>non</code>. Choose “Link non” or use the full path below.</>}
             </p>
             {!link.non.problem && (
               <Goes to={body}>
@@ -140,7 +140,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
           </p>
         ) : isUnknown ? (
           <p role="status">
-            <Words>{typeof status === 'string' ? status : !known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Edit”.`}</Words>
+            <Words>{typeof status === 'string' ? status : !known ? 'Checking your AI accounts…' : `Nonlinear can’t find the account ${crew.account ?? ''}. It may have been renamed or removed. To avoid starting a session with the wrong account, open ${name}’s menu, choose “Edit” or “Resume draft”, and select an account under “Account”.`}</Words>
           </p>
         ) : runs ? (
           <>

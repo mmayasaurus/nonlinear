@@ -508,6 +508,8 @@ fn only_these_files_start_programs() {
             "crates/non/src/run.rs",
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
+            // The owner's login shell says whether it finds `non`.
+            "crates/server/src/login_shell.rs",
             PROGRAMS,
             ACCOUNTS,
             PIPE,

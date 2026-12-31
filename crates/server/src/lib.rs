@@ -31,6 +31,7 @@ mod linear_key;
 mod listen;
 mod live;
 mod log;
+mod login_shell;
 mod look;
 mod mac_notices;
 mod owner;

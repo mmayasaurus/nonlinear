@@ -328,7 +328,7 @@ pub(crate) fn nothing_next(non: &str, in_an_area: bool) -> String {
     };
     format!(
         "{first}\nThis list excludes issues claimed by others, blocked, stuck, in the backlog, \
-         waiting for an answer or in a project the owner paused. List all open issues with {non} list"
+         waiting for an answer or in a project the owner paused. List all open issues with {non} list --limit 0"
     )
 }
 
@@ -351,7 +351,7 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     }
     if check {
         lines.push(format!(
-            "Look at what it should do and what shows that it does: {non} view {id}\nThen say what \
+            "Review the issue’s requirements and proof: {non} view {id}\nThen say what \
              you found: {non} check {id} --pass TEXT, or {non} check {id} --fail TEXT"
         ));
     }
@@ -630,7 +630,7 @@ pub(crate) fn failed_for(non: &str, error: ClientError, command: &Command) -> Fa
             (_, Command::Pause { .. } | Command::Resume { .. }) => {
                 "Crew and accounts in the app".into()
             }
-            _ => format!("{non} search, with words from it"),
+            _ => format!("{non} search WORDS, using words from your original request"),
         };
         format!("The outcome is unknown. Before retrying, check the result using {look}")
     };

@@ -23,7 +23,7 @@ sends it. See below for what to check in a real copy.
 - On-call schedules, rules for deadlines and skills for agents stay in Linear. The copy keeps deadlines on issues.
 - Settings for other services, conversations there and details of when those services ran or exchanged changes stay there. The copy keeps the links and source information sent with the work.
 - The reader never asks for keys or sign-in details as part of a record. It does not ask Linear to add temporary access to file links.
-- The reader asks only Linear for uploads. If Linear sends it to another HTTPS address, it follows once without the key. A file it can’t read is marked as missing. Check its link in Linear.
+- The reader requests uploaded files from Linear. If Linear redirects it to another HTTPS address, it follows the redirect once without sending your key. A file it can’t read is marked as missing. Check its link in Linear.
 
 ## What is kept in less detail
 

@@ -242,7 +242,7 @@ function Form(props: AgentFormProps) {
             hint={account ? (
               <HowItRuns account={account} href={accountsHref} />
             ) : !known ? (
-              'Asking your AI programs how they are signed in…'
+              'Checking your AI accounts…'
             ) : accounts.length === 0 ? (
               <TextLink href={accountsHref} look="words">Add an account first</TextLink>
             ) : shown.account === null ? (
