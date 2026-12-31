@@ -32,6 +32,7 @@ export function LiveTable({ place, ...props }: IssuesProps & { place: string }) 
       of: (id, column) => store.drafts(id).drafts[column],
       write: store.write,
       putAway: store.putAway,
+      subscribe: store.subscribe,
     },
   })
   return <Issues {...props} another={another} />

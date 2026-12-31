@@ -16,6 +16,8 @@ export interface CellDrafts {
   of: (issue: string, column: string) => { text: string; from: string } | undefined
   write: (issue: string, column: string, text: string, from: string) => void
   putAway: (issue: string, column: string, text: string) => void
+  /** Tells when one changed, also by another window. */
+  subscribe?: (tell: () => void) => () => void
 }
 
 export interface TableProps {

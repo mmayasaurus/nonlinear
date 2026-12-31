@@ -68,6 +68,31 @@ test.describe('the list and the board', () => {
     }
   })
 
+  test('a title that is open in the table and on its page is one draft', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Card the fleece')
+    const table = await openWindow({ path: '/team/TST/issues?view=table' })
+    const cell = row(table, id).locator('[data-column="title"]')
+    await expect(cell).toContainText('Card the fleece')
+    await seen(table)
+    await cell.focus()
+    await table.keyboard.press('Enter')
+    const typed = table.getByRole('textbox', { name: `Issue of ${id}` })
+    await typed.pressSequentially(' twice')
+    const page = await openWindow({ path: `/issue/${id}` })
+    await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+    const title = field(page, 'Title')
+    await expect(title).toHaveValue('Card the fleece twice')
+    await title.press('End')
+    await title.pressSequentially(', then wash it')
+    // The next letter in the table would write over what was written here.
+    await expect(typed).toHaveValue('Card the fleece twice, then wash it')
+    await typed.press('End')
+    await typed.pressSequentially('!')
+    await expect(title).toHaveValue('Card the fleece twice, then wash it!')
+    await typed.press('Enter')
+    await has(nonlinear, id).toBe({ title: 'Card the fleece twice, then wash it!' })
+  })
+
   test('table edits, calendar dates, timeline moves and map links reach the same issues', async ({ nonlinear, openWindow }) => {
     const day = dayAt(Date.now())
     const first = await file(nonlinear.call, 'Card the fleece', { starts_on: day, due_on: day })
