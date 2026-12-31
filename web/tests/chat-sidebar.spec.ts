@@ -119,6 +119,7 @@ test('background tasks follow the agent, fetch only the open output and leave th
     const body = request.postData() ?? ''
     if (body.includes('"running_text"')) reads++
   })
+  await expect(page.getByRole('button', { name: /Hide sidebar, [23] running/ })).toBeVisible()
   await page.getByRole('button', { name: 'Open a tab' }).click()
   await page.getByRole('menuitem', { name: /Background tasks/ }).click()
   const helper = page.getByRole('button', { name: /Check the build/ })
@@ -139,6 +140,9 @@ test('background tasks follow the agent, fetch only the open output and leave th
   // The command ends five seconds after startup, even if the window took longer to open.
   await expect(page.getByRole('button', { name: 'Hide sidebar, 2 running' })).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole('button', { name: /Run the tests/ })).toContainText('Done')
+  const crew = await openWindow({ path: '/crew' })
+  await crew.getByRole('button', { name: /Check the build/ }).click()
+  await expect(crew.getByRole('region', { name: 'Task output' })).toHaveText('Checking the build')
 })
 
 const sidebarStates = ['overview', 'changes', 'file', 'tasks', 'many', 'empty'] as const

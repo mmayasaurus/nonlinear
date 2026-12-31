@@ -84,6 +84,14 @@ test('what was read stands below at the next visit, and what is new stays above'
   await agent.call({ stuck: { id: stuck, why: 'The vat leaks.' } })
   const later = await openWindow({ path: '/inbox' })
   await expect(list(later)).toContainText(/While you were away.*Worth a look 1.*Before that/s)
+  const unread = later.getByRole('checkbox', { name: 'Unread only' })
+  await unread.press('Space')
+  await expect(list(later).locator('.pane-item')).toHaveCount(1)
+  await list(later).locator('.pane-item').click()
+  await expect(later.getByText('No unread activity.', { exact: true })).toBeVisible()
+  await expect(opened(later)).toContainText('The vat leaks.')
+  await unread.press('Space')
+  await expect(list(later)).toContainText('Before that')
 })
 
 test('a no is said, and the lines stay new', async ({ nonlinear, openWindow }) => {

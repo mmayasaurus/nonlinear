@@ -65,6 +65,22 @@
     align-items: center;
   }
 
+  .crew-row:has(.crew-tasks) .crew-select {
+    bottom: auto;
+    height: 58px;
+  }
+  .crew-tasks {
+    margin: 0 14px 12px 40px;
+    border-left: 2px solid var(--line);
+    padding-left: 14px;
+    .stasks-groups {
+      gap: 8px;
+    }
+    .stasks-row {
+      padding-block: 6px;
+    }
+  }
+
   .crew-move {
     position: sticky;
     bottom: 12px;

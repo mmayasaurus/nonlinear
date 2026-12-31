@@ -29,7 +29,7 @@ export interface CrewLinks {
   issue: (id: string) => string | undefined
   /** The page of a pull request at GitHub. */
   pull: (pull: PullMark) => string
-  /** The crew page with this agent's work beside the list. */
+  /** The agent’s profile. */
   agent: (id: number) => string
   /** The questions of this agent, in "Waiting on you". */
   questions: (crew: CrewView) => string | undefined
