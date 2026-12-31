@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, MOST, openGallery, openStill, twoPalettes, until } from './gallery.ts'
+import { enter, expectNoBarriers, MOST, openGallery, openStill, twoPalettes, undoToast, until } from './gallery.ts'
 import { toEndOfLine } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
@@ -81,7 +81,7 @@ test.describe('adding a folder', () => {
     await expect(keys).not.toBeChecked()
     // Whoever takes back that Nonlinear may write takes it back for agents, too.
     await answer(page, 'Read only').press('Space')
-    await expect(answer(page, 'Agents can read')).toBeChecked()
+    await expect(page.getByRole('radio', { name: 'Agents can read Agents send what they read to their AI provider.', exact: true })).toBeChecked()
     await keys.press('Space')
     await button(page, 'Add this folder').click()
     await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"read","agents_see_keys":true,"project":null,"hidden":false}}'])
@@ -108,7 +108,7 @@ test.describe('adding a folder', () => {
     await expect(answer(page, 'Read only')).toBeChecked()
     await expect(answer(page, 'No')).toBeChecked()
     await expect(button(page, 'Choose another…')).toBeFocused()
-    await answer(page, 'Agents can read').press('Space')
+    await page.getByRole('radio', { name: 'Agents can read Agents send what they read to their AI provider.', exact: true }).press('Space')
     await button(page, 'Add this folder').click()
     await expect(sent(page).last()).toHaveText('{"add_folder":{"write":false,"agents":"read","agents_see_keys":false,"project":null,"hidden":false}}')
   })
@@ -358,7 +358,7 @@ test.describe('a note', () => {
     await open(page, { open: IDEAS, fails: '' })
     await asText(page)
     await page.keyboard.type('Mine')
-    await expect(page.getByRole('alert')).toContainText('Changes aren’t saved yet.')
+    await expect(page.getByRole('alert')).toContainText('Your text isn’t saved yet.')
     await expect(field(page)).toBeFocused()
     await page.keyboard.type(' and more')
     await expect(field(page)).toHaveValue(/Mine and moreWhat I want/)
@@ -487,7 +487,7 @@ test.describe('a note', () => {
     await meanwhile(page, 'open-back')
     await expect(page.getByText('This note isn’t there any more')).toHaveCount(0)
     await expect(page.locator('.folder-open')).not.toContainText('Only mine')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(page.locator('.folder-open')).toContainText('Only mine')
   })
 
@@ -507,7 +507,7 @@ test.describe('a note', () => {
     await button(page, 'Discard my draft').click()
     await expect(page.locator('.toast')).toContainText('Discarded 2 drafts')
     await meanwhile(page, 'open-back')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(page.locator('.folder-open')).toContainText('First mine')
     await expect(page.locator('.folder-open')).toContainText('Second mine')
   })
@@ -649,7 +649,7 @@ test.describe('a file as text', () => {
     await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await expect(field(page)).not.toHaveValue(/Only mine/)
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(field(page)).toHaveValue(/Only mine/)
   })
 
@@ -668,7 +668,7 @@ test.describe('a file as text', () => {
     await button(page, 'Discard my draft').click()
     await expect(page.locator('.toast')).toContainText('Discarded 2 drafts')
     await meanwhile(page, 'open-back')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(field(page)).toHaveValue(/First mine /)
     await expect(field(page)).toHaveValue(/Second mine /)
   })
@@ -755,7 +755,7 @@ test.describe('a file that may hold passwords', () => {
     await expect(page.getByText('You have unsaved changes.')).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'keys.env' })).toBeFocused()
     expect(await closing(page)).toBe('none')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await button(page, 'Resume draft').click()
     await expect(page.getByRole('textbox', { name: 'keys.env, as text' })).toHaveValue('PASSWORD=mine')
   })
@@ -1033,7 +1033,7 @@ test.describe('a table', () => {
       // It is still there, can be thrown away, and had back.
       await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
       await expect(lost(page)).toHaveCount(0)
-      await button(page, 'Undo').click()
+      await undoToast(page).click()
       await expect(lost(page)).toContainText('99')
     })
 
@@ -1120,7 +1120,7 @@ test.describe('a table', () => {
     await meanwhile(page, 'open-goes')
     await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('28')
   })
 
@@ -1135,13 +1135,13 @@ test.describe('a table', () => {
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'open-goes')
     await expect(page.getByText('This file isn’t there any more')).toBeVisible()
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
     await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await expect(page.locator('.grid')).toBeVisible()
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
   })
 
@@ -1175,7 +1175,7 @@ test.describe('a table', () => {
     await expect(page.locator('.toast')).toContainText('Discarded 2 drafts')
     await meanwhile(page, 'open-back')
     await expect(page.locator('.grid')).toBeVisible()
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(cell(page, 1, 1)).toHaveText('5')
     await expect(cell(page, 4, 1)).toHaveText('28')
     await expect(lost(page)).toContainText('99')
@@ -1340,7 +1340,7 @@ test.describe('a table', () => {
     await page.keyboard.type('55')
     await page.keyboard.press('Enter')
     await expect(cell(page, 1, 1)).toHaveText('55')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(cell(page, 1, 1)).toHaveText('55')
     await expect(lost(page)).toContainText('in “How much” of the row “Phone”, where you wrote something newer since')
     await expect(lost(page)).toContainText('99')
@@ -1368,7 +1368,7 @@ test.describe('a table', () => {
     await expect(cell(page, 1, 1)).toHaveText('55')
     await meanwhile(page, 'phone-goes')
     await expect(lost(page)).toContainText('55')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
     await expect(lost(page)).toContainText('where you wrote something newer since')
     await meanwhile(page, 'phone-back')
@@ -1402,7 +1402,7 @@ test.describe('a table', () => {
     await page.mouse.move(5, 5)
     await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await meanwhile(page, 'phone-back')
     await expect(cell(page, 1, 0)).toHaveText('Phone')
     await expect(cell(page, 1, 1)).toHaveText('55')

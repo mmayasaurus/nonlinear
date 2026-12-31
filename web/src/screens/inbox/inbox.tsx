@@ -357,7 +357,7 @@ function GiveIssue({ row, crew, statuses, onGive, off }: {
         returnTo={returnTo}
         button={
           <Button icon="crew" off={off} isPending={isPending}>
-            {claim === null ? 'Assign claim…' : 'Reassign claim…'}
+            {claim === null ? 'Assign…' : 'Reassign…'}
           </Button>
         }
         onPick={(to) => {

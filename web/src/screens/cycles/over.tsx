@@ -141,7 +141,7 @@ function TakeOut({ id, onTakeOut, off }: { id: string } & Pick<CycleOverProps, '
   return (
     <Button
       look="text"
-      label={`Remove ${id} from cycle`}
+      label={`Remove from cycle: ${id}`}
       off={off}
       isPending={isGoing}
       onPress={() => {

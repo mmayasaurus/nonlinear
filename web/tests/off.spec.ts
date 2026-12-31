@@ -322,11 +322,11 @@ test('it keeps the focus while it is off, and works again afterwards', async ({ 
     await one.focus()
     await change()
     await expect(one, what).toBeFocused()
-    await expect(one, what).not.toHaveAccessibleDescription(/Not while/)
+    await expect(one, what).not.toHaveAccessibleDescription(words)
     await expect(tip(page), what).toHaveCount(0)
     await change()
     await expect(one, what).toBeFocused()
-    await expect(one, what).toHaveAccessibleDescription(/Not while/)
+    await expect(one, what).toHaveAccessibleDescription(words)
     // Whoever is just using it is told at once.
     await expect(tip(page), what).toHaveText(words)
   }
