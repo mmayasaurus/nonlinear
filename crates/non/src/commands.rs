@@ -135,6 +135,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Hook { .. }
         | Command::Mcp
         | Command::Next { .. }
+        | Command::Fields { .. }
         | Command::List { .. }
         | Command::Areas { .. }
         | Command::Projects
@@ -153,6 +154,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Run { .. }
         | Command::Claim { .. }
         | Command::Unclaim { .. }
+        | Command::Set { .. }
+        | Command::React { .. }
         | Command::Comment { .. }
         | Command::Resolve { .. }
         | Command::Done { .. }
@@ -594,12 +597,18 @@ impl Ready {
                 )
             }
             Command::List {
+                field,
+                view,
                 team,
                 area,
                 mine,
                 limit,
             } => {
                 let mut all = String::from("non list --limit 0");
+                for set in field {
+                    with_option(&mut all, "--field", Some(set))
+                }
+                with_option(&mut all, "--view", view.as_deref());
                 with_option(&mut all, "--team", team.as_deref());
                 with_option(&mut all, "--area", area.as_deref());
                 if *mine {
@@ -607,6 +616,8 @@ impl Ready {
                 }
                 let op = |limit| {
                     Op::List(ListFilter {
+                        fields: field.clone(),
+                        view: view.clone(),
                         team: team.clone(),
                         area: area.clone(),
                         mine: *mine,
@@ -614,7 +625,7 @@ impl Ready {
                         limit,
                     })
                 };
-                let narrowed = team.is_some() || area.is_some() || *mine;
+                let narrowed = view.is_some() || team.is_some() || area.is_some() || *mine;
                 self.look_at_some(
                     command,
                     (*limit, all),
@@ -727,6 +738,68 @@ impl Ready {
                         "You let go of {id}, and others can take it. What you wrote on it stays \
                          there. What you could do now: non next"
                     )
+                })
+            }
+            Command::Fields { team } => self.look(
+                command,
+                Op::Fields { team: team.clone() },
+                |_, fields: Vec<nonlinear_wire::OwnField>| {
+                    if fields.is_empty() {
+                        return "No custom fields. Add one in team settings.".into();
+                    }
+                    fields
+                        .into_iter()
+                        .map(|f| {
+                            format!(
+                                "{} ({}) {} {} {}",
+                                f.name,
+                                f.team.as_deref().unwrap_or("all teams"),
+                                match f.kind {
+                                    nonlinear_wire::FieldKind::Text => "text",
+                                    nonlinear_wire::FieldKind::Number => "number",
+                                    nonlinear_wire::FieldKind::Date => "date",
+                                    nonlinear_wire::FieldKind::YesNo => "yes or no",
+                                    nonlinear_wire::FieldKind::Person => "person",
+                                    nonlinear_wire::FieldKind::Link => "link",
+                                    nonlinear_wire::FieldKind::OneOf => "one choice",
+                                    nonlinear_wire::FieldKind::SomeOf => "several choices",
+                                },
+                                if f.agents_may_set { "" } else { "owner only" },
+                                f.choices
+                                    .into_iter()
+                                    .map(|c| c.name)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
+            Command::Set {
+                id, field, value, ..
+            } => self.change(
+                command,
+                Op::SetField {
+                    id: id.clone(),
+                    field: field.clone(),
+                    value: value.clone(),
+                },
+                |_, _: Vec<i64>| format!("Updated {field} on {id}."),
+            ),
+            Command::React { id, emoji, comment } => {
+                let op = Op::React(nonlinear_wire::React {
+                    id: id.clone(),
+                    comment: *comment,
+                    emoji: emoji.clone(),
+                    add: None,
+                });
+                self.change(command, op, |_, added: bool| {
+                    if added {
+                        format!("Added {emoji} to {id}.")
+                    } else {
+                        format!("Removed {emoji} from {id}.")
+                    }
                 })
             }
             Command::Comment { id, text, outside } => {
@@ -942,6 +1015,7 @@ impl Ready {
 
     fn create(&mut self, command: &Command) -> Result<Done, Failed> {
         let Command::Create {
+            field,
             outside,
             title,
             from,
@@ -968,6 +1042,7 @@ impl Ready {
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
         let issue = NewIssue {
+            fields: field.clone(),
             team: team.clone(),
             title: title.join(" "),
             description: desc.clone().unwrap_or_default(),
@@ -1050,7 +1125,7 @@ impl Ready {
             });
         }
         let op = Op::Create {
-            issue,
+            issue: Box::new(issue),
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };

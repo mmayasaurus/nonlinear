@@ -21,8 +21,7 @@ interface ReactionsProps {
   refused?: string | undefined
 }
 
-/** What you put under a comment. A press on one takes it back. Only the owner reacts, so there is
-    no number. A reaction is only a sign: it answers nothing. */
+/** A press toggles only your own mark. A reaction never answers a question. */
 export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: ReactionsProps) {
   const [isOpen, setOpen] = useState(false)
   const [says, setSays] = useState('')
@@ -34,7 +33,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
   const nameOf = (emoji: string) => [...near, ...all].find((one) => one.emoji === emoji)?.name ?? emoji
   /** The same one again takes it back. While it is on its way nothing more is sent. */
   const turn = (emoji: string) => {
-    const its = marks.find((one) => one.emoji === emoji)
+    const its = marks.find((one) => one.emoji === emoji && one.mine !== false)
     if (its?.isGoing) return
     setTried(its ? 'take back' : 'add')
     if (its) onTakeBack(emoji)
@@ -43,18 +42,18 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
   }
   return (
     <div className="reactions">
-      <ul ref={list} aria-label={`Your reactions to ${about}`}>
-        {marks.map(({ emoji, isGoing = false }) => (
-          <li key={emoji} data-key={emoji}>
+      <ul ref={list} aria-label={`Reactions to ${about}`}>
+        {marks.map(({ emoji, by, mine = true, isGoing = false }) => (
+          <li key={emoji} data-key={emoji} title={by?.join(', ')}>
             <MayBeOff
               className="reaction"
-              aria-label={`${nameOf(emoji)}, take it back`}
+              aria-label={`${nameOf(emoji)}, ${by?.join(', ') ?? 'you'}, ${mine ? 'take it back' : 'add your reaction'}`}
               isPending={isGoing}
               onPress={() => {
                 turn(emoji)
               }}
             >
-              <span aria-hidden="true">{emoji}</span>
+              <span aria-hidden="true">{emoji}{by && by.length > 1 ? ` ${String(by.length)}` : null}</span>
             </MayBeOff>
           </li>
         ))}
@@ -72,7 +71,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
           >
             <Picks
               all={all}
-              has={marks.map(({ emoji }) => emoji)}
+              has={marks.filter(({ mine }) => mine !== false).map(({ emoji }) => emoji)}
               onPick={(emoji) => {
                 turn(emoji)
                 setOpen(false)

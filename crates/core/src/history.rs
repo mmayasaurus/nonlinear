@@ -193,9 +193,20 @@ impl Store {
                 } else {
                     (format!("{event}<?2"), String::new())
                 };
+                // Keep every write in the log. Show the last reaction of a burst once,
+                // even when the page ends in the middle of it.
+                let burst = if table == "events" {
+                    "AND (events.kind <> 'issue.reaction' OR NOT EXISTS(
+                       SELECT 1 FROM events newer WHERE newer.issue_id=events.issue_id
+                       AND newer.id>events.id AND newer.at BETWEEN events.at AND events.at+30000
+                       AND newer.kind='issue.reaction' AND newer.actor=events.actor))"
+                } else {
+                    ""
+                };
                 let select = history_select(table, event);
-                let sql =
-                    format!("{select} AND {range} {one} {theirs} ORDER BY {sort}{order} LIMIT ?3");
+                let sql = format!(
+                    "{select} AND {range} {one} {theirs} {burst} ORDER BY {sort}{order} LIMIT ?3"
+                );
                 let part = match issue {
                     Some(id) => lines(conn, &sql, params![at, number, limit, id], false)?,
                     None => lines(conn, &sql, params![at, number, limit], false)?,
@@ -567,6 +578,14 @@ fn trashed_words(
         "link" => link(conn, id)?,
         "label" => (label_names(conn, &json!([id]))?, false),
         "brain" => (fact(conn, event, id)?, false),
+        "view" => (
+            named("SELECT name FROM saved_views WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
+        "own_field" => (
+            named("SELECT name FROM own_fields WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
         "team" => (
             named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
@@ -662,6 +681,10 @@ fn words(
         "issue.not_related" => text("name"),
         "issue.relate" | "issue.unrelate" => relation(side),
         "issue.team" => text("issue"),
+        "owner.favorites" => side
+            .as_array()
+            .map(|items| nonlinear_wire::counted(items.len(), "favorite")),
+        "view.save" => side["saved"]["name"].as_str().map(str::to_owned),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
             // Both, because either is what somebody may know it by.
@@ -699,6 +722,11 @@ fn words(
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
+        "issue.reaction" => text("reason"),
+        "own_field.save" => side["saved"]["name"].as_str().map(str::to_owned),
+        "issue.own" => text("words").filter(|_| !side["value"].is_null()),
+        "issue.woke" => text("reason"),
+        "issue.snooze" => side.get("until").map(|_| "Snoozed".into()),
         "ask.new" => return Ok(asked(text("question"))),
         // What it was about.
         "ask.over" => {

@@ -40,6 +40,7 @@ export interface FavoritesProps {
   /** The address of the page that is open. */
   here?: string | undefined
   onOpen: (href: string) => void
+  onRemove?: ((id: number) => void) | undefined
   onMove: (move: FavoriteMove) => void
   /** `then`: once the server has it, and not before. */
   onNewFolder: (name: string, then: () => void) => void
@@ -55,7 +56,7 @@ export interface FavoritesProps {
 /** The favorites in the sidebar, with their folders. A line is dragged into a folder, or moved
     with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
     lets it go. */
-export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
+export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onRemove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
   const lines = linesOf(favorites, folders, closed)
   const [says, setSays] = useState('')
   const list = useRef<HTMLDivElement>(null)
@@ -148,7 +149,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         }}
         {...lettersAreShortcuts}
       >
-        {(line) => <Line id={line.key} line={line} isHere={line.is === 'favorite' && line.favorite.href === here} canMove={off === undefined} portraitOf={portraitOf} />}
+        {(line) => <Line onRemove={onRemove} id={line.key} line={line} isHere={line.is === 'favorite' && line.favorite.href === here} canMove={off === undefined} portraitOf={portraitOf} />}
       </GridList>
       <p role="status" className="unseen">{says}</p>
     </section>
@@ -156,6 +157,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
 }
 
 interface LineProps {
+  onRemove: FavoritesProps['onRemove']
   id: string
   line: FavoriteLine
   isHere: boolean
@@ -163,7 +165,7 @@ interface LineProps {
   portraitOf: FavoritesProps['portraitOf']
 }
 
-function Line({ id, line, isHere, canMove, portraitOf }: LineProps) {
+function Line({ id, line, isHere, canMove, portraitOf, onRemove }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
   const said =
     line.is === 'folder'
@@ -190,6 +192,8 @@ function Line({ id, line, isHere, canMove, portraitOf }: LineProps) {
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
           {line.is === 'favorite' && line.favorite.count !== undefined && line.favorite.count > 0 && <span className="side-count">{line.favorite.count}</span>}
+          {onRemove && canMove && <IconButton icon="close" label={`Remove ${name} from Favorites`} size={26}
+            onPress={() => { onRemove(line.is === 'folder' ? line.folder.id : line.favorite.id) }} />}
           {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “{name}”</span>}
         </>
       )}

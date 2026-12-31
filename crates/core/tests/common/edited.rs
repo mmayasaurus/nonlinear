@@ -406,6 +406,102 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     );
     change_each(b, &What::Comment(comment), vec![body], says);
 
+    use nonlinear_wire::{FavoriteItem, FieldKind, OwnField, SavedView, SetFavorites, Snooze};
+    let view = SavedView {
+        id: 0,
+        revision: 0,
+        name: "By day".into(),
+        icon: "list".into(),
+        team: None,
+        project: None,
+        view: json!({"v":2,"filter":[]}),
+        table: json!({}),
+    };
+    says(
+        &|| drop(b.store.save_view(&owner(), view.clone()).unwrap()),
+        &[("owner", "view.save", "", "By day")],
+    );
+    let list = SetFavorites {
+        from: Vec::new(),
+        to: vec![FavoriteItem {
+            id: 1,
+            name: String::new(),
+            href: Some("/view/1".into()),
+            folder: None,
+            position: 1,
+        }],
+    };
+    says(
+        &|| drop(b.store.set_favorites(&owner(), list.clone()).unwrap()),
+        &[("owner", "owner.favorites", "0 favorites", "1 favorite")],
+    );
+    let field = OwnField {
+        id: 0,
+        revision: 0,
+        team: None,
+        name: "Checked".into(),
+        kind: FieldKind::YesNo,
+        choices: Vec::new(),
+        agents_may_set: true,
+        position: 1,
+    };
+    says(
+        &|| drop(b.store.save_field(&owner(), field.clone()).unwrap()),
+        &[("owner", "own_field.save", "", "Checked")],
+    );
+    says(
+        &|| {
+            drop(
+                b.store
+                    .set_field(&owner(), &waits, "Checked", Some("no"))
+                    .unwrap(),
+            )
+        },
+        &[("owner", "issue.own", "", "Checked: No")],
+    );
+    let op = Snooze {
+        id: waits.clone(),
+        until: Some(b.store.now() + 1000),
+        wake: false,
+        end_claim: None,
+    };
+    says(
+        &|| drop(b.store.snooze(&owner(), op.clone()).unwrap()),
+        &[("owner", "issue.snooze", "", "Snoozed")],
+    );
+    says(
+        &|| b.pass(1001),
+        &[("system", "issue.woke", "", "The snooze ended.")],
+    );
+    let mark = nonlinear_wire::React {
+        id: waits.clone(),
+        comment: Some(comment),
+        emoji: "👍".into(),
+        add: None,
+    };
+    says(
+        &|| assert!(b.store.react(&owner(), mark.clone()).unwrap()),
+        &[("owner", "issue.reaction", "", "👍")],
+    );
+    for (kind, out, back, name) in [
+        (TrashKind::View, "view.trash", "view.put_back", "By day"),
+        (
+            TrashKind::OwnField,
+            "own_field.trash",
+            "own_field.put_back",
+            "Checked",
+        ),
+    ] {
+        says(
+            &|| b.store.trash(&owner(), kind, "1").unwrap(),
+            &[("owner", out, name, "")],
+        );
+        says(
+            &|| b.store.put_back(&owner(), kind, "1").unwrap(),
+            &[("owner", back, "", name)],
+        );
+    }
+
     // What the agents call the owner.
     let call = || drop(b.store.call_owner(&owner(), Some("Skipper"), None).unwrap());
     says(&call, &[("owner", "owner.name", "", "Skipper")]);

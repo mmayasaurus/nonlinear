@@ -51,6 +51,7 @@ fn view(b: &Bench, id: &str) -> IssueView {
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: title.into(),
         description: String::new(),

@@ -7,6 +7,7 @@ export interface FieldDraft {
   name: string
   kind: FieldKind
   choices: readonly { key: string; name: string; color: string }[]
+  allTeams?: boolean
   agents: boolean
 }
 
@@ -14,6 +15,15 @@ export interface FieldDraft {
 const inTurn = ['done', 'rev', 'mut', 'prog', 'check', 'stuck'] as const satisfies readonly (typeof pickedColors)[number][]
 
 export const emptyField: FieldDraft = { name: '', kind: 'text', choices: [], agents: true }
+
+export function readField(text: string | undefined): FieldDraft {
+  if (!text) return emptyField
+  try {
+    const field = JSON.parse(text) as FieldDraft
+    if (typeof field.name === 'string' && Array.isArray(field.choices)) return field
+  } catch { return emptyField }
+  return emptyField
+}
 
 export const hasChoices = (kind: FieldKind) => kind === 'one_of' || kind === 'some_of'
 

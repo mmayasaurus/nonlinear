@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ListFilter {
+    /// Field name and value, separated by the first equals sign.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     /// A team's prefix.
     pub team: Option<String>,
     pub area: Option<String>,
@@ -25,6 +30,9 @@ pub struct ListFilter {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewIssue {
+    /// Field name and value, separated by the first equals sign.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
     /// The team's prefix. Without one, the only team that whoever asks can work
     /// in, and refused if there are several.
     pub team: Option<String>,

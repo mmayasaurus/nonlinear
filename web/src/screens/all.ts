@@ -6,7 +6,7 @@ import { LiveSearch } from './find/live.tsx'
 import { AllHistory, IssueHistory } from './history/live.tsx'
 import { useHowManyUnread, WhatHappened } from './inbox/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
-import { TeamIssues } from './issues/screen.tsx'
+import { SavedIssues, TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
 import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
@@ -41,6 +41,7 @@ export const screens: readonly Line[] = [
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
   // The team that the window shows, and its projects.
+  { address: '/view/:view', name: 'Saved view', screen: SavedIssues },
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {
     address: '/team/:team/settings/:page?',

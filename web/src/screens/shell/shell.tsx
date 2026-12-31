@@ -1,5 +1,8 @@
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useFavorites } from '../yours/live-favorites.tsx'
+import { OnShiftLine } from '../yours/favorites-list.tsx'
+import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
@@ -200,11 +203,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const row = useRow(titled.to === 'screen' ? (titled.at.issue ?? '') : '')
   /** The ID of an issue that the server says there isn't. Only it knows. */
   const [gone, setGone] = useState<string>()
+  const { answer: views } = useSavedViews()
+  const viewName = views?.find(({ id }) => viewAddress(id) === shownPath)?.name
   const name =
     titled.to === 'nowhere' || (titled.to === 'screen' && titled.at.issue !== undefined && titled.at.issue === gone)
       ? titleOf(titled)
       : titled.to === 'screen'
-        ? nameOf(titled.screen, titled.at, row)
+        ? viewName ?? nameOf(titled.screen, titled.at, row)
         : undefined
   const currentPlace = below.path + below.choices
   const canKeepLately =
@@ -212,6 +217,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
+  const { star, list: favorites, hasFavorites } = useFavorites(offered, views, currentPlace, canKeepLately && !isStill ? name : undefined)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -415,7 +421,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
-  const reach = useMemo(() => (isAlone ? [] : reachOf(offered, team)), [isAlone, offered, team])
+  const reach = useMemo(() => {
+    if (isAlone) return []
+    const line = offered.find(({ address }) => address === '/view/:view')
+    return [...reachOf(offered, team), ...(line && views ? views.map(({ id, name, icon }) => ({
+      name, address: viewAddress(id), line: { ...line, icon: viewIcon(icon) },
+    })) : [])]
+  }, [isAlone, offered, team, views])
 
   // ---- What every screen needs around it ----
 
@@ -447,8 +459,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
+  }), [star, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
@@ -497,9 +509,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   team={team}
                   onTeam={onTeam}
                   projects={basics.projects.filter((one) => one.team === team)}
+                  favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
                   rows={rows}
-                  onShift={<LiveOnShift offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
+                  onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}
                   isUsual={chosen === undefined}
@@ -686,8 +699,9 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
   return useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
 }
 
-function LiveOnShift({ offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { isSmall: boolean; returnTo: () => HTMLElement | null }) {
+function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { compact: boolean; isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
+  if (compact) return <OnShiftLine agents={agents} />
   return (
     <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
       <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} />

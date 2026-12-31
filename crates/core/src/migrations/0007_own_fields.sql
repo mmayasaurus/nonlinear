@@ -1,0 +1,18 @@
+CREATE TABLE own_fields(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_id INTEGER REFERENCES teams(id),
+    name TEXT NOT NULL, kind TEXT NOT NULL, choices TEXT NOT NULL,
+    agents_may_set INTEGER NOT NULL, position INTEGER NOT NULL, revision INTEGER NOT NULL,
+    trashed_at INTEGER, emptied_at INTEGER
+) STRICT;
+-- A value stays with the issue if it moves. Only a matching team can show it.
+CREATE TABLE issue_fields(
+    issue_id INTEGER NOT NULL REFERENCES issues(id),
+    field_id INTEGER NOT NULL REFERENCES own_fields(id),
+    value TEXT, author TEXT NOT NULL,
+    PRIMARY KEY(issue_id,field_id)
+) STRICT;
+CREATE INDEX uses_of_field ON issue_fields(field_id,issue_id);
+DROP INDEX trashings;
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
+  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'view.trash', 'own_field.trash', 'team.trash');

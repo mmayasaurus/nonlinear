@@ -1,6 +1,6 @@
 import { faintColors, rainyColors } from '../theme/made-up.ts'
 import { usualWhole } from '../screens/appearance/wear.ts'
-import type { Emoji, Favorite, FavoriteFolder, FilledIn, OwnField, OwnFont, SavedLook, Snoozed, WholeLook } from '../screens/yours/made-of.ts'
+import type { Favorite, FavoriteFolder, FilledIn, OwnField, OwnFont, SavedLook, Snoozed, WholeLook } from '../screens/yours/made-of.ts'
 import type { OnShiftAgent } from '../screens/shell/settings-find.ts'
 
 // Made-up data for the pages that make Nonlinear one's own. Nobody and nothing in here is real.
@@ -12,21 +12,7 @@ export const dayAway = (days: number, hour = 8): number => {
   return then.setHours(hour, 0, 0, 0)
 }
 
-/** A few of them. The app gets all, with their names, from a file that it brings along. */
-export const emoji: readonly Emoji[] = [
-  { emoji: '🐑', name: 'Ewe', words: ['sheep', 'wool', 'animal'] },
-  { emoji: '🐏', name: 'Ram', words: ['sheep', 'horns', 'animal'] },
-  { emoji: '🚀', name: 'Rocket', words: ['ship', 'fast', 'space'] },
-  { emoji: '🧶', name: 'Yarn', words: ['wool', 'knit', 'ball'] },
-  { emoji: '🧵', name: 'Thread', words: ['sew', 'needle'] },
-  { emoji: '🎂', name: 'Birthday cake', words: ['party', 'sweet'] },
-  { emoji: '✨', name: 'Sparkles', words: ['shiny', 'new', 'star'] },
-  { emoji: '🤔', name: 'Thinking face', words: ['hmm', 'wonder'] },
-  { emoji: '💯', name: 'Hundred points', words: ['100', 'perfect'] },
-  { emoji: '🐢', name: 'Turtle', words: ['slow', 'animal'] },
-  { emoji: '🔥', name: 'Fire', words: ['hot', 'flame'] },
-  { emoji: '👏', name: 'Clapping hands', words: ['applause', 'bravo'] },
-]
+export { emoji } from '../screens/yours/emoji.ts'
 
 const field = (id: number, name: string, kind: OwnField['kind'], agents_may_set: boolean, choices: OwnField['choices'] = []): OwnField => ({
   id, team: 'TST', name, kind, choices, agents_may_set, position: id,

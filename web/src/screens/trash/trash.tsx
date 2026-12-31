@@ -182,6 +182,8 @@ function Thrown({ at }: { at: number }) {
 }
 
 const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
+  view: 'list',
+  own_field: 'list',
   comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
 }
 

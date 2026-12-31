@@ -16,6 +16,15 @@ use crate::{ClaimView, Ms, PullMark, RetiredView};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "types",
+        ts(
+            optional,
+            type = "Record<string, string | number | boolean | number[]>"
+        )
+    )]
+    pub fields: Option<std::collections::BTreeMap<String, serde_json::Value>>,
     /// Such as `ABC-12`.
     pub id: String,
     /// The team's prefix.
@@ -179,12 +188,16 @@ pub enum Part {
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
+    /// Saved views and favorites in the sidebar.
+    Views,
+    /// Custom fields and their choices.
+    Fields,
     /// Which pages were open lately, in `lately.json`.
     Lately,
 }
 
 impl Part {
-    pub const ALL: [Part; 15] = [
+    pub const ALL: [Part; 17] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -199,6 +212,8 @@ impl Part {
         Part::Trash,
         Part::Usage,
         Part::Chats,
+        Part::Views,
+        Part::Fields,
         Part::Lately,
     ];
 }

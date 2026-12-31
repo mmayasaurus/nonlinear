@@ -193,6 +193,8 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Fact => ["brain", "brain", "fact"],
         TrashKind::Crew => ["crew", "crew", "crew member"],
         TrashKind::Team => ["team", "teams", "team"],
+        TrashKind::View => ["view", "saved_views", "view"],
+        TrashKind::OwnField => ["own_field", "own_fields", "field"],
         TrashKind::Chat => ["chat", "chats", "chat"],
     }
 }
@@ -256,6 +258,8 @@ impl Binned {
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
             // Never by its name: that is made of the owner's words.
+            TrashKind::View => "name, NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::OwnField => "name, NULL, NULL, NULL, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
@@ -283,6 +287,8 @@ impl Binned {
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
+                    TrashKind::View => format!("the view “{name}”"),
+                    TrashKind::OwnField => format!("the field “{name}”"),
                     TrashKind::Chat => format!("chat number {id}"),
                 },
                 issue: r.get(2)?,
@@ -422,6 +428,9 @@ impl Binned {
             table(self.kind)
         );
         tx.conn.execute(&sql, params![since, self.id])?;
+        if self.kind == TrashKind::OwnField {
+            crate::own_fields::refresh(tx.conn, self.id)?;
+        }
         Ok(())
     }
 }
@@ -589,6 +598,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Link
         | TrashKind::File
         | TrashKind::Label
+        | TrashKind::View
+        | TrashKind::OwnField
         | TrashKind::Chat => {}
     }
     if one.kind == TrashKind::Issue {
@@ -604,6 +615,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
         TrashKind::Label => "label.trash",
+        TrashKind::View => "view.trash",
+        TrashKind::OwnField => "own_field.trash",
         TrashKind::Chat => "chat.trash",
         _ => "team.trash",
     };
@@ -678,6 +691,8 @@ pub(crate) fn take_out(
             pass_projects(conn, one.id, Lead::PutBack)?;
             "team.put_back"
         }
+        TrashKind::View => "view.put_back",
+        TrashKind::OwnField => "own_field.put_back",
         TrashKind::Chat => "chat.put_back",
     };
     one.mark(tx, None)?;

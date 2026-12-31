@@ -32,6 +32,8 @@ pub enum InboxKind {
     /// An agent finished an issue.
     Finished,
     /// A pull request was merged into the repository's main branch.
+    Woke,
+    Reaction,
     PullMerged,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
@@ -40,7 +42,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 10] = [
+    pub const ALL: [InboxKind; 12] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -50,6 +52,8 @@ impl InboxKind {
         InboxKind::NewFolder,
         InboxKind::SentBack,
         InboxKind::Finished,
+        InboxKind::Woke,
+        InboxKind::Reaction,
         InboxKind::PullMerged,
     ];
 
@@ -66,6 +70,8 @@ impl InboxKind {
             InboxKind::NewFolder => "new_folder",
             InboxKind::SentBack => "sent_back",
             InboxKind::Finished => "finished",
+            InboxKind::Woke => "woke",
+            InboxKind::Reaction => "reaction",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -91,6 +97,8 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
+            | InboxKind::Woke
+            | InboxKind::Reaction
             | InboxKind::PullMerged
             | InboxKind::Other => false,
         }
@@ -109,6 +117,8 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
+            | InboxKind::Woke
+            | InboxKind::Reaction
             | InboxKind::PullMerged
             | InboxKind::Other => false,
         }

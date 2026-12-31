@@ -314,6 +314,21 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::View => said
+                .also
+                .push((None, crate::views_saved::take_back(tx, &event)?)),
+            Way::Favorites => said
+                .also
+                .push((None, crate::favorites::take_back(tx, &event)?)),
+            Way::Snooze => said
+                .also
+                .push((None, crate::snooze::take_back(tx, &event)?)),
+            Way::SaveField => said
+                .also
+                .push((None, crate::own_fields::take_back(tx, &event)?)),
+            Way::Fill => said
+                .also
+                .push((None, crate::own_fields::unfill(tx, &event)?)),
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;

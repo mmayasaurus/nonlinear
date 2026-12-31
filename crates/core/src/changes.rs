@@ -116,6 +116,8 @@ enum Others {
     Wearing,
     /// Those that have a pull request in a repository, by the repository's number.
     OfRepo,
+    /// Issues whose field may have been renamed, hidden or restored.
+    OfField,
     /// All of a team and those that show something of one of them, by the team's number.
     OfTeam,
     /// Nobody can tell any more, because what they went by is gone.
@@ -149,7 +151,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks, Part::Inbox, Part::Trash], Others::Naming),
+        "issue.team" => (
+            &[Part::Asks, Part::Inbox, Part::Trash, Part::Views],
+            Others::Naming,
+        ),
         "status.add"
         | "status.hidden"
         | "status.position"
@@ -255,6 +260,14 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
             (&[Part::Chats], Others::None)
         }
+        "issue.reaction" => (&[Part::Inbox], Others::None),
+        "own_field.save" | "own_field.trash" | "own_field.put_back" => {
+            (&[Part::Fields, Part::Trash], Others::OfField)
+        }
+        "issue.own" => (&[], Others::None),
+        "issue.snooze" | "issue.woke" => (&[Part::Inbox, Part::Asks], Others::None),
+        "owner.favorites" => (&[Part::Views], Others::None),
+        "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         _ => return None,
     })
@@ -286,6 +299,9 @@ const SINCE: &str = "
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
+            WHEN 'own_field.save' THEN after ->> 'own_field'
+            WHEN 'own_field.trash' THEN after ->> 'own_field'
+            WHEN 'own_field.put_back' THEN after ->> 'own_field'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
             -- It is about no issue, and all that have a live claim go by it.
@@ -434,6 +450,10 @@ impl Others {
     fn go_by(self, conn: &Connection, by: Vec<i64>) -> Result<Vec<i64>, CoreError> {
         let sql = match self {
             Others::None | Others::Unknown => return Ok(Vec::new()),
+            Others::OfField => {
+                "SELECT issue_id FROM issue_fields
+                 WHERE field_id IN (SELECT value FROM json_each(?1)) AND value IS NOT NULL"
+            }
             Others::Parents => return Ok(by),
             Others::SameFiles => return with_the_same_files(conn, &by),
             Others::Tied => {

@@ -77,14 +77,16 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
-| 4/3 | begun | #0 | Issue start dates, first work claims, blockers and date checks are in place. Snooze is still open. |
+| 4/3 | finished | #0 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues. |
+| 4/4 | begun | #0 | Eight field types, issue values, search, undo, trash and agent commands. The large board timing is unmeasured. |
+| 4/5 | begun | #0 | Saved views, favorites, folders and reactions for owners and agents. The full filter comparison is open. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
 | 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
 | 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
-| 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181, #0 | The table uses real issues and keeps column choices. Custom fields still need Task 4. |
+| 4/9 | begun | #172, #0 | Saved views, favorites, snooze, reactions and custom fields are connected to the live window. Their guide articles and window behavior still need a try in WebKit. |
+| 4/10 | begun | #150, #181, #0 | The table uses real issues and keeps column choices. Custom fields are connected. The window still needs a WebKit check. |
 | 4/11 | begun | #148, #0 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
 | 4/12 | begun | #148, #0 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
 | 4/13 | begun | #140, #0 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |

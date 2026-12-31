@@ -407,6 +407,12 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
         });
         let marks = marks.take(10).collect();
         let same = IssueRow {
+            fields: view.fields.as_ref().map(|values| {
+                values
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.value.clone()))
+                    .collect()
+            }),
             id: view.id.clone(),
             team: view.team.clone(),
             title: view.title.clone(),

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Around } from '../shell/around.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
@@ -21,7 +22,7 @@ import { TrashQuestion } from '../issues/trash-question.tsx'
 import { Beside } from '../plan/beside.tsx'
 import { finished } from '../waiting/sort.ts'
 import { useIssueSnooze } from '../yours/issue-snooze.tsx'
-import { Activity } from './activity.tsx'
+import { Activity, Under } from './activity.tsx'
 import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
 import { goneFrom } from './gone.ts'
@@ -144,6 +145,7 @@ function OneIssue(props: IssuePageProps) {
               <span className="issue-head-more">
                 {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
                 <AllOff value={undefined}>{props.ask}</AllOff>
+                {use(Around)?.favorite}
                 <span ref={more} className="issue-head-menu">
                   <IssueMenu
                     id={issue.id}
@@ -233,6 +235,7 @@ function OneIssue(props: IssuePageProps) {
                         onEdit({ field: 'description', from, to: now }, then)
                       }}
                     />
+                    {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {waitsForYou && <LastWords issue={issue} />}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
                     <Ties {...ties} />

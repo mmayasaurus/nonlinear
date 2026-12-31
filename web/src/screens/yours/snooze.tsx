@@ -178,7 +178,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
       <MenuRule />
       <MenuItem
         text="No date"
-        right="Until you wake it"
+        right="Until the next update"
         onAction={() => {
           isPicked.current = true
           pick(null)
@@ -214,7 +214,7 @@ export function SnoozeBar({ snoozed: { until }, isGoing, onWake, onChange, retur
       <Icon name="moon" size={21} color="acc" />
       <p>
         <strong>Snoozed {words}</strong>
-        <span>{time === '' ? 'It comes back when you wake it' : `It comes back at ${time}`}, or as soon as something happens on it.</span>
+        <span>{time === '' ? 'New activity will wake this issue.' : `It comes back at ${time} or as soon as there’s new activity.`}</span>
       </p>
       <div className="snooze-bar-does">
         <Button

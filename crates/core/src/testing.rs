@@ -276,6 +276,7 @@ impl Bench {
     /// reuse titles, so it is filed even if it looks like a duplicate.
     pub fn issue(&self, title: &str) -> String {
         let new = NewIssue {
+            fields: Vec::new(),
             team: Some("TST".into()),
             title: title.into(),
             description: String::new(),

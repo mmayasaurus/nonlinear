@@ -100,6 +100,12 @@ pub(crate) enum Command {
     /// The open issues: urgent first, then by priority, then the oldest
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
+        /// A custom field, such as Size=Large. Repeat for more fields.
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
+        /// Open issues that match a saved view
+        #[arg(long, value_name = "NAME")]
+        view: Option<String>,
         /// Team prefix, such as ABC
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
@@ -180,6 +186,28 @@ pub(crate) enum Command {
         /// Why. Whoever takes it next gets to read it
         #[arg(value_name = "REASON")]
         reason: Vec<String>,
+    },
+    /// List custom fields and their choices
+    Fields {
+        #[arg(long)]
+        team: Option<String>,
+    },
+    /// Set a custom field or clear its value
+    Set {
+        id: String,
+        field: String,
+        #[arg(required_unless_present = "clear", conflicts_with = "clear")]
+        value: Option<String>,
+        #[arg(long)]
+        clear: bool,
+    },
+    /// Add an emoji to an issue or comment. Repeat to remove it.
+    React {
+        id: String,
+        emoji: String,
+        /// The number of a comment on this issue
+        #[arg(long)]
+        comment: Option<i64>,
     },
     /// Say something on an issue
     #[command(after_help = AFTER_ID.to_owned()
@@ -355,6 +383,9 @@ pub(crate) enum Command {
                             --type bug --priority 2"
     )]
     Create {
+        /// A custom field, such as Size=Large. Repeat for more fields.
+        #[arg(long, value_name = "NAME=VALUE")]
+        field: Vec<String>,
         /// The text is by somebody outside the crew
         #[arg(long)]
         outside: bool,

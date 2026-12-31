@@ -171,7 +171,7 @@ pub(crate) fn rows_of(
 }
 
 /// The same, each with its issue's number in the database.
-fn numbered_where(
+pub(crate) fn numbered_where(
     conn: &Connection,
     condition: &str,
     values: impl Params,
@@ -214,6 +214,7 @@ fn numbered_where(
     }
     let these: Vec<i64> = found.iter().map(|one| one.id).collect();
     let these = serde_json::to_string(&these)?;
+    let mut fields = crate::own_fields::of_rows(conn, &these)?;
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
@@ -222,6 +223,7 @@ fn numbered_where(
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {
         let id = one.id;
+        one.row.fields = fields.remove(&id);
         one.row.labels = labels.remove(&id).unwrap_or_default();
         one.row.owners = owners.remove(&id).unwrap_or_default();
         (one.row.pulls, one.row.pulls_in_all) = pulls.remove(&id).unwrap_or_default();
@@ -256,6 +258,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         owner_accepts(&level, chosen(r.get(21)?), &status_kind)
     };
     let row = IssueRow {
+        fields: None,
         id: format!("{team}-{}", r.get::<_, i64>(2)?),
         team,
         title: r.get(3)?,

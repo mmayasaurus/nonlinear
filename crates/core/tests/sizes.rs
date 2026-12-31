@@ -18,6 +18,7 @@ const MINUTE: i64 = 60_000;
 
 fn new_issue() -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: "An issue".into(),
         description: String::new(),

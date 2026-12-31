@@ -12,7 +12,9 @@ const chosen: View = {
 const asKept = (view: View) => JSON.parse(JSON.stringify(view)) as Record<string, JsonValue>
 
 test('a view comes back as it was kept', () => {
-  const waiting: View = { ...chosen, layout: 'table', sortBy: 'in_status', show: ['in_status'], filter: [{ by: 'in_status', is: true, any: [7] }] }
+  const waiting: View = { ...chosen, layout: 'table', snoozed: 'only', sortBy: 'in_status', show: ['in_status'], filter: [{ by: 'in_status', is: true, any: [7] }] }
+  const own: View = { ...chosen, groupBy: 'own 3', sortBy: 'own 4', filter: [{ by: 'own 1', is: true, any: [0, 'false'] }] }
+  expect(viewFrom(asKept(own))).toEqual(own)
   expect(viewFrom(asKept(waiting))).toEqual(waiting)
   expect(viewFrom(asKept(chosen))).toEqual(chosen)
   expect(viewFrom({ ...asKept(chosen), groupBy: { labels: null } }).groupBy).toEqual({ labels: null })

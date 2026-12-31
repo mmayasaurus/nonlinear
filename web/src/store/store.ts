@@ -220,6 +220,7 @@ const issueValues = {
   },
   priority: (view) => view.priority,
   estimate: (view) => view.estimate,
+  own: (view) => Object.fromEntries(Object.entries(view.fields ?? {}).map(([id, item]) => [id, item.value])),
   starts_on: (view) => view.starts_on,
   due_on: (view) => view.due_on,
   project: (view) => view.project,

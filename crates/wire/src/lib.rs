@@ -37,6 +37,11 @@ mod views;
 mod walk;
 mod window;
 mod words;
+mod yours;
+pub use yours::{
+    FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
+    Snooze,
+};
 
 pub use asked::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,

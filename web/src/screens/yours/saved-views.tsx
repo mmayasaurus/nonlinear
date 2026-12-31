@@ -1,0 +1,117 @@
+import { useState } from 'react'
+import { Link } from 'react-aria-components/Link'
+import { Icon } from '../../icons/icon.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Field } from '../../parts/field.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { Title } from '../../parts/title.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
+import { same } from '../../store/shown.ts'
+import type { SavedView } from '../../wire/SavedView.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { viewFrom } from '../issues/kept-view.ts'
+import { usualView, type View } from '../issues/view.ts'
+import { useGo } from '../shell/router.tsx'
+import { addressOf } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import type { TableChoice } from '../table/order.ts'
+
+const icons = ['list', 'board', 'table', 'calendar', 'flag', 'tag', 'person', 'star', 'moon'] as const
+export const viewIcon = (icon: string) => icons.find((one) => one === icon) ?? 'list'
+export const viewAddress = (view: number) => addressOf('/view/:view', { view })
+export const useSavedViews = () => useAnswer({ window: 'saved_views' }, { parts: ['views', 'projects', 'teams'] })
+
+export function SavedLinks({ views, here }: { views: SavedView[] | undefined; here: string }) {
+  if (!views?.length) return null
+  return (
+    <section className="side-group" aria-label="Saved views">
+      <div className="side-label-line"><span className="side-label">Saved views</span></div>
+      {views.map(({ id, icon, name }) => (
+        <Link key={id} className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
+          <Icon name={viewIcon(icon)} />
+          <span className="side-name"><Title lines={1}>{name}</Title></span>
+        </Link>
+      ))}
+    </section>
+  )
+}
+
+interface Props {
+  copy: () => void
+  place: string
+  saved: SavedView | undefined
+  view: View
+  table: TableChoice
+  team: number | null
+  project: number | null
+  saving: boolean
+  setSaving: (show: boolean) => void
+}
+
+export function ViewActions({ copy, place, saved, view, table, team, project, saving, setSaving }: Props) {
+  const { teams } = useBasics()
+  const go = useGo()
+  const undoing = useUndoing()
+  const sending = useSend(undoing.sent)
+  const off = useNotNow()
+  const writing = useDrafts(place)
+  const [base, setBase] = useState(saved)
+  const [icon, setIcon] = useState(viewIcon(saved?.icon ?? view.layout))
+  const [scope, setScope] = useState(team ?? 0)
+  const name = writing.drafts['view-name']?.text ?? base?.name ?? ''
+  const dirty = base && (!same(viewFrom(base.view), viewFrom(view as View & JsonValue)) || !same(base.table, table))
+  const later = base?.view && typeof base.view === 'object' && !Array.isArray(base.view) && base.view['v']
+  const blocked = typeof later === 'number' && later > usualView.v ? 'Open this view in a newer version.' :
+    saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
+  const close = () => { sending.forget(); setSaving(false) }
+  const save = (old?: SavedView) => {
+    const next: SavedView = {
+      id: old?.id ?? 0, revision: old?.revision ?? 0, name: name.trim(), icon,
+      team: scope || null, project, view: view as View & JsonValue, table: table as TableChoice & JsonValue,
+    }
+    sending.send({ owner: { save_view: next } }, (reply) => {
+      writing.putAway('view-name', name)
+      setSaving(false)
+      if (!reply) return
+      const [id, events] = reply
+      undoing.noted(events, [], 'Saved view')
+      if (old) setBase({ ...next, revision: next.revision + 1 })
+      else go.to(viewAddress(id))
+    })
+  }
+  const trash = (id: number) => {
+    sending.send({ owner: { trash: [{ kind: 'view', id: String(id) }] } }, (events) => {
+      undoing.changed('Moved the view to the trash.', events ?? [], [])
+      setSaving(false)
+      go.to('/')
+    })
+  }
+  return (
+    <>
+      {dirty || blocked
+        ? <Button onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
+        : <IconButton icon="more" label={saved ? 'Edit saved view' : 'Save view'} onPress={() => { setSaving(true) }} />}
+      {saving && (
+        <Dialog isOpen title={base ? 'Edit saved view' : 'Save view'} onClose={close} actions={
+          <>
+            {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
+            <Button onPress={close}>Cancel</Button>
+            {base && <Button off={off} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
+            <Button look="primary" off={off ?? blocked} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
+          </>
+        }>
+          <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value); sending.changed() }} off={off} />
+          <Picker label="Icon" showLabel none="Choose an icon" value={icon} onChange={setIcon}
+            choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
+          {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
+            choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
+          <Button onPress={copy}>Copy issues as Markdown</Button>
+          {blocked && <p>{blocked}</p>}
+          <Refused what="View not saved." isKept>{sending.refused}</Refused>
+        </Dialog>
+      )}
+    </>
+  )
+}

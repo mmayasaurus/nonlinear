@@ -648,6 +648,7 @@ fn a_backup_of_each_earlier_version_is_put_back() {
         old.start_worked().unwrap();
         old.add_team(&owner_ctx(), "TST", "Test").unwrap();
         let new = NewIssue {
+            fields: Vec::new(),
             team: Some("TST".into()),
             title: "From before".into(),
             description: String::new(),
@@ -752,6 +753,7 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
         // Only what the first version had: the tables that came later aren't there yet.
         old.add_team(&owner_ctx(), "TST", "Test").unwrap();
         let issue = |title: &str| NewIssue {
+            fields: Vec::new(),
             team: Some("TST".into()),
             title: title.into(),
             description: "Kept through an upgrade.".into(),

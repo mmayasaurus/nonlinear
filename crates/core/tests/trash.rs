@@ -1877,6 +1877,11 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("snoozed", "whose"),
+        ("reactions", "author"),
+        ("own_fields", "kind"),
+        ("issue_fields", "author"),
+        ("saved_views", "whose"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -2027,6 +2032,51 @@ fn every_column_with_a_text_is_thought_of() {
     change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
     b.store.sign_off(&a.ctx()).unwrap();
     let branch = b.store.view_issue(&id).unwrap().branch_name;
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                name: "Open".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+                team: None,
+                project: None,
+            },
+        )
+        .unwrap();
+    b.store
+        .save_field(
+            &owner_ctx(),
+            nonlinear_wire::OwnField {
+                id: 0,
+                revision: 0,
+                name: "Size".into(),
+                kind: nonlinear_wire::FieldKind::Text,
+                team: Some("TST".into()),
+                agents_may_set: false,
+                position: 1,
+                choices: vec![],
+            },
+        )
+        .unwrap();
+    b.store
+        .set_field(&owner_ctx(), &id, "Size", Some("small"))
+        .unwrap();
+    b.store
+        .react(
+            &owner_ctx(),
+            nonlinear_wire::React {
+                id: id.clone(),
+                comment: None,
+                emoji: "👍".into(),
+                add: None,
+            },
+        )
+        .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
             ("issues", "title") => format!("'{WORD}'"),
@@ -2051,6 +2101,8 @@ fn every_column_with_a_text_is_thought_of() {
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
+    trash(&b, TrashKind::View, view);
+    empty(&b, &[(TrashKind::View, &view)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

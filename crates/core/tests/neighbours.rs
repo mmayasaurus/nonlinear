@@ -325,6 +325,9 @@ fn only_what_was_chosen_goes() {
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
+            TrashKind::OwnField | TrashKind::View => {
+                unreachable!("saved views are covered in yours.rs")
+            }
             TrashKind::Chat => one.chat.to_string(),
         };
         let before = all(&b);

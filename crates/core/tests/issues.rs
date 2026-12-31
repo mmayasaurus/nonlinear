@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 fn new_issue(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: Some("TST".into()),
         title: title.into(),
         description: String::new(),
@@ -272,6 +273,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         "INSERT INTO projects(id, team_id, name) SELECT 7, id, 'p' FROM teams",
     );
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some("tst".into()),
         title: "  A title\t ".into(),
         description: "  -x \"$(y)\"\n\n".into(),

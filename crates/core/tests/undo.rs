@@ -191,6 +191,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 /// Every kind of event that can be taken back, if somebody made it by hand.
 const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
+    issue.own issue.snooze owner.favorites view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.starts_on issue.status issue.stuck issue.team issue.title
@@ -204,7 +205,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
-    team.trash";
+    team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
 /// take it back by the event that the filing answered, and `filed.rs` holds that.
@@ -218,7 +219,7 @@ const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.r
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
-    trash.empty trash.finished
+    issue.reaction issue.woke trash.empty trash.finished
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
 

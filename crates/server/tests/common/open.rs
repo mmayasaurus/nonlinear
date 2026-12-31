@@ -430,6 +430,7 @@ impl Drop for Open {
 
 pub fn issue(store: &Store, title: &str) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: None,
         title: title.into(),
         description: String::new(),

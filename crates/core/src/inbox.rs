@@ -436,7 +436,7 @@ const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
         iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
-        iif(l.kind IN ('stuck', 'needs_somebody') AND json_valid(e.after), e.after ->> 'reason', NULL),
+        iif(l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction') AND json_valid(e.after), e.after ->> 'reason', NULL),
         iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
         substr(c.body, 1, ?1), coalesce(c.outside, 0),
         substr(a.question, 1, ?1),
@@ -451,7 +451,7 @@ const LINES: &str = "
     LEFT JOIN events e ON e.id = l.event_id
     LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
     LEFT JOIN asks a ON a.id = l.ask_id
-    WHERE l.whose = 'owner' AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
+    WHERE l.whose = 'owner' AND NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL) AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
 
 /// A line, and the title of its issue with whether somebody outside wrote that.
 fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool), CoreError> {
@@ -486,6 +486,8 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
+        InboxKind::Reaction => (r.get(10)?, false),
+        InboxKind::Woke => (r.get(10)?, false),
         InboxKind::PullMerged => (None, false),
     };
     let line = InboxLine {
@@ -531,19 +533,23 @@ fn beginning(text: String) -> String {
 /// Finished work that only the owner can accept, oldest first. For the owner, leave
 /// out what's in the trash and what somebody is already checking.
 pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
+    checks_for(conn, waiting_only, waiting_only)
+}
+
+fn checks_for(conn: &Connection, waiting_only: bool, owner: bool) -> Result<Vec<i64>, CoreError> {
     // From the few statuses of that kind, so that only what waits there is read.
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, i.proof_level, t.proof_rules, i.type, {who_checks}, {WAITING_PASS} IS NOT NULL
          FROM statuses s
          CROSS JOIN issues i ON i.status_id = s.id
          JOIN teams t ON t.id = i.team_id
-         WHERE s.kind = ?1 AND (NOT ?2 OR (
+         WHERE s.kind = ?1 AND (NOT ?3 OR NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)) AND (NOT ?2 OR (
              i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
                  SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
          ORDER BY i.id",
         who_checks = crate::proof::who_checks_each(),
     ))?;
-    let mut rows = statement.query(params![NEEDS_CHECK, waiting_only])?;
+    let mut rows = statement.query(params![NEEDS_CHECK, waiting_only, owner])?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
         let kind: Option<String> = row.get(3)?;
@@ -563,14 +569,19 @@ pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>
 /// The one place that says how many things need the owner. Questions count, not issues: two
 /// questions on one issue need two answers. A notice needs one too.
 pub(crate) fn waiting(conn: &Connection) -> Result<u32, CoreError> {
+    count_waiting(conn, true)
+}
+
+// A snooze must not change which agents can take work.
+pub(crate) fn count_waiting(conn: &Connection, owner: bool) -> Result<u32, CoreError> {
     let sql = format!(
         "SELECT count(*) FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
-         LEFT JOIN teams t ON t.id = i.team_id WHERE {}",
+         LEFT JOIN teams t ON t.id = i.team_id WHERE {} AND (NOT ?1 OR NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL))",
         crate::asks::OPEN
     );
-    let questions: u32 = conn.query_row(&sql, [], |r| r.get(0))?;
-    let checks = u32::try_from(to_check(conn, true)?.len()).unwrap_or(u32::MAX);
+    let questions: u32 = conn.query_row(&sql, [owner], |r| r.get(0))?;
+    let checks = u32::try_from(checks_for(conn, true, owner)?.len()).unwrap_or(u32::MAX);
     Ok(questions.saturating_add(checks))
 }
 
@@ -586,7 +597,8 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
                       SELECT i.id FROM teams t CROSS JOIN issues i ON i.team_id = t.id
-                      WHERE t.trashed_at IS NOT NULL) gone
+                      WHERE t.trashed_at IS NOT NULL
+                      UNION SELECT issue_id FROM snoozed WHERE whose='owner' AND woke_at IS NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
                   WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
                     AND l.kind {happened})"
@@ -683,14 +695,14 @@ impl Store {
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id
-                         AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+                         AND (NOT NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL) OR i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
                            OR i.team_id IN (
                                SELECT after ->> 'team' FROM events
                                WHERE id > ?2 AND kind = 'team.put_back')
                            OR EXISTS(
                                SELECT 1 FROM events e
                                WHERE e.issue_id = i.id AND e.id > ?2
-                                 AND (e.kind IN ('issue.put_back', 'issue.team')
+                                 AND (e.kind IN ('issue.put_back', 'issue.team', 'issue.snooze', 'issue.woke')
                                    OR (e.kind = 'comment.put_back'
                                        AND e.after ->> 'comment' = inbox.comment_id)
                                    OR e.undoes IS NOT NULL))))"
@@ -822,7 +834,7 @@ impl Store {
 /// The setting with how far the Mac got and what it still owes.
 const TOLD_ON_THE_MAC: &str = "told_on_the_mac";
 
-fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
+pub(crate) fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
     let mut kinds = Vec::new();
     for kind in InboxKind::ALL {
         let key = format!("mac_notices.{}", kind.name());

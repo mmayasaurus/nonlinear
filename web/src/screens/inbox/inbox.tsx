@@ -247,6 +247,8 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
     case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
+    case 'woke': return <Icon name="moon" size={17} />
+    case 'reaction': return <Icon name="smile" size={17} />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
     case 'went_in_circles': return <Icon name="rooms" size={17} color="prog" />
     case 'needs_somebody': return <FlagMark kind="needs_owner" size={17} silent />

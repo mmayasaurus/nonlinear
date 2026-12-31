@@ -20,6 +20,7 @@ import { Rename } from './rename.tsx'
 import './fields.css'
 
 const kindIcons: Record<FieldKind, IconName> = {
+  person: 'person',
   text: 'text', number: 'number', date: 'calendar', yes_no: 'todo', one_of: 'tag', some_of: 'several', link: 'link',
 }
 

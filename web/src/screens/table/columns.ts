@@ -205,6 +205,7 @@ const looks: Record<OwnField['kind'], { icon: IconName; width: number; narrow?: 
   number: { icon: 'number', width: 118, narrow: 84, side: 'right', Cell: NumberCell },
   date: { icon: 'calendar', width: 104, Cell: DayCell },
   yes_no: { icon: 'todo', width: 128, side: 'middle', Cell: TextCell },
+  person: { icon: 'person', width: 166, Cell: OwnChoicesCell },
   one_of: { icon: 'tag', width: 166, narrow: 112, Cell: OwnChoicesCell },
   some_of: { icon: 'several', width: 176, Cell: OwnChoicesCell },
   link: { icon: 'link', width: 168, Cell: LinkCell },
@@ -225,6 +226,7 @@ function ownColumn(field: OwnField): Column {
     case 'yes_no':
       // One that nobody has said yes to isn't ticked, and that looks the same as "no".
       return { ...column, compare: by((row) => (plain(row) === true ? 0 : 1)), change: { as: 'yes_no', value: (row) => plain(row) === true, edits: (rows, to) => set(rows.filter((row) => (plain(row) === true) !== to), to) } }
+    case 'person':
     case 'one_of':
       return {
         ...column, compare: by((row) => place.get(plain(row) as number) ?? null),

@@ -42,6 +42,22 @@ test.describe('the list and the board', () => {
     expect(new URL(page.url()).search).toBe('?view=board')
   })
 
+  test('opening a saved view again keeps its layout and leaves unsaved edits out', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Review the schedule')
+    const page = await openWindow({ path: '/team/TST/issues?view=table' })
+    await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
+    await button(page, /^Save view$/).click()
+    await field(page, 'View name').fill('By date')
+    await button(page, /^Save$/).click()
+    await expect(page).toHaveURL(/\/view\/\d+/)
+    const path = new URL(page.url()).pathname
+    await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
+    await board(page)
+    await expect(button(page, 'Unsaved changes')).toBeVisible()
+    const other = await openWindow({ path })
+    await expect(row(other, id).locator('[data-column="title"]')).toBeVisible()
+  })
+
   test('table edits, calendar dates, timeline moves and map links reach the same issues', async ({ nonlinear, openWindow }) => {
     const day = dayAt(Date.now())
     const first = await file(nonlinear.call, 'Card the fleece', { starts_on: day, due_on: day })

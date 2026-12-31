@@ -193,6 +193,9 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Fields { .. }
+        | Command::Set { .. }
+        | Command::React { .. }
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }

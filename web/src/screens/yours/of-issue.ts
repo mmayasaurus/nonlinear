@@ -11,6 +11,7 @@ export interface IssueYours {
     onWake: () => void
   }
   reactions?: {
+    onIssue?: boolean
     of: (to: ReactsTo) => readonly Reaction[]
     /** The server's no, in its own words, right below what it is about. */
     refused?: ((to: ReactsTo) => string | undefined) | undefined

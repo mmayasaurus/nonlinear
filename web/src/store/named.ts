@@ -35,6 +35,7 @@ const fields: Record<Field, string> = {
   // With quotes, because it is no style: eslint.config.js looks for those.
   'color': 'color',
   lead: 'lead',
+  own: 'custom fields',
   starts_on: 'start date',
   health: 'health',
   agreement: 'text “How to work here”',
@@ -93,6 +94,8 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 
 /** The rest, by the name of the call. `id` is the issue that it names. */
 const calls: Record<string, (id: string) => string> = {
+  set_field: (id) => `A field on ${id}`,
+  react: (id) => `A reaction on ${id}`,
   comment: (id) => `A comment on ${id}`,
   create: () => 'A new issue',
   create_many: () => 'New issues',
@@ -113,6 +116,10 @@ const calls: Record<string, (id: string) => string> = {
   add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
+  save_view: () => 'Saved view',
+  set_favorites: () => 'Favorites',
+  snooze: () => 'Snooze an issue',
+  save_field: () => 'Save a field',
   add_label_to_team: () => 'A new label',
   add_crew: () => 'A new crew member',
   add_account: () => 'A new account',

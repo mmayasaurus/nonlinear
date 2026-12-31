@@ -467,7 +467,7 @@ test('a hidden status keeps its name in the question about both values', () => {
 
 for (const [there, mine] of [['', 'None'], ['Another note', '']] as const) {
   test(`an empty note is empty on the ${there ? 'typed' : 'saved'} side of both texts`, () => {
-    const now = { ...row('TST-14'), fields: there ? { 4: there } : {} }
+    const now: IssueRow = { ...row('TST-14'), fields: there ? { 4: there } : {} }
     function Harness() {
       const [first, setFirst] = useState(true)
       const saving = useSaving({

@@ -57,7 +57,7 @@ const like = (number: number): IssueRow => {
 
 /** An empty field isn't there at all. */
 const values = (all: readonly (readonly [number, OwnValue | null | undefined])[]): OwnValues =>
-  Object.fromEntries(all.flatMap(([id, value]) => (value == null ? [] : [[String(id), value] as const])))
+  Object.fromEntries(all.flatMap(([id, value]) => (value == null ? [] : [[String(id), typeof value === 'object' ? [...value] : value] as const])))
 
 export const ownRows: OwnRow[] = lines.map(([number, kind, crew, due, helps, hours, first, title], i) => {
   const { statuses } = usuallyKnown.teams[0] ?? { statuses: [] }

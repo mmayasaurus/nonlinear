@@ -6,7 +6,7 @@ import type { PullMark } from "./PullMark.ts";
 /**
  * As much of an issue as a list or a card shows.
  */
-export type IssueRow = { 
+export type IssueRow = { fields?: Record<string, string | number | boolean | number[]>, 
 /**
  * Such as `ABC-12`.
  */

@@ -247,6 +247,15 @@ pub enum Op {
         id: String,
         reason: Option<String>,
     },
+    Fields {
+        team: Option<String>,
+    },
+    SetField {
+        id: String,
+        field: String,
+        value: Option<String>,
+    },
+    React(crate::React),
     /// Answers the comment's number.
     Comment {
         id: String,
@@ -306,7 +315,7 @@ pub enum Op {
     /// Answers the issue's ID. All of it is there then, or nothing: its status, its owners,
     /// its day and its files too. An agent that says a status or owners hears who can.
     Create {
-        issue: NewIssue,
+        issue: Box<NewIssue>,
         #[serde(default)]
         anyway: bool,
         /// The IDs of the issues that it waits for.
@@ -437,6 +446,10 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    SaveView(crate::SavedView),
+    SetFavorites(crate::SetFavorites),
+    Snooze(crate::Snooze),
+    SaveField(crate::OwnField),
     /// Answers the team's number.
     AddTeam {
         prefix: String,
@@ -561,7 +574,7 @@ pub enum OwnerOp {
     /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
     /// only as long as nothing has happened to the issue since.
     FileIssue {
-        issue: NewIssue,
+        issue: Box<NewIssue>,
         #[serde(default)]
         anyway: bool,
         /// As in `Op::Create`.

@@ -3,6 +3,8 @@ export const tellings = [
   { id: 'asked', name: 'An agent asks me something', usual: true },
   { id: 'finished', name: 'Somebody finished an issue', usual: false },
   { id: 'stuck', name: 'An agent is stuck', usual: true },
+  { id: 'woke', name: 'A snoozed issue comes back', usual: false },
+  { id: 'reaction', name: 'An agent adds a reaction', usual: false },
   { id: 'pull_merged', name: 'A pull request is merged', usual: false },
   { id: 'needs_your_check', name: 'Something needs my check', usual: true },
   { id: 'sent_back', name: 'Work was sent back', usual: false },
@@ -33,6 +35,8 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return `${who} finished an issue`
     case 'stuck':
       return `${who} got stuck`
+    case 'woke': return 'A snoozed issue is back'
+    case 'reaction': return 'An agent reacted'
     case 'pull_merged':
       return 'A pull request was merged'
     case 'needs_your_check':

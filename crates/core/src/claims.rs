@@ -977,6 +977,8 @@ pub(crate) fn holding(
         | TrashKind::File
         | TrashKind::Label
         | TrashKind::Fact
+        | TrashKind::View
+        | TrashKind::OwnField
         | TrashKind::Chat => {
             return Ok(Vec::new());
         }

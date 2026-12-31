@@ -89,9 +89,14 @@ impl Store {
         let area = area_key(f.area.as_deref())?;
         self.read(|conn| {
             let team = f.team.as_deref().map(|p| team_id(conn, p)).transpose()?;
+            let view = f
+                .view
+                .as_deref()
+                .map(|name| crate::views_saved::named(conn, name))
+                .transpose()?;
             let open = open_condition("s.kind");
             let mut statement = conn.prepare(&format!(
-                "SELECT i.id, i.area FROM issues i
+                "SELECT i.id, i.area, i.team_id FROM issues i
                  JOIN teams t ON t.id = i.team_id
                  JOIN statuses s ON s.id = i.status_id
                  WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
@@ -108,14 +113,40 @@ impl Store {
             ))?;
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            let rows = statement
-                .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+            let rows =
+                statement.query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
                 })?;
+            let found = if let Some(view) = view {
+                Some(crate::views_saved::matching(
+                    conn,
+                    &view,
+                    self.now(),
+                    quiet_before,
+                )?)
+            } else {
+                None
+            };
             // Read one at a time, so that no more are read than are wanted.
             let mut issues = Vec::new();
             for row in rows {
-                let (issue, at) = row?;
+                let (issue, at, team) = row?;
+                if found.as_ref().is_some_and(|ids| !ids.contains(&issue)) {
+                    continue;
+                }
+                if (found.is_some() || !f.fields.is_empty())
+                    && let Some(id) = crew
+                    && !crate::claims::may_work_in(conn, id, team)?
+                {
+                    continue;
+                }
+                if !f.fields.is_empty() && !crate::own_fields::matches(conn, issue, &f.fields)? {
+                    continue;
+                }
                 if area.is_some() && at.as_deref().map(name_key) != area {
                     continue;
                 }
@@ -241,6 +272,8 @@ pub(crate) fn issue_view_for(
                     set_for: String::new(),
                 },
                 waiting_check_by: None,
+                fields: None,
+                reactions: None,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -286,6 +319,8 @@ pub(crate) fn issue_view_for(
     (view.named_in, view.named_in_total, view.related_by_name) =
         crate::named_in::read(conn, issue, crew, names)?;
     view.pulls = pulls_on(conn, issue)?;
+    view.fields = crate::own_fields::filled(conn, issue)?;
+    view.reactions = crate::reactions::on(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;

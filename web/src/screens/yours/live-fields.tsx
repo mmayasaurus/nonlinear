@@ -1,0 +1,83 @@
+import { useMemo, useState } from 'react'
+import type { PageTab } from '../../parts/page-head.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
+import type { OwnField } from '../../wire/OwnField.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { aboutOf } from '../panes/store.ts'
+import { addressOf } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { readField } from '../table/field-draft.ts'
+import { FieldNew } from '../table/field-new.tsx'
+import { moved } from './field-values.ts'
+import { TeamFields } from './team-fields.tsx'
+
+export function useFields(team?: string) {
+  const { crew } = useBasics()
+  const { answer } = useAnswer({ fields: { team: team ?? null } }, { parts: ['fields', 'teams', 'trash'] })
+  return useMemo(() => (answer ?? []).map((f) => f.kind !== 'person' ? f : {
+    ...f,
+    choices: [{ id: 0, name: 'You' }, ...crew].map(({ id, name }, position) => ({ id, name, position, color: 'mut' })),
+  }), [answer, crew])
+}
+
+export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
+  const fields = useFields(team.prefix)
+  const rows = useRows({ team: team.prefix })
+  const off = useNotNow()
+  const undoing = useUndoing()
+  const writing = useDrafts(aboutOf({ team: team.prefix }))
+  const text = writing.drafts['new-field']?.text
+  const draft = readField(text)
+  const sending = useSend(undoing.sent)
+  const [open, set] = useState(false)
+  const save = (field: OwnField) => {
+    const save_field = field.kind === 'person' ? { ...field, choices: [] } : field
+    sending.send({ owner: { save_field } }, (reply) => {
+      if (!reply) return
+      undoing.changed('Saved the field.', reply[1], [])
+      if (!field.id) {
+        if (text) writing.putAway('new-field', text)
+        set(false)
+      }
+    })
+  }
+  return (
+    <>
+      <TeamFields team={team.name} tabs={tabs} page="fields" fields={fields} off={off}
+        used={(field) => rows.filter((row) => row.fields?.[String(field)] !== undefined).length}
+        issuesOf={() => addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table'}
+        onAdd={() => { sending.forget(); set(true) }}
+        onName={(id, name, from) => {
+          const f = fields.find((f) => f.id === id && f.name === from)
+          if (f) save({ ...f, name })
+        }}
+        onAgents={(id, agents_may_set) => {
+          const f = fields.find((f) => f.id === id)
+          if (f) save({ ...f, agents_may_set })
+        }}
+        onMove={(id, before) => {
+          const next = moved(fields, id, before)
+          const at = next.findIndex((f) => f.id === id)
+          const field = next[at]
+          const a = next[at - 1]?.position
+          const b = next[at + 1]?.position
+          if (field) save({ ...field, position: b === undefined ? (a ?? 0) + 1024 : a === undefined ? b - 1024 : Math.floor((a + b) / 2) })
+        }}
+        onTrash={({ id }) => {
+          sending.send({ owner: { trash: [{ kind: 'own_field', id: String(id) }] } }, (events) => {
+            undoing.changed('Moved the field to the trash.', events ?? [], [])
+          })
+        }} />
+      {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
+      <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
+        onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value)) }}
+        taken={fields.map(({ name }) => name)} off={off} refused={sending.refused} isSaving={sending.isSaving}
+        onAdd={(field) => {
+          save({ ...field, id: 0, revision: 0, team: draft.allTeams ? null : team.prefix,
+            choices: field.choices.map((c, i) => ({ ...c, id: i + 1, position: i + 1 })),
+            position: (fields.at(-1)?.position ?? 0) + 1024 })
+        }} />
+    </>
+  )
+}

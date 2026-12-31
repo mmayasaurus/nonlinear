@@ -118,6 +118,7 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
 
 function inside(kind: KindProps, typed: TypedProps): ReactNode {
   switch (kind.field.kind) {
+    case 'person':
     case 'one_of':
       return <OneOf {...kind} />
     case 'some_of':

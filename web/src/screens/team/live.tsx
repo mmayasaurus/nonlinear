@@ -29,12 +29,13 @@ import { TeamNew } from './new.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
 import '../panes/panes.css'
+import { LiveFields } from '../yours/live-fields.tsx'
 import './settings.css'
 
 // The settings of a team, and adding one, with what the store has.
 
 /** The pages, in the order of their tabs. The list of screens names them too. */
-export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' } as const
+export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', fields: 'Custom fields', proof: 'Proof', github: 'GitHub' } as const
 
 export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   if (!team) return null
@@ -46,10 +47,12 @@ export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   return (
     <div className="screen">
       <div className="screen-inside">
+        {page === 'fields' ? <LiveFields key={team.id} team={team} tabs={tabs} /> : <>
         <PageHead title={`Settings of ${team.name}`} tabs={tabs} page={page} />
         {/* Another team begins anew: nothing is carried over. */}
         <Lost team={team} />
         <Page key={`${team.prefix} ${page}`} team={team} page={page} />
+        </>}
       </div>
     </div>
   )

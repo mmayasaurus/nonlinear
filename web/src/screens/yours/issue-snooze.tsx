@@ -19,7 +19,7 @@ interface IssueSnooze {
   bar: ReactNode
   /** What "Snoozed" is set to, for the column at the right. `null`: it is awake. */
   fact: ReactNode
-  /** When agents find it again. Nothing while it is awake. */
+  /** When it comes back. Nothing while it is awake. */
   findsAgain: string | undefined
   /** What hangs on the page. */
   hanging: ReactNode

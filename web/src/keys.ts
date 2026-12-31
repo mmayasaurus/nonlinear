@@ -117,6 +117,7 @@ const all = [
           { id: 'move-right', area: 'board', keys: ['⌥→'], held: true },
         ],
       },
+      { words: 'Save a view', does: [{ id: 'save-view', area: 'board', keys: ['⌥V'] }] },
       { words: 'Switch between views', does: issueViews.map(({ key }, at) => ({ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] })) },
       { words: 'Search in this view', does: [{ id: 'search-here', area: 'board', keys: ['⌘F'], typing: true }] },
     ],
@@ -219,7 +220,7 @@ export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(
     the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
-  const raw = said(press)
+  const raw = altKey && press.code === 'KeyV' ? 'V' : said(press)
   const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)

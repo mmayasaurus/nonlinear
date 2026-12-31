@@ -98,7 +98,7 @@ pub(crate) fn field_words(
         Field::WhoChecks => who_checks_words(conn, value)?,
         Field::PickOne => either("One label at most", "Any number of labels"),
         // The status has its name beside it, and a place in a column says nothing.
-        Field::Status | Field::Order => None,
+        Field::Own | Field::Status | Field::Order => None,
     })
 }
 

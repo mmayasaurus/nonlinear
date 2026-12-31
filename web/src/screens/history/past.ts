@@ -124,7 +124,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat',
+  attachment: 'a file', link: 'a link', chat: 'a chat', view: 'a saved view', own_field: 'a custom field',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -188,6 +188,13 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'owner.favorites': 'changed favorites',
+  'issue.snooze': 'changed a snooze',
+  'issue.woke': 'brought back a snoozed issue',
+  'issue.reaction': 'changed reactions',
+  'own_field.save': 'saved a field',
+  'issue.own': 'changed a field',
+  'view.save': 'saved a view',
   'chat.new': 'began a chat',
   'chat.say': 'wrote in a chat',
   'chat.answer': 'kept the answer in a chat',

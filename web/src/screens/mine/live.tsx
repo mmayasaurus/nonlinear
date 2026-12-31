@@ -17,6 +17,7 @@ import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useSnoozed } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { groupMine } from './group.ts'
@@ -28,7 +29,9 @@ const HOUR = 60 * 60_000
 export function Mine() {
   const store = useStore()
   const known = useBasics()
-  const rows = useRows()
+  const allRows = useRows()
+  const snoozed = useSnoozed()
+  const rows = useMemo(() => allRows.filter(({ id }) => !snoozed.has(id)), [allRows, snoozed])
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()

@@ -10,6 +10,8 @@ import { useIsBuilt } from '../shell/around.ts'
 import { keepInEntry, readEntry, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { useFields } from '../yours/live-fields.tsx'
+import { NewFields } from '../yours/new-fields.tsx'
 import { isEmpty, type DraftLine } from './draft.ts'
 import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
@@ -95,6 +97,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   // By these names the keyboard stays in its line while the texts come and go.
   if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
 
+  const fields = useFields(draft.team)
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
   const things = keptThings(all)
@@ -153,6 +156,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     <NewIssue
       isOpen={isOpen}
       onClose={shut}
+      own={<NewFields fields={fields} draft={draft} change={(next) => { its.change({ ...draft, fields: next }, draft) }} />}
       draft={draft}
       onChange={(next, had) => {
         setLines({ id: next.id, its: next.doneMeans })
