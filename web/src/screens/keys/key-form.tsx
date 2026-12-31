@@ -339,6 +339,7 @@ export function KeyFormDialog({
             ) : (
               <div className="key-readonly">
                 <strong><Words>{companyLabel}</Words></strong>
+                {mode === 'add' && selectedCompany?.keys_url && <Button href={selectedCompany.keys_url} icon="link">Get a key</Button>}
                 {row?.settings.service && (
                   <>
                     <span className="keys-address"><Words>{row.settings.service.address}</Words></span>

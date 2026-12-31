@@ -1,5 +1,6 @@
 {
   "antigravity": {
+    "chat": true,
     "command": "agy",
     "company": "google",
     "family": "Gemini",
@@ -31,6 +32,7 @@
     "word": "antigravity"
   },
   "claude": {
+    "chat": true,
     "command": "claude",
     "company": "anthropic",
     "family": "Claude",
@@ -72,6 +74,7 @@
     "word": "claude"
   },
   "codex": {
+    "chat": true,
     "command": "codex",
     "company": "openai",
     "family": "Codex",
@@ -107,6 +110,7 @@
     "word": "codex"
   },
   "dsh": {
+    "chat": false,
     "command": "dsh",
     "company": "deepseek",
     "family": "DeepSeek",
@@ -135,6 +139,7 @@
     "word": "dsh"
   },
   "grok": {
+    "chat": false,
     "command": "grok",
     "company": "xai",
     "family": "Grok",
@@ -151,19 +156,16 @@
     "sign_in": [
       "login"
     ],
-    "sign_out": [
-      "logout"
-    ],
+    "sign_out": null,
     "title": "Grok Build",
     "tried": false,
     "usage": null,
     "usual": false,
-    "who": [
-      "whoami"
-    ],
+    "who": null,
     "word": "grok"
   },
   "kimi": {
+    "chat": false,
     "command": "kimi",
     "company": "moonshot",
     "family": "Kimi",
@@ -189,6 +191,7 @@
     "word": "kimi"
   },
   "muse": {
+    "chat": false,
     "command": "muse",
     "company": "meta",
     "family": "Muse",
@@ -215,12 +218,11 @@
     "tried": false,
     "usage": null,
     "usual": false,
-    "who": [
-      "usage"
-    ],
+    "who": null,
     "word": "muse"
   },
   "other": {
+    "chat": false,
     "command": "",
     "company": "",
     "family": "Other",

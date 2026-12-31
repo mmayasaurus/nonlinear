@@ -25,9 +25,11 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
         .unwrap();
     let seen = store.company_key(id).unwrap().row.changed_at;
     store
-        .company_key_state(&owner_ctx(), id, seen, false, None)
+        .company_key_state(&owner_ctx(), id, seen, false, None, Some("1234"))
         .unwrap();
-    let seen = store.company_key(id).unwrap().row.changed_at;
+    let row = store.company_key(id).unwrap().row;
+    assert_eq!(row.ends_in.as_deref(), Some("1234"));
+    let seen = row.changed_at;
     store
         .limit_all_keys(&owner_ctx(), KeyLimit::Cents(1), 0)
         .unwrap();

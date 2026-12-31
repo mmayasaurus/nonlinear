@@ -32,7 +32,7 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
         place="hooks"
         intro="With hooks, a program tells Nonlinear by itself that an agent is busy, so that nobody else is given its issue."
         foot={
-          <span>To sign on without hooks, paste <code>non sign-on --agent NAME</code> in the agent’s session. Replace NAME with the agent’s name. For MCP, use <code>non mcp</code> as the server command.</span>
+          <span>GLM uses the hooks of the program you chose. To sign on without hooks, paste <code>non sign-on --agent NAME</code> in the agent’s session. Replace NAME with the agent’s name. For MCP, use <code>non mcp</code> as the server command.</span>
         }
       >
         {places.length === 0 && (
@@ -49,11 +49,11 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
           )
         })}
         {programIds.filter((id) => !programs[id].hooks || programs[id].hooks === 'kimi').map((id) => (
-          <li className="hooks-none" key={id}>
-            <strong><Words>{programs[id].title}</Words></strong> · {programs[id].hooks
+          <SettingsLine key={id} name={programs[id].title} mark={<StatusMark kind="todo" silent />} state={programs[id].hooks ? 'Set up hooks in Terminal' : 'No hooks here'}>
+            <p>{programs[id].hooks
               ? <>Run <code>non hooks show --program {id}</code> to get the lines for {programs[id].hook_file}. {untried}</>
-              : programs[id].mcp ? 'Use non or MCP to sign on.' : 'Use non to sign on.'}
-          </li>
+              : programs[id].mcp ? 'Use non or MCP to sign on.' : 'Use non to sign on.'}</p>
+          </SettingsLine>
         ))}
       </Settings>
     </CrewScreen>
@@ -103,7 +103,8 @@ function Place({ place, isApart, takeAway, add, again }: PlaceProps) {
   }
   if (!added) {
     return (
-      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={programs[program].tried ? 'No hooks yet' : untried} action={add}>
+      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={programs[program].tried ? 'No hooks yet' : `No hooks yet · ${untried}`} action={add}>
+        {!programs[program].tried && <p>Settings file · <code><Words>{file}</Words></code></p>}
         {program === 'codex' && isApart && (
           <p className="settings-spare">It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
         )}

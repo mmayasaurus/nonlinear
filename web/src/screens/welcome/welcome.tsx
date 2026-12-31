@@ -16,7 +16,7 @@ import type { AccountView } from '../../wire/AccountView.ts'
 import { AccountLines, type AccountsPageProps } from '../crew/accounts-page.tsx'
 import { programIds, programs } from '../crew/words.ts'
 import type { AiProgram } from '../../wire/AiProgram.ts'
-import { accountChoice, accountChoices, stateOf } from '../crew/account-state.tsx'
+import { accountChoice, accountChoices, isListed, stateOf } from '../crew/account-state.tsx'
 import { firstAccount } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
@@ -239,7 +239,7 @@ export function firstToTry(accounts: readonly AccountView[]) {
 
 export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, onUseKey, ...rest }: StartAccountsProps) {
   const list = useNextLine()
-  const installed = accounts?.filter((one) => one.installed || one.program === 'other')
+  const installed = accounts?.filter(isListed)
   const more = found.filter((one) => !installed?.some((account) => account.program === one))
   const others = programIds.filter((one) => one !== 'other' && !found.includes(one) && !installed?.some((account) => account.program === one))
   const text = 'Choose a program for your agents or add an API key for chats. You can do both later.'
@@ -270,7 +270,7 @@ export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], 
       {accounts && (
         <div className="start-note">
           {more.length > 0 && (
-            <div>Also on this Mac · {more.map((one) => onChoose && !isWriting
+            <div className="start-found">Also on this Mac · {more.map((one) => onChoose && !isWriting
               ? <Button key={one} look="text" size="small" off={offToWrite(addOff)} onPress={() => { onChoose(one) }}>Add {programs[one].name}…</Button>
               : <span key={one}>{programs[one].name} </span>)}</div>
           )}

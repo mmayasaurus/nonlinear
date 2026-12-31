@@ -285,6 +285,10 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
     let bench = nonlinear_core::testing::Bench::quick();
     let dir = bench.dir;
     let desk = Arc::new(StandIn::default());
+    desk.prepare(crate::Answers {
+        yes: true,
+        ..Default::default()
+    });
     let mut window = Window::new(desk.clone(), CopyKind::Test).unwrap();
     window.company_port = Some(port);
     let settings = Settings {

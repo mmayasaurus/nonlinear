@@ -37,7 +37,9 @@ pub fn take_out_paid(command: &mut Command, keep: &[String]) -> bool {
     let mut hidden = false;
     // Provider names are chosen by the owner, so the full names aren't known at build time.
     for (name, _) in std::env::vars_os() {
-        if strip_by_prefix(name.as_encoded_bytes()) {
+        if strip_by_prefix(name.as_encoded_bytes())
+            && !keep.iter().any(|kept| name == kept.as_str())
+        {
             command.env_remove(name);
         }
     }
@@ -54,7 +56,7 @@ pub fn take_out_paid(command: &mut Command, keep: &[String]) -> bool {
     hidden
 }
 
-fn strip_by_prefix(name: &[u8]) -> bool {
+pub fn strip_by_prefix(name: &[u8]) -> bool {
     AiProgram::ALL.iter().any(|p| {
         p.facts()
             .strip_prefixes

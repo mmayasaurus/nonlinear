@@ -97,9 +97,9 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
       <div className="hooks-change">
         {isAdd && (
           <dl className="hooks-when">
-            <When at="A session starts">Nonlinear knows who is there, and tells the agent what waits for it</When>
+            <When at="A session starts">{place.program === 'claude' || place.program === 'codex' ? 'Nonlinear tells the agent what’s waiting' : 'Nonlinear marks the agent as active'}</When>
             <When at="A step is finished">The agent keeps its issue, however long the work takes</When>
-            <When at="The agent stops">It is asked to write down how far it got</When>
+            {(place.program === 'claude' || place.program === 'codex') && <When at="The agent stops">Nonlinear asks the agent to record its progress</When>}
             <When at="The session ends">Nonlinear knows that it has left{place.program === 'codex' && ', if Codex says so'}</When>
           </dl>
         )}

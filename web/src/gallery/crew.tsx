@@ -375,6 +375,15 @@ function Window({ place }: { place: string }) {
     <Frame>
         <CrewPage
           {...crew}
+          onMove={(agents, target, done) => {
+            setCrew(({ members, retired }) => ({
+              retired,
+              members: members.map((one) => agents.some(({ id }) => id === one.crew.id)
+                ? { ...one, crew: { ...one.crew, account: target.label, family: target.family } }
+                : one),
+            }))
+            done()
+          }}
           accounts={accounts}
           links={links}
           off={off}

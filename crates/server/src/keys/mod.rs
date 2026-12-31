@@ -159,7 +159,15 @@ fn check(app: &App, service: &Service) -> Result<CheckedKey, Refusal> {
 fn amount(limit: KeyLimit) -> String {
     match limit {
         KeyLimit::No => "No limit".into(),
+        KeyLimit::Cents(c) if c % 100 == 0 => format!("${}", c / 100),
         KeyLimit::Cents(c) => format!("${}.{:02}", c / 100, c % 100),
+    }
+}
+
+fn key_label(row: &nonlinear_wire::KeyRow) -> String {
+    match &row.ends_in {
+        Some(end) => format!("{} · Ends in {end}", row.settings.name),
+        None => row.settings.name.clone(),
     }
 }
 
@@ -225,14 +233,41 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                     .service
                     .as_ref()
                     .map_or(row.name, |s| s.address.as_str());
-                if !desk.yes(
-                    &format!(
-                        "Use these settings for {destination}?\nDay: {}\nMonth: {}",
-                        amount(limits.day),
-                        amount(limits.month)
-                    ),
-                    "Save settings",
-                ) {
+                let mut keep = "Cancel".to_owned();
+                let mut use_it = "Save settings";
+                let mut words = format!("Use these settings for {destination}?");
+                if let Some(previous) = &old {
+                    let was = previous.settings.limits;
+                    let spent = previous.spent as f64 / 1_000_000.0;
+                    words.push_str(&format!(
+                        "\n{}\nNow: {} per day, {} per month\n${spent:.2} spent this month",
+                        key_label(previous),
+                        amount(was.day),
+                        amount(was.month)
+                    ));
+                    let day = larger(was.day, limits.day);
+                    let month = larger(was.month, limits.month);
+                    if day || month {
+                        use_it = if day && limits.day == KeyLimit::No
+                            || month && limits.month == KeyLimit::No
+                        {
+                            "Use no limit"
+                        } else {
+                            "Raise limit"
+                        };
+                        if day != month {
+                            keep =
+                                format!("Keep {}", amount(if day { was.day } else { was.month }));
+                        }
+                    }
+                }
+                words.push_str(&format!(
+                    "\nAfter: {} per day, {} per month\nMonthly reset day: {}",
+                    amount(limits.day),
+                    amount(limits.month),
+                    limits.month_day
+                ));
+                if !desk.confirm(&words, &keep, use_it) {
                     return Err(cancelled());
                 }
             }
@@ -253,6 +288,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                     id,
                     key.row.changed_at,
                     false,
+                    None,
                     None,
                 )?;
             }
@@ -277,7 +313,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
             } else {
                 None
             };
-            let (service, balance) = loop {
+            let (service, balance, ending) = loop {
                 let recovering = saved.is_some();
                 let secret = if let Some(secret) = saved.take() {
                     secret
@@ -304,10 +340,14 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                         }
                     }
                 };
+                // Only record a suffix while the owner is entering a new key.
+                let bytes = secret.open();
+                let ending = (!recovering && bytes.len() > 4)
+                    .then(|| String::from_utf8_lossy(&bytes[bytes.len() - 4..]).into_owned());
                 let service =
                     Service::new(app, settings, Some(secret)).map_err(Refusal::invalid)?;
                 match check(app, &service)? {
-                    CheckedKey::Accepted(balance) => break (service, balance),
+                    CheckedKey::Accepted(balance) => break (service, balance, ending),
                     CheckedKey::Rejected(why) if !recovering => return Err(Refusal::invalid(why)),
                     CheckedKey::Rejected(_) => {
                         // Only a definite rejection invalidates an interrupted save.
@@ -333,29 +373,40 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                         .ok_or_else(|| Refusal::invalid(MISSING))?,
                 )
                 .map_err(crate::linear_key::keychain)?;
-            store.company_key_state(ctx, id, seen, false, balance)?;
+            store.company_key_state(ctx, id, seen, false, balance, ending.as_deref())?;
             json!(FIRST)
         }
         WindowOp::ForgetCompanyKey { id, seen } => {
             let key = seen_key(app, id, seen)?;
+            let what = if keyless(&key) { "service" } else { "key" };
+            if !desk.yes(&format!("Remove this {what} from Nonlinear?\n{}\nActive requests will stop. Spending history will stay.", key_label(&key.row)), if keyless(&key) { "Remove service" } else { "Remove key" }) {
+                return Err(Refusal::invalid("Nothing was removed."));
+            }
+            app.in_place()?;
+            store.takes_changes()?;
             // Remove access first. Even a crash before the commit leaves no usable key.
             app.key_turns.stop(id);
             app.safe
                 .take_away(&key.item)
                 .map_err(crate::linear_key::keychain)?;
-            store.company_key_state(ctx, id, seen, true, None)?;
+            store.company_key_state(ctx, id, seen, true, None, None)?;
             // A turn may have read the item while the Mac was removing it.
             app.key_turns.stop(id);
             Value::Null
         }
         WindowOp::AllKeysLimit { month, seen } => {
-            if larger(store.company_keys()?.month, month)
-                && !desk.yes(
-                    "Raise or remove the monthly spending limit for all keys?",
-                    "Change limit",
-                )
-            {
-                return Err(cancelled());
+            let all = store.company_keys()?;
+            if larger(all.month, month) {
+                let now = amount(all.month);
+                let spent = all.spent as f64 / 1_000_000.0;
+                if !desk.confirm(
+                    &format!("Change the monthly spending limit for all keys?\nNow: {now} · ${spent:.2} spent this month\nAfter: {}", amount(month)),
+                    &format!("Keep {now}"),
+                    if month == KeyLimit::No { "Use no limit" } else { "Raise limit" },
+                ) {
+                    return Err(cancelled());
+                }
+                app.in_place()?;
             }
             store.limit_all_keys(ctx, month, seen)?;
             Value::Null

@@ -262,7 +262,7 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
         .unwrap();
     let seen = p.store.company_key(key).unwrap().row.changed_at;
     p.store
-        .company_key_state(&owner_ctx(), key, seen, false, None)
+        .company_key_state(&owner_ctx(), key, seen, false, None, None)
         .unwrap();
     p.store
         .pick_key_model(&owner_ctx(), key, "model-a")
@@ -270,7 +270,7 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
     let snapshot = worked(&p.store, p.top.path());
     let seen = p.store.company_key(key).unwrap().row.changed_at;
     p.store
-        .company_key_state(&owner_ctx(), key, seen, true, None)
+        .company_key_state(&owner_ctx(), key, seen, true, None, None)
         .unwrap();
     p.clock.advance(61_000);
 

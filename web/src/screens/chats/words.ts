@@ -162,6 +162,7 @@ export function inPicker(
   for (const one of accounts) {
     const { account } = one
     const id = accountKey(account.program, account.id)
+    if (!programs[account.program].chat) continue
     const why = whyNot(account)
     if (why) off.push({ id, account: one, why })
     else byAccount.push({ id, name: account.label, account: one, models: [] })

@@ -11,6 +11,8 @@ import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { KeySettings } from '../../wire/KeySettings.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { BY_CHATS, LIST_OP } from '../chats/props.ts'
+import { chatName } from '../chats/words.ts'
 import { bringUp, readPage, saves } from '../chats/layout.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -516,6 +518,8 @@ function LiveRemoveKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; r
   const [isPending, setPending] = useState(false)
   const [refused, setRefused] = useState<string>()
 
+  const { answer } = useAnswer(LIST_OP, BY_CHATS)
+  const affected = answer?.chats.filter(({ place }) => 'key' in place && place.key.id === row.id).map(chatName)
   const handleRemove = () => {
     setPending(true)
     setRefused(undefined)
@@ -539,6 +543,7 @@ function LiveRemoveKeyDialog({ data, row, off, onClose }: { data: CompanyKeys; r
 
   return (
     <KeyRemoveDialog
+      chats={affected}
       row={row}
       companies={data.companies}
       isPending={isPending}

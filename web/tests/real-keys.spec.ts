@@ -33,8 +33,8 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
   await expect(dialog.locator('input[type="password"]')).toHaveCount(0)
 
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Stand-in company key')
-  await dialog.getByRole('group', { name: 'Daily limit' }).getByRole('button', { name: 'No limit' }).click()
-  await dialog.getByRole('group', { name: 'Monthly limit' }).getByRole('button', { name: 'Set a limit' }).click()
+  await dialog.getByRole('radiogroup', { name: 'Daily limit' }).getByRole('radio', { name: 'No limit' }).click()
+  await dialog.getByRole('radiogroup', { name: 'Monthly limit' }).getByRole('radio', { name: 'Set a limit' }).click()
   await dialog.getByRole('textbox', { name: 'Monthly limit in US dollars' }).fill('2')
   await dialog.getByRole('button', { name: 'Save and enter key…' }).click()
 
@@ -80,17 +80,17 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
   await expect(dialog).toBeVisible()
 
   // Pick the custom service option (always listed last under Company).
-  await dialog.getByRole('radiogroup', { name: 'Company' }).getByRole('radio').last().click()
+  await dialog.getByRole('radiogroup', { name: 'Company' }).getByRole('radio').last().press('Space')
   await dialog.getByRole('textbox', { name: 'Base URL' }).fill('http://127.0.0.1:9000/v1')
-  await dialog.getByRole('group', { name: 'Authentication' }).getByRole('button', { name: 'No key needed' }).click()
+  await dialog.getByRole('radiogroup', { name: 'Authentication' }).getByRole('radio', { name: 'No key needed' }).press('Space')
   await dialog.getByRole('switch', { name: 'I know the price per million tokens' }).click()
   await dialog.getByRole('textbox', { name: 'Input ($ per 1M tokens)' }).fill('10')
   await dialog.getByRole('textbox', { name: 'Output ($ per 1M tokens)' }).fill('10')
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Local metered service')
 
-  await dialog.getByRole('group', { name: 'Daily limit' }).getByRole('button', { name: 'Set a limit' }).click()
+  await dialog.getByRole('radiogroup', { name: 'Daily limit' }).getByRole('radio', { name: 'Set a limit' }).click()
   await dialog.getByRole('textbox', { name: 'Daily limit in US dollars' }).fill('1')
-  await dialog.getByRole('group', { name: 'Monthly limit' }).getByRole('button', { name: 'No limit' }).click()
+  await dialog.getByRole('radiogroup', { name: 'Monthly limit' }).getByRole('radio', { name: 'No limit' }).click()
 
   await dialog.getByRole('button', { name: 'Add service' }).click()
   await expect(dialog).toBeHidden()

@@ -259,6 +259,9 @@ fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)
     let its = runs.iter().filter(|(on, _)| *on == account.which());
     let its: Vec<AtWorkOn> = its.map(|(_, who)| who.clone()).collect();
     AccountView {
+        folder_problem: matches!(&program.signed_in, nonlinear_wire::SignedIn::Unknown(why)
+            if why == crate::programs::GONE || why == crate::programs::LINK)
+        .then_some(true),
         allowances: None,
         held: held_words(&its),
         sign_out_warning: (!account.own_key)

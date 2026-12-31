@@ -85,7 +85,7 @@ pub fn question() -> Question {
             "They talk to it with the command non. This puts a link to it at {SHOWN}, and changes \
              nothing else."
         ),
-        first: "Put the link there",
+        first: "Put the link there".into(),
         second: Some("Not now"),
     }
 }

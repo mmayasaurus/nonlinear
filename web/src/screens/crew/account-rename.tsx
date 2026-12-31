@@ -98,7 +98,9 @@ export function AccountRename({
           autoComplete="off"
         />
         <p className="account-rename-note">
-          {account.own_key
+          {account.program === 'other'
+            ? 'This changes the command your agents will use the next time they start.'
+            : account.own_key
             ? 'Only the name changes. Your agents stay where they are.'
             : 'Only the name changes. You stay signed in, and your agents stay where they are.'}
         </p>

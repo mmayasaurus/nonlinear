@@ -104,7 +104,7 @@ pub fn before_beginning_anew(is_everyday: bool) -> Question {
         } else {
             format!("{A_COPY} {text}")
         },
-        first: "Cancel",
+        first: "Cancel".into(),
         second: Some("Start over with an empty one"),
     }
 }

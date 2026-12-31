@@ -19,7 +19,7 @@ fn agents_at_work_are_named_and_staying_is_the_first_choice() {
         "1 agent is working. It can go on, but Nonlinear can’t answer it until you open it again."
     );
     assert_eq!(
-        (asked(7).first, asked(7).second),
+        (asked(7).first.as_str(), asked(7).second),
         ("Keep it open", Some("Quit"))
     );
 }
@@ -29,7 +29,10 @@ fn agents_at_work_are_named_and_staying_is_the_first_choice() {
 fn not_knowing_is_a_reason_to_ask() {
     let asked = before_quitting(AtWork::Unknown, true).unwrap();
     assert!(asked.text.contains("can’t tell"), "{}", asked.text);
-    assert_eq!((asked.first, asked.second), ("Keep it open", Some("Quit")));
+    assert_eq!(
+        (asked.first.as_str(), asked.second),
+        ("Keep it open", Some("Quit"))
+    );
 }
 
 #[test]

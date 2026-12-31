@@ -232,6 +232,7 @@ fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
             .iter()
             .map(|(name, to)| ((*name).into(), (*to).into()));
         assert_eq!(set, expected.collect::<Vec<_>>(), "{program:?} {given:?}");
+        taken.retain(|name| !nonlinear_wire::strip_by_prefix(name.as_bytes()));
         taken.sort_unstable();
         keys.sort_unstable();
         assert_eq!(taken, keys, "{program:?} {given:?}");

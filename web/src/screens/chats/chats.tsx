@@ -39,7 +39,7 @@ export interface ChatsProps {
   open: ReadonlySet<number>
   onOpen: (chat: ChatRow, isTab: boolean) => void
   onSignIn: (place: ChatPlace) => void
-  onAddKey?: (() => void) | undefined
+  onAddKey?: ((company?: string) => void) | undefined
   onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
   onManageKeys?: (() => void) | undefined
   /** The address of the trash. */
@@ -96,7 +96,8 @@ export function Chats(props: ChatsProps) {
         {children}
         {isNone && (
           <FirstChat
-            {...{ models, accounts, companyKeys, more, last, accountsHref, onAddKey, isLoading, off }}
+            onAddKey={onAddKey ? () => { onAddKey() } : undefined}
+            {...{ models, accounts, companyKeys, more, last, accountsHref, isLoading, off }}
             isPending={starting.isSaving}
             onStart={(model, then) => { start(model, null, false, then) }}
             onEvery={() => { setShows('new') }}
@@ -107,7 +108,7 @@ export function Chats(props: ChatsProps) {
       </div>
       {shows === 'new' && (
         <NewChat
-          {...{ models, accounts, companyKeys, keyPrices, more, last, off, hasTabs, onSignIn, onManageKeys }}
+          {...{ models, accounts, companyKeys, keyPrices, more, last, off, hasTabs, onSignIn, onManageKeys, onAddKey }}
           isPending={starting.isSaving}
           refused={starting.refused}
           onBrowseKeyModels={

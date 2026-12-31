@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { Company } from '../../wire/Company.ts'
@@ -9,8 +10,16 @@ import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyLimit } from '../../wire/KeyLimit.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import { draftFromLimit, LimitControl, resolveLimit, type LimitDraft } from './limit-control.tsx'
-import { companyNameOf, formatLimit, formatMoney } from './money.ts'
+import { companyNameOf, formatLimit, formatMoney, keyDescription, keyNeedsSecret } from './money.ts'
 import './keys.css'
+
+export function KeyLink({ row, companies, billing = false }: { row: KeyRow; companies: readonly Company[]; billing?: boolean }) {
+  const company = companies.find(({ id }) => id === row.settings.company)
+  if (!company) return null
+  const url = billing && company.billing_url ? company.billing_url : company.keys_url
+  if (!url) return null
+  return <Button look="text" size="snug" href={url} icon="link">Open {company.name} {url === company.billing_url ? 'billing' : 'keys'}</Button>
+}
 
 interface KeyReplaceDialogProps {
   row: KeyRow
@@ -42,7 +51,7 @@ export function KeyReplaceDialog({
       stays
       width={560}
       title={`Replace key for “${row.settings.name}”`}
-      sub={`${company} · ${formatMoney(row.spent)} spent this month`}
+      sub={`${keyDescription(row, companies)} · ${formatMoney(row.spent)} spent this month`}
       onClose={() => { if (canClose) onClose() }}
       note={isPending ? 'Finish entering the new key in the Mac password window.' : 'Nothing changes if you cancel.'}
       actions={
@@ -74,7 +83,7 @@ export function KeyReplaceDialog({
           </li>
         </ul>
         <p className="keys-foot">
-          The old key stays active at <Words>{company}</Words> until you revoke it there.
+          The old key stays active at <Words>{company}</Words> until you revoke it there. <KeyLink row={row} companies={companies} />
         </p>
         {cancelled && (
           <p className="keys-muted" role="status">
@@ -88,6 +97,7 @@ export function KeyReplaceDialog({
 }
 
 interface KeyRemoveDialogProps {
+  chats?: readonly string[] | undefined
   row: KeyRow
   companies: readonly Company[]
   isPending?: boolean
@@ -99,6 +109,7 @@ interface KeyRemoveDialogProps {
 
 /** Confirms removing access for an API key while keeping its spending history. */
 export function KeyRemoveDialog({
+  chats,
   row,
   companies,
   isPending = false,
@@ -116,7 +127,7 @@ export function KeyRemoveDialog({
       role="alertdialog"
       width={560}
       title={`Remove “${row.settings.name}”?`}
-      sub={`${company} · ${formatMoney(row.spent)} spent this month`}
+      sub={`${keyDescription(row, companies)} · ${formatMoney(row.spent)} spent this month`}
       onClose={() => { if (canClose) onClose() }}
       note="This cannot be undone."
       actions={
@@ -133,8 +144,9 @@ export function KeyRemoveDialog({
           <li>
             <Icon name="key" size={18} />
             <div>
-              <strong>Nonlinear removes the key from Keychain</strong>
-              <span>Chats using this key will stop being able to send new messages until you pick another model.</span>
+              <strong>{keyNeedsSecret(row) ? 'Nonlinear removes the key from Keychain' : 'Nonlinear disconnects this service'}</strong>
+              <span>Choose another model to send new messages in these chats. Any replies in progress will stop.</span>
+              {chats && chats.length > 0 && <span>Recent chats using it · <Words>{few(chats)}</Words></span>}
             </div>
           </li>
           <li>
@@ -145,9 +157,11 @@ export function KeyRemoveDialog({
             </div>
           </li>
         </ul>
-        <p className="keys-foot">
-          The key itself still works at <Words>{company}</Words> until you revoke it there.
-        </p>
+        {keyNeedsSecret(row) && (
+          <p className="keys-foot">
+            The key still works at <Words>{company}</Words> until you revoke it there. <KeyLink row={row} companies={companies} />
+          </p>
+        )}
         <Refused what="Key wasn’t removed.">{refused}</Refused>
       </div>
     </Dialog>

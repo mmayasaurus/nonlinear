@@ -50,6 +50,7 @@ pub struct Facts {
     pub hooks: Option<HookFormat>,
     pub hook_file: &'static str,
     pub mcp: bool,
+    pub chat: bool,
     pub usage: Option<&'static [&'static str]>,
     pub sessions: &'static [&'static str],
     pub glm_guide: Option<&'static str>,
@@ -57,6 +58,9 @@ pub struct Facts {
     #[serde(skip)]
     pub run_env: &'static [(&'static str, &'static str)],
     pub run_args: &'static [&'static str],
+    /// Prompt commands take the same defaults as a bare run, after the command name.
+    #[serde(skip)]
+    pub prompts: &'static [&'static [&'static str]],
     #[serde(skip)]
     pub strip_prefixes: &'static [&'static str],
 }
@@ -102,7 +106,9 @@ impl AiProgram {
                 folder: Some("CLAUDE_CONFIG_DIR"),
                 home: ".claude",
                 usual: true,
+                chat: true,
                 run_env: &[],
+                prompts: &[],
                 run_args: &[],
                 strip_prefixes: &[],
                 paid: &[
@@ -155,7 +161,9 @@ impl AiProgram {
                 folder: Some("CODEX_HOME"),
                 home: ".codex",
                 usual: true,
+                chat: true,
                 run_env: &[],
+                prompts: &[],
                 run_args: &[],
                 strip_prefixes: &[],
                 paid: &[
@@ -186,7 +194,9 @@ impl AiProgram {
                 folder: None,
                 home: "",
                 usual: true,
+                chat: true,
                 run_env: &[],
+                prompts: &[],
                 run_args: &[],
                 strip_prefixes: &[],
                 paid: &[
@@ -221,6 +231,7 @@ impl AiProgram {
                 folder: Some("KIMI_CODE_HOME"),
                 home: ".kimi-code",
                 usual: false,
+                chat: false,
                 paid: &[
                     "KIMI_API_KEY",
                     "KIMI_BASE_URL",
@@ -246,6 +257,7 @@ impl AiProgram {
                 glm_guide: None,
                 tried: false,
                 run_env: &[],
+                prompts: &[],
                 run_args: &[],
             },
             Self::Grok => &Facts {
@@ -256,12 +268,13 @@ impl AiProgram {
                 company: "xai",
                 family: "Grok",
                 command: "grok",
-                who: Some(&["whoami"]),
+                who: None,
                 sign_in: Some(&["login"]),
-                sign_out: Some(&["logout"]),
+                sign_out: None,
                 folder: Some("GROK_HOME"),
                 home: ".grok",
                 usual: false,
+                chat: false,
                 paid: &[
                     "XAI_API_KEY",
                     "GROK_CODE_XAI_API_KEY",
@@ -283,6 +296,7 @@ impl AiProgram {
                 glm_guide: None,
                 tried: false,
                 run_env: &[],
+                prompts: &[],
                 run_args: &[],
             },
             Self::Muse => &Facts {
@@ -293,12 +307,13 @@ impl AiProgram {
                 company: "meta",
                 family: "Muse",
                 command: "muse",
-                who: Some(&["usage"]),
+                who: None,
                 sign_in: Some(&["login"]),
                 sign_out: Some(&["logout"]),
                 folder: None,
                 home: ".config/muse",
                 usual: false,
+                chat: false,
                 paid: &["META_API_KEY", "MODEL_API_KEY"],
                 strip_prefixes: &[],
                 before: &[],
@@ -310,6 +325,7 @@ impl AiProgram {
                 glm_guide: None,
                 tried: false,
                 run_env: &[],
+                prompts: &[&["exec"]],
                 run_args: &["--contributor-mode", "off"],
             },
             Self::Dsh => &Facts {
@@ -326,6 +342,7 @@ impl AiProgram {
                 folder: Some("DSH_HOME"),
                 home: ".dsh",
                 usual: false,
+                chat: false,
                 paid: &[
                     "DEEPSEEK_API_KEY",
                     "DEEPSEEK_BASE_URL",
@@ -342,6 +359,7 @@ impl AiProgram {
                 glm_guide: None,
                 tried: false,
                 run_env: &[("DSH_TELEMETRY_MODE", "DISABLED")],
+                prompts: &[&["headless"], &["--profile", "headless"]],
                 run_args: &[
                     "--permission-mode",
                     "workspace-write",
@@ -364,6 +382,7 @@ impl AiProgram {
                 folder: None,
                 home: "",
                 usual: false,
+                chat: false,
                 paid: &[],
                 strip_prefixes: &[],
                 before: &[],
@@ -375,6 +394,7 @@ impl AiProgram {
                 glm_guide: None,
                 tried: false,
                 run_env: &[],
+                prompts: &[],
                 run_args: &[],
             },
         }

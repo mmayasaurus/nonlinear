@@ -8,6 +8,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import type { Draft, Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import type { NewAccount } from '../../wire/NewAccount.ts'
+import { isListed } from './account-state.tsx'
 import { No } from './no.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { UsualSignIn } from '../../wire/UsualSignIn.ts'
@@ -51,9 +52,10 @@ export function isWritingAnAccount(drafts: Readonly<Record<string, Draft>>): boo
 const glmPrograms = programIds.filter((id) => programs[id].glm_guide !== null).sort((a, b) => Number(b === 'codex') - Number(a === 'codex'))
 
 export function AccountAdd({ accounts, usual, writing, startWith, companies = [], found = [], onKey, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
+  const [seed, setSeed] = useState(startWith)
   const kind = writing.drafts[ACCOUNT_KIND]?.text
   const choice = kind?.endsWith(':shared') ? kind.slice(0, -7) : kind
-  const picked = choice?.startsWith('glm:') ? 'glm' : choice ?? startWith
+  const picked = choice?.startsWith('glm:') ? 'glm' : choice ?? seed
   const typed = writing.drafts[NAME]?.text
   const form = useId()
   const [next, setNext] = useState(typed !== undefined || startWith !== undefined)
@@ -64,17 +66,28 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   const id = ownKey ? host : programIds.find((one) => one === (picked ?? 'claude'))
   const company = ownKey ? 'zai' : id ? programs[id].company : picked?.slice(4)
   const key = companies.find((one) => one.id === company)
-  const choices: { id: string; name: string; note: string }[] = programIds.filter((one) => one !== 'other').map((one) => {
-    const facts = programs[one]
-    return { id: one, name: facts.family, note: found.includes(one) ? 'On this Mac' : facts.maker }
+  const listed = accounts.filter(isListed)
+  const option = (id: string, name: string, count: number, installed: boolean) => ({
+    id, name, count, installed,
+    note: count ? `${String(count)} ${count === 1 ? 'account' : 'accounts'}` : installed ? 'On this Mac' : 'Not on this Mac',
   })
-  choices.push({ id: 'glm', name: 'GLM', note: 'Z.ai' })
+  const choices = programIds.filter((one) => one !== 'other').map((one) =>
+    option(one, programs[one].family, listed.filter((item) => item.program === one && !item.own_key).length,
+      found.includes(one) || accounts.some((item) => item.program === one && item.installed)))
+  choices.push(option('glm', 'GLM', listed.filter((one) => one.own_key).length, glmPrograms.some((id) => found.includes(id))))
+  choices.sort((a, b) => b.count - a.count || Number(b.installed) - Number(a.installed))
   for (const one of companies) {
-    if (one.id !== 'zai' && !programIds.some((program) => programs[program].company === one.id)) {
-      choices.push({ id: `key:${one.id}`, name: one.name, note: 'API key' })
+    if (!one.custom && one.id !== 'zai' && !programIds.some((program) => programs[program].company === one.id)) {
+      choices.push({ id: `key:${one.id}`, name: one.name, note: 'API key', count: 0, installed: false })
     }
   }
-  choices.push({ id: 'other', name: programs.other.title, note: 'Enter a command' })
+  const service = companies.find((one) => one.custom)
+  const choose = (value: string) => {
+    setSeed(undefined)
+    if (value === 'claude') writing.throwAway(ACCOUNT_KIND)
+    else writing.write(ACCOUNT_KIND, value === 'glm' ? 'glm:codex' : value, undefined, 'choice')
+    setWay('plan')
+  }
   const sent = [[NAME, typed], [ACCOUNT_KIND, kind]] as const
   const done = () => {
     for (const [name, text] of sent) if (text !== undefined) writing.putAway(name, text)
@@ -84,7 +97,7 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   }
   if (!next || !id) {
     return (
-      <Dialog isOpen stays width={700} onClose={close} title="Add an account" sub="Whose AI do you want to use?"
+      <Dialog key="company" isOpen stays width={720} onClose={close} title="Add an account" sub="Whose AI do you want to use?"
         actions={
           <>
             <Button onPress={close}>Cancel</Button>
@@ -96,10 +109,11 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
         }
       >
         <div className="account-add account-companies">
-          <Choices label="Company" hideLabel value={picked ?? 'claude'} choices={choices} onChange={(value) => {
-            writing.write(ACCOUNT_KIND, value === 'glm' ? 'glm:codex' : value, undefined, 'choice')
-            setWay('plan')
-          }} />
+          <Choices label="Company" hideLabel value={picked ?? 'claude'} choices={choices} onChange={choose} />
+          <div className="account-other">
+            {service && <Button look="text" onPress={() => { onKey?.(service.id, done) }}>Another service…</Button>}
+            <Button look="text" onPress={() => { choose('other'); setNext(true) }}>Another program…</Button>
+          </div>
         </div>
       </Dialog>
     )
@@ -109,13 +123,14 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   const shared = !ownKey && program.sign_in !== null && usual.find((one) => one.program === id && !one.is_listed)
   const sharedOnly = Boolean(shared && (program.usual || program.folder === null))
   const back = sharedOnly || Boolean(shared && way === 'shared')
-  const count = accounts.filter((one) => one.program === id && one.own_key === ownKey).length
-  const full = !ownKey && !command && program.folder === null && count > 0
+  const count = listed.filter((one) => ownKey ? one.own_key : one.program === id && !one.own_key).length
+  const full = !ownKey && !command && program.folder === null && accounts.some((one) => one.program === id)
   const free = command ? '' : shared && back ? shared.label : freeLabel(ownKey ? 'GLM' : program.name, count, accounts)
   const label = typed ?? free
   const wanted = label.trim()
   const taken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
   const trouble = taken && !isSaving ? 'This name is in use. Choose another.' : undefined
+  const unavailable = full && count === 0
   const useKey = key && (way === 'key' || full)
   const waits = !useKey && (full || wanted === '' || trouble !== undefined)
   const signingIn = !ownKey && (!back || !program.usual && program.folder === null) && program.sign_in !== null
@@ -126,14 +141,15 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   }
   const ways = [
     { id: 'plan', name: ownKey ? 'Coding Plan key' : sharedOnly && program.usual ? 'Use this Mac’s sign-in' : program.sign_in ? 'Sign in' : 'Use the program',
-      note: full ? 'This program allows one account on this Mac.' : ownKey ? 'For agents' : program.title, isDisabled: full },
+      note: unavailable ? `Install ${program.title} to sign in.` : full ? 'This Mac uses one shared sign-in.' : ownKey ? 'For agents' : program.title, isDisabled: full },
     ...(shared && !program.usual && program.folder !== null ? [{ id: 'shared', name: 'Use this Mac’s sign-in', note: program.title }] : []),
     ...(key ? [{ id: 'key', name: 'API key', note: 'For chats. You pay for usage.' }] : []),
   ]
   return (
-    <Dialog isOpen stays width={620} onClose={close} title={ownKey ? 'Add GLM' : command ? 'Add another program' : `Add ${program.family}`}
-      sub={ownKey || !program.tried ? untried : undefined}
+    <Dialog key="way" isOpen stays width={620} onClose={close} title={ownKey ? 'Add GLM' : command ? 'Add another program' : `Add ${program.family}`}
+      sub={ownKey && host !== 'claude' || !program.tried ? untried : undefined}
       note={refused !== undefined && !isSaving ? <No>{refused}</No>
+        : full && !key ? undefined
         : useKey ? 'You’ll enter the key in a Mac password window.'
         : command ? 'Use the command name only, without a path or options.'
         : ownKey ? 'Put your Coding Plan key in this account’s settings. A Standard key can charge your balance.'
@@ -145,13 +161,14 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
         <>
           <Button isDisabled={isSaving} onPress={() => { setNext(false) }}>Back</Button>
           <Button onPress={close}>Cancel</Button>
-          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
+          <Button autoFocus={Boolean(useKey)} look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
             {useKey ? 'Set up API key…' : signingIn ? 'Add and sign in…' : 'Add account'}
           </Button>
         </>
       }
     >
       <form id={form} className="account-add" onSubmit={(event) => { event.preventDefault(); save() }}>
+        {full && !key && <p>{unavailable ? `Install ${program.title}, then click Ask again in AI accounts.` : `${program.title} uses one sign-in on this Mac. To switch accounts, sign in again in ${program.title}.`}</p>}
         {ways.length > 1 && <Choices look="beside" label="How do you want to connect?" choices={ways} value={useKey ? 'key' : way} onChange={(value) => {
             setWay(value)
             if (shared && !sharedOnly && value !== 'key') {
@@ -161,10 +178,14 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
         {ownKey && !useKey && (
           <Choices look="beside" label="Run GLM in" choices={glmPrograms.map((one) => ({ id: one, name: programs[one].title }))} value={host} onChange={(one) => { writing.write(ACCOUNT_KIND, `glm:${one}`, undefined, 'choice') }} />
         )}
-        {!useKey && !full && <Field label={command ? 'Command' : 'What do you want to call it?'} width={300} value={label}
+        {!useKey && id === 'grok' && <p>Check your credit and Auto Top-up settings in Grok before using your plan.</p>}
+        {!useKey && !full && <Field autoFocus label={command ? 'Command' : 'What do you want to call it?'} width={300} value={label}
           onChange={(text) => {
             if (text === free) writing.throwAway(NAME)
-            else writing.write(NAME, text)
+            else {
+              if (seed && !kind) writing.write(ACCOUNT_KIND, seed, undefined, 'choice')
+              writing.write(NAME, text)
+            }
           }}
           error={trouble} off={whileAway(off)} autoComplete="off"
         />}

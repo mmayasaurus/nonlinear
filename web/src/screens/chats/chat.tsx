@@ -49,7 +49,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
+function One({ page, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -291,6 +291,7 @@ function One({ page, models, accounts, companyKeys, keyPrices, accountsHref, onB
               : undefined
           }
           onManageKeys={onManageKeys}
+          onAddKey={onAddKey}
           onPick={(one) => {
             if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo?.(one, null, () => undefined)

@@ -148,6 +148,11 @@ export function companyNameOf(companyId: string, companies: readonly Company[]):
   return companies.find(({ id }) => id === companyId)?.name ?? companyId
 }
 
+export function keyDescription(row: KeyRow, companies: readonly Company[]): string {
+  const company = companyNameOf(row.settings.company, companies)
+  return row.ends_in ? `${company} · Ends in ${row.ends_in}` : company
+}
+
 export function keyStateWords(state: KeyState, needsKey: boolean): { words: string; tone: 'mut' | 'prog' | 'stuck' | 'ink' } {
   switch (state) {
     case 'saved':

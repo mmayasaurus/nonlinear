@@ -44,7 +44,10 @@ pub(crate) fn from_the_list(
         return Ok(remove()?);
     }
     // Before anything is changed: nobody could take its folder away.
-    if which.id.is_some() && app.settings.places.is_none() {
+    if which.id.is_some()
+        && which.program.folder_variable().is_some()
+        && app.settings.places.is_none()
+    {
         return Err(Refusal::invalid(NOT_HERE));
     }
     app.talks.without_account(app, which, remove)
@@ -53,10 +56,13 @@ pub(crate) fn from_the_list(
 /// Signs it out and has its folder go to the Trash, if there is one. Tried once: a repeated
 /// request only hears what is left.
 pub(crate) fn clear_away(app: &App, which: WhichAccount) -> AccountRemoved {
-    let left = which.id.and_then(|_| Leaving::of(app)?.go(which, false));
+    let mut warning = None;
+    let left = which
+        .id
+        .and_then(|_| Leaving::of(app)?.go(which, false, &mut warning));
     AccountRemoved {
         left,
-        sign_out_warning: sign_out_warning(which),
+        sign_out_warning: warning,
     }
 }
 
@@ -90,7 +96,7 @@ pub(crate) fn once_more(app: &App) {
             program: one.program,
             id: Some(one.id),
         };
-        leaving.go(account, true);
+        leaving.go(account, true, &mut None);
     }
 }
 
@@ -111,7 +117,12 @@ impl<'a> Leaving<'a> {
     }
 
     /// Gives back what is left and where, in words. `at_start` is the second time.
-    fn go(&self, which: WhichAccount, at_start: bool) -> Option<String> {
+    fn go(
+        &self,
+        which: WhichAccount,
+        at_start: bool,
+        warning: &mut Option<String>,
+    ) -> Option<String> {
         let id = which.id?;
         let check = self.app.store.before_pause();
         let interrupted = || self.app.asked.is_over() || check().is_err();
@@ -214,7 +225,8 @@ impl<'a> Leaving<'a> {
         if interrupted() {
             return Some(later());
         }
-        if it.signed_in {
+        if it.signed_in && it.program.facts().sign_out.is_some() {
+            *warning = sign_out_warning(which);
             let signed_out = sign_out(self.places, it.program, &path, &self.app.asked.stop);
             if signed_out.is_err() && interrupted() {
                 // A successful sign-out still counts, even if the folder must stay.

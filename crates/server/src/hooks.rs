@@ -528,6 +528,7 @@ fn read(place: &Place) -> Result<Seen, Odd> {
     }
     settings_file::read(&place.file).map_err(|why| {
         Odd(match why {
+            Unread::NoFolder if folder.is_some_and(|root| !root.is_dir()) => GONE.into(),
             Unread::NoFolder if place.program == AiProgram::Grok => {
                 "Create the hooks folder inside your Grok settings folder, then look again.".into()
             }

@@ -15,6 +15,7 @@ import { Goes } from '../goes.tsx'
 import { HeardAt } from '../crew/heard.tsx'
 import {
   companyNameOf,
+  keyDescription,
   formatLimit,
   formatMoney,
   keyNeedsSecret,
@@ -22,6 +23,7 @@ import {
   limitPercent,
   serviceFormNames,
 } from './money.ts'
+import { KeyLink } from './key-dialogs.tsx'
 import './keys.css'
 
 export interface KeysSectionProps {
@@ -286,7 +288,7 @@ function KeyRowLine({
       id={`key-${String(row.id)}`}
       name={row.settings.name}
       mark={mark}
-      beside={<span className="keys-company"><Words>{company}</Words></span>}
+      beside={<span className="keys-company"><Words>{keyDescription(row, companies)}</Words></span>}
       state={stateText}
       tone={tone}
       action={
@@ -314,6 +316,8 @@ function KeyRowLine({
 
       <div className="keys-meta">
         <div className="keys-spend-line">
+          <KeyLink row={row} companies={companies} billing />
+          {row.state === 'paused' && <Button size="snug" look="text" onPress={onEdit} off={off}>Review settings…</Button>}
           {monthPct !== null && (
             <span className="keys-spend-bar">
               <span className="keys-bar" role="img" aria-label={`${String(monthPct)} percent of monthly limit used`} data-warn={monthWarn || undefined}>
@@ -358,13 +362,12 @@ function KeyRowLine({
 }
 
 function RemovedKeyLine({ row, companies }: { row: KeyRow; companies: readonly Company[] }) {
-  const company = companyNameOf(row.settings.company, companies)
   return (
     <SettingsLine
       id={`key-${String(row.id)}`}
       name={row.settings.name}
       mark={<Icon name="key" size={18} color="mut" />}
-      beside={<span className="keys-company"><Words>{company}</Words></span>}
+      beside={<span className="keys-company"><Words>{keyDescription(row, companies)}</Words></span>}
       state="Removed"
     >
       <div className="keys-meta">

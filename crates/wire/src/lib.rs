@@ -69,7 +69,7 @@ pub use own_models::{
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
-pub use paid::{NO_PROFILES, before_the_folder, paid, take_out_paid};
+pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
 pub use path::plain;
 pub use practice::*;
 pub use process::Process;

@@ -196,11 +196,9 @@ impl Run<'_> {
             ))
             .into());
         }
-        if let Some(name) = self
-            .keep_env
-            .iter()
-            .find(|name| !paid().any(|one| one == *name))
-        {
+        if let Some(name) = self.keep_env.iter().find(|name| {
+            !nonlinear_wire::strip_by_prefix(name.as_bytes()) && !paid().any(|one| one == *name)
+        }) {
             return Err(Failed::new(format!(
                 "This variable isn't one of those that are taken out, so nothing has to keep \
                  it. If it is there, the program gets it:\n{}\nWhich ones are taken out: non run \
@@ -315,11 +313,32 @@ impl Run<'_> {
         }
 
         let mut command = Command::new(program);
+        let mut args = words;
         if let Some(ai) = AiProgram::from_command(&place.program) {
-            if !ai.facts().run_args.is_empty() && words.is_empty() {
-                command.args(ai.facts().run_args);
+            let facts = ai.facts();
+            let prompt = facts.prompts.iter().find(|prefix| {
+                words
+                    .iter()
+                    .map(String::as_str)
+                    .take(prefix.len())
+                    .eq(prefix.iter().copied())
+            });
+            if let Some(prefix) = prompt {
+                command.args(*prefix);
+                args = &words[prefix.len()..];
             }
-            for (name, value) in ai.facts().run_env {
+            if words.is_empty() || prompt.is_some() {
+                for option in facts.run_args.as_chunks::<2>().0 {
+                    if !args
+                        .iter()
+                        .take_while(|arg| *arg != "--")
+                        .any(|arg| arg.split('=').next() == Some(option[0]))
+                    {
+                        command.args(option);
+                    }
+                }
+            }
+            for (name, value) in facts.run_env {
                 command.env(name, value);
             }
         }
@@ -332,7 +351,7 @@ impl Run<'_> {
             );
         }
         command
-            .args(words)
+            .args(args)
             .env("NONLINEAR_HOME", &home)
             .env(RUN, run)
             .env(PROGRAM, &place.program)

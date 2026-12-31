@@ -185,6 +185,10 @@ pub struct AccountView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub allowances: Option<crate::KnownAllowances>,
+    // An account folder is missing or points to a different folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub folder_problem: Option<bool>,
 }
 
 /// What `WindowOp::Accounts` answers.

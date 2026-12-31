@@ -229,6 +229,7 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "GOOGLE_GEMINI_BASE_URL",
+        "KIMI_MODEL_SAMPLE",
         "GOOGLE_GENAI_USE_ENTERPRISE",
         "GOOGLE_GENAI_USE_VERTEXAI",
     ];
@@ -261,9 +262,14 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     let mut left = kept.to_vec();
     left.sort_unstable();
     assert_eq!(names(&[]), left);
-    left.extend(["GEMINI_API_KEY", "OPENAI_API_KEY"]);
+    left.extend(["GEMINI_API_KEY", "OPENAI_API_KEY", "KIMI_MODEL_SAMPLE"]);
     left.sort_unstable();
-    let options = ["--keep-env", "OPENAI_API_KEY", "--keep-env=GEMINI_API_KEY"];
+    let options = [
+        "--keep-env",
+        "OPENAI_API_KEY",
+        "--keep-env=GEMINI_API_KEY",
+        "--keep-env=KIMI_MODEL_SAMPLE",
+    ];
     assert_eq!(names(&options), left);
     // A slip of the finger would leave somebody without the key, and none the wiser.
     let why = rich.fails(1, &["run", "--keep-env", "OPENAI_API_KY", "--", "env"]);
@@ -326,6 +332,26 @@ fn a_shell_that_might_start_another_program_also_hides_profiles() {
     assert_eq!((said.out.as_str(), said.err.as_str()), ("/var/empty\n", ""));
     let kept = says(&a, &["--keep-env", "ANTHROPIC_CONFIG_DIR"], show);
     assert_eq!((kept.out.as_str(), kept.err.as_str()), ("/other\n", ""));
+}
+
+#[test]
+fn prompt_runs_keep_the_programs_privacy_settings() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    for (program, mode, options) in [
+        ("muse", "exec", "--contributor-mode off"),
+        (
+            "dsh",
+            "headless",
+            "--permission-mode workspace-write --approval-policy ask",
+        ),
+    ] {
+        let path = team.server.folder("prompt").join(program);
+        nonlinear_core::testing::stand_in(&path, r#"echo "$@""#);
+        let said = a.non(&["run", "--", path.to_str().unwrap(), mode, "task"]);
+        all_over(&a);
+        assert_eq!(said.out, format!("{mode} {options} task\n"));
+    }
 }
 
 #[test]

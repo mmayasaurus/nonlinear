@@ -24,7 +24,7 @@ import { AgentSignOn } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { useFoldersCard } from './live-folders.tsx'
 import { WorkStrip } from './work-strip.tsx'
 
@@ -89,6 +89,10 @@ export function LiveCrew() {
   const off = useNotNow()
   const links = useCrewLinks()
   const { members, answer, problem } = useMembers()
+  const store = useStore()
+  const undoing = useUndoing()
+  const move = useSend(undoing.sent)
+  const onAskAgain = () => { askAgain(store, ACCOUNTS) }
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
@@ -123,11 +127,22 @@ export function LiveCrew() {
     )
   }
   const member = members.find((one) => String(one.crew.id) === chosen)
-  const form = { crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
+  const form = { onAskAgain, crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>
       <CrewPage
         members={members}
+        onAskAgain={onAskAgain}
+        moving={move.isSaving}
+        moveRefused={move.refused}
+        onMoveChanged={move.changed}
+        onMove={(agents, target, done) => {
+          const account = { program: target.program, id: target.id }
+          move.send({ window: { move_crew: { crew: agents.map(({ id }) => id), account } } }, (events) => {
+            done()
+            undoing.changed(`Moved ${String(agents.length)} ${agents.length === 1 ? 'agent' : 'agents'} to ${target.label}.`, events ?? [], [])
+          })
+        }}
         retired={retired}
         accounts={accounts ?? []}
         links={links}
@@ -192,6 +207,7 @@ function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }
 
 interface FormProps {
   form: {
+    onAskAgain: () => void
     crew: readonly CrewView[]
     retired: Parameters<typeof AgentForm>[0]['retired']
     accounts: readonly AccountView[] | undefined

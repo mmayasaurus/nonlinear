@@ -98,7 +98,7 @@ fn sign_in(to: SignInTo) -> Result<(&'static str, String), String> {
     Ok((
         name,
         format!(
-            r#"#!/bin/sh
+            r#"#!/bin/bash
 # Opened by Nonlinear in Terminal. It starts {name}'s own sign-in, and Nonlinear sees none of it.
 if ! command -v {command} >/dev/null; then
   echo "The command {command} isn't on this Mac, or Terminal doesn't find it. Install {name} first."
@@ -136,7 +136,7 @@ fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, Str
         r#"{first}
 export {variable}={folder}
 unset {unset}
-/usr/bin/lockf -kns -t 0 "${variable}" /bin/sh -c {login} && exit 0
+/usr/bin/lockf -kns -t 0 "${variable}" /bin/bash -c {login} && exit 0
 echo "Sign-in didn't finish. Check the account in Nonlinear and try again."
 exit 1
 "#
@@ -166,6 +166,10 @@ impl Desk for Mac {
     }
 
     fn yes(&self, words: &str, button: &'static str) -> bool {
+        self.confirm(words, "Cancel", button)
+    }
+
+    fn confirm(&self, words: &str, keep: &str, button: &'static str) -> bool {
         let answer = self.front.asks(Question {
             title: "Do you want this?".into(),
             text: if self.everyday {
@@ -174,7 +178,7 @@ impl Desk for Mac {
                 format!("{A_COPY}\n\n{words}")
             },
             // Return says no. A yes has to be meant.
-            first: "Cancel",
+            first: keep.into(),
             second: Some(button),
         });
         answer == Some(Answer::Second)

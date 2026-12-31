@@ -31,6 +31,7 @@ pub(crate) struct CompanyRow {
     pub id: &'static str,
     pub name: &'static str,
     pub host: &'static str,
+    pub billing_url: Option<&'static str>,
     pub keys_url: Option<&'static str>,
     // The first form is the one for chat.
     pub paths: &'static [(Form, &'static str)],
@@ -75,7 +76,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "google",
         name: "Google (Gemini)",
-        keys_url: Some("https://ai.google.dev/gemini-api/docs/api-key"),
+        billing_url: None,
+        keys_url: Some("https://aistudio.google.com/apikey"),
         host: "generativelanguage.googleapis.com",
         paths: &[(Chat, "/v1beta/openai/chat/completions")],
         auth: Auth::NativeList,
@@ -94,6 +96,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "xai",
         name: "xAI (Grok)",
+        billing_url: None,
         keys_url: Some("https://console.x.ai"),
         host: "api.grok.com",
         paths: &[
@@ -122,7 +125,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "meta",
         name: "Meta (Muse)",
-        keys_url: Some("https://dev.meta.ai/help/api-keys/create-api-key"),
+        billing_url: None,
+        keys_url: Some("https://dev.meta.ai/api-keys"),
         host: "api.meta.ai",
         paths: &[
             (Chat, "/v1/chat/completions"),
@@ -147,7 +151,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "zai",
         name: "Z.ai (GLM)",
-        keys_url: None,
+        billing_url: None,
+        keys_url: Some("https://z.ai/manage-apikey/apikey-list"),
         host: "api.z.ai",
         paths: &[
             (Chat, "/api/paas/v4/chat/completions"),
@@ -172,6 +177,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "deepseek",
         name: "DeepSeek",
+        billing_url: None,
         keys_url: Some("https://platform.deepseek.com/api_keys"),
         host: "api.deepseek.com",
         paths: &[
@@ -195,6 +201,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "moonshot",
         name: "Moonshot (Kimi)",
+        billing_url: None,
         keys_url: Some("https://platform.kimi.ai/console/api-keys"),
         host: "api.moonshot.ai",
         paths: &[
@@ -220,7 +227,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "openrouter",
         name: "OpenRouter",
-        keys_url: None,
+        billing_url: Some("https://openrouter.ai/settings/credits"),
+        keys_url: Some("https://openrouter.ai/settings/keys"),
         host: "openrouter.ai",
         paths: &[
             (Chat, "/api/v1/chat/completions"),
@@ -240,6 +248,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "anthropic",
         name: "Anthropic",
+        billing_url: Some("https://platform.claude.com/settings/billing"),
         keys_url: Some("https://platform.claude.com/keys/api-keys"),
         host: "api.anthropic.com",
         paths: &[(Messages, "/v1/messages")],
@@ -257,7 +266,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "openai",
         name: "OpenAI",
-        keys_url: Some("https://developers.openai.com/api/docs/quickstart"),
+        billing_url: Some("https://platform.openai.com/settings/organization/billing/overview"),
+        keys_url: Some("https://platform.openai.com/api-keys"),
         host: "api.openai.com",
         paths: &[(Responses, "/v1/responses"), (Chat, "/v1/chat/completions")],
         auth: Auth::Bearer,
@@ -282,6 +292,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "other",
         name: "Another service",
+        billing_url: None,
         keys_url: None,
         host: "",
         paths: &[],
@@ -320,6 +331,7 @@ impl CompanyRow {
             hosts: self.strict_hosts.is_some(),
             custom: self.host.is_empty(),
             lists_models: self.list.is_some(),
+            billing_url: self.billing_url.map(str::to_owned),
             keys_url: self.keys_url.map(str::to_owned),
         }
     }

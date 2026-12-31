@@ -257,6 +257,7 @@ export function KeysGallery() {
             onSignIn={noop}
             onBrowseKeyModels={() => { setView('models') }}
             onManageKeys={() => { setView('list') }}
+            onAddKey={(company) => { say(`Add a key for ${company}`) }}
             onClose={() => { setView('list') }}
           />
         )}

@@ -8,7 +8,7 @@ import type { AccountView } from '../../wire/AccountView.ts'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { Op } from '../../wire/Op.ts'
 import { BACKUPS } from '../backups/second-folder.ts'
-import { ACCOUNT_KIND, isWritingAnAccount } from '../crew/account-add.tsx'
+import { isWritingAnAccount } from '../crew/account-add.tsx'
 import { firstAccount, toSend } from '../crew/agent-draft.ts'
 import { Adding, useLiveAccounts } from '../crew/live-accounts.tsx'
 import { useAskedOnReturn } from '../crew/live-asks.ts'
@@ -354,7 +354,6 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
       <StartAccounts
         found={answer?.found}
         onChoose={(program) => {
-          writing.write(ACCOUNT_KIND, program, undefined, 'choice')
           setAdding(program)
         }}
         {...shared}

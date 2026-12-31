@@ -87,9 +87,9 @@ fn shared(conn: &Connection) -> Result<(KeyLimit, Ms), CoreError> {
 }
 
 fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
-    let (item, settings, state, changed_at, left, at, models_at): (String, String, String, Ms, Option<i64>, Option<Ms>, Option<Ms>) = conn
-        .query_row("SELECT item,settings,state,changed_at,balance,checked_at,as_of FROM company_keys WHERE id=?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+    let (item, settings, state, changed_at, left, at, models_at, ends_in) = conn
+        .query_row("SELECT item,settings,state,changed_at,balance,checked_at,as_of,ends_in FROM company_keys WHERE id=?1", [id], |r| {
+            Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get(3)?, r.get::<_, Option<i64>>(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
         })
         .optional()?
         .ok_or_else(changed)?;
@@ -100,6 +100,7 @@ fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
     Ok(CompanyKey {
         item,
         row: KeyRow {
+            ends_in,
             id,
             settings,
             changed_at,
@@ -203,14 +204,15 @@ impl Store {
         seen: Ms,
         remove: bool,
         balance: Option<i64>,
+        ends_in: Option<&str>,
     ) -> Result<(), CoreError> {
         owner_only(ctx)?;
         self.write(ctx, "company_key_state", &(id, seen, remove), |tx| {
             let state = if remove { "removed" } else { "saved" };
             let rows = tx.conn.execute(
                 "UPDATE company_keys SET state=?1, changed_at=max(changed_at+1,?2),
-                balance=?3,checked_at=?2 WHERE id=?4 AND changed_at=?5 AND state!='removed'",
-                params![state, tx.now, balance, id, seen],
+                balance=?3,checked_at=?2,ends_in=CASE WHEN ?1='removed' THEN ends_in ELSE ?6 END WHERE id=?4 AND changed_at=?5 AND state!='removed'",
+                params![state, tx.now, balance, id, seen, ends_in],
             )?;
             if rows != 1 {
                 return Err(changed());

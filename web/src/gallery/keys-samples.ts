@@ -24,6 +24,7 @@ export const sampleCompanies: readonly Company[] = [
 export const sampleKeyRows: readonly KeyRow[] = [
   {
     id: 1,
+    ends_in: '1234',
     settings: {
       name: 'Work key',
       company: 'co-a',
@@ -43,6 +44,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
   },
   {
     id: 2,
+    ends_in: '5678',
     settings: {
       name: 'Fast key',
       company: 'co-b',

@@ -341,7 +341,12 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
         let at = crate::hooks::as_read(places, folder);
         return unknown(if account.own_key {
             format!(
-                "Set up your GLM Coding Plan key for {name} in {at}. Nonlinear can’t check it. Not tried yet. It may not work."
+                "Set up your GLM Coding Plan key for {name} in {at}. Nonlinear can’t check it.{}",
+                if account.program == AiProgram::Claude {
+                    ""
+                } else {
+                    " Not tried yet. It may not work."
+                }
             )
         } else {
             format!("Set up DeepSeek Harness in {at} before starting an agent.")
@@ -477,8 +482,7 @@ fn understood(program: AiProgram, said: &Said) -> Option<SignedIn> {
         AiProgram::Claude => claude(said),
         AiProgram::Codex => codex(said),
         AiProgram::Antigravity => antigravity(said),
-        // Grok and Muse document the question but not a reliable way to distinguish
-        // a subscription from a stored key. Never treat a successful exit as a plan.
+        // Only add a status command when we can recognize its answer.
         _ => None,
     }
 }

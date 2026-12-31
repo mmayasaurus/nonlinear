@@ -174,7 +174,7 @@ changes while you look. "Go back to this backup…" takes all of Nonlinear back 
 what happened since then isn't in it. Nonlinear first makes a backup of how it is now, so you can
 come back. Until these buttons are built, it can only be done by hand: ask an agent to help.
 
-**What isn't in there:** the code of your projects, and your chats with Claude or Codex. Nonlinear
+**What isn't in there:** the code of your projects, and conversations stored by your AI programs. Nonlinear
 can't bring those back. Your code is safe once it is committed and pushed: git has saved it, and
 GitHub has a copy. Ask an agent: "Is everything committed and pushed?"
 

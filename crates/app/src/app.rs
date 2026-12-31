@@ -1506,7 +1506,7 @@ impl Nonlinear {
         self.ask(Question {
             title: title.into(),
             text: text.into(),
-            first: "OK",
+            first: "OK".into(),
             second: None,
         });
     }

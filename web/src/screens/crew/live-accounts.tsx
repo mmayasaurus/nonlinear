@@ -19,7 +19,7 @@ import { AccountRemove } from './account-remove.tsx'
 import { AccountRename } from './account-rename.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData, useClosesWithYes, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData, useClosesWithYes, useForgets } from './live-asks.ts'
 import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
 // The page "AI accounts" with what the store has. Each program says itself how it is signed in,
@@ -248,6 +248,7 @@ function Removing({
   const store = useStore()
   const { send, isSaving, refused, changed, forget } = useSend()
   const afterYes = useAfterYes(onClose)
+  const { answer: members } = useAnswer(CREW, byWork)
   const isGone = !account && !isSaving
   useLayoutEffect(() => {
     if (isGone) onClose()
@@ -255,6 +256,7 @@ function Removing({
   if (!account) return null
   return (
     <AccountRemove
+      members={members}
       account={account}
       accounts={accounts}
       users={crew.filter((one) => one.account === account.label)}

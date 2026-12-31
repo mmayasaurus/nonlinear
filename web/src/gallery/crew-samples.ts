@@ -68,6 +68,10 @@ const accountSeeds: readonly (Pick<AccountView, 'label' | 'program' | 'family' |
 
 export const accounts: AccountView[] = accountSeeds.map((one, i): AccountView => ({
   id: one.own_folder ? i : null, installed: true, version: '2.1.354', own_key: false, guide: null,
+  ...(i < 2 && { allowances: { at: before(1), allowances: [{
+    name: 'Five hours', models: 'all', left: { percent: i === 0 ? 6 : 62 }, window: 300,
+    starts_anew: before(-82), holds: 'together', costs_money: false, runs_out: null,
+  }] } }),
   at_work: [], held: null, sign_out_warning: null, ...one,
 }))
 

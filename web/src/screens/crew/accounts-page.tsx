@@ -173,9 +173,10 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
   const { label, program, signed_in, guide } = account
   const { name, maker } = programs[program]
   const { is, words } = stateOf(account)
-  // What the program says goes first. If it isn't on this Mac, or doesn't say, a sign-in that
-  // was opened before came to nothing, and the line may not hide that.
-  const isOpen = isSigningIn && (is === 'paid' || is === 'out')
+  // Some programs can open a sign-in but never confirm a plan. Keep the way back
+  // to Terminal for those. A failed check on a known program still needs “Ask again”.
+  const canSignIn = programs[program].sign_in !== null && !account.folder_problem
+  const isOpen = isSigningIn && canSignIn && (is === 'paid' || is === 'out' || (is === 'unknown' && !programs[program].tried))
   useRestsWhenItChanges(`${is} ${String(isOpen)}`)
   const who = listed(users.map((one) => one.name))
   const line = {
@@ -240,7 +241,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
       >
         {manage && (
           <p>
-            Follow it there. It may send you to your browser. When you are done, this line changes by itself.
+            Follow the instructions in Terminal. {programs[program].who ? 'This status updates automatically.' : 'When you finish, close this notice.'}
             {is === 'paid' && ' Until then each request still costs money.'}
           </p>
         )}
@@ -283,7 +284,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           state={words}
           action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
         >
-          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : untried}</Words></p>}
+          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : 'Set up your GLM Coding Plan key in this account’s settings.'}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
@@ -308,8 +309,8 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
     case 'unknown':
       return (
         <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={programs[program].tried ? words : `${words} · ${untried}`} tone="prog"
-          action={!programs[program].tried && programs[program].sign_in ? act(signIn('secondary', 'Sign in…'), manageMenu) : again}>
-          {manage && program !== 'other' && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
+          action={!programs[program].tried && canSignIn ? act(signIn('secondary', 'Sign in…'), manageMenu) : again}>
+          {program !== 'other' && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )

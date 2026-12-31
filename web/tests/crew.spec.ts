@@ -884,7 +884,7 @@ test('an account counts as signed in only once its program says so', async ({ pa
   await expect(line(page, 'Gemini, in Antigravity')).toContainText('agent-e can’t start without it. Install Antigravity first')
   // A key from a plan is no paid key. What is left to do is said on the line, with the way there.
   await expect(line(page, 'GLM')).toContainText('Uses the key of your GLM plan')
-  await expect(line(page, 'GLM')).toContainText('The key goes into its own settings, and you put it there yourself.')
+  await expect(line(page, 'GLM')).toContainText('Set up your GLM Coding Plan key in this account’s settings.')
   await line(page, 'GLM').getByRole('link', { name: 'Its maker’s guide for GLM' }).press('Enter')
   await expect(page.locator('.toasts')).toContainText('This would open https://example.com/guide')
   // There is nowhere to write a password or a key.
@@ -898,7 +898,7 @@ test('adding an account: its name goes along with the program until somebody wri
   await press(page, 'Next')
   await expect(name).toHaveValue('Claude, account 3')
   await press(page, 'Back')
-  await dialog(page).getByRole('radio', { name: 'GLM' }).click()
+  await dialog(page).getByRole('radio', { name: 'GLM' }).press('Space')
   await press(page, 'Next')
   await expect(name).toHaveValue('GLM, account 2')
   await expect(button(page, 'Add account')).toBeEnabled()
@@ -906,7 +906,7 @@ test('adding an account: its name goes along with the program until somebody wri
   await expect(dialog(page)).toContainText('This name is in use. Choose another.')
   await name.fill('For the weekend')
   await press(page, 'Back')
-  await dialog(page).getByRole('radio', { name: 'Codex' }).click()
+  await dialog(page).getByRole('radio', { name: 'Codex' }).press('Space')
   await press(page, 'Next')
   await expect(name).toHaveValue('For the weekend')
   await press(page, 'Cancel')

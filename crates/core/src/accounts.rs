@@ -470,7 +470,7 @@ impl Store {
                     kept.removed.push(RemovedAccount {
                         id,
                         program: which.program,
-                        signed_in: !account.own_key && account.program.facts().sign_in.is_some(),
+                        signed_in: !account.own_key && account.program.facts().sign_out.is_some(),
                         left: folder.clone().map(|folder| LeftFolder {
                             folder,
                             tried: false,

@@ -1,4 +1,3 @@
-import { LiveAddKeyDialog } from '../keys/live-keys.tsx'
 import { useState, type ReactNode } from 'react'
 import { Autocomplete } from 'react-aria-components/Autocomplete'
 import { Header } from 'react-aria-components/Header'
@@ -44,6 +43,7 @@ interface PickProps {
   last?: Pick<ChatRow, 'place' | 'model'> | undefined
   onSignIn: (place: ChatPlace) => void
   onBrowseKeyModels?: ((row: KeyRow) => void) | undefined
+  onAddKey?: ((company: string) => void) | undefined
   onManageKeys?: (() => void) | undefined
   onClose: () => void
   returnTo?: ReturnTo
@@ -201,11 +201,9 @@ const whyWords: Record<NoTalk, { state: string; does?: string }> = {
 
 function Pick(props: AnyPickProps) {
   const { label, onClose, returnTo } = props
-  const [adding, setAdding] = useState<string>()
-  if (adding) return <LiveAddKeyDialog data={props.companyKeys} company={adding} onClose={() => { setAdding(undefined) }} />
   return (
     <Dialog label={label} width={780} isOpen onClose={onClose} close={null} {...(returnTo && { returnTo })}>
-      <Inside {...props} onAddKey={setAdding} />
+      <Inside {...props} />
     </Dialog>
   )
 }
@@ -213,13 +211,13 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps & { onAddKey: (company: string) => void }) {
+function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed)
   const keySection = keyPickerSection(models, companyKeys, keyPrices, typed)
   const hasKeyItems = keySection.models.length > 0 || keySection.browse.length > 0
-  const available = onManageKeys ? companyKeys?.companies.filter((company) =>
+  const available = onAddKey ? companyKeys?.companies.filter((company) =>
     company.name.toLowerCase().includes(typed.trim().toLowerCase()) &&
     !companyKeys.keys.some((row) => row.settings.company === company.id && row.state !== 'removed'),
   ) ?? [] : []
@@ -263,7 +261,7 @@ function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {},
     else if (browseItem) onBrowseKeyModels?.(browseItem.row)
     else if (offAccount) signIn(offAccount)
     else if (offKey) onManageKeys?.()
-    else if (add) onAddKey(add.id)
+    else if (add) onAddKey?.(add.id)
   }
   return (
     <div
@@ -425,7 +423,7 @@ function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {},
                     <Header className="chat-pick-group"><strong>Connect with an API key</strong></Header>
                     {available.map(({ id, name }) => (
                       <ListBoxItem id={`add ${id}`} key={id} textValue={name} className="chat-pick-line"
-                        onAction={() => { if (!off && !isPending) onAddKey(id) }}>
+                        onPress={() => { if (!off && !isPending) onAddKey?.(id) }}>
                         <span className="pick-name"><Words>{name}</Words></span>
                         <span className="pick-note">Add a key…</span>
                       </ListBoxItem>

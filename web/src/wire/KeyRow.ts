@@ -2,4 +2,4 @@
 import type { KeySettings } from "./KeySettings.ts";
 import type { KeyState } from "./KeyState.ts";
 
-export type KeyRow = { id: number, settings: KeySettings, state: KeyState, changed_at: number, models_at: number | null, today: number, spent: number, held: number, unknown: number, left_there: [number, number] | null, };
+export type KeyRow = { ends_in?: string, id: number, settings: KeySettings, state: KeyState, changed_at: number, models_at: number | null, today: number, spent: number, held: number, unknown: number, left_there: [number, number] | null, };

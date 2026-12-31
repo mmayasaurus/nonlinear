@@ -35,7 +35,7 @@ import type { KeptPage } from './keeping.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { OwnWindow } from './own-window.tsx'
-import type { ChatDoes, ChatSaving, ChatWriting, GoingAlong } from './props.ts'
+import { BY_CHATS, LIST_OP, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 import { chatName, modelOf, type ChatAccount } from './words.ts'
 
 // Live Chats screens connected to the Nonlinear store:
@@ -47,14 +47,12 @@ const BROKEN_PREF = 'chats.page.broken'
 /** Draft name for files waiting to go with the next message. Ends in `.picks` so core keeps their blobs. */
 const PICKS = 'picks'
 
-const LIST_OP = { window: { chats: { list: { words: '', limit: 0 } } } } as const
 const MODELS_OP = { window: { chats: 'models' } } as const
 const ACCOUNTS_OP = { window: 'accounts' } as const
 const LIMITS_OP = { window: 'limits' } as const
 const MAC_MODELS_OP = { window: { chats: 'mac_models' } } as const
 const MAC_ENGINES_OP = { window: { chats: 'mac_engines' } } as const
 
-const BY_CHATS = { parts: ['chats', 'trash'] as const }
 const BY_MODELS = { parts: ['chats', 'crew'] as const }
 const BY_ACCOUNTS = { parts: ['crew'] as const }
 const BY_LIMITS = { parts: ['usage', 'crew'] as const }
@@ -477,6 +475,7 @@ interface LiveChatProps {
   keyPrices?: KeyModelPrices | undefined
   accountsHref?: string | undefined
   onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
+  onAddKey?: ((company: string) => void) | undefined
   onManageKeys?: (() => void) | undefined
   more: MoreOfModels
   startTookByModel: ReadonlyMap<number, number>
@@ -494,7 +493,7 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+function LiveChat({ chat, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -732,6 +731,7 @@ function LiveChat({ chat, fallback, models, accounts, companyKeys, keyPrices, ac
       accountsHref={accountsHref}
       onBrowseKeyModels={onBrowseKeyModels}
       onManageKeys={onManageKeys}
+      onAddKey={onAddKey}
       more={more}
       moreOfChat={moreOfChat}
       writing={writing}
@@ -754,7 +754,7 @@ export function ChatsScreen() {
   const kept = useKeptChatsPage(off)
   const { answer: listAnswer } = useAnswer(LIST_OP, BY_CHATS)
   const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
-  const [addingKey, setAddingKey] = useState(false)
+  const [addingKey, setAddingKey] = useState<string | boolean>(false)
   const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
   const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
     setBrowsingKey({ row, onPicked })
@@ -823,7 +823,7 @@ export function ChatsScreen() {
       noSearch={noSearch}
       onSearch={setTyped}
       onSignIn={onSignIn}
-      onAddKey={() => { setAddingKey(true) }}
+      onAddKey={(company) => { setAddingKey(company ?? true) }}
       onBrowseKeyModels={browseKeyModels}
       onManageKeys={onManageKeys}
       trash={trash}
@@ -866,6 +866,7 @@ export function ChatsScreen() {
           accountsHref={accountsHref}
           onBrowseKeyModels={browseKeyModels}
           onManageKeys={onManageKeys}
+          onAddKey={setAddingKey}
           more={more}
           startTookByModel={startTookByModel}
           off={off}
@@ -881,7 +882,7 @@ export function ChatsScreen() {
         />
       )}
     </ManyChats>
-    {addingKey && <LiveAddKeyDialog data={companyKeys} onClose={() => { setAddingKey(false) }} />}
+    {addingKey && <LiveAddKeyDialog data={companyKeys} {...(typeof addingKey === 'string' && { company: addingKey })} onClose={() => { setAddingKey(false) }} />}
     {browsingKey && (
       <LiveKeyModelsDialog
         key={browsingKey.row.id}
@@ -911,6 +912,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
   const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
     setBrowsingKey({ row, onPicked })
   }, [])
+  const [addingKey, setAddingKey] = useState<string>()
   const raw = words['chat'] ?? ''
   const valid = /^[1-9]\d{0,15}$/.test(raw)
   const chat = valid ? Number(raw) : 0
@@ -946,6 +948,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
             accountsHref={accountsHref}
             onBrowseKeyModels={browseKeyModels}
             onManageKeys={onManageKeys}
+            onAddKey={setAddingKey}
             more={more}
             startTookByModel={startTookByModel}
             off={off}
@@ -954,6 +957,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
           />
         )}
       </OwnWindow>
+      {addingKey && <LiveAddKeyDialog data={companyKeys} company={addingKey} onClose={() => { setAddingKey(undefined) }} />}
       {browsingKey && (
         <LiveKeyModelsDialog
           key={browsingKey.row.id}

@@ -2429,7 +2429,7 @@ test.describe('the first start', () => {
     await program.locator('.picker-button').press('Enter')
     await expect(page.getByRole('option')).toHaveCount(count)
     await expect(page.getByRole('option', { name: 'home' })).toBeVisible()
-    await page.getByRole('option', { name: 'work' }).click()
+    await page.getByRole('option', { name: 'work', exact: true }).click()
     await expect(program).toContainText('Uses the key of your')
     await expect(program).not.toContainText('signed in with a plan')
   })
