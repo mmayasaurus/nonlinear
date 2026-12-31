@@ -7,6 +7,7 @@ import { dayAt } from '../../parts/days.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { useNotNow } from '../../store/hooks.tsx'
 import type { DocsRead } from '../../wire/DocsRead.ts'
 import { Source } from '../code/changes.tsx'
 import '../code/code.css'
@@ -69,6 +70,7 @@ function Note({ name, text, links, hrefOf }: Pick<Props, 'name' | 'hrefOf'> & { 
 }
 
 function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'onClose'>) {
+  const off = useNotNow()
   // This component unmounts on navigation. The words never go to a field, a draft or a cache.
   const [text, show] = useState<string>()
   const { send, stateOf } = useSending()
@@ -91,7 +93,7 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
           {text === undefined ? (
             <AskToShow name={name}>
               <Answers sending={isSending ? 'show' : undefined} answers={[
-                { id: 'show', name: 'Show it anyway', onPress: onShow },
+                { id: 'show', name: 'Show it anyway', off, onPress: onShow },
                 { id: 'closed', name: 'Keep closed', onPress: onClose },
               ]} />
             </AskToShow>
