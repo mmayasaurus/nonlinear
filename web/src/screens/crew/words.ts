@@ -5,16 +5,22 @@ import type { AiProgram } from '../../wire/AiProgram.ts'
 import { flagKind } from '../../icons/marks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
+import { finishes } from '../issues/finishes.ts'
 
 /** What becomes of an agent's issues when it is retired, as when it lets go of them: only
     what is in progress goes back to To do. Whatever else it has stays in its status, without
     anybody on it. `seen` are all the issues that the question names. */
-export function whenRetired({ has, checks, owns }: Pick<AgentWork, 'has' | 'checks' | 'owns'>) {
+export function whenRetired({ has, checks, owns, lately }: Pick<AgentWork, 'has' | 'checks' | 'owns' | 'lately'>, name: string) {
   const ids = (rows: readonly IssueRow[]) => rows.map(({ id }) => id)
   const back = ids(has.filter(({ status_kind }) => status_kind === 'progress'))
   const stays = ids(has.filter(({ status_kind }) => status_kind !== 'progress'))
-  const seen = [...new Set([...back, ...stays, ...ids(checks), ...ids(owns)])]
-  return { back, stays, checks: ids(checks), owns: ids(owns), seen }
+  // Each issue appears only once in AgentWork, even when the agent also owns it.
+  const also = [...has, ...checks, ...lately.map(({ row }) => row)].filter((row) => !finishes(row.status_kind) && row.owners.includes(name))
+  const owned = [...owns, ...also]
+  const seen = [...new Set([...back, ...stays, ...ids(checks), ...ids(owned)])]
+  const alone = ids(owned.filter((row) => row.owners.length <= 1))
+  const shared = ids(owned.filter((row) => row.owners.length > 1))
+  return { back, stays, checks: ids(checks), owns: alone, shared, seen }
 }
 
 export interface Doing {

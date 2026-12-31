@@ -82,7 +82,6 @@ export function LiveTakeBack({ crew, onClose, returnTo }: { crew: CrewView; retu
   const [problem, setProblem] = useState<string>()
   const [changed, setChanged] = useState(false)
   const off = useNotNow()
-  useClosesWithItsData(true, onClose)
 
   // Keep the list still while the owner reads it. The writer checks it again on the press.
   useEffect(() => {

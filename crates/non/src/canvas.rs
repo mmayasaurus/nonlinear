@@ -89,6 +89,7 @@ fn thread(show: &Show, note: &NoteView) -> String {
 }
 
 fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str) -> String {
+    let non = &show.non;
     let mut text = format!("Note {} on canvas {canvas}, {state}", note.id);
     for on in &spot.on {
         text.push_str(&format!(" on #{}", on.thing));
@@ -138,14 +139,14 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
         let who = note.for_who.as_deref().unwrap_or("an agent");
         let all: Vec<_> = note.to_fill.iter().map(|n| format!("#{n}")).collect();
         text.push_str(&format!(
-            "\nScreens reserved for {who}: {}. To fill the first one, run non canvas screen {canvas} '{}' FILE.html",
+            "\nScreens reserved for {who}: {}. To fill the first one, run {non} canvas screen {canvas} '{}' FILE.html",
             all.join(", "),
             all[0]
         ));
     }
     if note.picture.is_some() {
         text.push_str(&format!(
-            "\nSave the picture with non note picture {} spot.png",
+            "\nSave the picture with {non} note picture {} spot.png",
             note.id
         ));
         if note.plain.is_some() {
@@ -235,7 +236,7 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
         text.push_str(&line);
     }
     if omitted > 0 {
-        text.push_str(&format!("\nOmitted {omitted} entries. Use --json for all shapes and non notes --canvas {} for notes.", view.canvas.id));
+        text.push_str(&format!("\nOmitted {omitted} entries. Use --json for all shapes and {} notes --canvas {} for notes.", show.non, view.canvas.id));
     }
     text
 }
@@ -275,7 +276,7 @@ fn size(text: Option<&str>) -> Result<Option<(u32, u32)>, Failed> {
         .ok_or_else(|| Failed::new("Enter the width and height, such as 390x844."))
 }
 
-fn screen_saved(canvas: i64, done: &ScreenSaved) -> String {
+fn screen_saved(non: &str, canvas: i64, done: &ScreenSaved) -> String {
     let mut text = format!(
         "Saved version {} of screen #{} at change {} ({}).",
         done.version,
@@ -306,7 +307,7 @@ fn screen_saved(canvas: i64, done: &ScreenSaved) -> String {
     if done.parts == 0 {
         text.push_str(&format!(
             "\nThis screen has no parts to select. Scripts can’t run here. \
-             Review the saved HTML with non canvas html {canvas} '#{}'",
+             Review the saved HTML with {non} canvas html {canvas} '#{}'",
             done.thing
         ));
     }
@@ -450,11 +451,12 @@ impl Ready {
                     note: *note,
                 };
                 let read = format!(
-                    "Read it with non canvas html {canvas} {}",
+                    "Read it with {} canvas html {canvas} {}",
+                    self.show.non,
                     nonlinear_wire::for_a_shell(name)
                 );
-                self.change(command, Op::CanvasScreen(new), |_, done: ScreenSaved| {
-                    screen_saved(*canvas, &done)
+                self.change(command, Op::CanvasScreen(new), |show, done: ScreenSaved| {
+                    screen_saved(&show.non, *canvas, &done)
                 })
                 .map_err(|error| is_newer(error, &read))
             }
@@ -524,7 +526,8 @@ impl Ready {
                 let sent = self
                     .client
                     .send_file(&self.place, &file, crate::client::WAIT);
-                let sent = sent.map_err(|error| crate::words::failed(error, command))?;
+                let sent =
+                    sent.map_err(|error| crate::words::failed_for(&self.show.non, error, command))?;
                 let Saved { sha, .. } = crate::commands::found(&sent.ok, None)?;
                 let new = PutPicture {
                     canvas: *canvas,
@@ -537,7 +540,10 @@ impl Ready {
                 };
                 self.change(command, Op::CanvasPicture(new), drawn)
                     .map_err(|error| {
-                        is_newer(error, &format!("Review it with non canvas {canvas}"))
+                        is_newer(
+                            error,
+                            &format!("Review it with {} canvas {canvas}", self.show.non),
+                        )
                     })
             }
             Some(CanvasCommand::Look { canvas }) => self.look(
@@ -612,10 +618,12 @@ impl Ready {
             on: vec![],
         };
         if let Some(n) = thing {
-            let shape =
-                view.things.iter().find(|s| s.n == *n).ok_or_else(|| {
-                    Failed::new(format!("Choose a shape from non canvas {canvas}."))
-                })?;
+            let shape = view.things.iter().find(|s| s.n == *n).ok_or_else(|| {
+                Failed::new(format!(
+                    "Choose a shape from {} canvas {canvas}.",
+                    self.show.non
+                ))
+            })?;
             let v = |key: &str| shape.body[key].as_f64().unwrap_or_default();
             spot.mark = CanvasMark::Point {
                 x: v("x") + v("width") / 2.,
@@ -700,12 +708,15 @@ impl Ready {
             note.picture
         };
         let sha = picture.ok_or_else(|| {
-            Failed::new("This note has no picture. Read its text with non notes.")
+            Failed::new(format!(
+                "This note has no picture. Read its text with {} notes.",
+                self.show.non
+            ))
         })?;
         let keep = |from: &mut dyn std::io::Read| crate::save::save(from, &sha, to);
         self.client
             .fetch(&self.place, &sha, crate::client::WAIT, keep)
-            .map_err(|error| crate::words::failed(error, command))?;
+            .map_err(|error| crate::words::failed_for(&self.show.non, error, command))?;
         let path = to.to_string_lossy();
         Ok(Done {
             ok: json!({"note":id,"path":path}),

@@ -84,8 +84,11 @@ export function HouseRulesPage(props: HouseRulesProps) {
   const some = chosen === '' ? [] : rulesFor(chosen, rules)
   const target = chosen === '' ? undefined : namedOf(chosen, known)
   const write = (words: string | undefined, to?: readonly string[]) => {
-    if (words !== undefined && textOf(writing, WORDS).trim() === '') writing.write(WORDS, words)
-    if (to) scope.onWhom(to)
+    // Opening an existing draft from an example mustn't make its words apply to everyone.
+    if (textOf(writing, WORDS).trim() === '') {
+      if (words !== undefined) writing.write(WORDS, words)
+      if (to) scope.onWhom(to)
+    }
     setWriting(true)
     box.current?.focus()
   }
@@ -263,7 +266,10 @@ function NewRule({ props, choices, scope, saving, writing, isWriting, setWriting
         {isWriting ? <Composer {...shared} onLarger={() => { setLarge(true) }} autoFocus /> : (
           <MayBeOff className="house-begin" off={offToWrite(off)} onPress={() => { setWriting(true) }}>
             <span>{has ? 'Resume draft' : 'For example: Ask me before you add a package'}</span>
-            <small>For: <b>{whom.length === 1 ? <Words>{namedOf(whom[0] ?? EVERY, known).name}</Words> : `${String(whom.length)} choices`}</b></small>
+            <small title="Open the editor to change who gets this rule">
+              <span>For: <b>{whom.length === 1 ? <Words>{namedOf(whom[0] ?? EVERY, known).name}</Words> : `${String(whom.length)} choices`}</b></span>
+              <span className="picker-caret"><Icon name="chevron" size={13} color="mut" /></span>
+            </small>
           </MayBeOff>
         )}
       </div>

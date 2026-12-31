@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import type { Flag } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
+import { workPulls } from './pull-words.ts'
 import { asWord, doingNow, nameTrouble, whenRetired } from './words.ts'
 
 const row = (id: string, ...flags: Flag[]) => ({ id, flags }) as IssueRow
@@ -13,16 +14,33 @@ const crew = (id: number, name: string) => ({
 })
 
 test('when an agent is retired, only what is in progress goes back to To do', () => {
-  const kind = (id: string, status_kind: string) => ({ id, status_kind, flags: [] }) as unknown as IssueRow
-  const has = [kind('TST-1', 'progress'), kind('TST-2', 'review'), kind('TST-3', 'progress'), kind('TST-4', 'needs_check')]
-  expect(whenRetired(work({ has, checks: [row('TST-5')], owns: [row('TST-6'), row('TST-1')] }))).toEqual({
+  const kind = (id: string, status_kind: string, owners: string[] = []) => ({ ...row(id), status_kind, owners })
+  const has = [kind('TST-1', 'progress', ['agent-a']), kind('TST-2', 'review'), kind('TST-3', 'progress'), kind('TST-4', 'needs_check')]
+  const lately = (id: string, status_kind: string) => ({
+    row: kind(id, status_kind, ['agent-a', 'agent-b']), what: 'let_go' as const, at: 1,
+  })
+  expect(whenRetired(work({
+    has, checks: [kind('TST-5', 'needs_check')], owns: [kind('TST-6', 'todo', ['agent-a'])], lately: [lately('TST-7', 'todo'), lately('TST-8', 'done')],
+  }), 'agent-a')).toEqual({
     back: ['TST-1', 'TST-3'],
     stays: ['TST-2', 'TST-4'],
     checks: ['TST-5'],
     owns: ['TST-6', 'TST-1'],
+    shared: ['TST-7'],
     // What the question names, each issue once: the yes carries these.
-    seen: ['TST-1', 'TST-3', 'TST-2', 'TST-4', 'TST-5', 'TST-6'],
+    seen: ['TST-1', 'TST-3', 'TST-2', 'TST-4', 'TST-5', 'TST-6', 'TST-7'],
   })
+})
+
+test('a pull already shown with an issue gets its checks, and the same number elsewhere stays visible', () => {
+  const pull = { repo: 'agent-a/one', number: 3, state: 'open', from_outside: false } as const
+  const checked = { ...pull, status: { verdict: 'clean' as const, reasons: [], passed: 1, failed: 0, running: 0, total: 1, checks_complete: true, looked_at: 1, valid_until: 2 } }
+  const other = { ...pull, repo: 'agent-b/one' }
+  const { others, onIssue } = workPulls(work({
+    has: [{ ...row('TST-1'), pulls: [pull] }], pulls: [checked, other], pulls_in_all: 2,
+  }))
+  expect(onIssue(pull)).toEqual(checked)
+  expect(others).toEqual([other])
 })
 
 test('what an agent is doing: what needs the owner goes first', () => {

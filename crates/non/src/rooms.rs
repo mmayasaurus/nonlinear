@@ -22,7 +22,7 @@ pub(crate) fn list(rooms: Vec<RoomView>) -> String {
         .join("\n")
 }
 
-pub(crate) fn find(rooms: &[RoomView], given: &str) -> Result<RoomId, Failed> {
+pub(crate) fn find(non: &str, rooms: &[RoomView], given: &str) -> Result<RoomId, Failed> {
     if given.eq_ignore_ascii_case("everyone") {
         return Ok(RoomId::Everyone);
     }
@@ -44,24 +44,32 @@ pub(crate) fn find(rooms: &[RoomView], given: &str) -> Result<RoomId, Failed> {
         _ => false,
     });
     let first = choices.next();
+    // An issue without recent comments needn't be listed. A matching project or agent
+    // name mustn't silently send its comments to a different room.
+    if kind.is_none()
+        && given.trim().rsplit_once('-').is_some_and(|(team, number)| {
+            team.starts_with(|c: char| c.is_ascii_alphabetic())
+                && team.chars().all(|c| c.is_ascii_alphanumeric())
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+        })
+    {
+        if first.is_some() {
+            return Err(Failed::new(format!(
+                "That room name also looks like an issue ID. Use agent:NAME or project:NUMBER for the room. \
+                 For the issue, use {non} comments ID or {non} comment ID TEXT."
+            )));
+        }
+        return Ok(RoomId::Issue(given.into()));
+    }
     if choices.next().is_some() {
         return Err(Failed::new(
             "Several rooms match that name. Use agent:NAME or project:NUMBER.",
         ));
     }
-    match first {
-        Some(view) => Ok(view.room.clone()),
-        None if kind.is_none()
-            && given
-                .rsplit_once('-')
-                .is_some_and(|(_, n)| n.parse::<u64>().is_ok()) =>
-        {
-            Ok(RoomId::Issue(given.into()))
-        }
-        _ => Err(Failed::new(
-            "No matching room. Run non rooms to list rooms.",
-        )),
-    }
+    first
+        .map(|view| view.room.clone())
+        .ok_or_else(|| Failed::new(format!("No matching room. Run {non} rooms to list rooms.")))
 }
 
 pub(crate) fn said(given: Option<&str>) -> Result<Option<SaidId>, Failed> {
@@ -78,6 +86,7 @@ pub(crate) fn said(given: Option<&str>) -> Result<Option<SaidId>, Failed> {
 }
 
 pub(crate) fn message(
+    non: &str,
     rooms: &[RoomView],
     room: &str,
     text: &[String],
@@ -101,13 +110,15 @@ pub(crate) fn message(
                         _ => None,
                     })
                     .ok_or_else(|| {
-                        Failed::new("Unknown recipient. Run non rooms to find an agent.")
+                        Failed::new(format!(
+                            "Unknown recipient. Run {non} rooms to find an agent."
+                        ))
                     })?
             }
         });
     }
     Ok(Say {
-        room: find(rooms, room)?,
+        room: find(non, rooms, room)?,
         text: text.join(" "),
         names,
         answers: said(answer)?,
@@ -115,7 +126,13 @@ pub(crate) fn message(
     })
 }
 
-pub(crate) fn saved(rooms: &[RoomView], saved: Said, text: &[String], to: &[String]) -> String {
+pub(crate) fn saved(
+    non: &str,
+    rooms: &[RoomView],
+    saved: Said,
+    text: &[String],
+    to: &[String],
+) -> String {
     let mut lines = vec![format!("Sent message {}.", saved.id)];
     for name in saved.names {
         let target = name.to.and_then(|id| {
@@ -129,8 +146,8 @@ pub(crate) fn saved(rooms: &[RoomView], saved: Said, text: &[String], to: &[Stri
             None => "The agent who claimed the issue".into(),
         };
         lines.push(match name.state {
-            Delivery::NotTold(_) => format!("Notifications to {who} stopped after three rounds. Decide how to proceed or run non ask."),
-            _ if name.who == Name::Owner => "The owner will see this in the Inbox. For a decision, run non ask.".into(),
+            Delivery::NotTold(_) => format!("Notifications to {who} stopped after three rounds. Decide how to proceed or run {non} ask ID QUESTION."),
+            _ if name.who == Name::Owner => format!("The owner will see this in the Inbox. For a decision, run {non} ask ID QUESTION."),
             Delivery::Waits(nonlinear_wire::RoomWait::Full) => {
                 format!("Notifications to {who} are on hold until the limit resets.")
             }

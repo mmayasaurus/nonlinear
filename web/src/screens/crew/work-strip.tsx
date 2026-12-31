@@ -3,7 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Flag, flagKind, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { daysOver, Lasting, Overdue, useClock, When, when } from '../../parts/ago.tsx'
-import { IconButton } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -14,10 +14,11 @@ import type { Flag as FlagOfRow } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Lately } from '../../wire/Lately.ts'
 import type { PullMark } from '../../wire/PullMark.ts'
+import { PullBadge } from '../issue/pulls.tsx'
 import { counted } from '../said/said.ts'
 import { HeardAt } from './heard.tsx'
 import type { CrewLinks, PullSaid } from './types.ts'
-import { checkWords, commentWords } from './pull-words.ts'
+import { checkWords, commentWords, pullKey, workPulls } from './pull-words.ts'
 import { doingNow } from './words.ts'
 import './work-strip.css'
 
@@ -31,6 +32,8 @@ interface WorkStripProps {
   /** All of its work isn't there: it is on its way, or why it couldn't be loaded. */
   missing?: 'loading' | { problem: string } | undefined
   links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
+  messageHref?: string | undefined
+  rulesHref?: string | undefined
   /** What GitHub says about a pull request. Without it only how far along it is shows. A pull
       request goes with its issue, never with a name at GitHub. */
   saidOf?: (pull: PullMark) => PullSaid | undefined
@@ -54,11 +57,16 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, running, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
+function Strip({ member, running, isKnown = true, missing, links, messageHref, rulesHref, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
+  const { onIssue, others } = workPulls(work)
+  const pullLine = (mark: PullMark, isOver: boolean, withRepo = false) => {
+    const pull = onIssue(mark)
+    return <Pull key={pullKey(pull)} pull={pull} href={links.pull(pull)} said={saidOf?.(pull)} isOver={isOver} withRepo={withRepo} />
+  }
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
-    <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullHref={links.pull} saidOf={saidOf} statusName={statusName?.(row)} {...some} />
+    <Line key={row.id} row={row} note={note} href={links.issue(row.id)} pullLine={pullLine} statusName={statusName?.(row)} {...some} />
   )
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
   // As the list says it: what it only owns, it doesn't have now.
@@ -85,6 +93,12 @@ function Strip({ member, running, isKnown = true, missing, links, saidOf, status
             </span>
           )}
         </header>
+        {(messageHref || rulesHref) && (
+          <div className="work-actions">
+            {messageHref && <Button href={messageHref} size="small" icon="comment" label={`Message ${crew.name}`}>Message</Button>}
+            {rulesHref && <Button href={rulesHref} size="small" label={`View rules for ${crew.name}`}>View rules</Button>}
+          </div>
+        )}
         {work.waiting_on_you > 0 && (
           <Asks href={links.questions(crew)}>
             <Icon name="waiting" size={17} color="ask" />
@@ -110,6 +124,12 @@ function Strip({ member, running, isKnown = true, missing, links, saidOf, status
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
+        <Part title="Other pull requests">
+          {others.map((pull) => <li key={pullKey(pull)} className="work-other-pull">{pullLine(pull, false, true)}</li>)}
+        </Part>
+        {work.pulls_in_all > work.pulls.length && (
+          <p className="work-rest">Showing the first {work.pulls.length} of {counted(work.pulls_in_all, 'pull request')} and any others on the issues above.</p>
+        )}
         {extra}
         {/* It is there before it says something, or VoiceOver wouldn't read it. */}
         <div role="status">
@@ -175,8 +195,7 @@ interface LineProps {
   row: IssueRow
   note: ReactNode
   href: string | undefined
-  pullHref: CrewLinks['pull']
-  saidOf: WorkStripProps['saidOf']
+  pullLine: (pull: PullMark, over: boolean) => ReactNode
   statusName?: string | undefined
   /** How many lines of "done means" are met. */
   showsProof?: boolean
@@ -184,7 +203,7 @@ interface LineProps {
   isOver?: boolean
 }
 
-function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = false, isOver = false }: LineProps) {
+function Line({ row, note, href, pullLine, statusName, showsProof = false, isOver = false }: LineProps) {
   const [met, of] = row.done_means
   // "Overdue" comes from the window itself, and stands before the owner's own flag.
   const others = row.flags.filter((flag) => flag !== 'flagged')
@@ -206,9 +225,7 @@ function Line({ row, note, href, pullHref, saidOf, statusName, showsProof = fals
         {row.due_on !== null && row.finished_at === null && <Late on={row.due_on} />}
         {row.finished_at === null && row.flags.includes('flagged') && <Why flag="flagged" />}
         {showsProof && of > 0 && <Proof met={met} of={of} />}
-        {row.pulls.map((pull) => (
-          <Pull key={`${pull.repo} ${String(pull.number)}`} pull={pull} href={pullHref(pull)} said={saidOf?.(pull)} isOver={isOver} />
-        ))}
+        {row.pulls.map((pull) => pullLine(pull, isOver))}
         {row.pulls_in_all > row.pulls.length && (
           <p className="work-rest">And {counted(row.pulls_in_all - row.pulls.length, 'more pull request')}</p>
         )}
@@ -249,11 +266,13 @@ const states = {
   closed: { name: 'Closed', color: 'mut' },
 } satisfies Record<PullMark['state'], { name: string; color: Color }>
 
-function Pull({ pull: { number, state }, href, said: { checks, comments = 0 } = {}, isOver }: { pull: PullMark; href: string; said: PullSaid | undefined; isOver: boolean }) {
+function Pull({ pull, href, said: { checks, comments = 0 } = {}, isOver, withRepo }: { pull: PullMark; href: string; said: PullSaid | undefined; isOver: boolean; withRepo: boolean }) {
+  const { number, state } = pull
   const { name, color } = states[state]
+  const badge = !checks && pull.status !== undefined && (state === 'open' || state === 'draft')
   const says = [checks && checkWords(checks), commentWords(comments)].filter((one) => one !== undefined)
   // What is over takes one quiet line, unless something about it is still open.
-  if (isOver && says.length === 0) {
+  if (isOver && !badge && says.length === 0) {
     return (
       <Leads href={href} className="work-pull-over">
         <Icon name="pr" size={15} />
@@ -268,6 +287,8 @@ function Pull({ pull: { number, state }, href, said: { checks, comments = 0 } = 
         <strong>Pull request {number}</strong>
         <span>{name}</span>
       </span>
+      {withRepo && <span className="work-rest"><Words>{pull.repo}</Words></span>}
+      {badge && <PullBadge pull={pull} tinted={false} />}
       {says.map(({ icon, words, loud }) => (
         <span key={icon} className="work-pull-line" {...(loud && { 'data-loud': true, style: { color: `var(--${loud})` } })}>
           <Icon name={icon} size={15} />

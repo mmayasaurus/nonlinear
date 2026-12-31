@@ -114,6 +114,13 @@ fn session_start_signs_on_and_says_where_things_stand() {
         let id = team.issue("One");
         let checked = team.issue_with(json!({ "title": "Do this", "outside": true }));
         let nothing = format!("{HERE} You have no issue. What you could take: non next");
+        let input = session.starts(&a.folder, "startup").to_string();
+        let practice = a.non_with(
+            &["hook", "--program", session.program, "--practice"],
+            Some(input.as_bytes()),
+        );
+        assert_eq!(practice.code, Some(0));
+        assert!(practice.out.is_empty() && practice.err.is_empty());
         assert_eq!(starts(&a, session), nothing);
         assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
         // An agent signs on by hand all the same, because the help says so.

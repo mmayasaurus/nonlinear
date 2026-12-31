@@ -23,6 +23,7 @@ pub(crate) fn fill(
     home: &Path,
     dash_is_text: bool,
     quietly: bool,
+    non: &str,
 ) -> Result<Option<ReadFrom>, String> {
     if matches!(command, Command::Page { .. })
         && let Some((file, text)) = description(command)
@@ -31,10 +32,10 @@ pub(crate) fn fill(
     {
         *text = Some(DASH.into());
     }
-    let (written, from) = from_file(command, home)?.unzip();
+    let (written, from) = from_file(command, home, non)?.unzip();
     let is_dash = |desc: &Option<String>| desc.as_deref() == Some(DASH);
     let describes = description(command).is_some_and(|(_, desc)| is_dash(desc));
-    let read = from_input(command, home, dash_is_text, quietly)?;
+    let read = from_input(command, home, dash_is_text, quietly, non)?;
     // A program that failed leaves nothing too, and a pipe that somebody forgot. Then a text
     // that is there would be gone.
     let nothing = |text: &String| text.trim().is_empty();
@@ -87,7 +88,7 @@ type Written = (String, Option<ReadFrom>);
 
 /// The text of the file that the command names for a description, if it names one. As
 /// elsewhere, a path that is only a - is standard input.
-fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, String> {
+fn from_file(command: &mut Command, home: &Path, non: &str) -> Result<Option<Written>, String> {
     let page = matches!(command, Command::Page { .. });
     let Some((file, desc)) = description(command) else {
         return Ok(None);
@@ -112,7 +113,7 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
                 if page {
                     markdown(all)
                 } else {
-                    as_text(all, place)
+                    as_text(all, place, non)
                 }
             })
             .transpose()
@@ -131,7 +132,7 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     let id = id_of(command).unwrap_or("ABC-12");
     Err(format!(
         "The file is too long for a description. Nothing changed. Attach it instead: {}",
-        attach_line(id, &path, "")
+        attach_line(non, id, &path, "")
     ))
 }
 
@@ -141,6 +142,7 @@ fn from_input(
     home: &Path,
     dash_is_text: bool,
     quietly: bool,
+    non: &str,
 ) -> Result<Option<String>, String> {
     let page = matches!(command, Command::Page { .. });
     let mut dashes = dashes(command, dash_is_text);
@@ -166,7 +168,7 @@ fn from_input(
                 .ok_or("This page is too long. Write one section at a time.")?,
         )?
     } else {
-        read(stdin.lock())?
+        read(stdin.lock(), non)?
     };
     Ok(Some(text.clone()))
 }
@@ -181,6 +183,11 @@ fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
 /// Every `-` that stands for a text.
 pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
+        Command::Note { .. }
+        | Command::Canvas {
+            what: Some(CanvasCommand::Draw { .. }),
+            ..
+        } if dash_is_text => (None, vec![]),
         Command::Canvas {
             what: Some(CanvasCommand::Draw { steps, .. }),
             ..
@@ -293,16 +300,16 @@ fn markdown(all: Vec<u8>) -> Result<String, String> {
     String::from_utf8(all).map_err(|_| "Save the Markdown as UTF-8 and try again.".to_owned())
 }
 
-fn read(from: impl Read) -> Result<String, String> {
+fn read(from: impl Read, non: &str) -> Result<String, String> {
     let place = "standard input";
     let all = all_of(from, place)?.ok_or_else(|| {
         format!(
             "There is more than {} on {place}, so nothing was done. Put a long text in a file, \
-             and attach that: non attach ABC-12 PATH",
+             and attach that: {non} attach ABC-12 PATH",
             nonlinear_wire::size_down(MAX_CALL as u64)
         )
     })?;
-    as_text(all, place)
+    as_text(all, place, non)
 }
 
 /// All bytes, or nothing if it is more than fits into a call. `place` is what a sentence
@@ -318,11 +325,11 @@ fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
     Ok((all.len() <= MAX_CALL).then_some(all))
 }
 
-fn as_text(all: Vec<u8>, place: &str) -> Result<String, String> {
+fn as_text(all: Vec<u8>, place: &str, non: &str) -> Result<String, String> {
     let mut text = String::from_utf8(all).map_err(|_| {
         format!(
             "The input from {place} isn't UTF-8 text. Nothing was done. Convert it first, or \
-             attach it as a file: non attach ABC-12 PATH"
+             attach it as a file: {non} attach ABC-12 PATH"
         )
     })?;
     if text.ends_with('\n') {

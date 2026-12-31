@@ -73,6 +73,11 @@
     margin-top: -3px;
   }
 
+  .work-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .work-asks {
     display: flex;
     align-items: center;
@@ -172,6 +177,9 @@
     }
   }
 
+  .work-other-pull + .work-other-pull {
+    margin-top: 10px;
+  }
   .work-pull {
     align-self: stretch;
     display: flex;
@@ -182,6 +190,7 @@
     border: 1px solid var(--line);
     border-radius: 8px;
     font-size: 13px;
+    overflow-wrap: anywhere;
 
     &[data-hovered] {
       background: var(--well);

@@ -6,9 +6,11 @@ import { whatIsOnItsWay } from '../../parts/on-its-way.ts'
 import type { Look } from '../../store/calls.ts'
 import { useStore, useWhichData } from '../../store/hooks.tsx'
 import type { GoesBy, Unsaved } from '../../store/store.ts'
+import type { AskView } from '../../wire/AskView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf, agentPage } from '../shell/screen.ts'
+import { sortWaiting } from '../waiting/sort.ts'
 import type { CrewLinks } from './types.ts'
 
 // What the three pages of "Crew and accounts" ask the server, and what they share.
@@ -24,7 +26,7 @@ export const byCrew: GoesBy = { parts: ['crew'] }
 /** The address stands by itself, so that the list of all addresses can name it. */
 export const pullPage: CrewLinks['pull'] = ({ repo, number }) => new URL(`/${repo}/pull/${String(number)}`, 'https://github.com/').href
 
-export function useCrewLinks(): CrewLinks {
+export function useCrewLinks(asks?: readonly AskView[]): CrewLinks {
   const isBuilt = useIsBuilt()
   return useMemo(() => {
     const page = (name?: string) => addressOf('/crew/:page?', name === undefined ? {} : { page: name })
@@ -32,10 +34,15 @@ export function useCrewLinks(): CrewLinks {
       issue: (id) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : undefined),
       pull: pullPage,
       agent: agentPage,
-      questions: () => (isBuilt('/waiting') ? addressOf('/waiting') : undefined),
+      questions: ({ name }) => {
+        if (!asks || !isBuilt('/waiting')) return undefined
+        // The work count can arrive first. Never open another agent's question in its place.
+        const first = sortWaiting(asks, []).question.find((one) => one.kind === 'question' && one.ask.crew === name)
+        return first && `${addressOf('/waiting')}?open=${first.key}`
+      },
       accounts: page('accounts'),
     }
-  }, [isBuilt])
+  }, [isBuilt, asks])
 }
 
 /** Asks again as time goes by, for what changes without a word: when somebody was last heard

@@ -16,6 +16,9 @@ fn filled(words: &[&str]) -> usize {
 fn a_dash_stands_for_standard_input_wherever_text_is_kept() {
     for words in [
         &["comment", "TST-1", "-"][..],
+        &["note", "4", "-"],
+        &["note", "new", "--canvas", "1", "-"],
+        &["canvas", "draw", "1", "--seen", "1", "-"],
         &["resolve", "TST-1", "-"],
         &["done", "TST-1", "-"],
         &["unclaim", "TST-1", "-"],
@@ -45,6 +48,9 @@ fn a_dash_stands_for_standard_input_wherever_text_is_kept() {
     for words in [
         &["comment", "TST-1", "a", "-", "b"][..],
         &["comment", "TST-1", "--", "-"],
+        &["note", "4", "--", "-"],
+        &["note", "new", "--canvas", "1", "--", "-"],
+        &["canvas", "draw", "1", "--seen", "1", "--", "-"],
         &["comment", "TST-1", "--", "a", "-"],
         &["comment", "TST-1", "- a list"],
         &["prove", "TST-1", "--", "-"],
@@ -68,13 +74,14 @@ fn what_comes_is_kept_but_for_one_line_break_at_the_end() {
         (" one\r\r\n", " one\r"),
         ("\u{feff}é\0\n", "\u{feff}é\0"),
     ] {
-        assert_eq!(read(given.as_bytes()).unwrap(), kept, "{given:?}");
+        assert_eq!(read(given.as_bytes(), "non").unwrap(), kept, "{given:?}");
     }
-    assert!(read(&b"caf\xe9"[..]).unwrap_err().contains("UTF-8"));
+    assert!(read(&b"caf\xe9"[..], "non").unwrap_err().contains("UTF-8"));
     let most = vec![b'x'; MAX_CALL];
-    assert_eq!(read(&most[..]).unwrap().len(), MAX_CALL);
-    let why = read(&[most, vec![b'x']].concat()[..]).unwrap_err();
+    assert_eq!(read(&most[..], "non").unwrap().len(), MAX_CALL);
+    let why = read(&[most, vec![b'x']].concat()[..], "non --practice").unwrap_err();
     assert!(why.contains("more than 5.2 MB"), "{why}");
+    assert!(why.contains("non --practice attach"));
 }
 
 #[test]
