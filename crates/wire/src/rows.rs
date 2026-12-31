@@ -52,6 +52,12 @@ pub struct IssueRow {
     pub pulls: Vec<PullMark>,
     /// How many pull requests it has, with those that aren't in `pulls`.
     pub pulls_in_all: u32,
+    pub starts_on: Option<String>,
+    /// When the first claim to work on this issue began.
+    pub began_at: Option<Ms>,
+    /// All blockers outside the trash, including finished issues.
+    #[serde(default)]
+    pub blocked_by: Vec<String>,
     /// Such as `2026-12-31`. Whoever shows the row says whether that is over:
     /// it changes at midnight, when nothing else does.
     pub due_on: Option<String>,

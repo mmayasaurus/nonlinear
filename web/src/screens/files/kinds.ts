@@ -138,7 +138,7 @@ export function sentOf(sent: number, size: number): string {
 /** Why a file isn't sent. What is a little over 500 MB doesn't say "500 MB is too big". */
 export function tooBig(size: number): string {
   const says = plainSize(size) === plainSize(MOST) ? 'A little more than 500 MB' : plainSize(size)
-  return `${says} is too big, so it wasn’t sent. A file can have 500 MB at most. Attach only the part that matters.`
+  return `${says} exceeds the 500 MB limit. The file wasn’t sent. Attach only the part you need.`
 }
 
 /** Every picture that is pasted is called "image.png". With that name the second one would be

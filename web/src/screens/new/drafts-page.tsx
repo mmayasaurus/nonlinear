@@ -41,7 +41,7 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
   const list = useNextLine()
   const throwAway = useThrownDrafts(throwing)
   return (
-    <Screen title="Drafts" sub={drafts.length > 0 && 'What you wrote and didn’t send'}>
+    <Screen title="Drafts" sub={drafts.length > 0 && 'Unsent drafts'}>
       <div className="drafts-page" data-place="drafts">
         <ul ref={list} tabIndex={-1} aria-label="Drafts" data-plain-list>
           {drafts.map(({ id, title, words, savedAt, refused, isUnclear, gone, onOpen }) => (
@@ -72,18 +72,18 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
               </div>
               <div className="drafts-page-acts">
                 {onOpen && (
-                  <Button size="small" label={`Go on writing: ${title}`} onPress={onOpen}>
-                    Go on writing
+                  <Button size="small" label={`Resume draft: ${title}`} onPress={onOpen}>
+                    Resume draft
                   </Button>
                 )}
                 {!onOpen && (
                   <Button size="small" onPress={() => { onCopy(id) }}>
-                    Copy it
+                    Copy draft
                   </Button>
                 )}
                 <IconButton
                   icon="trash"
-                  label={`Throw this draft away: ${title}`}
+                  label={`Discard draft: ${title}`}
                   size={28}
                   onPress={() => {
                     throwAway({ id, name: title })
@@ -94,8 +94,8 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
           ))}
         </ul>
         {drafts.length === 0 && (
-          <Empty icon="write" title="No draft is kept">
-            What you begin to write and don’t send stands here, until you send it or throw it away.
+          <Empty icon="write" title="No drafts yet">
+            Unsent drafts stay here until you send or discard them.
           </Empty>
         )}
       </div>

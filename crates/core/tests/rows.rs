@@ -427,6 +427,14 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             comments: count(view.comments.len()),
             pulls: marks,
             pulls_in_all: count(view.pulls.len()),
+            starts_on: view.starts_on.clone(),
+            began_at: view.began_at,
+            blocked_by: view
+                .links
+                .iter()
+                .filter(|link| link.kind == "blocked_by")
+                .map(|link| link.issue.clone())
+                .collect(),
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,
@@ -492,6 +500,7 @@ fn each_flag_has_its_reason() {
     let id = b.issue("Is checked by somebody");
     set_status(&b, &id, "needs_check");
     claim(&b, &z, &id);
+    assert_eq!(row(&b, &id).began_at, None);
     seed(&b, "seed", OWNER_CHECKS);
     assert_eq!(flags(&b, &id), none);
     assert_eq!(waiting(), 1);
@@ -502,10 +511,12 @@ fn each_flag_has_its_reason() {
 
     let id = b.issue("In review");
     claim(&b, &a, &id);
+    let began = row(&b, &id).began_at.unwrap();
     set_status(&b, &id, "review");
     assert_eq!(flags(&b, &id), none);
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsOwner]);
+    assert_eq!(row(&b, &id).began_at, Some(began));
 
     let id = b.issue("Blocked");
     let other = b.issue("Blocks it");
@@ -518,6 +529,7 @@ fn each_flag_has_its_reason() {
     );
     assert_eq!(flags(&b, &other), none);
     set_status(&b, &other, "done");
+    assert_eq!(row(&b, &id).blocked_by, [other]);
     assert_eq!(flags(&b, &id), none);
 
     let [one, two, three] = ["One", "Two", "Three"].map(|title| {

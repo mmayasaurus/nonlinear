@@ -60,6 +60,9 @@ pub struct NewIssue {
     /// Who owns it from the start: crew members' names, or `owner`.
     #[serde(default)]
     pub owners: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub starts_on: Option<String>,
     /// A day such as `2026-12-31`.
     #[serde(default)]
     pub due_on: Option<String>,

@@ -449,6 +449,9 @@ impl Show {
         if let Some(project) = issue.project {
             lines.push(format!("It belongs to project {project}."));
         }
+        if let Some(start) = &issue.starts_on {
+            lines.push(field("Starts", start, false));
+        }
         if let Some(due) = &issue.due_on {
             lines.push(field("Due", due, false));
         }

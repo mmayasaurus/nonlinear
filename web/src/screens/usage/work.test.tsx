@@ -45,7 +45,7 @@ test('whether the pile got bigger is said by how many issues were open then and 
   // 38 new and 41 finished would be 3 fewer. But issues are also canceled and opened again.
   expect(says(stats)).toContain('The pile got bigger: 5 more issues are open')
   expect(says({ ...stats, open_before: 15, open_now: 14 })).toContain('The pile got smaller: 1 fewer issue is open')
-  expect(says({ ...stats, open_now: 10 })).toContain('As many issues are open as before')
+  expect(says({ ...stats, open_now: 10 })).toContain('The number of open issues hasn’t changed')
   // The server doesn't say. Then the page doesn't either.
   expect(says({ ...stats, open_before: null })).not.toMatch(/pile|as before/)
 })
@@ -77,7 +77,7 @@ test('a number with fewer issues behind it than it says tells so', () => {
   // Stuck three times, and all three on one issue.
   expect(page).toContain('aria-label="3 times stuck, on 1 issue: show it"')
   expect(page).toContain('aria-label="41 finished, show the issues"')
-  expect(says(stats)).toContain('Press a number of issues to see them.')
+  expect(says(stats)).toContain('Select an issue count to see the issues.')
 })
 
 test('a week lists each issue once', () => {
@@ -96,7 +96,7 @@ test('numbers for another span than the one that is chosen are never shown under
 
 test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and those that are stay', () => {
   const away = says(stats, '30', quiet, 'Not now')
-  expect(away).toContain('Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.')
+  expect(away).toContain('Nonlinear isn’t responding. The numbers will appear when it reconnects.')
   expect(away).not.toContain('Counting…')
   expect(says(stats, '7', quiet, 'Not now')).toContain('41 finished')
 })

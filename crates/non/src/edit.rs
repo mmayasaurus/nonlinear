@@ -115,6 +115,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         priority,
         labels,
         no_labels,
+        start,
         due,
         estimate,
         area,
@@ -151,6 +152,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     ];
     let says_something = has_text
         || priority.is_some()
+        || start.is_some()
         || due.is_some()
         || estimate.is_some()
         || area.is_some()
@@ -172,6 +174,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     }
     let set_and_cleared = [
         (Clear::Area, area.is_some(), "area"),
+        (Clear::Start, start.is_some(), "start"),
         (Clear::Due, due.is_some(), "due"),
         (Clear::Estimate, estimate.is_some(), "estimate"),
         (Clear::Parent, parent.is_some(), "parent"),
@@ -297,6 +300,15 @@ fn changes(issue: &IssueView, edits: &Edits, show: &Show) -> Result<Vec<Change>,
             .or(cleared(Clear::Estimate)),
     );
     say(
+        Field::StartsOn,
+        json!(issue.starts_on),
+        edits
+            .start
+            .as_ref()
+            .map(|to| json!(to))
+            .or(cleared(Clear::Start)),
+    );
+    say(
         Field::DueOn,
         json!(issue.due_on),
         edits
@@ -347,6 +359,7 @@ fn changes(issue: &IssueView, edits: &Edits, show: &Show) -> Result<Vec<Change>,
 /// The server says that a value can be `null`, which nobody can type here.
 fn to_leave_it_empty(failed: &Failed) -> Option<String> {
     let fields = [
+        (Field::StartsOn, "start"),
         (Field::DueOn, "due"),
         (Field::Estimate, "estimate"),
         (Field::Project, "project"),

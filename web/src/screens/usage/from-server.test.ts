@@ -46,9 +46,9 @@ const of = { span: '30', limits, folders: [{ program: 'Claude', folder: '~/.clau
 test('every number is the server’s own, also of what was removed and of what nobody counts', () => {
   const page = tokensOf(said, of)
   if (!page || 'folders' in page) throw new Error('It is counted.')
-  expect(page.accounts.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 20], ['For work', 0], ['An account that you removed', 10], ['Gemini', undefined]])
+  expect(page.accounts.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 20], ['For work', 0], ['Removed account', 10], ['Gemini', undefined]])
   expect(page.programs.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 30], ['Codex', 0], [plansOf(limits, [], [])[2]?.program, undefined]])
-  expect(page.models).toEqual([{ name: 'Not known', counts: counts(30) }])
+  expect(page.models).toEqual([{ name: 'Unknown', counts: counts(30) }])
   expect(page.no_issue).toEqual({ tokens: 30, sessions: 1 })
   expect(page.missing).toEqual([{ program: 'Claude', not_read: 2, not_understood: 0 }])
   // Without a price nothing is said about money.

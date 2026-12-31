@@ -139,6 +139,7 @@ const RULES: &[Rule] = &[
     ),
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
+    rule(Kind::Issue, Field::StartsOn, "issue.starts_on", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
     rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),

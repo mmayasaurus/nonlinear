@@ -32,17 +32,17 @@ test('a limit that is used up is named, and nobody is said to be stopped unless 
   const page = says([limits([week, limit('This week, Opus', 100), limit('5 hours', 10)], { credits: true })])
   expect(page).toContain('“This week, Opus” is used up')
   expect(page).not.toContain('nobody can go on')
-  expect(page).toContain('It could go on with credits, and those cost money.')
+  expect(page).toContain('Continuing would use paid credits.')
   // Without credits too: the server didn't say that this limit counts for everything.
   expect(says([limits([week, limit('This week, Opus', 100)])])).not.toContain('nobody can go on')
   expect(says([limits([week, limit('This week, Opus', 100, { stops_all: false })], { credits: false })])).not.toContain('nobody can go on')
   // The server says that this limit counts for everything.
   const all = limit('5 hours', 100, { stops_all: true })
   expect(says([limits([week, all])])).toContain('“5 hours” is used up, so nobody can go on with it now')
-  expect(says([limits([week, all], { credits: false })])).toContain('“5 hours” is used up, so nobody can go on with it now No credits are left to go on with.')
+  expect(says([limits([week, all], { credits: false })])).toContain('“5 hours” is used up, so nobody can go on with it now No credits left.')
   // With credits somebody can go on. The two sentences never stand together.
   const paid = says([limits([week, all], { credits: true })])
-  expect(paid).toContain('“5 hours” is used up It could go on with credits, and those cost money.')
+  expect(paid).toContain('“5 hours” is used up Continuing would use paid credits.')
   expect(paid).not.toContain('nobody can go on')
   // It began again an hour ago, so nothing says that it is used up.
   expect(says([limits([limit('5 hours', 100, { full_again: at(26, 13), stops_all: true })])])).not.toContain('used up')
@@ -63,7 +63,7 @@ test('each limit that runs out says so by its name, not by its color alone', () 
 test('what is no number shows as not known', () => {
   for (const used of [NaN, -3, null as unknown as number]) {
     const page = says([limits([limit('5 hours', used)])])
-    expect(page, String(used)).toContain('5 hours Not known')
+    expect(page, String(used)).toContain('5 hours Unknown')
     expect(page).not.toContain('% used')
     expect(page).toContain('Of Claude, account 1 nothing is known now.')
   }
@@ -73,18 +73,18 @@ test('an answer that used a model says that the asking has stopped, and what to 
   const page = says([account({ kind: 'used_model', at: at(26, 14, 40), shows: '/usage', last: { at: at(26, 13, 50), limits: [{ name: 'This week', used: 33 }] } })])
   expect(page).toContain('/usage')
   expect(page).toMatch(/At 1:50\sPM it was: This week 33% used/)
-  expect(page).toContain('Ask again')
+  expect(page).toContain('Refresh')
 })
 
 test('each account says when it answered, if they didn’t answer together', () => {
   const [early, late] = [at(26, 14, 34), at(26, 14, 44)]
   const one = account({ kind: 'limits', at: early, limits: [limit('Week', 20)] })
   const two = account({ kind: 'limits', at: late, limits: [limit('Week', 30)] }, { id: '2', name: 'Codex' })
-  expect(says([one, two]).match(/Asked/g)).toHaveLength(2)
+  expect(says([one, two]).match(/Last checked/g)).toHaveLength(2)
   // Together: once at the top.
   const together = says([one, { ...two, answer: { kind: 'limits', at: early + 20_000, limits: [limit('Week', 30)] } }])
-  expect(together.match(/Asked/g)).toHaveLength(1)
-  expect(together).toContain('Asked 12 minutes ago')
+  expect(together.match(/Last checked/g)).toHaveLength(1)
+  expect(together).toContain('Last checked 12 minutes ago')
 })
 
 test('Ask again is disabled only while every available account is being asked', () => {
@@ -101,7 +101,7 @@ test('nothing leads to the AI accounts as long as that page isn’t in the windo
   const [silent, paid] = [account({ kind: 'no_answer', at: now, last: null }), account({ kind: 'paid_key' })]
   for (const accounts of [[], [silent], [paid]]) {
     expect(seen(accounts, '/crew/accounts')).toContain('href="/crew/accounts"')
-    expect(seen(accounts)).not.toMatch(/<a\b|Look at AI accounts/)
+    expect(seen(accounts)).not.toMatch(/<a\b|View AI accounts/)
   }
-  expect(seen([paid])).toContain('each request costs money.')
+  expect(seen([paid])).toContain('Each request costs money.')
 })

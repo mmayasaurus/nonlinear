@@ -58,7 +58,7 @@ export function TextFile({ name, open: { text, writing, isSaving }, onSave, onOp
       toField={() => field.current}
       off={off}
       foot={<><Icon name="check" size={15} /> {foot ?? 'What you write is kept as a draft, even if the Mac loses power.'}</>}
-      footRight={footRight ?? 'Notes save by themselves. Other files wait for ⌘S.'}
+      footRight={footRight ?? 'Notes save automatically. Press ⌘S to save other files.'}
     >
       {state && 'says' in state && !isSaving && <div className="file-refused"><Refused what="It isn’t saved.">{state.says}</Refused></div>}
       <CodeField

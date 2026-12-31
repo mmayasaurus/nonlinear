@@ -39,7 +39,7 @@ export const server = (page: Page, does: 'lands' | 'refuse') =>
 /** It goes away and comes back, on the page of an issue. The other pages have `others(page, 'away', …)`. */
 export const serverIsAway = (page: Page, is: boolean) =>
   page.evaluate((is) => {
-    ;(window as unknown as { madeUp: { off: (why: string | null) => void } }).madeUp.off(is ? 'Not while Nonlinear doesn’t answer' : null)
+    ;(window as unknown as { madeUp: { off: (why: string | null) => void } }).madeUp.off(is ? 'Unavailable while Nonlinear isn’t responding' : null)
   }, is)
 
 /** The focus is somewhere on the page, and not lost. */

@@ -52,12 +52,12 @@ export function WhoCell({ row: { claim } }: CellProps) {
   return <Marked mark={<Face name={claim.crew} known={known} />}><Words>{whoName(claim.crew)}</Words></Marked>
 }
 
-/** A day: when it is due, or a day of the owner's own field. */
-export function DayCell({ row, column: { own } }: CellProps) {
+/** A start or due date, or a day of the owner's own field. */
+export function DayCell({ row, column: { own, id } }: CellProps) {
   const { today } = use(Look)
-  const day = own ? (ownValue(row, own) as string | null) : row.due_on
+  const day = own ? (ownValue(row, own) as string | null) : id === 'start' ? row.starts_on : row.due_on
   if (day === null) return own ? null : <None>None</None>
-  const isLate = !own && isOverdue(row, today)
+  const isLate = id === 'due' && isOverdue(row, today)
   return <span className={isLate ? 'table-words table-late' : 'table-words'}><Day on={day} form="short" />{isLate && <span className="unseen">, overdue</span>}</span>
 }
 

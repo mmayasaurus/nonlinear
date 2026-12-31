@@ -29,11 +29,11 @@ for (const slow of servers) {
   test(`of two presses on a line that goes, only the first one counts, with a server that takes ${String(slow)} ms`, async ({ page }) => {
     await openStill(page, { only: 'press', slow: String(slow) })
     for (const gap of gaps) {
-      await pointAt(page, button(page, 'Bring back agent-b'))
+      await pointAt(page, button(page, 'Reactivate agent-b'))
       await twice(page, gap)
       await page.clock.runFor(slow + 10)
       await expect(pressed(page), `${String(gap)} ms apart`).toHaveText(['bring back agent-b'])
-      await expect(button(page, 'Bring back agent-c')).toBeVisible()
+      await expect(button(page, 'Reactivate agent-c')).toBeVisible()
       await button(page, 'Begin anew').click()
       await expect(pressed(page)).toHaveCount(0)
     }
@@ -212,8 +212,8 @@ test('a press somewhere else counts at once, and so does a click by a test', asy
   const said = await openStill(page, { only: 'press' })
   await button(page, 'Sign in…').first().click()
   await button(page, 'Only once').click()
-  await button(page, 'Bring back agent-a').click()
-  await button(page, 'Bring back agent-c').click()
+  await button(page, 'Reactivate agent-a').click()
+  await button(page, 'Reactivate agent-c').click()
   await expect(pressed(page)).toHaveText(['sign in', 'once', 'bring back agent-a', 'bring back agent-c'])
   expect(heldIn(said)).toEqual([])
   // The same place again is held back like a hand's, and the test is told why.
@@ -305,7 +305,7 @@ test.describe('with the wheel', () => {
 
   test('what the wheel brings under the pointer takes a press at once', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
-    await pointAt(page, button(page, 'Bring back agent-a'))
+    await pointAt(page, button(page, 'Reactivate agent-a'))
     const before = await page.evaluate(() => window.scrollY)
     // As far as one line is high.
     await page.mouse.wheel(0, 44)
@@ -1532,7 +1532,7 @@ test.describe('with a finger', () => {
 
   test('the second tap at the same place does nothing, one somewhere else does', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
-    const at = await middle(button(page, 'Bring back agent-b'))
+    const at = await middle(button(page, 'Reactivate agent-b'))
     await page.touchscreen.tap(at.x, at.y)
     await expect(pressed(page)).toHaveText(['bring back agent-b'])
     await page.clock.runFor(300)
@@ -1545,7 +1545,7 @@ test.describe('with a finger', () => {
     await page.clock.runFor(1500)
     await page.touchscreen.tap(at.x, at.y)
     await expect(pressed(page)).toHaveText(['bring back agent-b', 'once', 'bring back agent-c'])
-    expect(heldIn(said)).toEqual(['came up: Bring back agent-c'])
+    expect(heldIn(said)).toEqual(['came up: Reactivate agent-c'])
   })
 })
 
@@ -1724,9 +1724,9 @@ test('a press that is held back shows on a line of a menu', async ({ page }) => 
 
 test('a press with ⌘ on the place where a line has just gone is held back like any other', async ({ page }) => {
   const said = await openStill(page, { only: 'press' })
-  await pointAt(page, button(page, 'Bring back agent-a'))
+  await pointAt(page, button(page, 'Reactivate agent-a'))
   await press(page)
-  await expect(button(page, 'Bring back agent-a')).toHaveCount(0)
+  await expect(button(page, 'Reactivate agent-a')).toHaveCount(0)
   for (const key of ['Meta', 'Shift', 'Alt'] as const) {
     await page.clock.runFor(200)
     await page.keyboard.down(key)
@@ -1735,7 +1735,7 @@ test('a press with ⌘ on the place where a line has just gone is held back like
   }
   await page.clock.runFor(100)
   await expect(pressed(page)).toHaveText(['bring back agent-a'])
-  expect(heldIn(said)).toEqual(['came up: Bring back agent-b', 'came up: Bring back agent-b', 'came up: Bring back agent-b'])
+  expect(heldIn(said)).toEqual(['came up: Reactivate agent-b', 'came up: Reactivate agent-b', 'came up: Reactivate agent-b'])
 })
 
 test.describe('the same element is another line now', () => {

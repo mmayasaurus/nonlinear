@@ -53,7 +53,7 @@ export function FilePage(props: FilePageProps) {
   return (
     <div className="file-page">
       <header className="file-top">
-        <nav aria-label="Where this file is">
+        <nav aria-label="File location">
           {project && <span className="file-project"><Leads href={project.href} className="file-way"><Words>{project.name}</Words></Leads>{step}</span>}
           <Leads href={issue.href} className="file-way">{issue.id}</Leads>
           {step}
@@ -106,10 +106,10 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
     <div className="file-shown">
       {/* Above the file, where it is in sight however many versions there are. */}
       {file.outside && (
-        <Note icon="away"><strong>Somebody outside added this file, or named it.</strong> Look before you open it.</Note>
+        <Note icon="away"><strong>This file or its name came from outside Nonlinear.</strong> Check the file before opening it.</Note>
       )}
       {version < newest && (
-        <Note icon="away" end={<TextLink look="words" href={versionHref(newest)}>Show the newest</TextLink>}>
+        <Note icon="away" end={<TextLink look="words" href={versionHref(newest)}>Show latest version</TextLink>}>
           <strong>This is version {version}.</strong> Version {newest} is newer.
         </Note>
       )}
@@ -133,7 +133,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
           <div className="file-about">
             <span role="status">{about}</span>
             {kind === 'picture' && known !== '' && !failure && (
-              <Segments label="How big" choices={[{ id: 'fit', name: 'Fit' }, { id: 'real', name: 'Real size' }]} value={size} onChange={setSize} />
+              <Segments label="Zoom" choices={[{ id: 'fit', name: 'Fit' }, { id: 'real', name: 'Actual size' }]} value={size} onChange={setSize} />
             )}
           </div>
           <div className="file-view">{view()}</div>

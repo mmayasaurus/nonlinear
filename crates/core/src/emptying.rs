@@ -942,7 +942,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Issue,
         "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
-             due_on = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
+             starts_on = NULL, due_on = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),

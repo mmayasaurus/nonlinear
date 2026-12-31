@@ -226,7 +226,7 @@ export function Pages(props: PagesProps) {
               own.current.add(id)
               setGoneHere(id)
               for (const page of inside) own.current.add(page.id)
-              toast({ text: `“${name}” is in the trash`, icon: 'trash' })
+              toast({ text: `“${name}” is in Trash`, icon: 'trash' })
               // Whoever went to another page meanwhile stays there.
               if (now.current.open !== open) return
               const here = new Set(now.current.listed.map((page) => page.id))
@@ -286,8 +286,8 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
           drop={drop}
         />
         <Quiet>
-          <Empty icon="file" color="mut" title="This page isn’t there any more">
-            Somebody may have put it in the trash. You can take it out again there.
+          <Empty icon="file" color="mut" title="This page is no longer available">
+            The page may be in Trash. You can restore it there.
           </Empty>
         </Quiet>
       </div>
@@ -331,13 +331,13 @@ function None({ onMake, isSending, off, refused }: { onMake: () => void; isSendi
           }
           note={
             <>
-              Your agents can read pages and write in them.
+              Your agents can read and edit pages.
               <br />
               If a page is only for you, no agent sees it.
             </>
           }
         >
-          Write down what should last: how something works, what you decided, what you found out. A page can have lists, tables and pictures, and other pages inside it.
+          Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
         </Empty>
       </Quiet>
     </div>

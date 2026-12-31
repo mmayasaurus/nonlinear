@@ -504,7 +504,20 @@
   }
   /* Beside a chat in the smallest window there is only room for the icons. The names are still
      said. */
+  @container issues-bar (max-width: 900px) {
+    .issues-bar > .segments-medium .segment:not([data-selected]) .segment-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
   @container issues-bar (max-width: 420px) {
+    .issues-bar > .segments-medium .segment {
+      padding-inline: 5px;
+    }
+
     .issues-bar-end .button-quiet {
       gap: 0;
 

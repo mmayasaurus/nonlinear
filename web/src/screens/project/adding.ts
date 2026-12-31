@@ -30,7 +30,7 @@ export const useAdding = () => useSyncExternalStore(listen, () => now)
 /** Adds one after the other, and gives back how many. It breaks at the first no, with the server's
     sentence: what was added until then stays. Only one list at a time. */
 export async function addEach(store: Store, team: string, projects: readonly NewProject[]): Promise<number> {
-  if (now !== null) throw new Error('Another list is being added. Wait until it is done, then press again.')
+  if (now !== null) throw new Error('Another list is being added. Wait for it to finish, then try again.')
   let added = 0
   set({ team, done: 0, of: projects.length })
   // Between two of them nothing is on its way that the store knows of. It has to, or the window could

@@ -46,7 +46,7 @@ export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   return (
     <div className="screen">
       <div className="screen-inside">
-        <PageHead title={`Settings of ${team.name}`} tabs={tabs} page={page} />
+        <PageHead title={`${team.name} settings`} tabs={tabs} page={page} />
         {/* Another team begins anew: nothing is carried over. */}
         <Lost team={team} />
         <Page key={`${team.prefix} ${page}`} team={team} page={page} />
@@ -221,7 +221,7 @@ function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelV
           onJoin={({ mark }) => {
             send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
               if (isStill()) onClose()
-              undoing.changed(`${label.name} is joined with ${into.name}.`, events ?? [], [])
+              undoing.changed(`Merged ${label.name} into ${into.name}.`, events ?? [], [])
             })
           }}
         />

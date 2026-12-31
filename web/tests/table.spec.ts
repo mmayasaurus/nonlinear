@@ -145,7 +145,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   await open(page, { rows: '5000', all: '' })
   const drawn = page.getByRole('row')
   await expect(page.locator('[data-issue]').first()).toBeVisible()
-  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '27')
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '28')
   const took = await page.evaluate(async () => {
     const { table } = window as unknown as Page_
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
@@ -499,7 +499,7 @@ for (const { how, key, size, all } of [
       if (key === 'Shift+Tab') {
         // In a day Tab leads to its month, a box is never open, and some can't be changed.
         const has = (await at(page))?.slice('TST-14 '.length) ?? ''
-        const opens = !['due', 'who', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
+        const opens = !['start', 'due', 'who', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
         if (opens) {
           await page.keyboard.press('Enter')
           await isOpen(page, has)
@@ -676,7 +676,7 @@ test('once the server has it, it is no draft any more, and neither if what was t
   // As long as nobody has answered, both are there.
   await expect(page.getByRole('alertdialog')).toBeVisible()
   expect(await drafts(page)).toEqual(['TST-14 title: Mine'])
-  await page.getByRole('button', { name: 'Keep what’s there' }).click()
+  await page.getByRole('button', { name: 'Keep current' }).click()
   await expect.poll(() => drafts(page)).toEqual([])
   // And nothing was sent for that, not even an empty change.
   expect(await sent(page)).toEqual([['TST-14 title "Typed"']])
@@ -786,7 +786,7 @@ test('a day that an agent changed while the month was open: both are shown', asy
   await page.keyboard.insertText('Tomorrow')
   await page.keyboard.press('Enter')
   const question = page.getByRole('alertdialog')
-  await expect(question).toContainText('The due is another one by now')
+  await expect(question).toContainText('The due has changed')
   expect(await sent(page)).toEqual([])
   await question.getByRole('button', { name: /^Keep/ }).click()
   expect(await sent(page)).toEqual([])
@@ -1484,7 +1484,7 @@ test('while nothing can be saved, the answers are off and send nothing', async (
   await choose(page, 'TST-14', 'TST-15')
   await typeHours(page, 'TST-14', '33')
   await expect(asked(page, 2)).toBeVisible()
-  await give(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await give(page, { off: 'Unavailable while Nonlinear isn’t responding' })
   for (const name of ['Change all 2', 'Only TST-14']) {
     const answer = asked(page, 2).getByRole('button', { name })
     await expect(answer).toHaveAttribute('aria-disabled', 'true')
@@ -2013,7 +2013,7 @@ test('when the server goes away, other issues and the arrows still work and the 
   await cell(page, 'TST-14', 'own 2').click()
   const hours = field(page, 'Hours saved of TST-14')
   await hours.fill('9')
-  await give(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await give(page, { off: 'Unavailable while Nonlinear isn’t responding' })
   await pictures(page)
   // A field goes on taking letters then, and only saving waits.
   await page.keyboard.type('5')
@@ -2038,16 +2038,16 @@ test('while nothing can be changed, a cell says why and stays closed, and words 
   await open(page)
   await cell(page, 'TST-14', 'own 2').click()
   await field(page, 'Hours saved of TST-14').fill('9')
-  await give(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await give(page, { off: 'Unavailable while Nonlinear isn’t responding' })
   await page.keyboard.press('Enter')
   await expect(field(page, 'Hours saved of TST-14')).toHaveValue('9')
   expect(await sent(page)).toEqual([])
   await give(page, { off: null })
   await page.keyboard.press('Enter')
   expect(await sent(page)).toEqual([['TST-14 own {"2":9}']])
-  await give(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await give(page, { off: 'Unavailable while Nonlinear isn’t responding' })
   await cell(page, 'TST-14', 'own 1').click()
-  await expect(page.getByText('Not while Nonlinear doesn’t answer').filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByText('Unavailable while Nonlinear isn’t responding').filter({ visible: true }).first()).toBeVisible()
   await expect(menu(page)).toHaveCount(0)
 })
 

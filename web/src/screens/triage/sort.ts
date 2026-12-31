@@ -44,7 +44,7 @@ const needs: Record<Need, { words: string; isMet: (issue: InTriage) => boolean }
   project: { words: 'a project', isMet: ({ project }) => project !== null },
   priority: { words: 'a priority', isMet: ({ priority }) => priority !== 0 },
   estimate: { words: 'an estimate', isMet: ({ estimate }) => estimate !== null },
-  done_means: { words: 'a line of “Done means”', isMet: ({ done_means: lines }) => lines.length > 0 },
+  done_means: { words: 'a requirement under “Done means”', isMet: ({ done_means: lines }) => lines.length > 0 },
 }
 
 /** What its team wants to know before it goes to To do, and nobody has said yet. */

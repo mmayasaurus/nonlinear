@@ -23,7 +23,7 @@ import type { Begins } from '../calendar/by-day.ts'
 import { IssuesMenu, markOf } from '../calendar/day.tsx'
 import type { PlannedRow } from '../calendar/moves.ts'
 import { Turner } from '../calendar/turner.tsx'
-import { arrange } from '../issues/arrange.ts'
+import { NoMatches, useViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -39,7 +39,7 @@ import { barColors, colorOf, ISSUE, over, PALE, PART } from './looks.ts'
 import { cutsIn, headingsIn, leftOf, middleAt, monthsSaid, numbersIn, PIXELS, turned, type Scale, type Zoom } from './scale.ts'
 import './timeline.css'
 
-export interface TimelineProps {
+export interface TimelineProps extends SearchHere {
   known: Known
   /** Like "2026-12-26". */
   today: string
@@ -67,7 +67,7 @@ export interface TimelineProps {
   /** The projects whose issues are folded away. Without these two it is forgotten when the
       screen goes. */
   folded?: readonly number[] | undefined
-  onFolded?: ((folded: readonly number[]) => void) | undefined
+  onFolded?: ((folded: number[]) => void) | undefined
   onOpen: (id: string) => void
   /** Somebody wants to give a project its dates, while nothing here has any. */
   onDates?: (() => void) | undefined
@@ -132,19 +132,15 @@ export function Timeline(props: TimelineProps) {
 
   const [ownFolded, setOwnFolded] = useState<readonly number[]>([])
   const folded = props.folded ?? ownFolded
-  const groups = useMemo(() => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing' }, today, known), [rows, view, today, known])
-  const inView = useMemo(() => groups.reduce((sum, group) => sum + group.rows.length, 0), [groups])
-  const inPlace = useMemo(
-    () => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing', filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0),
-    [rows, view, today, known],
-  )
+  const { groups, matches, inPlace, count, control, note, noHits } = useViewSearch(props)
+  const noResults = rows.length > 0 && matches.length === 0 && (noHits !== null || view.filter.length > 0)
   const all = useMemo(() => bars(groups, projects, today), [groups, projects, today])
   /** Somebody saw a bar once: from then on the days stay, also if the last date goes. */
   const [isBegun, setIsBegun] = useState(false)
   const hasDates = useMemo(() => isBegun || [...projects, ...rows].some((one) => spanOf(one, today).to !== null), [isBegun, projects, rows, today])
   if (!isBegun && hasDates) setIsBegun(true)
   const isNone = !isBegun && !hasDates
-  const lines = useMemo(() => (isNone ? [] : unfolded(all, folded)), [isNone, all, folded])
+  const lines = useMemo(() => (isNone || noResults ? [] : unfolded(all, folded)), [isNone, noResults, all, folded])
   // All of its issues count, also those that the view leaves out.
   const done = useMemo(() => {
     const counts = new Map<number | null, [number, number]>()
@@ -164,7 +160,7 @@ export function Timeline(props: TimelineProps) {
     asked.current.view = next
     onView(next)
   }
-  const setFolded = (next: readonly number[]) => {
+  const setFolded = (next: number[]) => {
     asked.current.folded = next
     ;(props.onFolded ?? setOwnFolded)(next)
   }
@@ -262,6 +258,9 @@ export function Timeline(props: TimelineProps) {
     onChange: (what, row) => { if (what !== 'snooze') setOpen({ what, on: row.id }) },
   })
   const filtering = { view, onView: setView, rows, known, today, showsProject }
+  let instead = empty
+  if (noResults) instead = noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} />
+  else if (isNone && all.length > 0) instead = <NoBars off={off} onDates={props.onDates} />
   const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onMoved: move, onLostHold }
   return (
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
@@ -269,11 +268,13 @@ export function Timeline(props: TimelineProps) {
         <div className="issues-bar">
           {ways}
           <span className="issues-bar-end">
+            {control}
             <FilterMenu {...filtering} />
             <DisplayMenu {...{ view, onView: setView, usual, kept, known, showsProject }} without={['groups', 'show']} />
           </span>
         </div>
-        <FilterBar {...filtering} found={inView} of={inPlace} />
+        <FilterBar {...filtering} found={count} of={inPlace} />
+        {note}
         {lines.length > 0 && (
           <Turner name={monthsSaid(scale)} step={zoom} onTurn={(by) => { setMiddle(turned(scale.middle, zoom, by)) }} onToday={() => { setMiddle(null) }}>
             <span className="calendar-zoom"><Segments label="How much shows at once" choices={zooms} value={zoom} onChange={setZoom} /></span>
@@ -288,7 +289,7 @@ export function Timeline(props: TimelineProps) {
             if (!onMoveKey(event)) around.onKeyDownCapture(event)
           }}
         >
-          {lines.length === 0 ? <div className="issues-empty">{isNone && all.length > 0 ? <NoBars off={off} onDates={props.onDates} /> : empty}</div> : (
+          {lines.length === 0 ? <div className="issues-empty">{instead}</div> : (
             <>
               <Days {...{ scale, zoom, today, begins }} />
               <div className="timeline-lines">
@@ -356,7 +357,7 @@ function NoBars({ off, onDates }: { off: string | undefined; onDates: (() => voi
 // ---------- In words ----------
 
 /** "January 14 to 18", "due January 4", "from December 14, without an end" */
-function planSaid({ starts_on = null, due_on }: Pick<PlannedRow, 'starts_on' | 'due_on'>, today: string): string {
+function planSaid({ starts_on, due_on }: Pick<PlannedRow, 'starts_on' | 'due_on'>, today: string): string {
   const day = (on: string) => dayInWords(on, today, 'plain')
   if (starts_on !== null && due_on !== null) return spanSaid(starts_on, due_on, today)
   if (due_on !== null) return `due ${day(due_on)}`

@@ -324,6 +324,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
         owner={owner ?? 'You'}
+        yours={{ starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
@@ -348,7 +349,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         }}
         onTrashComment={(comment) => {
           undoing.sent(send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
-            if (events) undoing.changed('The comment is in the trash.', events, [id])
+            if (events) undoing.changed('Moved comment to Trash.', events, [id])
           }).answer)
         }}
         onEndClaim={(whose) => {
@@ -376,12 +377,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           copyLater(id, store.call({ window: { as_text: { id } } }))
         }}
         onCopyBranch={() => {
-          copyLater('The name of its branch', Promise.resolve(issue.branch_name))
+          copyLater('Branch name', Promise.resolve(issue.branch_name))
         }}
         onTrash={() => {
           undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
             const now = store.calledNow(id)
-            if (events) undoing.changed(`${now} is in the trash.`, events, [now])
+            if (events) undoing.changed(`Moved ${now} to Trash.`, events, [now])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
             if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
           }).answer)

@@ -11,6 +11,6 @@ test('there is a switch for every kind of notice that the Mac can show, by its o
 })
 
 test('a new folder is told at first, and what the page says of it names neither the folder nor the name', () => {
-  expect(tellings.find(({ id }) => id === 'new_folder')).toMatchObject({ name: 'An agent is in a new folder', usual: true })
+  expect(tellings.find(({ id }) => id === 'new_folder')).toMatchObject({ name: 'Agent in a new folder', usual: true })
   expect(happenedInWords({ what: 'new_folder', by: 'agent-a' })).toBe('Nonlinear asked you about a new folder')
 })

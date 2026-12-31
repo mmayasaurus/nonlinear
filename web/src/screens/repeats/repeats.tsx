@@ -67,20 +67,20 @@ export function Repeats(props: RepeatsProps) {
   return (
     <TeamStep team={team} tabs={tabs} name="Recurring issues" width={820}>
       {repeats.length === 0 ? (
-        <Empty title="Nothing comes back yet" icon="undo" actions={<WhileHere><Button off={off} onPress={() => { begin(null) }}>Add one</Button></WhileHere>}>
-          Chores that nobody remembers can come by themselves. For example: try a backup out each month.
+        <Empty title="No recurring issues yet" icon="undo" actions={<WhileHere><Button off={off} onPress={() => { begin(null) }}>Add recurring issue</Button></WhileHere>}>
+          Schedule tasks that are easy to forget, like testing a backup every month.
         </Empty>
       ) : (
         <>
-          <p className="repeats-intro">These issues are made by themselves on their day. As long as the last one is still open, no new one is made.</p>
+          <p className="repeats-intro">Issues are created automatically on schedule, unless the previous issue is still open.</p>
           <p className="repeats-head" aria-hidden="true">Comes next</p>
           <div className="repeats-box">
             <ul ref={list} aria-label="Recurring issues">
               {repeats.map((one) => <li key={one.id} data-key={one.id} className="repeat"><One {...props} onTrash={trash} one={one} onChange={() => { begin(one) }} /></li>)}
             </ul>
-            <WhileHere><MayBeOff className="repeats-add" off={off} onPress={() => { begin(null) }}><Icon name="plus" size={16} />Add one</MayBeOff></WhileHere>
+            <WhileHere><MayBeOff className="repeats-add" off={off} onPress={() => { begin(null) }}><Icon name="plus" size={16} />Add recurring issue</MayBeOff></WhileHere>
           </div>
-          <p className="repeats-foot">If this Mac was off on that day, the issue is made as soon as it is on again, and only once.</p>
+          <p className="repeats-foot">If this Mac is off that day, the issue is created once when the Mac starts again.</p>
         </>
       )}
       {no > 0 && (
@@ -114,7 +114,7 @@ function One({ one, crew, today, onTurn, onMakeNow, onTrash, onChange, off }: Om
         <h3><Words>{name}</Words></h3>
         <p>{repeatWords(one.repeat)}</p>
         {isGone ? (
-          <p className="repeat-why"><Icon name="trash" size={15} /><span>Its template is in the trash. Put it back, or choose another one.</span></p>
+          <p className="repeat-why"><Icon name="trash" size={15} /><span>The template is in Trash. Restore it or choose another.</span></p>
         ) : waits && (
           <p className="repeat-why"><Icon name="away" size={15} /><span>{open.id} has been open since {dayInWords(open.since, today, 'plain')}. The next one comes when it is done.</span></p>
         )}
@@ -133,7 +133,7 @@ function One({ one, crew, today, onTurn, onMakeNow, onTrash, onChange, off }: Om
       </span>
       <Switch
         label={`${name} comes back`}
-        off={off ?? (isGone && !isOn ? 'Its template is in the trash' : undefined)}
+        off={off ?? (isGone && !isOn ? 'Template in Trash' : undefined)}
         isSelected={isOn}
         onChange={(to) => {
           if (off !== undefined) return
@@ -144,10 +144,10 @@ function One({ one, crew, today, onTurn, onMakeNow, onTrash, onChange, off }: Om
         {''}
       </Switch>
       <Menu label={name} width={214} button={<IconButton icon="more" label={`More about ${name}`} size={28} iconSize={18} />}>
-        <MenuItem icon="plus" off={off ?? (isGone ? 'Its template is in the trash' : undefined)} onAction={act('make', () => onMakeNow(id))}>Make one now</MenuItem>
-        <MenuItem icon="write" off={off} onAction={onChange}>Change it…</MenuItem>
+        <MenuItem icon="plus" off={off ?? (isGone ? 'Template in Trash' : undefined)} onAction={act('make', () => onMakeNow(id))}>Create issue now</MenuItem>
+        <MenuItem icon="write" off={off} onAction={onChange}>Edit schedule…</MenuItem>
         <MenuRule />
-        <MenuItem icon="trash" off={off} onAction={act('trash', () => onTrash(id))}>Put it in the trash</MenuItem>
+        <MenuItem icon="trash" off={off} onAction={act('trash', () => onTrash(id))}>Move to Trash</MenuItem>
       </Menu>
     </>
   )

@@ -199,7 +199,7 @@ export function Shared() {
     setDid((now) => [...now, what])
   }
   const given = new URLSearchParams(window.location.search)
-  const off = given.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+  const off = given.has('off') ? 'Unavailable while Nonlinear isn’t responding' : undefined
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => lostDrafts(given.get('lost')))
   /** As the store of the window keeps them: `putAway` asks what the draft says at that moment. */
   const keep = (name: string, to: (now: Draft | undefined) => Draft | null) => {

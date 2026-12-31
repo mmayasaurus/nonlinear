@@ -61,7 +61,7 @@ function useAway(): string | undefined {
     },
     () => isAway,
   )
-  return away ? 'Not while Nonlinear doesn’t answer' : undefined
+  return away ? 'Unavailable while Nonlinear isn’t responding' : undefined
 }
 const say = (text: string) => () => {
   toast({ text })
@@ -793,7 +793,7 @@ function Past({ all = false, loading = false, agents = false, of }: { all?: bool
               { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
               ...now.map((one) => (one.event === line.event || (one.step !== null && one.step === line.step) ? { ...one, can_undo: false, undone: true, undone_by: 'owner' } : one)),
             ])
-            toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
+            toast({ text: 'That is as it was before.', action: { name: 'Undo', icon: 'undo', onPress: () => undefined } })
           })
         }}
         undoing={undoing}

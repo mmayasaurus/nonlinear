@@ -618,7 +618,7 @@ export class World {
     return {
       status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
-      type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
+      type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, starts_on: row.starts_on, began_at: row.began_at, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
       proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, waiting_check_by: null, outside: row.outside, handoffs: [], asks: [],
       who_checks: { who: 'other_kind', from: 'team', set_for: `the team ${row.team}` },

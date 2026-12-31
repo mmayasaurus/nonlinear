@@ -33,7 +33,6 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
   const { isSending, problem } = stateOf(String(version))
   const { sent, taken: wasTaken, isOwn } = useSentIt(isSending)
   const box = useGoesAway<HTMLDivElement>(returnTo, isOwn)
-  const isOne = places.length === 1
   return (
     <div ref={box} className="docs-changed">
       <Strip
@@ -48,7 +47,7 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
                   onShow(!isShown)
                 }}
               >
-                {isShown ? 'Hide the marks' : 'Show the marks'}
+                {isShown ? 'Hide changes' : 'Show changes'}
               </Button>
             )}
             <Quietly>
@@ -69,11 +68,11 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
                       stayed > 0 && `${placesInWords(stayed)} stayed, because somebody has written there since.`,
                       isWritten && 'The words that you haven’t saved yet still have it in them.',
                     ].filter((one) => one !== false)
-                    toast({ text: `What ${whoIs(by)} changed was taken back`, icon: 'undo', ...(note.length > 0 && { note: note.join(' ') }) })
+                    toast({ text: `Undid changes by ${whoIs(by)}`, icon: 'undo', ...(note.length > 0 && { note: note.join(' ') }) })
                   })
                 }}
               >
-                {isOne ? 'Take it back' : 'Take them back'}
+                Undo
               </Button>
             </Quietly>
           </>
@@ -81,7 +80,7 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
       >
         <strong><Words>{`${whoIs(by)} changed ${placesInWords(places.length)}`}</Words></strong>, <Ago at={at} />.
       </Strip>
-      {problem !== undefined && <Refused what="Nothing was taken back.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="Nothing was undone.">{problem}</Refused>}
       {isShown && (
         <p className="docs-strip-key">
           <mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone.

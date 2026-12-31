@@ -46,8 +46,9 @@ Read these before you change anything. The project owner is "the owner".
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **The table files** in `crates/core/src/migrations/` never change once they are in `main`: the
   owner's real work is built with them, and a start refuses a database that other files built,
-  before it writes anything. Every change is a new numbered file. In the same pull request it gets
-  its line in `FROZEN` in `crates/core/src/shape.rs`, as its last commit, and the test
+  before it writes anything. Every change is a new numbered file. Add its number to
+  `read_names` in `crates/core/src/backup_needs.rs` after checking `file_tables`.
+  In the same pull request it gets its line in `FROZEN` in `crates/core/src/shape.rs`, as its last commit, and the test
   `a_frozen_table_file_never_changes` holds it from then on. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
   all of that is looked at before anything is saved. It has to keep the highest number that the
   table ever gave out, or an old number comes to mean something new: a table made anew counts on
@@ -151,6 +152,7 @@ Read these before you change anything. The project owner is "the owner".
   `crates/server/src/gh.rs`: three addresses, only for looking.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
+- For screen text, command help and the guide, follow [How Nonlinear talks](docs/how-the-app-talks.md).
 - Checks never run on the owner's Mac as a GitHub runner. Agents may build and
   test there.
 - Each task is one branch, one worktree and one pull request. The pull request

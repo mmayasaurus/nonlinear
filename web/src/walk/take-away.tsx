@@ -34,14 +34,14 @@ export function TakeAway({ walk: { away, company }, usedBy, isSaving = false, re
       isOpen
       stays
       width={630}
-      title={company === null ? 'Take this connection away?' : `Take the connection with ${company} away?`}
+      title={company === null ? 'Disconnect?' : `Disconnect from ${company}?`}
       sub={usedBy && clean(usedBy)}
-      note="Your issues and your backups on this Mac aren’t touched."
+      note="Your issues and backups on this Mac won’t change."
       onClose={close}
       actions={
         <>
-          <Button onPress={close}>Keep it</Button>
-          <Button look="danger" isPending={isSaving} onPress={onYes} off={off}>Take it away</Button>
+          <Button onPress={close}>Stay connected</Button>
+          <Button look="danger" isPending={isSaving} onPress={onYes} off={off}>Disconnect</Button>
         </>
       }
       {...(returnTo && { returnTo })}
@@ -65,7 +65,7 @@ export function TakeAway({ walk: { away, company }, usedBy, isSaving = false, re
             )}
           </div>
         </section>
-        {refused !== undefined && !isSaving && <Refused what="It is still connected.">{clean(refused)}</Refused>}
+        {refused !== undefined && !isSaving && <Refused what="Still connected.">{clean(refused)}</Refused>}
       </div>
     </Dialog>
   )

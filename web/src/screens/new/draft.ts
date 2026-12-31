@@ -34,6 +34,7 @@ export interface IssueDraft {
   labels: readonly number[]
   /** As in `IssueRow`: crew by name, and `owner`. */
   owners: readonly string[]
+  startsOn: string | null
   dueOn: string | null
   /** Sent already, see `Saved`. */
   files: readonly { sha: string; name: string }[]
@@ -69,11 +70,11 @@ export interface DraftLine {
     for several of a kind. */
 export function emptyDraft(id: string, { team, project, priority = 0, parent = null }: { team: string; project: number | null; priority?: Priority; parent?: string | null }): IssueDraft {
   // Only these four: `last` may be the whole draft that was sent.
-  return { id, team, project, priority, parent, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], dueOn: null, files: [] }
+  return { id, team, project, priority, parent, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], startsOn: null, dueOn: null, files: [] }
 }
 
 /** What is said of one that was sent and has no clear answer. */
-export const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
+export const UNCLEAR = 'Nonlinear can’t confirm yet whether the issue was created.'
 
 /** `owner` in the lists of the server: whoever sits here. */
 export const YOU = 'owner'
@@ -129,6 +130,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     outside: false,
     status: draft.status,
     owners: [...draft.owners],
+    ...(draft.startsOn !== null && { starts_on: draft.startsOn }),
     due_on: draft.dueOn,
     files: draft.files.map(({ name, sha }) => ({ name, sha })),
   }

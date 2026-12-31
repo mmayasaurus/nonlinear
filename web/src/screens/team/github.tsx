@@ -41,22 +41,22 @@ const isSame = (one: string, other: string) => one.toLowerCase() === other.toLow
 export function TeamGitHub(props: TeamGitHubProps) {
   const { team, now, isChoosing, onChoosing, onSignIn, isSigningIn = false, onLookAgain, onRepos, off } = props
   const list = useNextLine()
-  if (!now) return <p className="team-looking" role="status">Looking how GitHub is doing…</p>
+  if (!now) return <p className="team-looking" role="status">Checking GitHub…</p>
   if (now.gh === 'not_there') {
     return (
       <div className="team-quiet">
         <Empty
           icon="pr"
-          title="GitHub’s program is missing"
+          title="GitHub CLI not found"
           actions={
             <>
               <Button look="primary" href={PROGRAM}>Open cli.github.com</Button>
-              <Button onPress={onLookAgain}>Look again</Button>
+              <Button onPress={onLookAgain}>Check again</Button>
             </>
           }
           note="Install it from there, and then come back here."
         >
-          Nonlinear asks GitHub through GitHub’s own program, gh. It isn’t on this Mac yet. It is free.
+          Nonlinear uses GitHub’s free command-line tool, gh. It isn’t installed on this Mac.
         </Empty>
       </div>
     )
@@ -68,9 +68,9 @@ export function TeamGitHub(props: TeamGitHubProps) {
           icon="pr"
           title="Sign in to GitHub first"
           actions={<Button look="primary" off={off} isPending={isSigningIn} onPress={onSignIn}>Sign in…</Button>}
-          note="The sign-in is GitHub’s own and opens in Terminal. Nonlinear never sees your password. This page changes by itself when you are done."
+          note="Sign in through GitHub in Terminal. Nonlinear never sees your password. This page updates automatically when you finish."
         >
-          Nonlinear asks GitHub through GitHub’s own program, gh. It is on this Mac, but nobody is signed in to it.
+          Nonlinear uses GitHub’s command-line tool, gh. It’s installed on this Mac, but you’re not signed in.
         </Empty>
       </div>
     )
@@ -81,12 +81,12 @@ export function TeamGitHub(props: TeamGitHubProps) {
       <Settings
         label={`Repositories of ${team.name}`}
         place="team-github"
-        intro="Nonlinear looks at these once a minute and moves your issues along. An open pull request means In review. A merged one means Done, or Needs a check."
+        intro="Nonlinear checks these repositories once a minute. An open pull request moves the issue to In review. A merge moves it to Done or Needs a check."
         foot={`An issue is found by its ID, such as ${team.prefix}-21: in the name of the branch, in the title, or after “Fixes” in the text.`}
       >
         {gh === 'off' && <SettingsLine name="GitHub isn’t asked here" state="This copy of Nonlinear asks GitHub nothing." />}
-        {typeof gh === 'object' && 'away' in gh && <SettingsLine name="GitHub doesn’t answer" tone="prog" state={<>Not since <When at={gh.away.since} form="at" />. It is tried again by itself.</>} />}
-        {typeof gh === 'object' && 'waits' in gh && <SettingsLine name="GitHub wants a pause" tone="prog" state={<>It answers again <When at={gh.waits.until} form="at" />. Nothing is lost.</>} />}
+        {typeof gh === 'object' && 'away' in gh && <SettingsLine name="GitHub isn’t responding" tone="prog" state={<>Not since <When at={gh.away.since} form="at" />. It is tried again by itself.</>} />}
+        {typeof gh === 'object' && 'waits' in gh && <SettingsLine name="GitHub paused requests" tone="prog" state={<>It answers again <When at={gh.waits.until} form="at" />. Nothing is lost.</>} />}
         {team.repos.map((name) => (
           <Repo
             key={name}
@@ -114,11 +114,11 @@ function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoN
         id={name}
         name={name}
         tone="prog"
-        state="GitHub doesn’t know it any more"
+        state="Repository unavailable"
         action={<Button off={off} onPress={onChoose}>Choose again…</Button>}
       >
-        <p>It may have a new name, or it was deleted. Your issues stay as they are.</p>
-        <p><Button look="text" size="small" off={off} label={`Unlink ${name}`} onPress={onUnlink}>Unlink it</Button></p>
+        <p>The repository may have been renamed or deleted. Your issues are unchanged.</p>
+        <p><Button look="text" size="small" off={off} label={`Unlink ${name}`} onPress={onUnlink}>Unlink</Button></p>
       </SettingsLine>
     )
   }
@@ -127,7 +127,7 @@ function Repo({ name, now, off, onChoose, onUnlink }: { name: string; now: RepoN
       mark={<StatusMark kind={now?.looked_at ? 'done' : 'todo'} silent />}
       id={name}
       name={name}
-      state={now?.trouble ?? (now?.looked_at ? <>Looked <Ago at={now.looked_at} /></> : 'Not looked at yet')}
+      state={now?.trouble ?? (now?.looked_at ? <>Looked <Ago at={now.looked_at} /></> : 'Not checked yet')}
       {...(now?.trouble != null && { tone: 'prog' as const })}
       action={<Button look="quiet" off={off} label={`Unlink ${name}`} onPress={onUnlink}>Unlink</Button>}
     />
@@ -170,8 +170,8 @@ function Choosing({ team, choices, problem, onChoosing, onRepos, off }: TeamGitH
     >
       <div className="team-new">
         {choices && <Field label="Find a repository" hideLabel icon="search" autoFocus placeholder={`Find one of your ${counted(choices.length, 'repository', 'repositories')}`} value={typed} onChange={setTyped} />}
-        {!choices && <p role="status"><Words>{problem ?? 'Asking GitHub which ones you have…'}</Words></p>}
-        {choices && found.length === 0 && <p>None has that in its name.</p>}
+        {!choices && <p role="status"><Words>{problem ?? 'Loading repositories from GitHub…'}</Words></p>}
+        {choices && found.length === 0 && <p>No matching repositories.</p>}
         {found.length > 0 && (
           <ul className="team-repos">
             {found.map(({ name, pushed_at: at }) => (
@@ -182,7 +182,7 @@ function Choosing({ team, choices, problem, onChoosing, onRepos, off }: TeamGitH
                   isDisabled={has(name)}
                   onChange={(isOn) => { setMore(isOn ? [...more, name] : more.filter((one) => one !== name)) }}
                 />
-                <span className="team-line-count">{has(name) ? 'Linked already' : at === null ? 'Never changed' : <>Changed <When at={at} form="on" /></>}</span>
+                <span className="team-line-count">{has(name) ? 'Already linked' : at === null ? 'Never changed' : <>Changed <When at={at} form="on" /></>}</span>
               </li>
             ))}
           </ul>

@@ -1137,6 +1137,20 @@ fn with_project() -> Batch {
 }
 
 #[test]
+fn reversed_project_dates_keep_the_project_and_its_issues() {
+    let b = Bench::empty();
+    let mut data = with_project();
+    data.projects[0].starts_on = Some("2027-02-10".into());
+    data.projects[0].due_on = Some("2027-02-01".into());
+    let report = b.store.import(&owner_ctx(), data).unwrap();
+    let project = &b.store.basics(CopyKind::Test).unwrap().projects[0];
+    assert_eq!(b.store.view_issue(ID).unwrap().project, Some(project.id));
+    assert_eq!(project.starts_on, None);
+    assert_eq!(project.due_on.as_deref(), Some("2027-02-01"));
+    assert!(!report.warnings.is_empty());
+}
+
+#[test]
 fn an_imported_pass_is_only_history_and_a_local_pass_still_counts() {
     let b = Bench::empty();
     let s = &b.store;

@@ -69,11 +69,11 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
     <div className="thrown">
       <header className="thrown-head">
         <h1>Trash</h1>
-        <p>Nothing here is gone. It stays until you empty it.</p>
+        <p>Items stay here until you empty Trash.</p>
         {items.length > 0 && (
           <Goes className="thrown-empty">
             <Button icon="trash" onPress={onEmpty} off={off}>
-              Empty the trash
+              Empty Trash
             </Button>
           </Goes>
         )}
@@ -92,12 +92,12 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
       )}
       {problem !== undefined && (
         <div className="thrown-error">
-          <Refused what="The trash couldn’t be read just now.">{problem}</Refused>
+          <Refused what="Couldn’t load Trash.">{problem}</Refused>
         </div>
       )}
-      {refused.map(({ key, what = 'It', says, onDrop }) => (
+      {refused.map(({ key, what = 'this item', says, onDrop }) => (
         <div key={key} className="thrown-error">
-          <Refused what={`${what} wasn’t put back.`}>{says}</Refused>
+          <Refused what={`Couldn’t restore ${what}.`}>{says}</Refused>
           {onDrop && (
             <Goes>
               <Button look="text" onPress={onDrop}>
@@ -108,11 +108,11 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
         </div>
       ))}
       {items.length === 0 ? (
-        <Empty icon="trash" title="The trash is empty">
-          What you put in the trash stands here, and can be put back.
+        <Empty icon="trash" title="Trash is empty">
+          You can restore items you’ve moved to Trash.
         </Empty>
       ) : (
-        <Scroller label="What is in the trash" className="thrown-scroll" place="trash">
+        <Scroller label="Items in Trash" className="thrown-scroll" place="trash">
           <ul ref={list} data-plain-list>
             {items.map((item) => (
               <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
@@ -132,14 +132,14 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
                 <Button
                   size="snug"
                   icon="undo"
-                  label={`Put back ${calledInTrash(item)}`}
+                  label={`Restore ${calledInTrash(item)}`}
                   isPending={busy.has(keyOf(item))}
                   onPress={() => {
                     onPutBack(item)
                   }}
                   off={off}
                 >
-                  Put back
+                  Restore
                 </Button>
               </li>
             ))}
@@ -158,7 +158,7 @@ export function TrashNotHere({ problem }: { problem: string | undefined }) {
         <h1>Trash</h1>
       </header>
       {problem !== undefined && (
-        <Empty icon="trash" title="The trash can’t be shown">
+        <Empty icon="trash" title="Can’t show Trash">
           <Words>{problem}</Words>
         </Empty>
       )}
@@ -223,7 +223,7 @@ export function TrashEmpty(props: TrashEmptyProps) {
 function Drafts({ message, returnTo }: { message: string; returnTo: ReturnTo }) {
   return (
     <div ref={useGoesAway<HTMLDivElement>(returnTo)}>
-      <Scroller label="Drafts that would go too" className="empty-drafts">
+      <Scroller label="Drafts that would also be removed" className="empty-drafts">
         <p role="alert"><Words>{message}</Words></p>
       </Scroller>
     </div>
@@ -266,7 +266,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   return (
     <Dialog
       ref={dialog}
-      title="Remove these for good?"
+      title="Permanently remove these items?"
       role={drafts ? 'alertdialog' : 'dialog'}
       sub={drafts && (
         <>
@@ -323,16 +323,16 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
             {isRemoving
               ? 'Removing…'
               : drafts
-                ? 'Remove them too'
+                ? 'Remove these too'
                 : chosen.length === 0
-                  ? 'Nothing is ticked'
+                  ? 'Nothing selected'
                   : `Remove ${counted(chosen.length, 'thing')} for good`}
           </Button>
         </>
       }
     >
       <div className="empty-top">
-        <span>Tick what should go. Everything else stays in the trash.</span>
+        <span>Select the items to remove. The rest stay in Trash.</span>
         <Button
           look="text"
           onPress={() => {
@@ -341,10 +341,10 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
           }}
           off={busy}
         >
-          {isAll ? 'Tick none' : 'Tick all'}
+          {isAll ? 'Deselect all' : 'Select all'}
         </Button>
       </div>
-      <Scroller label="What is in the trash" className="empty-scroll">
+      <Scroller label="Items in Trash" className="empty-scroll">
         <ul ref={list}>
           {items.map((item) => {
             const key = keyOf(item)
@@ -380,7 +380,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
         {along !== '' && <Words>{along}</Words>}
       </p>
       <p className="empty-warning">
-        <strong>This can’t be undone.</strong> The history still says who did what and when, but the words are gone.{' '}
+        <strong>This can’t be undone.</strong> History still shows who did what and when. The text is gone.{' '}
         {keptElsewhere(until === null ? null : untilDay, copies, hasFiles, trash.backup_folder_unreadable)}
       </p>
     </Dialog>

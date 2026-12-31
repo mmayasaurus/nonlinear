@@ -193,7 +193,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
-    issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
+    issue.proof_level issue.relate issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.waits_for_me project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name

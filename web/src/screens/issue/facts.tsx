@@ -56,10 +56,10 @@ interface FactsProps {
 const NONE = ' none'
 const levels = { checks: 'Checks', agent: 'Another agent', owner: 'You' } as const
 const agentNote = {
-  nobody: 'Nobody checks it. “Done” only means that an agent said so.',
-  owner: 'Only you can say that it is done',
-  any_other: 'One that didn’t work on it',
-  other_kind: 'One that didn’t work on it, with another kind of model if possible',
+  nobody: 'No one reviews this work. “Done” means only that an agent marked it complete.',
+  owner: 'Only you can accept this work',
+  any_other: 'An agent who didn’t work on this issue',
+  other_kind: 'An agent who didn’t work on this issue, preferably using a different kind of model',
 }
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
@@ -191,8 +191,8 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
           several
           label="Owner"
           look="plain"
-          none="Nobody"
-          search="Find somebody"
+          none="No owner"
+          search="Find an owner"
           side={BESIDE}
           {...openFor('owners')}
           choices={owners}
@@ -227,17 +227,17 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
           foot={
             to.labels !== null && (
               <>
-                New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
+                Create labels in <TextLink href={to.labels}>team settings</TextLink>.
               </>
             )
           }
         />
       </Fact>
-      <Fact name="Due" place="due_on" writing={writing}>
+      <Fact name="Due date" place="due_on" writing={writing}>
         <Due
           issue={issue}
-          onChange={(now) => {
-            edit('due_on', issue.due_on, issue.due_on, now)
+          onChange={(from, now) => {
+            edit('due_on', issue.due_on, from, now)
           }}
         />
       </Fact>
@@ -261,7 +261,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
         />
       </Fact>
       {yours?.starts && (
-        <Fact name="Starts on" place="starts_on" writing={writing}>
+        <Fact name="Start date" place="starts_on" writing={writing}>
           <Starts {...yours.starts} />
         </Fact>
       )}
@@ -287,13 +287,13 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
               // Never the same name as the choice below it. What its team has is only known
               // while nothing was chosen for this issue and no check waits.
               name: issue.own_proof_level === null && issue.waiting_check_by === null
-                ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})`
-                : 'As its team has it',
-              note: 'The rules of its team decide',
+                ? `Team default (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})`
+                : 'Team default',
+              note: 'Use the team’s review rules',
             },
-            { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },
+            { id: 'checks', name: levels.checks, note: 'When work finishes, all requirements must be marked as met for the issue to move to Done' },
             { id: 'agent', name: levels.agent, note: agentNote[issue.who_checks.who] },
-            { id: 'owner', name: levels.owner, note: 'Only you can say that it is done' },
+            { id: 'owner', name: levels.owner, note: 'Only you can accept this work' },
           ]}
           value={issue.own_proof_level ?? NONE}
           side={BESIDE}
@@ -304,7 +304,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
         />
       </Fact>
       <Fact
-        name="It changes"
+        name="Affected files"
         place="touches"
         writing={writing}
         outside={issue.outside && issue.touches.length > 0}
@@ -451,17 +451,19 @@ function LiveStatusTime({ ms, since }: { ms: number; since: number }) {
   return <span className="issue-status-times-time">{words}</span>
 }
 
-function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (day: string | null) => void }) {
+function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (from: string | null, day: string | null) => void }) {
+  const seen = useAsSeen(on)
   const isOver = useClock((now) => on !== null && finished === null && daysOver(on, now) > 0)
   return (
     <span className={on === null ? 'issue-value issue-value-none' : isOver ? 'issue-value issue-value-over' : 'issue-value'}>
       <DayPick
-        label="Due"
+        label="Due date"
         value={on}
-        onChange={onChange}
+        onOpenChange={seen.onOpenChange}
+        onChange={(to) => { onChange(seen.from, to) }}
         button={
           <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
-            <span className="unseen">Due: </span>
+            <span className="unseen">Due date: </span>
             {on === null ? 'No date' : <Day on={on} form="plain" />}
           </Button>
         }
@@ -476,7 +478,7 @@ function Starts({ on, onChange }: NonNullable<IssueYours['starts']>) {
   return (
     <span className={on === null ? 'issue-value issue-value-none' : 'issue-value'}>
       <DayPick
-        label="Starts on"
+        label="Start date"
         value={on}
         onOpenChange={seen.onOpenChange}
         onChange={(to) => {
@@ -484,7 +486,7 @@ function Starts({ on, onChange }: NonNullable<IssueYours['starts']>) {
         }}
         button={
           <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
-            <span className="unseen">Starts on: </span>
+            <span className="unseen">Start date: </span>
             {on === null ? 'No date' : <Day on={on} form="plain" />}
           </Button>
         }
@@ -543,16 +545,16 @@ function Touches({ touches, text, isSame, save, onChange, isOpen, onOpenChange }
   return (
     <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
       <FieldAsk
-        title="It changes"
+        title="Affected files"
         side="left top"
         width={360}
         isOpen={isOpen}
         onOpenChange={onOpenChange}
         button={
           <Button look="plain" size="small">
-            <span className="unseen">It changes: </span>
+            <span className="unseen">Affected files: </span>
             <span className="issue-value-words">
-              {touches.length === 0 ? 'No files named' : <Words>{touches.map((path) => path.split('/').at(-1) || path).join(', ')}</Words>}
+              {touches.length === 0 ? 'No files listed' : <Words>{touches.map((path) => path.split('/').at(-1) || path).join(', ')}</Words>}
             </span>
           </Button>
         }

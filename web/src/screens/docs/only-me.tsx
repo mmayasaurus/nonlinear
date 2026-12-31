@@ -25,7 +25,7 @@ export function OnlyMe({ onShow, returnTo, off }: OnlyMeProps) {
     <Panel ref={box} label="Who sees this page">
       <div className="docs-only-me">
         <Icon name="person" />
-        <span><strong>Only you see this page.</strong> No agent does, either.</span>
+        <span><strong>Only you see this page.</strong> Agents can’t access it.</span>
         <Button
           ref={change}
           size="snug"
@@ -42,28 +42,28 @@ export function OnlyMe({ onShow, returnTo, off }: OnlyMeProps) {
         <div className="docs-panel-inside docs-only-me-ask">
           <h3>Let your agents see this page?</h3>
           <p>
-            All agents of this project can then find it, read it and write in it.
+            All agents on this project will be able to find, read, and edit this page.
             <br />
-            What an agent reads goes to the company behind it.
+            Agents send what they read to their AI provider.
           </p>
           <Answers
             sending={isSending ? 'show' : undefined}
             answers={[
               {
                 id: 'show',
-                name: 'Let them see it',
+                name: 'Share with project agents',
                 off,
                 onPress: () => {
                   sent()
                   send('show', onShow, () => {
                     taken()
-                    toast({ text: 'Your agents can see this page now', icon: 'check' })
+                    toast({ text: 'Shared with project agents', icon: 'check' })
                   })
                 },
               },
               {
                 id: 'keep',
-                name: 'Keep it for me',
+                name: 'Keep private',
                 isQuiet: true,
                 onPress: () => {
                   setAsking(false)
@@ -73,7 +73,7 @@ export function OnlyMe({ onShow, returnTo, off }: OnlyMeProps) {
               },
             ]}
           />
-          {problem !== undefined && <Refused what="Still only you see it.">{problem}</Refused>}
+          {problem !== undefined && <Refused what="This page is still private.">{problem}</Refused>}
         </div>
       )}
     </Panel>

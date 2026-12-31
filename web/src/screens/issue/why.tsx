@@ -35,7 +35,7 @@ export function Why({ issue, flags, history, writing, onNotStuck, onUnflag }: Wh
   const unflag = (
     <Goes returnTo={issueMenu}>
       <Button look="text" onPress={onUnflag}>
-        Take it off
+        Remove flag
       </Button>
     </Goes>
   )
@@ -67,7 +67,7 @@ export function Why({ issue, flags, history, writing, onNotStuck, onUnflag }: Wh
   }
   if (kinds.includes('flagged')) {
     const since = history.find(({ what, after }) => what === 'issue.flag' && after !== null)?.at
-    const because = since === undefined ? 'You put this on it.' : <>You put this on it <When at={since} form="on" />.</>
+    const because = since === undefined ? 'You flagged this issue.' : <>You flagged this issue <When at={since} form="on" />.</>
     reasons.push({ kind: 'flagged', because, action: unflag })
   }
   return (
@@ -130,13 +130,13 @@ function reasonOf(flag: FlagOfRow, issue: IssueView, history: readonly HistoryLi
       action: (
         <Goes>
           <Button look="text" onPress={onNotStuck}>
-            It isn’t stuck any more
+            Clear stuck flag
           </Button>
         </Goes>
       ),
     }
   }
-  if (flag === 'needs_owner') return { kind: flag, because: 'It is in review, and nobody looks after it. Choose an owner at the right.' }
+  if (flag === 'needs_owner') return { kind: flag, because: 'This issue is in review and unclaimed. Choose an owner in the sidebar.' }
   if (flag === 'running_quiet') return { kind: flag, because: 'Its program may still be running, but nothing else has moved for a long time.' }
   return { kind: flag, because: '' }
 }

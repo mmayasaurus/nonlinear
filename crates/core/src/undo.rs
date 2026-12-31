@@ -147,6 +147,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut away: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
+    let mut dates = Vec::new();
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
@@ -184,6 +185,13 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
+                if back
+                    .changes
+                    .iter()
+                    .any(|one| matches!(one.field, Field::StartsOn | Field::DueOn))
+                {
+                    dates.push(back.what.clone());
+                }
                 // One that was as wanted already isn't spoken of.
                 let after = newest_event(tx.conn)?;
                 if after > before {
@@ -347,6 +355,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Never => {}
         }
+    }
+    // Each end has its own event. Only the final pair has to be in order.
+    for what in dates {
+        crate::edit::check_dates(tx.conn, &crate::things::Thing::find(tx.conn, &what)?)?;
     }
     if !away.is_empty() {
         let mut gifts = Vec::new();

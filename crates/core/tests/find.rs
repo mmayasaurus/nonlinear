@@ -65,6 +65,7 @@ fn new_issue(title: &str) -> NewIssue {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     }

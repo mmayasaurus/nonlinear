@@ -626,6 +626,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 outside: false,
                 status: None,
                 owners: Vec::new(),
+                starts_on: None,
                 due_on: None,
                 files: Vec::new(),
             },
@@ -700,6 +701,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };
@@ -2667,6 +2669,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: vec![nonlinear_core::NewFile {
             name: "madeupname.txt".into(),

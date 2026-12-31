@@ -139,6 +139,8 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
             returnTo={returnTo}
             button={<IconButton icon="more" label="More" size={34} iconSize={17} />}
           >
+            <MenuItem icon="calendar" off={off} onAction={() => { onOpen('starts_on') }}>Set start date…</MenuItem>
+            <MenuItem icon="calendar" off={off} onAction={() => { onOpen('due_on') }}>Set due date…</MenuItem>
             {onMove && (
               <MenuItem
                 icon="folder"
@@ -178,7 +180,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
       </Toolbar>
       {/* The button can't open it now. A key does, and each line says why nothing can be
           changed, as on a single row. */}
-      {open && off !== undefined && (
+      {open && (off !== undefined || open === 'starts_on' || open === 'due_on') && (
         <ChangeMenu
           what={open}
           {...{ rows, known, off, returnTo }}

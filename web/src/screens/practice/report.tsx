@@ -71,7 +71,7 @@ function Counts({ lines, files }: { lines: PracticeLine[]; files?: { here: numbe
     <tbody>
       {lines.map(({ kind, linear, fetched, here, kept_only }) => <tr key={kind}>
         <th scope="row">
-          <AsNamed>{kind === 'relations' ? 'Ties between issues' : kind === 'history' ? 'What happened to each issue' : typeName(kind)}</AsNamed>
+          <AsNamed>{kind === 'relations' ? 'Issue links' : kind === 'history' ? 'What happened to each issue' : typeName(kind)}</AsNamed>
           {kind === 'links' && <p>Linear calls these attachments</p>}
           {(fetched !== linear || fetched !== here + kept_only) && <p>{number(fetched)} fetched</p>}
         </th>

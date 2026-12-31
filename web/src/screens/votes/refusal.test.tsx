@@ -85,7 +85,7 @@ test('Take it uses the latest vote when the number was left alone', () => {
   )
   show(5)
   show(8)
-  press('Take it')
+  press('Set estimate')
   expect(write).toHaveBeenCalledWith(sizeDraft(3), '8')
 })
 
@@ -116,7 +116,7 @@ test('VoteRuns shows the server’s refusal for Vote and End it now, and clears 
   expect(afterVote).toContain('The vote is already over.')
   expect(afterVote).toContain('What you wrote is still here.')
 
-  press('End it now')
+  press('End vote')
   await flush()
   const afterEnd = draw(view())
   expect(afterEnd).toContain('Not ended.')
@@ -124,7 +124,7 @@ test('VoteRuns shows the server’s refusal for Vote and End it now, and clears 
   expect(afterEnd).not.toContain('What you wrote is still here.')
 
   // Trying again clears the refusal while the new request is on its way.
-  press('End it now')
+  press('End vote')
   expect(draw(view())).not.toContain('Only the owner may end it.')
   await Promise.resolve()
   resolveEnd()
@@ -146,7 +146,7 @@ test('VoteRuns omits "What you wrote is still here." when no reason was typed, a
   await flush()
   const html = draw(view())
   expect(html).toContain('Not sent.')
-  expect(html).toContain('This couldn’t be sent.')
+  expect(html).toContain('Couldn’t send.')
   expect(html).not.toContain('What you wrote is still here.')
 })
 
@@ -158,7 +158,7 @@ test('AskVote shows the server’s refusal and keeps the dialog open until a lat
   const view = () => <AskVote crew={crew} suggested={['agent-a']} today="2026-12-16" issues={1} onAsk={onAsk} onDone={onDone} />
 
   draw(view())
-  press('Ask them')
+  press('Start vote')
   await flush()
   expect(onDone).not.toHaveBeenCalled()
   const refused = draw(view())
@@ -166,7 +166,7 @@ test('AskVote shows the server’s refusal and keeps the dialog open until a lat
   expect(refused).toContain('Not asked.')
   expect(refused).toContain('A vote is already running.')
 
-  press('Ask them')
+  press('Start vote')
   await flush()
   expect(onDone).toHaveBeenCalledOnce()
 })

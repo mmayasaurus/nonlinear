@@ -166,7 +166,7 @@ export function withHidden(known: Known, isShown: (column: string) => boolean): 
 }
 
 function statusGroups({ teams }: Known, layout: View['layout']) {
-  const order = kindOrder[layout]
+  const order = layout === 'board' ? kindOrder.board : kindOrder.list
   const kindRank = (kind: string) => (order.includes(kind) ? order.indexOf(kind) : order.length)
   const groups = new Map<string, Place<OfStatus>>()
   const byNumber = new Map<number, Place<OfStatus>>()

@@ -1878,18 +1878,18 @@ test('while the server is away everything can be read, and nothing changed', asy
   await row(page, 'TST-14').focus()
   await page.keyboard.press('p')
   const low = page.getByRole('menuitemradio', { name: /^Low/ })
-  await expect(low).toContainText('Not while Nonlinear doesn’t answer')
+  await expect(low).toContainText('Unavailable while Nonlinear isn’t responding')
   await low.click({ force: true })
   await page.keyboard.press('Escape')
   await row(page, 'TST-14').click({ modifiers: ['Meta'] })
   for (const name of ['Status', 'Priority', 'Label', 'Project', 'Owner']) {
     await page.getByRole('button', { name, exact: true }).click({ force: true })
-    await expect(page.getByRole('tooltip'), name).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip'), name).toHaveText('Unavailable while Nonlinear isn’t responding')
     await expect(page.locator('.pop'), name).toHaveCount(0)
   }
   await page.getByRole('button', { name: 'Trash', exact: true }).click({ force: true })
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await expect(page.locator('.toasts')).not.toContainText('changed')
 })
 
@@ -2420,7 +2420,7 @@ test('while the server is away a key says why, also with several chosen, and Esc
   for (const [key, name] of [['s', 'Status'], ['p', 'Priority'], ['l', 'Labels'], ['a', 'Owners']] as const) {
     await page.keyboard.press(key)
     const menu = page.getByRole('menu', { name: `${name} of 2 issues` })
-    await expect(menu).toContainText('Not while Nonlinear doesn’t answer')
+    await expect(menu).toContainText('Unavailable while Nonlinear isn’t responding')
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(bar(page)).toHaveAccessibleName('2 issues selected')
@@ -2477,7 +2477,7 @@ test('a filter narrows what shows, says so, and one press takes it off', async (
   await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
   await page.keyboard.press('ArrowRight')
   await page.getByRole('menuitemcheckbox', { name: 'Stuck' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Needs your check' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Needs your review' }).click()
   // One Esc for each of them. The second one is lost if it comes before the first menu has
   // the focus again, and that is a picture after the other one is gone.
   await page.keyboard.press('Escape')
@@ -2488,7 +2488,7 @@ test('a filter narrows what shows, says so, and one press takes it off', async (
   await expect.poll(() => ids(page)).toEqual(['TST-21', 'TST-6'])
   const filters = page.getByRole('group', { name: 'Filters' })
   await expect(filters).toContainText('2 of 22 issues')
-  await filters.getByRole('button', { name: 'Flag is Stuck or Needs your check' }).click()
+  await filters.getByRole('button', { name: 'Flag is Stuck or Needs your review' }).click()
   await page.getByRole('radio', { name: 'is not' }).click()
   await page.keyboard.press('Escape')
   await expect(filters).toContainText('20 of 22 issues')

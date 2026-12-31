@@ -88,6 +88,14 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
             "2.5",
         ),
         (
+            Field::StartsOn,
+            null(),
+            json!("2026-12-01"),
+            "issue.starts_on",
+            "",
+            "2026-12-01",
+        ),
+        (
             Field::DueOn,
             null(),
             json!("2027-01-31"),

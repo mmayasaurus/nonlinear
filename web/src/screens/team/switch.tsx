@@ -55,7 +55,7 @@ export function TeamSwitch({ teams, value, onChange, counts, settingsHref, onAdd
         })}
       </MenuSection>
       <MenuRule />
-      <MenuItem icon="display" href={settingsHref}>Settings of this team</MenuItem>
+      <MenuItem icon="display" href={settingsHref}>Team settings</MenuItem>
       <MenuItem icon="plus" off={off} onAction={onAdd}>Add a team</MenuItem>
     </Menu>
   )

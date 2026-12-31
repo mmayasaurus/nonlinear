@@ -40,7 +40,7 @@ export const called = (page: Page) => page.evaluate(() => (window as unknown as 
     numbers of another span come. */
 export const goOn = (page: Page) => page.evaluate(() => { window.dispatchEvent(new Event('gallery-next')) })
 
-export const AWAY = 'Not while Nonlinear doesn’t answer'
+export const AWAY = 'Unavailable while Nonlinear isn’t responding'
 
 /** Presses each of these by keyboard, which no guard holds back, and says what they called. */
 export async function pressAll(page: Page, names: readonly string[]): Promise<string[]> {

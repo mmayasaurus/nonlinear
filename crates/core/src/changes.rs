@@ -128,9 +128,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
         | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.starts_on" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
+        | "issue.owners" | "issue.priority" | "issue.not_related" | "issue.relate"
+        | "issue.title" | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }

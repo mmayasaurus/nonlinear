@@ -148,7 +148,7 @@ export function HistoryTexts({ texts, onUndo, isUndoing, off }: {
               onPress={() => {
                 copyHere(text).then(
                   () => toast({ text: 'Copied', icon: 'check' }),
-                  () => toast({ text: 'It couldn’t be copied', note: 'Mark the words with the pointer, and press ⌘C.', wrong: true }),
+                  () => toast({ text: 'Couldn’t copy draft', note: 'Select the text and press ⌘C.', wrong: true }),
                 )
               }}
             />
