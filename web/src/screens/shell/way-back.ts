@@ -85,6 +85,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   list_room: 'passed over',
   comment: isNew('Move it to Trash instead.'),
   decide_from: isNew('Move it to Trash instead.'),
+  add_docs_folder: isNew('Move it to Trash instead.'),
+  change_docs_folder: { ...isGone, instead: 'Open folder settings to change access again.' },
   new_page: isNew('Move it to Trash instead.'),
   write_page: { ...isGone, instead: 'Open Versions to restore an earlier version of this page.' },
   change_page: { ...isGone, instead: 'Open the page to change it again.' },

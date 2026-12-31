@@ -21,7 +21,7 @@ fn crew(actor: Actor) -> Option<i64> {
 }
 
 // A project can belong to several teams. Any one of them is enough.
-fn allowed_projects() -> String {
+pub(crate) fn allowed_projects() -> String {
     format!("SELECT i.project_id FROM (
         SELECT id AS project_id,team_id FROM projects UNION ALL SELECT project_id,team_id FROM project_teams
     ) i JOIN teams t ON t.id=i.team_id JOIN projects j ON j.id=i.project_id

@@ -171,10 +171,10 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   )
 }
 
-const PLACES = 'Search covers issues, comments, pages, filenames, and the shared brain.'
+const PLACES = 'Search covers issues, comments, pages, notes in folders, filenames, and the shared brain.'
 
 /** Of anything else it is the shared brain's. */
-const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs' }
+const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs', folder_note: 'folder' }
 
 interface LineProps {
   hit: SearchHit

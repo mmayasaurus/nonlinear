@@ -12,6 +12,7 @@ mod chats;
 mod code;
 mod copies;
 mod desk;
+mod docs_folders;
 mod door;
 mod downloaded;
 mod far_picture;

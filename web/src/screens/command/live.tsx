@@ -9,8 +9,8 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { chatCommandsNow } from '../chats/live.tsx'
 import { copyLater } from '../copying.ts'
-import { useLook } from '../find/look.ts'
-import { pageHref, searchFor } from '../find/leads.ts'
+import { useLook, useSettled } from '../find/look.ts'
+import { leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
@@ -82,6 +82,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const recentDocs = isOpen && isBuilt('/docs') && lately?.addresses.some((address) => /[?&]doc=/.test(address))
   const documents = useLook(isOpen && isBuilt('/docs') && (recentDocs || words !== '') ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages'] })
   const docs = documents?.answer
+  const settled = useSettled(words)
+  const notes = useLook(isOpen && isBuilt('/docs') && settled && settled === words ? { search: { words, limit: MOST } } : undefined, { parts: ['pages'] })?.answer
   const needed = isOpen ? [...new Set([...ids, ...recentIssues])] : here === undefined ? [] : [here]
   const older = needed.filter((id) => store.row(id) === undefined)
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
@@ -230,6 +232,11 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs',
     onDo: () => { go.to(pageHref(page)) },
   }))
+  for (const hit of notes ?? []) {
+    if (hit.kind !== 'folder_note' || !pages || pages.length >= MOST) continue
+    const href = leadsTo(hit, isBuilt)
+    if (href) pages.push({ id: hit.id, icon: 'docs', words: hit.title, note: hit.snippet, onDo: () => { go.to(href) } })
+  }
   const canOpen = isBuilt('/issue/:issue')
   const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
   return (

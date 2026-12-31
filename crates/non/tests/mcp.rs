@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 49] = [
+const TOOLS: [&str; 51] = [
     "areas",
     "ask",
     "ask_answered",
@@ -56,6 +56,8 @@ const TOOLS: [&str; 49] = [
     "done",
     "edit",
     "fields",
+    "folder",
+    "folders",
     "handoff",
     "learn",
     "list",
@@ -125,6 +127,8 @@ fn it_offers_exactly_these_tools() {
         "list",
         "areas",
         "projects",
+        "folders",
+        "folder",
         "pages",
         "page",
         "mine",

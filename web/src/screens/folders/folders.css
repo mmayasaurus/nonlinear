@@ -335,6 +335,18 @@
   }
 
   /* ---------- A file ---------- */
+  .file-frame .text-part .code-cell {
+    display: contents;
+  }
+
+  .folder-home-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
   .file-frame,
   .keys-changing {
     flex: 1;

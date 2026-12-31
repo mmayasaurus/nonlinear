@@ -2848,6 +2848,7 @@ dependencies = [
  "jiff",
  "nonlinear-core",
  "nonlinear-wire",
+ "objc2-foundation",
  "proptest",
  "rand 0.10.5",
  "regex",

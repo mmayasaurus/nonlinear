@@ -257,7 +257,7 @@ impl Tool {
                             | "fact"
                             | "why"
                             | "choice"
-                    ) | (_, "canvas")
+                    ) | (_, "canvas" | "project")
                         | ("canvas" | "note", "id")
                         | ("canvas_new" | "canvas_list", "of")
                         | ("canvas_new", "title")
@@ -270,7 +270,8 @@ impl Tool {
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
-                        | ("pages", "words" | "project")
+                        | ("folder", "name" | "path" | "offset")
+                        | ("pages", "words")
                         | ("page", "page" | "section" | "version" | "live")
                         | ("write_page", "text")
                         | ("comment" | "resolve", "text")

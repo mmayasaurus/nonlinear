@@ -331,6 +331,11 @@ fn putting_back_restores_every_link() {
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
     let font = common::own_font(&b);
+    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let docs = b
+        .store
+        .add_docs_folder(&owner_ctx(), &folder, Some(project), false, false)
+        .unwrap();
     let form = template(&b, "Bug");
     let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
@@ -361,6 +366,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Page, page.to_string()),
+        (TrashKind::DocsFolder, docs.to_string()),
         (TrashKind::Chat, chat.to_string()),
         (TrashKind::Message, message),
         (TrashKind::Canvas, canvas.to_string()),
@@ -388,6 +394,12 @@ fn putting_back_restores_every_link() {
             TrashKind::Crew => there(&b),
             _ => before.clone(),
         };
+        if kind == TrashKind::Project || (kind == TrashKind::Team && one == "TST") {
+            let folder = b.store.docs_folders(&owner_ctx()).unwrap().remove(0);
+            b.store
+                .add_docs_folder(&owner_ctx(), &folder, Some(project), true, false)
+                .unwrap();
+        }
         trash(&b, kind, &one);
         assert_ne!(
             difference(&before, &all_and(&b, &before)),

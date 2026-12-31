@@ -233,7 +233,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
             // A version or a settled conflict can change without changing the title or the time.
             Part::Pages => format!(
-                "{:?} {} {}",
+                "{:?} {:?} {} {}",
+                b.store.docs_folders(&owner_ctx()).unwrap(),
                 b.store.pages(&owner_ctx(), None, "").unwrap(),
                 rows("SELECT page_id,version FROM page_versions ORDER BY page_id,version"),
                 rows("SELECT id,settled FROM page_beside ORDER BY id")

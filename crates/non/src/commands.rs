@@ -164,6 +164,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Folders
+        | Command::Folder { .. }
         | Command::Pages { .. }
         | Command::Page {
             what: None | Some(crate::args::PageCommand::Versions { .. }),
@@ -917,7 +919,10 @@ impl Ready {
                     )
                 })
             }
-            Command::Pages { .. } | Command::Page { .. } => self.pages(command),
+            Command::Folders
+            | Command::Folder { .. }
+            | Command::Pages { .. }
+            | Command::Page { .. } => self.pages(command),
             Command::Projects => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {

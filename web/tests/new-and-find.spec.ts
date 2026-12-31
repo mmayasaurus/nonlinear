@@ -1590,7 +1590,7 @@ for (const [size, name] of [[SMALL, 'SearchEmptySmall']] as const) {
     await page.setViewportSize(size)
     const said = await openGallery(page)
     await press(page, 'Go to the search page')
-    await expect(page.getByText('Search covers issues, comments, pages, filenames, and the shared brain.')).toBeVisible()
+    await expect(page.getByText('Search covers issues, comments, pages, notes in folders, filenames, and the shared brain.')).toBeVisible()
     await page.keyboard.type('markr')
     await expect(page.getByRole('heading', { name: 'Nothing found for “markr”' })).toBeVisible()
     await expectNoBarriers(page, '.search')

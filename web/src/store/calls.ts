@@ -1,3 +1,6 @@
+import type { DocsPlace } from '../wire/DocsPlace.ts'
+import type { DocsChoice } from '../wire/DocsChoice.ts'
+import type { DocsRead } from '../wire/DocsRead.ts'
 import type { FavoriteItem } from '../wire/FavoriteItem.ts'
 import type { OwnField } from '../wire/OwnField.ts'
 import type { SavedView } from '../wire/SavedView.ts'
@@ -161,6 +164,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  folders: DocsPlace[]
+  folder: DocsRead
   pages: PageLine[]
   page: PageView
   page_versions: PageVersion[]
@@ -357,6 +362,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
+  show_docs_item: null
+  pick_docs_folder: DocsChoice | null
+  add_docs_folder: number
+  change_docs_folder: number
+  read_docs_folder: DocsRead
   export_pages: string | null
   page_compare: PageCompare
   page_named_in: PageNamedIn[]
@@ -481,6 +491,8 @@ const kinds = {
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
+  folders: 'looks',
+  folder: 'looks',
   pages: 'looks',
   page: 'looks',
   page_versions: 'looks',
@@ -677,6 +689,11 @@ const windowKinds = {
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.
   change_hooks: 'changes',
+  show_docs_item: 'once',
+  pick_docs_folder: 'once',
+  add_docs_folder: 'changes',
+  change_docs_folder: 'changes',
+  read_docs_folder: 'once',
   export_pages: 'once',
   page_compare: 'looks',
   page_named_in: 'looks',
@@ -764,6 +781,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'show_docs_item', 'pick_docs_folder',
   'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
@@ -779,6 +797,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
   'code_look', 'code_file', 'code_tree', 'open_tool',
   'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
@@ -839,7 +858,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (dialogs.has(name)) return 'always'
-  if (name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
+  if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open
   // that wasn't already allowed. Give it longer, but a lost reply must still time out.

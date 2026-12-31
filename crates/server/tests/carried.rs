@@ -67,6 +67,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::RunsOn => which_account_and_which_hooks,
         Op::AskPause { .. } | Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Folders | Op::Folder { .. } => what_the_window_asks_of_the_mac,
         Op::Pages { .. }
         | Op::Page { .. }
         | Op::PageVersions { .. }
@@ -258,6 +259,11 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
+            | WindowOp::AddDocsFolder { .. }
+            | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::PickDocsFolder { .. }
+            | WindowOp::ShowDocsItem { .. }
+            | WindowOp::ReadDocsFolder { .. }
             | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
@@ -3333,6 +3339,74 @@ async fn what_the_window_asks_of_the_mac() {
         let answer: Value = ask(&s, &window, Op::Window(op)).await;
         (answer, desk.asked().pop().unwrap())
     };
+
+    let notes = tempfile::Builder::new()
+        .prefix("test-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    chooses(notes.path());
+    let (answer, _) = asks(WindowOp::PickDocsFolder { replace: None }).await;
+    let choice: nonlinear_wire::DocsChoice = serde_json::from_value(answer).unwrap();
+    let id: i64 = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::AddDocsFolder {
+            pick: choice.pick,
+            project: None,
+            agents: false,
+            hidden: false,
+        }),
+    )
+    .await;
+    desk.prepare(Answers {
+        yes: true,
+        ..Default::default()
+    });
+    let _: i64 = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ChangeDocsFolder {
+            from: 0,
+            pick: None,
+            id,
+            project: None,
+            agents: true,
+            hidden: true,
+        }),
+    )
+    .await;
+    let (_, asked) = asks(WindowOp::ShowDocsItem {
+        id,
+        path: String::new(),
+        open_in: false,
+    })
+    .await;
+    assert!(matches!(asked, AskedOfMac::ShowInFinder { .. }));
+    let _: Vec<nonlinear_wire::DocsPlace> = ask(&s, &window, Op::Folders).await;
+    let _: nonlinear_wire::DocsRead = ask(
+        &s,
+        &window,
+        Op::Folder {
+            name: choice.name,
+            path: String::new(),
+            offset: 0,
+        },
+    )
+    .await;
+    let _: nonlinear_wire::DocsRead = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ReadDocsFolder {
+            visible: vec![],
+            id,
+            path: String::new(),
+            words: String::new(),
+            offset: 0,
+            known: None,
+            reveal: false,
+        }),
+    )
+    .await;
 
     let folder = s.folder("chosen");
     chooses(&folder);

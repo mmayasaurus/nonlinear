@@ -977,6 +977,7 @@ pub(crate) fn holding(
         | TrashKind::View
         | TrashKind::OwnField
         | TrashKind::Message
+        | TrashKind::DocsFolder
         | TrashKind::Page
         | TrashKind::Canvas
         | TrashKind::Note

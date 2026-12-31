@@ -113,6 +113,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
+        Op::Folders => ("folders", Looks),
+        Op::Folder { .. } => ("folder", Looks),
+        Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
+        Op::Window(WindowOp::PickDocsFolder { .. }) => ("pick docs folder", Shows),
+        Op::Window(WindowOp::AddDocsFolder { .. }) => ("add docs folder", Sets),
+        Op::Window(WindowOp::ChangeDocsFolder { .. }) => ("change docs folder", Sets),
+        Op::Window(WindowOp::ReadDocsFolder { .. }) => ("read docs folder", Shows),
         Op::Pages { .. } => ("pages", Looks),
         Op::Page { .. } => ("page", Looks),
         Op::PageVersions { .. } => ("page versions", Looks),
@@ -1232,6 +1239,10 @@ impl Asked<'_> {
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
+            Op::Folders => crate::docs_folders::list(self.app, ctx, self.caller == Caller::Window),
+            Op::Folder { name, path, offset } => {
+                crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)
+            }
             Op::Pages { project, words } => value(store.pages(ctx, project, &words)),
             Op::Page {
                 page,
@@ -1267,7 +1278,18 @@ impl Asked<'_> {
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
-            Op::Search { words, limit } => value(store.search_for(ctx, &words, limit)),
+            Op::Search { words, limit } => {
+                let mut hits = store.search_for(ctx, &words, limit)?;
+                crate::docs_folders::search(
+                    self.app,
+                    ctx,
+                    self.caller == Caller::Window,
+                    &words,
+                    limit,
+                    &mut hits,
+                )?;
+                value(Ok(hits))
+            }
             // In a backup nothing is noted, not even who read a line of the shared brain.
             Op::Brief { id, part }
                 if self.app.is_only_looked_at()

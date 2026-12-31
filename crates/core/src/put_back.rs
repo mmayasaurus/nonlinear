@@ -153,6 +153,8 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    // Revoke before agents can sign on. A later retry must leave new grants alone.
+    tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
     tx.execute(
@@ -490,6 +492,9 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     }
     chat_says::end_coming_through(&step_tx, chat_through)?;
     if clear_global {
+        step_tx
+            .conn
+            .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
         // The program's conversation can go further than the backup. Keep the list of copies,
         // but never resume one of them. (In `ByHand` with a recorded `Pending`, `note` already
         // cleared these before any post-start work could begin.)
@@ -641,8 +646,9 @@ pub(crate) struct Again {
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
-const REMOVABLE: [TrashKind; 17] = [
+const REMOVABLE: [TrashKind; 18] = [
     TrashKind::Page,
+    TrashKind::DocsFolder,
     TrashKind::Issue,
     TrashKind::Comment,
     TrashKind::File,

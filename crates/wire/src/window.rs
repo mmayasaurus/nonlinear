@@ -540,6 +540,40 @@ pub enum WindowOp {
         folder: String,
     },
 
+    // ---- Folders in Docs ----
+    PickDocsFolder {
+        replace: Option<i64>,
+    },
+    ShowDocsItem {
+        id: i64,
+        path: String,
+        open_in: bool,
+    },
+    AddDocsFolder {
+        pick: String,
+        project: Option<i64>,
+        agents: bool,
+        hidden: bool,
+    },
+    ChangeDocsFolder {
+        id: i64,
+        from: i64,
+        pick: Option<String>,
+        project: Option<i64>,
+        agents: bool,
+        hidden: bool,
+    },
+    /// Paths are always relative to the chosen folder. A reveal is one read only.
+    ReadDocsFolder {
+        id: i64,
+        visible: Vec<String>,
+        path: String,
+        words: String,
+        offset: u32,
+        reveal: bool,
+        known: Option<String>,
+    },
+
     // ---- Usage and stats ----
     /// How full the AI plans are. Answers a list of `AccountLimits`, in the order in which
     /// accounts are listed: what their programs said last. It asks no program. A new answer of

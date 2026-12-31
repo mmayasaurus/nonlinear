@@ -133,6 +133,8 @@ const calls: Record<string, (id: string) => string> = {
   ask: (id) => `A question about ${id}`,
   stuck: (id) => `Stuck flag on ${id}`,
   resolve: (id) => `What was found out about ${id}`,
+  add_docs_folder: () => 'A new folder in Docs',
+  change_docs_folder: () => 'Folder settings',
   new_page: () => 'A new page',
   write_page: () => 'A page edit',
   check_page: () => 'A page check',

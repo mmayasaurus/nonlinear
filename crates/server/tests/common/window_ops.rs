@@ -172,6 +172,35 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::FarPicture {
             url: format!("https://example.com/{word}.png"),
         },
+        WindowOp::PickDocsFolder { replace: None },
+        WindowOp::ShowDocsItem {
+            id: 1,
+            path: word.into(),
+            open_in: true,
+        },
+        WindowOp::AddDocsFolder {
+            pick: word.into(),
+            project: None,
+            agents: false,
+            hidden: false,
+        },
+        WindowOp::ChangeDocsFolder {
+            from: 0,
+            pick: None,
+            id: 1,
+            project: None,
+            agents: false,
+            hidden: false,
+        },
+        WindowOp::ReadDocsFolder {
+            visible: vec![],
+            id: 1,
+            path: word.into(),
+            words: String::new(),
+            offset: 0,
+            known: None,
+            reveal: true,
+        },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,

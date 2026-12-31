@@ -3076,6 +3076,7 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
         "look",
         "message",
         "note",
+        "docs_folder",
         "page",
         "project",
         "team",

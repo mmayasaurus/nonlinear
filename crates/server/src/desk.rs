@@ -74,6 +74,17 @@ pub trait Desk: Send + Sync {
         Err("Removing a background works only in the Nonlinear app for Mac.".into())
     }
 
+    /// The open item is held until the Mac has taken it.
+    fn show_docs_item(
+        &self,
+        _root: &nonlinear_core::code::Fenced,
+        _path: &str,
+        _file: &File,
+        _open_in: bool,
+    ) -> Result<(), String> {
+        Err("Open this item in Finder on your Mac.".into())
+    }
+
     /// A folder the owner can hand to an app they choose on the Mac.
     fn open_tool(&self, _folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
         Err("Open the folder in your editor on the Mac.".into())
@@ -604,6 +615,21 @@ impl Desk for StandIn {
             failed(error)
         })?;
         Ok(Some(to))
+    }
+
+    fn show_docs_item(
+        &self,
+        root: &nonlinear_core::code::Fenced,
+        path: &str,
+        _file: &File,
+        open_in: bool,
+    ) -> Result<(), String> {
+        let path = root.path().join(path);
+        if open_in {
+            self.open_file(&path)
+        } else {
+            self.show_in_finder(&path)
+        }
     }
 
     fn open_tool(&self, folder: &nonlinear_core::code::Fenced) -> Result<(), String> {

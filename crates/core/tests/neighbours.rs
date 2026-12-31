@@ -344,7 +344,17 @@ const REMOVED: &str = r#"{"removed":true}"#;
 fn only_what_was_chosen_goes() {
     for (kind, goes) in GOES {
         let (b, [one, two]) = twins();
+        let mut original = None;
         let id = match kind {
+            TrashKind::DocsFolder => {
+                let (dir, folder) = common::bin::pick_docs_folder(&b);
+                std::fs::write(dir.path().join("note.md"), SAID).unwrap();
+                original = Some(dir);
+                b.store
+                    .add_docs_folder(&owner_ctx(), &folder, None, true, false)
+                    .unwrap()
+                    .to_string()
+            }
             TrashKind::Canvas | TrashKind::Note => {
                 let (canvas, note) = common::bin::annotated(&b, &one.issue);
                 common::bin::annotated(&b, &two.issue);
@@ -429,6 +439,12 @@ fn only_what_was_chosen_goes() {
         let before = all(&b);
         trash(&b, *kind, &id);
         empty(&b, &[(*kind, &id)]);
+        if let Some(dir) = original {
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join("note.md")).unwrap(),
+                SAID
+            );
+        }
         let after = all(&b);
         let changed = changed(&before, &after);
         assert_eq!(in_short(&changed), *goes, "{kind:?}");
@@ -635,6 +651,14 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "page_versions 1 1: gone",
             "pages 1: emptied_at name trashed_at",
         ],
+    ),
+    (
+        TrashKind::DocsFolder,
+        &[if cfg!(target_os = "macos") {
+            "docs_folders 1: agents device emptied_at inode name path trashed_at volume"
+        } else {
+            "docs_folders 1: agents device emptied_at inode name path trashed_at"
+        }],
     ),
     (
         TrashKind::Look,

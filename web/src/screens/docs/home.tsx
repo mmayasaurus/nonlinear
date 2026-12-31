@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { pickedColors, ProjectMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -17,6 +17,8 @@ import { fromTop, inTree } from './tree.ts'
 import './docs.css'
 
 export interface DocsProps extends Omit<DocsTableProps, 'projects' | 'isOneProject'> {
+  folders?: ReactNode
+  noFolders?: boolean
   projects: readonly Pick<ProjectView, 'id' | 'name' | 'goal' | 'color'>[]
   /** The tab "Pages" of a project. */
   projectHref: (project: number) => string
@@ -30,7 +32,7 @@ export interface DocsProps extends Omit<DocsTableProps, 'projects' | 'isOneProje
 const ON_CARD = 2
 
 /** "Docs": the pages and files of all projects together. */
-export function Docs({ projects, projectHref, onNew, onExport, off, ...table }: DocsProps) {
+export function Docs({ folders, noFolders = !folders, projects, projectHref, onNew, onExport, off, ...table }: DocsProps) {
   const { pages, files, hrefOf } = table
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
@@ -47,13 +49,14 @@ export function Docs({ projects, projectHref, onNew, onExport, off, ...table }: 
   }
   const button = <NewPage {...{ off, isSending }} onPress={make} />
   const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
-  if (pages.length === 0 && !files?.length) {
+  if (noFolders && pages.length === 0 && !files?.length) {
     return (
       <Screen title="Docs" sub="Pages and files from every project">
         <Quiet>
           <Empty icon="docs" title="No pages yet" actions={<>{button}{refused}</>}>
             Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
           </Empty>
+          {folders}
         </Quiet>
       </Screen>
     )
@@ -63,6 +66,7 @@ export function Docs({ projects, projectHref, onNew, onExport, off, ...table }: 
       <Scroller label="Docs" className="docs-home-scroll">
         <div className="docs-home">
           {refused}
+          {folders}
           {wikis.length > 0 && (
             <section aria-labelledby="docs-wikis">
               <h2 id="docs-wikis">Project wikis</h2>

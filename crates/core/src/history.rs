@@ -531,7 +531,7 @@ fn lines(
             ],
             None if matches!(
                 what.as_str(),
-                "page.new" | "page.version" | "page.change" | "page.move"
+                "docs_folder.change" | "page.new" | "page.version" | "page.change" | "page.move"
             ) =>
             {
                 [
@@ -653,6 +653,10 @@ fn trashed_words(
         "own_field" => (
             named("SELECT name FROM own_fields WHERE id = ?1 AND emptied_at IS NULL")?,
             false,
+        ),
+        "docs_folder" => (
+            named("SELECT name FROM docs_folders WHERE id=?1 AND emptied_at IS NULL")?,
+            true,
         ),
         "page" => (
             named("SELECT name FROM pages WHERE id = ?1 AND emptied_at IS NULL")?,
@@ -871,6 +875,16 @@ fn words(
             .map(|n| nonlinear_wire::counted(n, "message"))
             .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
+        "docs_folder.add" | "docs_folder.change" => number("docs_folder")
+            .map(|id| {
+                one(
+                    conn,
+                    "SELECT name FROM docs_folders WHERE id=?1 AND emptied_at IS NULL",
+                    id,
+                )
+            })
+            .transpose()?
+            .flatten(),
         "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change" | "page.move"
         | "page.settle" => number("page")
             .map(|id| {
