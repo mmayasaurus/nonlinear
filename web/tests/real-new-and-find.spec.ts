@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { keyGroups } from '../src/keys.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 
@@ -961,7 +962,7 @@ test.describe('Drafts', () => {
     await set('draft.welcome.team', 'Leftover')
     const page = await openWindow(start)
     await isThere(page)
-    for (const name of [`The list of what done means of ${id}`, 'Your first team']) {
+    for (const name of [`The requirements under “Done means” of ${id}`, 'Your first team']) {
       const item = page.getByRole('listitem', { name })
       await expect(item.getByRole('button', { name: 'Copy draft' })).toBeVisible()
       await expect(item.getByRole('button', { name: 'Resume draft' })).toHaveCount(0)
@@ -1014,7 +1015,7 @@ test.describe('the command menu', () => {
     expect(at(page).search).toBe('?words=wool')
     // The server is gone: what changes something is off, and the rest goes on.
     await nonlinear.stop()
-    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding', exact: true })).toBeVisible()
     await page.keyboard.press('Meta+k')
     await expect(undo).toHaveAttribute('aria-disabled', 'true')
     await line(page, 'Drafts').click()
@@ -1216,7 +1217,7 @@ test.describe('the command menu about issues', () => {
     await has(nonlinear, id, { claim: null, status: 'To do' })
     // A choice that ends a claim asks as well.
     await b.call({ claim: { id, anyway: false, with: [] } })
-    await expect(page.getByText('agent-b has this').first()).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Claimed by agent-b', exact: true })).toBeVisible()
     await openMenu(page)
     await pick(page, /^Change status/)
     await page.mouse.move(3, 3)
@@ -1370,12 +1371,12 @@ test('the list of shortcuts names only keys that do something here, and each doe
     'Send or create': async () => {
       await page.keyboard.type('Dye the wool')
       await page.keyboard.press('Meta+Enter')
-      await expect(toast(page)).toContainText('is filed.')
+      await expect(toast(page)).toContainText('Created TST-1.')
     },
     'Undo last change': async () => {
       await page.waitForTimeout(500)
       await page.keyboard.press('Meta+z')
-      await expect(toast(page).filter({ hasText: 'is filed.' })).toHaveCount(0)
+      await expect(toast(page).filter({ hasText: 'Created TST-1.' })).toHaveCount(0)
     },
     'Search everything': async () => {
       await page.keyboard.press('/')
@@ -1402,7 +1403,8 @@ test('the list of shortcuts names only keys that do something here, and each doe
   }
   // Those of other screens come with them, and are tried there.
   const others = [...leads, 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
-  expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
+  const views = keyGroups.some(({ lines }) => lines.some(({ words }) => words === 'Switch between views')) && isPlace('All issues')
+  expect(named.filter((name) => !others.includes(name)).sort()).toEqual([...Object.keys(does), ...(views ? ['Switch between views'] : [])].sort())
   for (const it of Object.values(does)) await it()
 })
 

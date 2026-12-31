@@ -442,7 +442,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
               <Markdown text={it.shown} outside={outside} />
             </div>
           ) : (
-            <Field label={label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
+            <Field label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
           )}
           <div className="issue-text-foot">
             {/* While Nonlinear is away the field says itself where it is kept. */}

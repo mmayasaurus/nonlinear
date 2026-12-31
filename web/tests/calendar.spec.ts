@@ -96,7 +96,7 @@ test('an issue is dragged to another day, and to the side its date is taken away
 test('the first press after a drag counts, on a button and on an issue', async ({ page }) => {
   await open(page)
   await drag(page, inMonth(page, 'TST-36'), day(page, '2026-12-30'))
-  await press(page, 'Next month')
+  await press(page, 'The month after')
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('January 2027')
   await drag(page, inMonth(page, 'TST-13'), day(page, '2027-01-20'))
   await inMonth(page, 'TST-18').click()
@@ -427,7 +427,7 @@ for (const [region, first, from] of [['en-US', 'Sunday', '2026-11-29'], ['en-AT'
 test('the arrows at the top turn the months, over the end of the year, and Today leads back', async ({ page }) => {
   await open(page)
   const name = page.getByRole('heading', { level: 2 })
-  await page.getByRole('button', { name: 'Next month' }).focus()
+  await page.getByRole('button', { name: 'The month after' }).focus()
   await page.keyboard.press('Enter')
   await expect(name).toHaveText('January 2027')
   await expect(day(page, '2027-01-14').locator('[data-issue="TST-18"]')).toBeVisible()
@@ -443,8 +443,8 @@ test('the arrows at the top turn the months, over the end of the year, and Today
 async function anotherMonth(page: Page) {
   await expect(day(page, '2026-12-28').locator('[data-issue]').first()).toBeVisible()
   const took = await page.evaluate(async () => {
-    const [after] = document.querySelectorAll<HTMLElement>('[aria-label="Next month"]')
-    const [before] = document.querySelectorAll<HTMLElement>('[aria-label="Previous month"]')
+    const [after] = document.querySelectorAll<HTMLElement>('[aria-label="The month after"]')
+    const [before] = document.querySelectorAll<HTMLElement>('[aria-label="The month before"]')
     const all: number[] = []
     for (let i = 0; i < 12; i++) {
       const began = performance.now()
@@ -925,7 +925,7 @@ test('from the month to the week and back the same time shows', async ({ page })
   await zoom.getByRole('radio', { name: 'Week' }).click()
   await expect(name).toHaveText('December 20 to 26')
   await zoom.getByRole('radio', { name: 'Month' }).click()
-  await page.getByRole('button', { name: 'Next month' }).click()
+  await page.getByRole('button', { name: 'The month after' }).click()
   await zoom.getByRole('radio', { name: 'Week' }).click()
   // The one with the first day of that month.
   await expect(name).toHaveText('December 27 to January 2')

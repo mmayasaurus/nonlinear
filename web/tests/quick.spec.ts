@@ -14,7 +14,7 @@ test.describe('the small window', () => {
   test('one can type at once, and Enter adds it where the last one went', async ({ page }) => {
     await openYours(page, 'quick')
     await expect(words(page)).toBeFocused()
-    await expect(does(page)).toHaveText('EscClose it⇧⌥⌘NOpens and closes it')
+    await expect(does(page)).toHaveText('EscClose⇧⌥⌘NOpens and closes it')
     await expect(button(page, 'Claims and status Project')).toBeVisible()
     await expectNoBarriers(page)
     await page.keyboard.type('A card jumps')
@@ -117,7 +117,7 @@ test.describe('the small window', () => {
     await page.getByRole('option', { name: 'First page' }).click()
     await expect(words(page)).toBeFocused()
     await page.mouse.move(5, 5)
-    await button(page, 'Nobody yet Owner').click()
+    await button(page, 'Unassigned Owner').click()
     // Whoever doesn't work in that team isn't there.
     await expect(page.locator('.pop').getByRole('option')).toHaveText(['YYou', 'agent-b'])
     await page.locator('.pop').getByRole('option', { name: 'agent-b' }).click()

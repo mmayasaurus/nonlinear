@@ -11,7 +11,7 @@ for (const look of looks) {
   })
 }
 
-const now = (page: Page) => page.getByRole('region', { name: 'Progress' })
+const now = (page: Page) => page.getByRole('region', { name: 'Progress', exact: true })
 const next = (page: Page) => page.getByRole('region', { name: 'The next cycle' })
 const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
 
@@ -49,7 +49,7 @@ test('what has moved on for the third time says so, on a row and on a card', asy
   for (const layout of ['list', 'board']) {
     await open(page, 'CycleNow', { layout })
     await expect(row(page, 'TST-15')).toContainText('Moved on for the third time')
-    await expect(page.getByText(/Carried over/)).toHaveCount(1)
+    await expect(page.getByText(/Moved on for/)).toHaveCount(1)
   }
 })
 

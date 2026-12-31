@@ -38,7 +38,7 @@ test('what somebody said about a goal stands beside what was said about its proj
   await expect(line(page, 'It works on the go')).toContainText('No updates yet')
   await expect(line(page, 'It works on the go')).toContainText('In March')
   await expect(line(page, 'Pull requests')).toContainText('Completed')
-  await expect(line(page, 'Pull requests')).toContainText('All 3 steps finished')
+  await expect(line(page, 'Pull requests')).toContainText('Completed all 3 steps')
   await expect(line(page, 'Claims and status')).toContainText('Step 2 of 4: Everything out of the other tracker')
   await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
 })
