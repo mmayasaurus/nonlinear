@@ -36,6 +36,8 @@ test('an issue and its room share one draft and one saved comment across windows
   await original.getByRole('button', { name: 'Reply to your message' }).press('Enter')
   await expect(field).toBeFocused()
   await field.fill('An answer that must stay')
+  await expect(issue.getByRole('link', { name: 'Finish it in the room' })).toHaveAttribute('href', `/rooms?room=${id}`)
+  await expect(draft).toHaveCount(0)
   await room.getByRole('button', { name: 'Send', exact: true }).click()
   const replies = room.locator('.room-answers')
   await expect(replies).toContainText('An answer that must stay')

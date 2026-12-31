@@ -18,7 +18,7 @@ import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
-import { composeWithQuotes, readQuotesDraft, removeQuoteFromDraft, removeSentQuotesFromDraft, type CodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import { CODE_QUOTES_DRAFT, composeWithQuotes, readQuotesDraft, removeQuoteFromDraft, removeSentQuotesFromDraft, type CodeQuote } from '../../parts/side-tabs/code-quote.ts'
 import { DraftQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import type { Name } from './made-of.ts'
 import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
@@ -31,6 +31,11 @@ import { choiceSaid, hearingSaid } from './words.ts'
 export const WORDS = 'comment'
 /** Who of the names in there counts, one on each line. */
 export const NAMES = 'comment names'
+
+/** These belong to the same comment, but only the room can send them. */
+export const roomExtras: Readonly<Record<string, string>> = {
+  [NAMES]: 'mentions', 'room reply': 'a reply', 'room file': 'a file', [CODE_QUOTES_DRAFT]: 'quoted code',
+}
 
 /** A file that goes along with the next message. */
 export interface GoingAlong {

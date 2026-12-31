@@ -934,6 +934,11 @@
 
   /* ---------- Code changes / diff bar inside sidebar ---------- */
 
+  .scode-problems {
+    max-height: 40%;
+    overflow: auto;
+  }
+
   .scode-head-bar {
     flex: none;
     display: flex;

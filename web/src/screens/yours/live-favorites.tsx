@@ -4,7 +4,10 @@ import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/
 import type { FavoriteItem } from '../../wire/FavoriteItem.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
 import { canKeepAddress, latelyIds, normalizeAddress, resolveLately, splitAddress, useLatelyFiles } from '../command/lately.ts'
-import { useLook } from '../find/look.ts'
+import { anId } from '../../parts/pieces.ts'
+import { roomKey } from '../../store/ops.ts'
+import { byRoom } from '../rooms/live.tsx'
+import { useOlder } from '../history/titles.ts'
 import { useGo } from '../shell/router.tsx'
 import type { Built } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -32,27 +35,65 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const pages = from.flatMap((item) => item.href === null ? [] : [{ ...item, href: item.href }])
   const { issues, files } = latelyIds(pages.map(({ href }) => href), store.calledNow)
   const fileAnswers = useLatelyFiles(files)
-  const older = issues.filter((id) => !store.row(id))
-  const lookup = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })
-  const asked = lookup?.answer
-  const favorites: Favorite[] = pages.map((item) => {
+  const places = pages.map((item) => {
+    const { path, choices } = splitAddress(item.href)
+    const params = new URLSearchParams(choices)
+    const doc = path === '/docs' || /^\/project\/\d+\/pages$/.test(path) ? params.get('doc') : null
+    const project = /^\/project\/(\d+)\/room$/.exec(path)?.[1]
+    const room = path === '/rooms' ? params.get('room') : project ? roomKey({ project: Number(project) }) : null
+    const canvas = /^\/canvas\/(\d+)$/.exec(path)?.[1]
+    if (room && anId.test(room)) issues.push(store.calledNow(room))
+    return { item, path, doc, room, canvas }
+  })
+  const older = useOlder(issues)
+  const rowOf = (id: string) => store.row(id) ?? older.rows.get(id)
+  const docs = useAnswer(places.some(({ doc }) => doc) ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages', 'trash'] })
+  const rooms = useAnswer(places.some(({ room }) => room) ? 'rooms' : undefined, byRoom)
+  const drawings = useAnswer(places.some(({ canvas }) => canvas) ? { canvas_list: 'all' } : undefined, { parts: ['canvases', 'trash'] })
+  const { answer: trash } = useAnswer(places.some(({ doc, room, canvas }) => doc || room || canvas) ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const favorites: Favorite[] = places.map(({ item, path, doc, room, canvas }) => {
+    const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check Trash.' }
+    const loading = { ...unavailable, name: 'Loading…' }
+    const missing = (kind: string, id: string) => {
+      const gone = trash?.items.find((one) => one.kind === kind && one.id === id)
+      if (!gone) return unavailable
+      const title = kind === 'issue' ? `${id}, ${gone.title}` : gone.title
+      return { ...unavailable, icon: 'trash', name: `${title} (in Trash)` }
+    }
+    if (doc && /^[1-9]\d{0,15}$/.test(doc)) {
+      if (!docs.answer && !docs.problem) return loading
+      const page = docs.answer?.find(({ id }) => String(id) === doc)
+      return page ? { ...item, kind: 'view', name: page.name, icon: 'docs' } : missing('page', doc)
+    }
+    if (canvas) {
+      if (!drawings.answer && !drawings.problem) return loading
+      const drawing = drawings.answer?.find(({ id }) => String(id) === canvas)
+      return drawing ? { ...item, kind: 'view', name: drawing.title, icon: 'point' } : missing('canvas', canvas)
+    }
+    if (room) {
+      const key = store.calledNow(room)
+      const issue = anId.test(key) ? rowOf(key) : undefined
+      const label = issue ? `${issue.id}, ${issue.title}` : rooms.answer?.find((one) => roomKey(one.room) === key)?.name
+      if (label) return { ...item, kind: 'view', name: label, icon: 'rooms' }
+      if ((!rooms.answer && !rooms.problem) || (anId.test(key) && older.isLoading)) return loading
+      if (key.startsWith('room-project-')) return missing('project', key.slice(13))
+      if (key.startsWith('room-one-')) return missing('crew', key.slice(9))
+      return missing('issue', key)
+    }
     const [target] = resolveLately([item.href], '', {
       fileOf: (id) => {
         const got = fileAnswers.get(id)
         return got?.answer ?? (got?.problem !== undefined && off === undefined ? 'gone' : undefined)
       },
-      built, basics, icons: {}, calledNow: store.calledNow, rowOf: (id) => store.row(id) ?? asked?.rows.find((row) => row.id === id),
+      built, basics, icons: {}, calledNow: store.calledNow, rowOf,
     })
-    const { path } = splitAddress(item.href)
     const icon = target?.icon
-    const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check Trash.' }
-    const loading = { ...unavailable, name: 'Loading…' }
     if (path.startsWith('/view/')) {
       if (!views) return loading
       const view = views.find(({ id }) => viewAddress(id) === path)
       return view ? { ...item, kind: 'view', name: view.name, icon: view.icon } : unavailable
     }
-    if (!target && lookup && !lookup.answer && !lookup.problem && latelyIds([item.href], store.calledNow).issues.length) return loading
+    if (!target && older.isLoading && latelyIds([item.href], store.calledNow).issues.length) return loading
     if (!target || !icon) return unavailable
     const page = { ...item, href: target.address, name: target.words }
     if (typeof icon === 'string') return { ...page, kind: 'view', icon }

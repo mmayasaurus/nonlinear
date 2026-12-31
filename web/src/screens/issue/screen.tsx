@@ -21,6 +21,7 @@ import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { IssueCanvases } from '../canvas/live.tsx'
+import { roomHref } from '../rooms/live.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -341,6 +342,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const canShowFile = isBuilt('/issue/:issue/file/:file')
   const at = { issue: id }
   const to: To = {
+    room: roomHref({ issue: id }),
     issue: (other) => addressOf('/issue/:issue', { issue: other }),
     file: (file, version) => addressOf('/issue/:issue/file/:file', { issue: id, file }) + (version === null ? '' : `?version=${String(version)}`),
     project: issue.project === null ? null : addressOf('/project/:project/:page?', { project: issue.project }),

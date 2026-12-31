@@ -156,11 +156,14 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     ['Size', { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'fields' } }],
   ])
 
-  // Chat drafts group message text with waiting file picks (without exposing blob hashes) and lead to /chats.
+  // Chat drafts group message text with waiting file picks (without exposing blob hashes) and lead to their own chat.
   const sha = 'a'.repeat(64)
   const picks = formatChatFiles([{ sha, name: 'spec.md', size: 120 }]) ?? ''
   expect(parseChatFiles(picks)).toEqual([{ sha, name: 'spec.md', size: 120 }])
   const quote = JSON.stringify([{ key: '1', path: 'src/a.rs', from: 1, to: 2, code: 'let x = 0;' }])
+  expect(said(draft('room-project-8', 'code quotes', quote), draft('room-project-8', 'comment', 'Look here'))).toMatchObject([
+    { words: 'Look here\na.rs, lines 1 to 2', isGone: true },
+  ])
   expect(said(draft('TST-1', 'code quotes', quote))[0]).toMatchObject({
     words: 'a.rs, lines 1 to 2', at: { screen: '/rooms', choices: { room: 'TST-1' } },
   })
@@ -172,9 +175,9 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     draft('chat-4', 'instructions', 'Be brief'),
     draft('chat-4', 'line stop', 'End'),
   )).toEqual([
-    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chats' } },
-    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats' } },
-    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats' } },
-    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats' } },
+    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
+    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
+    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
+    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
   ])
 })

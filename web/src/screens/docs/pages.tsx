@@ -295,10 +295,10 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
     ...writing.drafts,
     ...Object.fromEntries(Object.entries({ name, text }).flatMap(([where, one]) => (one.isWritten ? [[where, { from: '', text: one.value }]] : []))),
   }
-  const write = (where: string, words: string) => {
+  const write = (where: string, words: string, from: string) => {
     const field = fieldOf(where)
     if (field) field.onChange(words)
-    else writing.write(where, words)
+    else writing.write(where, words, from)
   }
   const throwAway = (where: string) => {
     const field = fieldOf(where)
@@ -313,7 +313,6 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
-          canDrop={(where) => !where.startsWith('text-')}
           gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
           write={write}
           throwAway={throwAway}

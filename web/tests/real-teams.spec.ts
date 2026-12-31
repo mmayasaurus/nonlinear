@@ -177,8 +177,8 @@ test.describe('My issues', () => {
   })
 
   test('the filter is kept, says how much it lets through, and one press shows all again', async ({ nonlinear, openWindow }) => {
-    await file(nonlinear.call, 'Dye the wool', { priority: 1 })
-    await file(nonlinear.call, 'Card the fleece')
+    const first = await file(nonlinear.call, 'Dye the wool', { priority: 1 })
+    const second = await file(nonlinear.call, 'Card the fleece')
     const page = await openWindow({ path: '/mine' })
     await page.getByRole('button', { name: 'Filter' }).click()
     await page.getByRole('menuitem', { name: 'Priority' }).click()
@@ -195,6 +195,15 @@ test.describe('My issues', () => {
     await expect(another.getByText('1 of 2 issues')).toBeVisible()
     await page.getByRole('button', { name: 'Show all' }).click()
     await expect(page.locator('[data-issue]')).toHaveCount(2)
+    for (const id of [first, second]) {
+      await page.locator(`[data-issue="${id}"]`).press('h')
+      await page.getByRole('menuitem', { name: /No date/ }).press('Enter')
+      await expect(page.locator(`[data-issue="${id}"]`)).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: 'Show snoozed issues' }).press('Enter')
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+    await page.getByRole('button', { name: `Unsnooze ${first}` }).press('Enter')
+    await expect(page.locator('[data-issue]')).toHaveCount(1)
   })
 })
 

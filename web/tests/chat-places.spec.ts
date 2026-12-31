@@ -1727,7 +1727,7 @@ test('a chat that goes to the trash leaves the page, and Tab leads to the way ba
   await open(page, 'many/runs,second')
   await chat(page, RUNS).getByRole('button', { name: /^More about/ }).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('menuitem', { name: 'Move to the trash' }).focus()
+  await page.getByRole('menuitem', { name: 'Move to Trash' }).focus()
   await page.keyboard.press('Enter')
   await expect(chat(page, RUNS)).toHaveCount(0)
   await expect(tab(page, RUNS)).toHaveCount(0)
