@@ -14,5 +14,6 @@ CREATE TABLE issue_fields(
 ) STRICT;
 CREATE INDEX uses_of_field ON issue_fields(field_id,issue_id);
 DROP INDEX trashings;
-CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
-  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'view.trash', 'own_field.trash', 'team.trash');
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash',
+  'chat.trash', 'comment.trash', 'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash',
+  'note.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash');

@@ -121,7 +121,7 @@ function OneFile({ of, ...more }: { of: FileView; content: FileContent } & Parti
       onOpen={() => { called('onOpen') }}
       onShowInFinder={() => { called('onShowInFinder') }}
       onAddVersion={({ name }) => { called('onAddVersion', name) }}
-      more={<MenuItem icon="trash" onAction={() => { called('In the trash') }}>Put it in the trash</MenuItem>}
+      more={<MenuItem icon="trash" onAction={() => { called('In the trash') }}>Move to Trash</MenuItem>}
       off={off}
       {...more}
       version={version}
@@ -224,7 +224,7 @@ const slowText = (text: string) => <OneFile of={file('slow.log', ['agent-b', MIN
 export const fileStates: Record<string, ReactNode> = {
   Files: <OnAnIssue files={[csv, movie, picture]} going={[]} />,
   FilesNone: <OnAnIssue files={[]} going={[]} />,
-  FilesOff: <OnAnIssue files={[csv, { ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }]} going={[]} trashed off="Not while Nonlinear doesn’t answer" />,
+  FilesOff: <OnAnIssue files={[csv, { ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }]} going={[]} trashed off="Unavailable while Nonlinear isn’t responding" />,
   FilesSending: <OnAnIssue files={[csv, movie]} going={goingNow} />,
   FileTrashed: <OnAnIssue files={[csv, picture]} going={[]} trashed />,
   FileRemoved: <OnAnIssue files={[csv, picture]} going={[]} trashed removed />,

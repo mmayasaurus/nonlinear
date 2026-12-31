@@ -18,7 +18,7 @@ export function useSnoozing(): Snoozing {
     const snooze = { id, until: op?.until ?? null, end_claim: op?.end_claim ?? null, wake: !op }
     set((old) => new Set([...old, id]))
     const { answer } = store.send({ owner: { snooze } }, (events) => {
-      undoing.changed(op ? `Snoozed ${id}.` : `Woke ${id}.`, events ?? [], [id])
+      undoing.changed(op ? `Snoozed ${id}.` : `Unsnoozed ${id}.`, events ?? [], [id])
     })
     const done = () => { set((old) => new Set([...old].filter((one) => one !== id))) }
     void answer.then(done, done)

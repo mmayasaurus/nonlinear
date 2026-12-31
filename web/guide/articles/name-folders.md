@@ -1,10 +1,10 @@
 ---
-title: "Crew and accounts: Names in folders"
+title: "Crew and accounts: Agent names in folders"
 chapter: Working with agents
 screens: [/crew/folders]
 does: [manage-folder-names]
 related: [crew, waiting, agents-and-non]
-words: [folder, fleet-agent, worktree, trust, identity, repository]
+words: [folder, fleet-agent, worktree, trust, identity, repository, names in folders]
 files: [web/src/screens/crew/live-folders.tsx, web/src/screens/crew/folders-page.tsx, web/src/screens/said/folders.ts, web/src/screens/waiting/folder.tsx]
 gallery: [CrewFolders, CrewFoldersNone]
 checked: 2026-12-30 2bca44ef07

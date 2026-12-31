@@ -55,15 +55,15 @@ test('when it is finished is said with two days, and with what they are worked o
   // Far away the year is said too, and then with both.
   expect(said({ weeks: 8, early: '2027-03-01', late: '2028-02-01' })).toBe('If it goes on like the last 8 weeks, it is finished between March 1, 2027 and February 1, 2028.')
   // One week or two can be chosen, and then nothing is said of the two slowest ones.
-  expect(said({ weeks: 1, early: '2027-01-12', late: null })).toBe('If it goes on like the last week, it is finished on January 12 at the earliest. At its slowest nothing got done, so there is no latest day.')
+  expect(said({ weeks: 1, early: '2027-01-12', late: null })).toBe('If it goes on like the last week, it is finished on January 12 at the earliest. Some periods had no completed work, so there’s no latest estimate.')
   expect(said({ weeks: 2, early: '2027-01-12', late: '2027-01-20' })).toMatch(/^If it goes on like the last 2 weeks,/)
 })
 
 test('too early to say: how many weeks it takes, how many there are, and when it can be read', () => {
   const young = (weeks: number, more: Partial<typeof usual> = {}) => said({ too_short: { weeks } }, more)
-  expect(young(2)).toBe('It is too early to say when it will be finished. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
-  expect(young(1, { first: '2026-12-08' })).toBe('It is too early to say when it will be finished. That takes 3 whole weeks, and there is 1 so far. From December 29 on you read it here.')
-  expect(young(0, { first: today, needs: 1 })).toBe('It is too early to say when it will be finished. That takes 1 whole week, and there are none so far. From December 23 on you read it here.')
+  expect(young(2)).toBe('It’s too early to estimate a finish date. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
+  expect(young(1, { first: '2026-12-08' })).toBe('It’s too early to estimate a finish date. That takes 3 whole weeks, and there is 1 so far. From December 29 on you read it here.')
+  expect(young(0, { first: today, needs: 1 })).toBe('It’s too early to estimate a finish date. That takes 1 whole week, and there are none so far. From December 23 on you read it here.')
   expect(young(2, { first: '2026-11-26' })).toContain('From tomorrow on')
 })
 
@@ -80,16 +80,16 @@ test('the day from which on it can be read goes by whole weeks from the first da
 })
 
 test('more comes than goes: the two numbers are counted, and one of a thing is one', () => {
-  expect(said(grows(8, 24, 12))).toBe('More comes than goes. In the last 8 weeks 24 issues were added and 12 were finished. If it goes on like this, there is no end.')
-  expect(said(grows(1, 1, 0))).toBe('More comes than goes. In the last week 1 issue was added and 0 were finished. If it goes on like this, there is no end.')
+  expect(said(grows(8, 24, 12))).toBe('Work is added faster than it’s completed. In the last 8 weeks 24 issues were added and 12 were finished. At this rate, the work won’t finish.')
+  expect(said(grows(1, 1, 0))).toBe('Work is added faster than it’s completed. In the last week 1 issue was added and 0 were finished. At this rate, the work won’t finish.')
   expect(said(grows(3, 2, 1))).toContain('2 issues were added and 1 was finished')
-  expect(said(grows(3, 5, 5))).toMatch(/^As much comes as goes\. /)
+  expect(said(grows(3, 5, 5))).toMatch(/^Work is added as fast as it’s completed\. /)
   expect(said(grows(8, 1200, 1100))).toContain('1,200 issues were added and 1,100 were finished')
 })
 
 test('nothing left is something else than nothing in it', () => {
-  expect(said('nothing_left')).toBe('Everything in it is done.')
-  expect(said('nothing_left', { all: 0 })).toBe('Nothing is in it any more.')
+  expect(said('nothing_left')).toBe('All issues are done.')
+  expect(said('nothing_left', { all: 0 })).toBe('No issues left.')
 })
 
 test('without a day to say, none is named as the end', () => {

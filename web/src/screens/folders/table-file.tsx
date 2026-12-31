@@ -91,8 +91,8 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
       // It gives the focus to the cell that had it last.
       toField={() => document.querySelector<HTMLElement>('.folder-open .grid')}
       off={off}
-      foot="A row that you don’t touch stays as it was, letter by letter."
-      footRight="It holds text, and never works anything out."
+      foot="Unedited rows stay exactly as they were, character for character."
+      footRight="Cells contain text only. They never calculate values."
     >
       {problem !== undefined && !isSaving && <div className="file-refused"><Refused what="It isn’t saved.">{problem}</Refused></div>}
       <div className="file-refused">

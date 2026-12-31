@@ -924,7 +924,7 @@ fn a_folder_with_another_name_is_left_alone() {
     let name = "../../../precious";
     s.store.add_account(&owner_ctx(), &new, name).unwrap();
     let left = left_of(&s, claude(1)).unwrap();
-    assert!(left.contains("left alone"), "{left}");
+    assert!(left.contains("left it unchanged"), "{left}");
     assert!(precious.is_dir() && logouts(&s).is_empty());
     assert_eq!(asked_the_mac(&s), 0);
 }

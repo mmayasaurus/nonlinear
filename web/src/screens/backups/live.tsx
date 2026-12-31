@@ -26,8 +26,7 @@ export function LiveBackups() {
         <PreferencesHead on="backups" />
         <PreferencesColumn label="Preferences, Backups" place="preferences-backups">
           <p className="backups-elsewhere">
-            This window shows only a copy, and a copy has no backups. Yours are in Nonlinear’s other window, in the same
-            place.
+            This is a copy, so it has no backups. You’ll find your backups here in the other Nonlinear window.
           </p>
         </PreferencesColumn>
       </div>
@@ -112,7 +111,7 @@ function Real() {
     } catch (why) {
       // Why it didn't work stands on the page then.
       const now = await look()
-      if (now?.failed !== wordsOf(why)) failed('No backup was made.', 'Nobody knows yet whether a backup was made.')(why)
+      if (now?.failed !== wordsOf(why)) failed('No backup was made.', 'Nonlinear hasn’t confirmed whether it made a backup.')(why)
     }
   }
   const takeAway = async () => {
@@ -175,7 +174,7 @@ function Asked({ view: { snapshots, cant_be_read } }: { view: BackupsView }) {
   const close = useEffectEvent(() => { setAsked('') })
   useEffect(() => {
     if (!isGone) return
-    toast({ text: 'That backup isn’t there any more.', note: 'Look inside another one.', wrong: true })
+    toast({ text: 'This backup is no longer available.', note: 'Preview another backup.', wrong: true })
     close()
   }, [isGone])
   // A question that is open stays while the folder can't be read for a moment.
@@ -213,7 +212,7 @@ function Question({ backup: { at, dir }, onClose }: { backup: Snapshot; onClose:
       }
       // Without an answer nobody knows. If it goes on, this window goes by itself.
       onClose()
-      failed(`Nobody knows yet whether Nonlinear goes back to ${when(at, Date.now(), 'at')}.`)(why)
+      failed(`Nonlinear hasn’t confirmed whether it restored the backup from ${when(at, Date.now(), 'at')}.`)(why)
     })
   }
   return (

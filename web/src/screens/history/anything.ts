@@ -6,6 +6,8 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   snooze: true,
   fields: true,
   views: true,
+  canvases: true,
+  notes: true,
   teams: true,
   projects: true,
   labels: true,
@@ -19,6 +21,8 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   trash: true,
   usage: true,
   chats: true,
+  rooms: true,
+  looks: true,
   // The history leaves out what somebody only begins to write, and which pages were opened lately.
   drafts: false,
   lately: false,

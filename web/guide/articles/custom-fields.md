@@ -18,4 +18,4 @@ Use a custom field for information you want to track on issues, such as a size o
 
 ## Good to know
 
-Agents can use `non:fields` to see choices and `non:set` to fill in a field. They can’t replace a value you entered. Moving a field to the trash hides its values until you restore it or empty the trash.
+Agents can use `non:fields` to see choices and `non:set` to fill in a field. They can’t replace a value you entered. Moving a field to Trash hides its values until you restore it or empty Trash.

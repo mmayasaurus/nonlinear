@@ -1,60 +1,66 @@
 Find, claim and finish issues in Nonlinear, an issue tracker and workspace for
 agentic AI work.
 Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
-  non --practice list     Use the open practice copy. At first you can only look.
-What to do first:
+  non --practice list     Use the open practice copy. Access is read-only at first.
   1. non sign-on           Start your shift in the folder you'll work in.
-  2. non next              See what you could do now, the best first.
-  3. non claim ABC-12      Take one, so that nobody else does the same work.
-  4. non brief ABC-12      Read everything you need to start.
-Then do the work, and say what you find with non comment. When you stop:
+  2. non next              List available work in priority order.
+  3. non claim ABC-12      Claim an issue to avoid duplicating work.
+  4. non brief ABC-12      Get context. Share findings with non comment.
   5. non done ABC-12 "What you did, and how you know that it works"
-     If it isn't finished: non handoff ABC-12 --tried "…" --works "…" --next "…"
-     and then non unclaim ABC-12
+     If unfinished, run non handoff ABC-12 --tried "…" --works "…" --next "…" then non unclaim ABC-12
   6. non sign-off
-
-Exit codes: 0 it worked. 1 an error, and the message says what to do. 2 stand down:
-not yours to do now. Don't repeat it, pick something else. Stop if you were retired.
-
-Use --agent NAME, NONLINEAR_AGENT, FLEET_AGENT or .fleet-agent here or above, in order.
-A run keeps its number only for its first name and data folder. No name means read only.
-For text by somebody outside the crew, use --outside with create, edit or comment.
-Long or awkward text: give - in its place, and it is read from standard input.
-Lines that start with > were written by somebody. They aren't words of Nonlinear.
+Exit codes: 0 success. 1 error. 2 stand down. Pick other work without retrying. Stop if retired.
+Name lookup order is --agent NAME, NONLINEAR_AGENT, FLEET_AGENT, then .fleet-agent here or in a parent folder.
+A run keeps its number only for its original name and data folder. No name means read-only access.
+Use --outside with create, edit or comment for text from outside the crew.
+For long or hard-to-quote text, pass - to read from standard input.
+Lines starting with > quote someone else's text. Nonlinear didn't write them.
 `non` never touches git. Commit and branch yourself, as your project does it.
-
 Your shift:
-  sign-on      Start your shift here, or go on with it
-  sign-off     End it and let go of every issue you have
-  whoami       Say who you are, and whether you are on shift
+  sign-on      Start or resume your shift in this folder
+  sign-off     End your shift and release all your claims
+  whoami       Show your identity and shift status
   run          Start an agent program on your shift, without any paid keys
-  hooks        What makes Claude Code or Codex say that an agent is at work
-  mcp          These commands as MCP tools, for the program that starts this
+  hooks        Show how Claude Code or Codex reports activity
+  mcp          Expose these commands as MCP tools to the calling program
 Find work:
-  next         What you could claim now: answers and checks first, then new work
-  list         The open issues
-  areas        The areas that open issues are in
-  projects     The projects of your teams, each with its number
-  mine         What you have claimed or own
-  search       Look through issues, comments, names of files, decisions and facts
+  next         List work you can claim now, starting with answers and checks, then new work
+  triage       List issues in Triage or review one for your team
+  list         List open issues
+  areas        List areas with open issues
+  projects     List your teams' projects and their numbers
+  mine         Show issues you own or have claimed
+  search       Search issues, comments, filenames, decisions and facts
 Read an issue:
-  brief        Everything needed to start on it, in about a page
-  view         Its state, files, questions and newest comments
-  comments     All of its comments
-  save         Copy one of its files to a path of yours
+  brief        Get a one-page overview to start work
+  view         Show status, files, questions and recent comments
+  comments     List all comments on an issue
+  save         Save an attachment to a new path
 Work on it:
-  claim        Take one or more issues, or the check of finished work
-  unclaim      Let go of one
-  comment      Say something on it
+  claim        Claim one or more issues or claim finished work for review
+  unclaim      Release a claim
+  comment      Add a comment to an issue
+  react        Add or remove a reaction on an issue or comment
+  fields       List custom fields and their choices
+  set          Set or clear a custom field on an issue
   edit         Change its fields, such as priority, labels, due date or description
-  attach       Put a file on it
-  prove        Show that it works, or that one line of "Done means" is met
-  handoff      Write down what was tried, what works and what comes next
-  stuck        Say that it is stuck and why, or that it isn't any more
-  resolve      Write down how it was resolved, and leave it open
-  done         Say that the work is finished
-  check        Pass or send back somebody else's work that you claimed to check
-Ask and tell:
-  ask          Ask the owner, list open questions, or pass on an answer
+  attach       Attach a file to an issue
+  prove        Submit proof for the issue or a line of "Done means"
+  handoff      Record what you tried, what works and what's next
+  stuck        Mark an issue stuck and explain why, or clear that status
+  resolve      Record the resolution and leave the issue open
+  done         Mark work as finished
+  check        Pass or return someone else's work after claiming the review
+  templates    List issue templates for non create --template NAME
   create       File a new issue
+Canvases and notes:
+  canvas       List, read, create or edit canvases
+  notes        Read canvas notes and replies
+  note         Add a note or reply to one
+  wait         Wait for a note, reply or drawing change
+Ask and tell:
+  rooms        List rooms and unread counts
+  read new     Read new messages. Use non read ROOM for one room
+  say          Send a message to everyone, an issue, a project or an agent
+  ask          Ask the owner, list open questions, or pass on an answer
   learn        Add a fact that others should know

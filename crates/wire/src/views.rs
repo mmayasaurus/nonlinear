@@ -372,6 +372,12 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// A note and the last reply heard, or zero for the original note.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<(i64, i64)>,
+    /// Triage comments to acknowledge after the reply arrives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triage: Vec<i64>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,
@@ -384,6 +390,11 @@ pub struct Notice {
     /// on one that it has, and a claim that it lost.
     #[serde(default)]
     pub news: Vec<NoticeNews>,
+    /// Negative numbers acknowledge a reminder, never the first delivery.
+    #[serde(default)]
+    pub rooms: Vec<i64>,
+    #[serde(default)]
+    pub from_owner: bool,
 }
 
 /// One thing in a notice that is about a claim of the agent's.

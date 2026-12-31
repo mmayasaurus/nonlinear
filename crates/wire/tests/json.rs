@@ -425,8 +425,9 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
-            "prefs", "drafts", "trash", "usage", "chats", "lately"
+            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "asks",
+            "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "rooms", "lately",
+            "looks"
         ])
     );
 }
@@ -693,12 +694,14 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "link", "project", "label", "fact", "crew", "team", "chat"
+            "canvas", "note", "issue", "comment", "file", "link", "project", "label", "template",
+            "fact", "crew", "team", "chat", "look", "font"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "project_leads": [[1, "TST"]],
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "canvases": 10, "notes": 11,
+        "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([
         {
@@ -776,11 +779,11 @@ fn the_trash_and_an_undo_look_like_this() {
     let file = |removed| GoneFile { id: 3, removed };
     assert_eq!(
         file(false).to_string(),
-        "It came with file number 3, which is in the trash now."
+        "It came with file number 3, which is now in Trash."
     );
     assert_eq!(
         file(true).to_string(),
-        "It came with file number 3, which was removed for good."
+        "It came with file number 3, which was permanently removed."
     );
 }
 

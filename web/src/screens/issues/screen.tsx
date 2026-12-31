@@ -90,15 +90,15 @@ export function SavedIssues({ words }: ScreenProps) {
   const { answer, problem } = useSavedViews()
   const { teams, projects, labels } = useBasics()
   const saved = answer?.find(({ id }) => String(id) === words['view'])
-  if (!saved) return <Screen title="Saved view"><p>{problem ?? (answer ? 'This view is unavailable. Check the trash.' : 'Opening view…')}</p></Screen>
+  if (!saved) return <Screen title="Saved view"><p>{problem ?? (answer ? 'This view is unavailable. Check Trash.' : 'Opening view…')}</p></Screen>
   const project = projects.find(({ id }) => id === saved.project)
   const team = teams.find((one) => one.id === saved.team)
   if ((saved.team !== null && !team) || (saved.project !== null && !project)) {
-    return <Screen title={saved.name}><p>This team or project is unavailable. Check the trash.</p></Screen>
+    return <Screen title={saved.name}><p>This team or project is unavailable. Check Trash.</p></Screen>
   }
   const missing = viewFrom(saved.view).filter.some(({ by, any }) => by === 'label' && any.some((id) => id !== null && !labels.some((one) => one.id === id)))
   return (
-    <Screen title={saved.name} sub={missing ? 'A label in this view is unavailable. Check the trash or change the filter.' : undefined}>
+    <Screen title={saved.name} sub={missing ? 'A label in this view is unavailable. Check Trash or change the filter.' : undefined}>
       <Place key={saved.id} saved={saved} place={`saved-${String(saved.id)}`} label={saved.name} kept="Save to update this view" team={team} project={project} />
     </Screen>
   )

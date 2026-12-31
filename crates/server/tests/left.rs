@@ -75,24 +75,20 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
     // As from the version before this one, so that the next start keeps a copy before the upgrade.
     // Whether the upgrade itself can be done again is of no matter here. As long as there is only
     // one version, `upgrade_tests.rs` in the core holds this.
-    let conn = Connection::open(place.data.join("nonlinear.db")).unwrap();
-    let version: i64 = conn
+    let database = place.data.join("nonlinear.db");
+    let version: i64 = Connection::open(&database)
+        .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     let before = (version > 1).then_some(version - 1);
     if let Some(before) = before {
-        conn.pragma_update(None, "user_version", before).unwrap();
-        // A start looks whether everything is as that version made it. The second table file
-        // built this index anew, and noted that it built the database.
-        let first = include_str!("../../core/src/migrations/0001_init.sql");
-        let index = &first[first.find("CREATE INDEX trashings").unwrap()..];
-        let index = &index[..=index.find(';').unwrap()];
-        conn.execute_batch(&format!(
-            "DROP INDEX trashings; {index} DELETE FROM settings WHERE key = 'shape';"
-        ))
-        .unwrap();
+        // A start looks whether everything is as that version made it, so its own files make it.
+        for end in ["", "-wal", "-shm"] {
+            fs::remove_file(place.data.join(format!("nonlinear.db{end}"))).ok();
+        }
+        let mut conn = Connection::open(&database).unwrap();
+        nonlinear_core::testing::tables_at(&mut conn, usize::try_from(before).unwrap()).unwrap();
     }
-    drop(conn);
     // It finds `server.json`, so the last one was cut off, and there is a copy for that too.
     drop(Running::begin(&place.top).comes_up_or_ends(&place.top));
     // Only now: a server clears the copies when it starts, too.

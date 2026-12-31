@@ -54,12 +54,13 @@ const CHANGED_NOTHING: &str = "Nonlinear has changed nothing.";
 const TRY_AGAIN: &str = "Press Try again.";
 /// Without that key, the Finder moves what is dragged to another place on the same disk, and the
 /// backup would lose it ("Mac keyboard shortcuts" at Apple).
-const COPIED: &str = "Hold the Option key while you drag, so that it is copied and not moved.";
+const COPIED: &str = "Hold Option while dragging to copy the item instead of moving it.";
 /// Where a second folder for backups has them. The attached files lie beside the backups.
 const THE_FILES: &str = "the folder “files”";
-const IN_THE_SECOND_FOLDER: &str = "In it is a folder whose name begins with “nonlinear-backup-”.";
-const WITHOUT_IT: &str = "Your agents can carry on with their work. They just can’t tell \
-                          Nonlinear about it until it runs again.";
+const IN_THE_SECOND_FOLDER: &str = "Look inside for a folder with a name starting with \
+                                    “nonlinear-backup-”.";
+const WITHOUT_IT: &str = "Your agents can keep working. They can report progress again when \
+                          Nonlinear restarts.";
 
 fn title(when: When) -> &'static str {
     match when {
@@ -86,7 +87,7 @@ fn line_to_try_again(before: impl Into<String>, after: impl Into<String>) -> Lin
 fn begin_anew() -> Line {
     let label = WayOut::BeginAnew.label();
     vec![
-        Part::Words("Do you want to start over, without your old issues? ".into()),
+        Part::Words("Start over without your old issues? ".into()),
         Part::Way(WayOut::BeginAnew, label),
     ]
 }
@@ -94,18 +95,18 @@ fn begin_anew() -> Line {
 /// What the Mac asks after that. A button that is called "Cancel" gets Escape from it, and then
 /// Return presses none (Apple: `NSAlert`, `addButton(withTitle:)`).
 pub fn before_beginning_anew(is_everyday: bool) -> Question {
-    let text = "There are no issues and no agents in it. Your old issues don’t come back by \
-                themselves. If you may still find them, in the Trash, on another disk or in a \
-                second folder for backups, choose Cancel and look there first.";
+    let text = "The new database will have no issues and no agents. Your old issues won’t return \
+                automatically. If they might be in the Trash, on another disk or in a second \
+                backup folder, choose Cancel and look there first.";
     Question {
-        title: "Start over with an empty Nonlinear?".into(),
+        title: "Start over with an empty database?".into(),
         text: if is_everyday {
             text.into()
         } else {
             format!("{A_COPY} {text}")
         },
         first: "Cancel",
-        second: Some("Start over with an empty one"),
+        second: Some("Start over"),
     }
 }
 
@@ -196,12 +197,12 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
         Gone::Disk(disk) => {
             let words = match when {
                 When::AtTheStart => format!(
-                    "It can’t reach its folder. The folder is on the disk “{disk}”, and that disk \
-                     isn’t there. {CHANGED_NOTHING}"
+                    "Nonlinear can’t access its data folder because the disk “{disk}” is \
+                     unavailable. {CHANGED_NOTHING}"
                 ),
                 When::WhileItRan => format!(
-                    "It can’t reach its folder any more. The folder is on the disk “{disk}”, and \
-                     that disk isn’t there. Everything that was saved until then is on it."
+                    "Nonlinear can’t access its data folder because the disk “{disk}” is \
+                     unavailable. All previously saved data is on that disk."
                 ),
             };
             let todo = vec![format!("Connect the disk “{disk}”."), TRY_AGAIN.into()];
@@ -250,7 +251,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             // The folder has to be made first.
             problem.small.push(line_to_try_again(
                 format!(
-                    "Did you ever choose a second folder for backups? {IN_THE_SECOND_FOLDER} Press \
+                    "Did you choose a second backup folder? {IN_THE_SECOND_FOLDER} Press \
                      “{}”, and {}. Then copy nonlinear.db from the newest backup into the folder \
                      “{}”, and the folder “files” too, if there is one: your attached files are in \
                      it. {COPIED} Then ",
@@ -258,7 +259,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                     made_again(at),
                     at.folder.file_name().unwrap_or_default().display()
                 ),
-                ". What was done after that isn’t in it.",
+                ". This copy won’t include later changes.",
             ));
             problem.small.push(begin_anew());
             problem
@@ -297,7 +298,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 Some(how) => line_to_try_again(
                     format!("If it is gone for good, {how} Then "),
                     format!(
-                        ". What was done after that isn’t in it.{}",
+                        ". This copy won’t include later changes.{}",
                         once_it_runs(remains)
                     ),
                 ),
@@ -305,7 +306,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             });
             // By hand, because the new one would thin out the backups of the old one.
             small.push(line_to_try_again(
-                "Do you want to start over, without your old issues? First move everything out of \
+                "Start over without your old issues? First move everything out of \
                  that folder, and keep it. Then ",
                 ".",
             ));
@@ -355,7 +356,7 @@ fn if_you_moved_it(remains: &Remains, at: &Place) -> Line {
 fn in_its_place(remains: &Remains) -> &'static str {
     let mut names = remains.of_a_database.iter();
     if names.any(|name| name == "nonlinear.db") {
-        " Another nonlinear.db is in its place. Move that out first, and keep it."
+        " Another nonlinear.db is in that location. Move it out first and keep it."
     } else {
         ""
     }
@@ -367,7 +368,7 @@ fn from_the_second_folder(remains: &Remains) -> Line {
     line_to_try_again(
         format!("{} Then ", out_of_the_second_folder(remains)),
         format!(
-            ". What was done after that isn’t in it.{}",
+            ". This copy won’t include later changes.{}",
             once_it_runs(remains)
         ),
     )
@@ -427,7 +428,7 @@ fn out_of_the_second_folder(remains: &Remains) -> String {
         String::new()
     };
     format!(
-        "Did you ever choose a second folder for backups? {IN_THE_SECOND_FOLDER} {copy} \
+        "Did you choose a second backup folder? {IN_THE_SECOND_FOLDER} {copy} \
          nonlinear.db from the newest backup in there into Nonlinear’s folder{files}. {COPIED}"
     )
 }
@@ -534,8 +535,8 @@ pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
     };
     if error.warns_of_missing_log() {
         problem.words.push_str(
-            " Part or all of the log nonlinear.db-wal was missing. Your newest work may \
-             be missing too. Keep any copy of the log that turns up.",
+            " Some or all of the nonlinear.db-wal log was missing. Your latest changes may be \
+             missing too. Keep any copy of the log you find.",
         );
     }
     problem
@@ -548,18 +549,16 @@ pub fn after_a_refusal(error: &CoreError, at: &Place, had_one: bool, anew: bool)
         Start::Gone(what) => gone(&what, at, When::AtTheStart),
         _ => why(error, at, When::AtTheStart),
     };
-    if !problem
-        .words
-        .contains("went back to a backup just before this")
-    {
+    if !problem.words.contains("just restored a backup") {
         let place = match nonlinear_core::folder_before_restore(at.folder) {
             Ok(None) => return problem,
-            Ok(Some(name)) => format!("The folder “{name}” beside the data folder has everything from before."),
+            Ok(Some(name)) => format!("The folder “{name}” next to the data folder contains all \
+                                       your data from before the restore."),
             Err(_) => "The folder with everything from before isn’t where it was. Look for it in the Finder. Keep both folders if another one has taken its place.".into(),
         };
-        problem.words.push_str(&format!(
-            " Nonlinear went back to a backup just before this. {place}"
-        ));
+        problem
+            .words
+            .push_str(&format!(" Nonlinear just restored a backup. {place}"));
     }
     problem
 }
@@ -635,20 +634,20 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
         // `why` has words for it, whatever says so.
         CantUse::Damaged => damaged(&CantUse::Damaged.because(String::new()), at),
         CantUse::Newer => Problem {
-            title: "This Nonlinear is too old for your issues",
+            title: "Your issues require a newer version of Nonlinear",
             words: format!(
-                "A newer version of Nonlinear saved them last, and this one can’t read \
-                 everything that is in there. {CHANGED_NOTHING}"
+                "A newer version of Nonlinear last saved your issues. This version can’t read all \
+                 the data. {CHANGED_NOTHING}"
             ),
             steps: steps(["Quit this version.", "Open the newer one."]),
             ways_out: vec![WayOut::Quit],
             small: vec![line(WITHOUT_IT)],
         },
         CantUse::OtherShape => page(
-            "Your issues are in a database that this Nonlinear can’t use",
+            "This version of Nonlinear can’t use your database",
             format!(
-                "It isn’t built the way this version builds it. A version from before the first \
-                 release made it, or another program changed it. {CHANGED_NOTHING}"
+                "The database format doesn’t match this version. A prerelease version created the \
+                 database or another program changed it. {CHANGED_NOTHING}"
             ),
             steps([
                 "If you still have the Nonlinear that you used before, quit this one and open that.",
@@ -671,8 +670,8 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
         ),
         CantUse::UnsafeDisk => page(
             title(when),
-            "The disk that its folder is on can’t keep your issues safe. That is so with some \
-             disks in a network."
+            "Nonlinear can’t safely store your issues on this disk. This can happen with some \
+             network drives."
                 .into(),
             steps([
                 "Move the folder to this Mac, or to a disk that is connected to it.",
@@ -723,8 +722,8 @@ fn already_open(at: &Place) -> Problem {
     Problem {
         title: "Nonlinear is already open",
         words: format!(
-            "Another copy of Nonlinear has your issues open, and two at once could spoil them. So \
-             this one didn’t start. {CHANGED_NOTHING}"
+            "Another copy of Nonlinear has your issues open. Running both could damage your data, \
+             so this copy didn’t start. {CHANGED_NOTHING}"
         ),
         steps: steps([other, TRY_AGAIN]),
         ways_out: vec![WayOut::TryAgain, WayOut::Quit],
@@ -840,7 +839,7 @@ fn of_a_test(words: String) -> Problem {
         ]),
         ways_out: vec![WayOut::Quit],
         small: vec![line(
-            "Whoever works on Nonlinear finds in AGENTS.md how a copy for tests is started.",
+            "For instructions on starting a test copy, see AGENTS.md.",
         )],
     }
 }
@@ -850,9 +849,7 @@ pub fn wrongly_started(wrong: &Wrong) -> Problem {
     match wrong {
         #[cfg(not(feature = "everyday"))]
         Wrong::NoFolder => of_a_test(
-            "It doesn’t open the issues that you use every day, and nobody told it which others \
-             to open."
-                .into(),
+            "This copy can’t open your everyday data. No test data folder was specified.".into(),
         ),
         // Whoever named a port did it in a Terminal.
         Wrong::Port => Problem {
@@ -879,7 +876,7 @@ pub fn not_for_tests(folder: &Path) -> Problem {
 pub fn still_finishing() -> Problem {
     Problem {
         title: "Nonlinear isn’t ready yet",
-        words: "It is still finishing something from before, and waits for the disk.".into(),
+        words: "Nonlinear is waiting for the disk to finish a previous operation.".into(),
         steps: steps([
             "If your issues are on another disk, check that it is connected.",
             TRY_AGAIN,

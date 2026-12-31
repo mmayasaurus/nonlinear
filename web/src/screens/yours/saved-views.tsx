@@ -97,7 +97,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   }
   const trash = (id: number) => {
     sending.send({ owner: { trash: [{ kind: 'view', id: String(id) }] } }, (events) => {
-      undoing.changed('Moved the view to the trash.', events ?? [], [])
+      undoing.changed('Moved the view to Trash.', events ?? [], [])
       setSaving(false)
       go.to('/')
     })

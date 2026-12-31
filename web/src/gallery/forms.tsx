@@ -27,13 +27,13 @@ export function Forms() {
         <div className="gallery-row" style={{ alignItems: 'flex-start', gap: 28 }}>
           <Field label="What should your agents call you?" defaultValue="The owner" width={300} />
           <Field
-            label="What do its issues begin with?"
+            label="Issue ID prefix"
             defaultValue="TST"
             width={300}
             hint="The first one will be called TST-1. It takes 1 to 7 letters or digits, and starts with a letter."
           />
           <Field
-            label="And a name"
+            label="Agent name"
             defaultValue="agent-a"
             width={300}
             error="Somebody has this name already. Take another one."
@@ -46,12 +46,12 @@ export function Forms() {
           <Field
             label="Your own answer"
             hideLabel
-            placeholder="Or say it your way"
+            placeholder="Or write your own answer"
             end={<Button icon="send">Answer</Button>}
           />
           <Field label="Description" lines={3} defaultValue={'Dragging needs a mouse.\nLet me pick a card up with the space bar.'} />
           <div style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.25 }}>
-            <Field label="Title" hideLabel look="bare" placeholder="What needs doing?" />
+            <Field label="Title" hideLabel look="bare" placeholder="Issue title" />
           </div>
         </div>
       </Part>
@@ -66,7 +66,7 @@ export function Forms() {
         <Row name="On or off">
           <Switch label="Create another" />
           <Switch label="Create another" defaultSelected />
-          <Switch label="Only I write here" defaultSelected>
+          <Switch label="Only I can edit" defaultSelected>
             On
           </Switch>
           <Switch label="Can’t now" isDisabled />
@@ -83,7 +83,7 @@ export function Forms() {
               {name}
             </Chip>
           ))}
-          <Chip isOn off="Not while Nonlinear doesn’t answer" onChange={() => undefined}>
+          <Chip isOn off="Unavailable while Nonlinear isn’t responding" onChange={() => undefined}>
             Due
           </Chip>
         </Row>
@@ -121,7 +121,7 @@ export function Forms() {
       <Part name="One of many">
         <div className="gallery-two">
           <Choices
-            label="It works like"
+            label="Status type"
             look="lines"
             value={kind}
             onChange={setKind}
@@ -160,7 +160,7 @@ export function Forms() {
               label="Mark, while it is off"
               value={color}
               onChange={setColor}
-              off="Not while Nonlinear doesn’t answer"
+              off="Unavailable while Nonlinear isn’t responding"
               choices={pickedColors.map((id) => ({ id, name: colorName(id), show: <ProjectMark color={id} size={22} /> }))}
             />
           </div>
@@ -170,7 +170,7 @@ export function Forms() {
       <Part name="Answers">
         <div className="gallery-two">
           <Choices
-            label="A second backup folder"
+            label="Second backup folder"
             value={place}
             onChange={setPlace}
             choices={[

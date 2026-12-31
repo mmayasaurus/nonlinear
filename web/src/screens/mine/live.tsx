@@ -67,7 +67,7 @@ export function Mine() {
   const onTrash = (ids: string[]) => {
     const has = new Map(all.map(({ id, claim }) => [id, hadOf(claim)]))
     const then = (events: readonly number[] = []) => {
-      undoing.changed(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events, ids)
+      undoing.changed(ids.length === 1 ? `Moved ${ids[0] ?? ''} to Trash.` : `Moved ${counted(ids.length, 'issue')} to Trash.`, events, ids)
     }
     undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
   }
@@ -98,7 +98,7 @@ export function Mine() {
         )}
         {...(all.length > 0 && shown.length === 0 && {
           filtered: (
-            <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={() => { onView({ ...view, filter: [] }) }}>Show all</Button>} />
+            <Empty title="No issues match these filters" icon="filter" actions={<Button onPress={() => { onView({ ...view, filter: [] }) }}>Clear filters</Button>} />
           ),
         })}
       />

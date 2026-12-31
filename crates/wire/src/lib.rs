@@ -3,13 +3,17 @@
 
 mod asked;
 mod call;
+mod canvas;
 pub mod carry;
 mod chats;
+mod code;
 mod crew;
 mod edit;
 mod folders;
 mod hooks;
 mod inbox;
+mod looks;
+mod notes;
 mod own_models;
 mod paid;
 pub mod pasted;
@@ -20,14 +24,19 @@ mod process;
 mod pulls;
 mod quote;
 mod reads;
+mod rooms;
 mod rows;
 mod seen;
 mod server_file;
 mod shell;
 mod show;
 mod shown;
+mod template;
 mod text;
 mod time;
+pub use template::*;
+mod triage;
+pub use triage::*;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
@@ -50,11 +59,13 @@ pub use call::{
     BackedUp, CRASHED, Call, EmptyTrash, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, MadeLike, Newest,
     Op, OwnerOp, PLACE_HEADER, Place, Reply, RunsWith, Saved, SettingsOf, names_its_run,
 };
+pub use canvas::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
     ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
+pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook};
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
     CrewName, HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
@@ -66,13 +77,18 @@ pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
     InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
 };
+pub use looks::{
+    ColorName, FontFile, FontJob, FontRef, Look, LookColors, LookMode, Looks, OwnFont, RowHeight,
+    SavedLook, Sides,
+};
+pub use notes::*;
 pub use own_models::{
     CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
-pub use path::plain;
+pub use path::{plain, repository_at};
 pub use practice::*;
 pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
@@ -81,10 +97,11 @@ pub use quote::{
     quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
+pub use rooms::*;
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView,
-    MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks,
-    WhoChecksLine,
+    MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView,
+    UndoReason, WhoChecks, WhoChecksLine,
 };
 pub use seen::number_of;
 pub use server_file::{

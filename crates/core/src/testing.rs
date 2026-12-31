@@ -27,6 +27,18 @@ use crate::{
     SignOn, Spot, Store, TrashId, Tx,
 };
 
+/// Use the same order and Rust steps as a real upgrade.
+pub fn tables_at(conn: &mut Connection, version: usize) -> Result<(), CoreError> {
+    conn.pragma_update(None, "foreign_keys", false)?;
+    rusqlite_migration::Migrations::from_iter(
+        crate::store::MIGRATIONS
+            .iter()
+            .map(crate::table_files::TableFile::step),
+    )
+    .to_version(conn, version)?;
+    Ok(())
+}
+
 /// A file that only a chat names.
 pub fn chat_with_file(store: &Store, content: &[u8]) -> (i64, String) {
     use crate::{AiProgram, ChatPlace, NewChat, NewChatFile};

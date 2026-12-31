@@ -353,7 +353,7 @@ fn a_second_disk_that_never_answers_stops_no_round() {
     assert_eq!(made, 3);
     assert!(!unfinished);
     assert_eq!(told.len(), 1, "{told:?}");
-    assert!(told[0].contains("doesn't answer"), "{told:?}");
+    assert!(told[0].contains("isn’t responding"), "{told:?}");
 }
 
 #[test]
@@ -394,7 +394,7 @@ fn a_backup_that_crashes_is_told_once_and_tried_again() {
 /// Whoever asked for it and the notice say the same.
 #[test]
 fn a_backup_that_crashes_speaks_of_earlier_ones_only_if_there_are_some() {
-    const THERE: &str = "Your earlier backups are still there.";
+    const THERE: &str = "Your previous backups are still available.";
     let mut b = Bench::new();
     for earlier in [false, true] {
         b.clock.crash_in_backup.store(1, Ordering::SeqCst);

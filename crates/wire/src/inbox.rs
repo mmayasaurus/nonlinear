@@ -35,6 +35,9 @@ pub enum InboxKind {
     Woke,
     Reaction,
     PullMerged,
+    NamedYou,
+    WentInCircles,
+    Triage,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -42,7 +45,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 12] = [
+    pub const ALL: [InboxKind; 15] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -55,6 +58,9 @@ impl InboxKind {
         InboxKind::Woke,
         InboxKind::Reaction,
         InboxKind::PullMerged,
+        InboxKind::NamedYou,
+        InboxKind::WentInCircles,
+        InboxKind::Triage,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -72,6 +78,9 @@ impl InboxKind {
             InboxKind::Finished => "finished",
             InboxKind::Woke => "woke",
             InboxKind::Reaction => "reaction",
+            InboxKind::NamedYou => "named_you",
+            InboxKind::WentInCircles => "went_in_circles",
+            InboxKind::Triage => "triage",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -99,7 +108,10 @@ impl InboxKind {
             | InboxKind::Finished
             | InboxKind::Woke
             | InboxKind::Reaction
+            | InboxKind::Triage
             | InboxKind::PullMerged
+            | InboxKind::NamedYou
+            | InboxKind::WentInCircles
             | InboxKind::Other => false,
         }
     }
@@ -119,7 +131,10 @@ impl InboxKind {
             | InboxKind::Finished
             | InboxKind::Woke
             | InboxKind::Reaction
+            | InboxKind::Triage
             | InboxKind::PullMerged
+            | InboxKind::NamedYou
+            | InboxKind::WentInCircles
             | InboxKind::Other => false,
         }
     }
@@ -130,6 +145,10 @@ impl InboxKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct InboxLine {
+    /// Where to answer a message. An issue room follows its issue when it moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub room: Option<crate::RoomId>,
     pub id: i64,
     /// When it happened, or happened last.
     pub at: Ms,
@@ -177,6 +196,8 @@ pub enum InboxFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Numbers {
+    /// Issues waiting in Triage, excluding active snoozes.
+    pub triage: u32,
     /// What waits for an answer or a check: open questions, notices of Nonlinear itself,
     /// and issues that only the owner can accept. An answer that an agent passed on isn't
     /// in it.

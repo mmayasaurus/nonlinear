@@ -30,12 +30,12 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
       <Settings
         label="Hooks"
         place="hooks"
-        intro="With hooks, a program tells Nonlinear by itself that an agent is busy, so that nobody else is given its issue."
+        intro="Hooks let a program report agent activity automatically so the issue stays claimed."
         foot="Antigravity has no hooks here. Nonlinear notices it by its commands and by the files it saves."
       >
         {places.length === 0 && (
           <li className="hooks-none">
-            <Empty title="Neither Claude nor Codex was found">Once one of them is on this Mac, it stands here.</Empty>
+            <Empty title="Neither Claude nor Codex was found">Programs appear here once installed.</Empty>
           </li>
         )}
         {places.map((place) => {
@@ -43,7 +43,7 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
             <Button look={look} off={off} label={`${words} ${place.name}`} onPress={() => { onPress(place) }}>{words}</Button>
           )
           return (
-            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Take away', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Look again', 'secondary', onLookAgain)} />
+            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Remove hooks', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Check again', 'secondary', onLookAgain)} />
           )
         })}
       </Settings>
@@ -86,8 +86,8 @@ function Place({ place, isApart, takeAway, add, again }: PlaceProps) {
         action={added ? takeAway : <span className="hooks-both">{takeAway}{add}</span>}
       >
         <p>
-          They are of another Nonlinear, or of this one from before it was moved.{' '}
-          {added ? 'The right ones are there as well. Take all of them away, and then add them again.' : 'Adding the right ones writes over them.'}
+          They belong to another copy of Nonlinear or point to this app’s old location.{' '}
+          {added ? 'The current hooks are also installed. Remove all Nonlinear hooks, then add them again.' : 'Adding the current hooks replaces them.'}
         </p>
       </SettingsLine>
     )
@@ -103,20 +103,20 @@ function Place({ place, isApart, takeAway, add, again }: PlaceProps) {
   }
   if (last_sign !== null && isOld) {
     return (
-      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={<>No sign since <When at={last_sign} form="at" /></>} action={takeAway}>
+      <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state={<>No activity since <When at={last_sign} form="at" /></>} action={takeAway}>
         <p>Start a new session of {by} for one of your agents, and this line changes by itself.</p>
         <WhyNone id={id} file={file} />
       </SettingsLine>
     )
   }
   if (last_sign !== null) {
-    return <SettingsLine mark={<StatusMark kind="done" silent />} name={name} state={<>Works. Last sign <HeardAt at={last_sign} /></>} action={takeAway} />
+    return <SettingsLine mark={<StatusMark kind="done" silent />} name={name} state={<>Working. Last activity <HeardAt at={last_sign} /></>} action={takeAway} />
   }
   return (
-    <SettingsLine mark={<StatusMark kind="progress" silent />} name={name} state={`No sign from ${by} yet`} tone="prog" action={takeAway}>
+    <SettingsLine mark={<StatusMark kind="progress" silent />} name={name} state={`No activity from ${by} yet`} tone="prog" action={takeAway}>
       {program === 'codex' ? (
         <>
-          <p>Codex waits until you approve a hook, and doesn’t tell you that it waits.</p>
+          <p>Codex won’t run a hook until you approve it. It doesn’t tell you when it’s waiting.</p>
           <ol className="settings-steps">
             <li>
               {place.in === 'app'
@@ -124,7 +124,7 @@ function Place({ place, isApart, takeAway, add, again }: PlaceProps) {
                 : <span>In Codex, type <code>/hooks</code>.</span>}
             </li>
             <li><span>Approve the lines from Nonlinear.</span></li>
-            <li><span>Start a new session for one of your agents. This line then changes by itself.</span></li>
+            <li><span>Start a new agent session. This status updates automatically.</span></li>
           </ol>
         </>
       ) : (
@@ -140,7 +140,7 @@ function WhyNone({ id, file }: Pick<HookPlace, 'id' | 'file'>) {
   if (id === 'claude') {
     return (
       <p className="settings-spare">
-        None comes from here if <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set in your Terminal. The hooks do their work all the same.
+        If <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set in Terminal, activity from these hooks won’t appear here. The hooks still work.
       </p>
     )
   }
@@ -148,7 +148,7 @@ function WhyNone({ id, file }: Pick<HookPlace, 'id' | 'file'>) {
   if (id !== 'codex' || file !== '~/.codex/hooks.json') return null
   return (
     <p className="settings-spare">
-      If <code>CODEX_HOME</code> is set in your Terminal, Codex reads its settings there, and not these.
+      If <code>CODEX_HOME</code> is set in Terminal, Codex reads its settings from that folder instead.
     </p>
   )
 }

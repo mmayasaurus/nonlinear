@@ -99,12 +99,12 @@ test('Enter opens one, and folds a folder', async ({ page }) => {
 test('a new folder has a name that no other one has', async ({ page }) => {
   await openYours(page, 'favorites')
   await page.getByRole('button', { name: 'New folder' }).click()
-  const name = page.getByRole('textbox', { name: 'Name of the folder' })
+  const name = page.getByRole('textbox', { name: 'Folder name' })
   await expect(name).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.type('every MORNING')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('You have a folder with this name.')).toBeVisible()
+  await expect(page.getByText('You already have a folder with this name.')).toBeVisible()
   await expectSent(page)
   await name.fill(' Someday ')
   await page.keyboard.press('Enter')
@@ -122,7 +122,7 @@ test('until the server has a new folder, its name stays in the field', async ({ 
   await page.keyboard.press('Escape')
   await page.mouse.move(5, 5)
   await page.getByRole('button', { name: 'New folder' }).click()
-  await expect(page.getByRole('textbox', { name: 'Name of the folder' })).toHaveValue('Someday')
+  await expect(page.getByRole('textbox', { name: 'Folder name' })).toHaveValue('Someday')
 })
 
 test('a line that goes in another window leaves the focus on the next one', async ({ page }) => {
@@ -141,7 +141,7 @@ test('a line that goes in another window leaves the focus on the next one', asyn
   await expect.poll(() => keys(page)).toContain('favorite 3')
   await expectFocusKept(page)
   await others(page, 'empty')
-  await expect(page.getByText('A star at the top of a page puts it here.')).toBeVisible()
+  await expect(page.getByText('Select the star at the top of a page to add it here.')).toBeVisible()
   await expectFocusKept(page)
 })
 
@@ -244,7 +244,7 @@ test('the first press after a drag counts', async ({ page }) => {
   await letGoAt(page, intoLater(page))
   await expect.poll(() => keys(page)).toEqual(['folder 1', 'favorite 1', 'favorite 2', 'folder 2'])
   await page.getByRole('button', { name: 'New folder' }).click()
-  await expect(page.getByRole('textbox', { name: 'Name of the folder' })).toBeFocused()
+  await expect(page.getByRole('textbox', { name: 'Folder name' })).toBeFocused()
 })
 
 test('a line that goes while the keys hold it leaves the keys free', async ({ page }) => {
@@ -272,7 +272,7 @@ test('a new folder that is on its way isn’t made twice', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expectSent(page, ['folder', 'Someday'])
   // It stays open until the server has it, and the name in it.
-  const name = page.getByRole('textbox', { name: 'Name of the folder' })
+  const name = page.getByRole('textbox', { name: 'Folder name' })
   await expect(name).toHaveValue('Someday')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -294,7 +294,7 @@ test('a no to a new folder is said, and its name stays', async ({ page }) => {
   await page.keyboard.type('Someday')
   await page.keyboard.press('Enter')
   await expect(page.locator('.pop')).toContainText('Not saved. The disk of this Mac is full.')
-  await expect(page.getByRole('textbox', { name: 'Name of the folder' })).toHaveValue('Someday')
+  await expect(page.getByRole('textbox', { name: 'Folder name' })).toHaveValue('Someday')
   await expectNoBarriers(page, '.pop')
 })
 
@@ -304,7 +304,7 @@ test('no folder is made from a window that is open when the server goes away', a
   await expectKeysInIt(page)
   await page.keyboard.type('Some')
   await others(page, 'away', true)
-  const name = page.getByRole('textbox', { name: 'Name of the folder' })
+  const name = page.getByRole('textbox', { name: 'Folder name' })
   await name.pressSequentially('day')
   await name.press('Enter')
   await expect(name).toHaveValue('Someday')
@@ -351,7 +351,7 @@ test('what is held when the server goes away isn’t moved', async ({ page }) =>
 test('the name of a folder that nobody made is named when the sidebar goes', async ({ page }) => {
   await openYours(page, 'favorites')
   await page.getByRole('button', { name: 'New folder' }).click()
-  await page.getByRole('textbox', { name: 'Name of the folder' }).fill('Someday')
+  await page.getByRole('textbox', { name: 'Folder name' }).fill('Someday')
   await page.keyboard.press('Escape')
   // Preferences have a sidebar of their own.
   await others(page, 'preferences')

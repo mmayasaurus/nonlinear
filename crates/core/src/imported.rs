@@ -449,7 +449,9 @@ impl Store {
 
 fn record_reason(error: CoreError) -> CoreError {
     match error {
-        CoreError::NotFound(why) => CoreError::Invalid(why),
+        CoreError::NotFound(why) | CoreError::InvalidField { message: why, .. } => {
+            CoreError::Invalid(why)
+        }
         CoreError::Internal(why) if why == crate::error::AGAINST_A_RULE => {
             CoreError::Invalid("It conflicts with another record.".into())
         }
@@ -465,7 +467,7 @@ fn left_behind(kind: &str, theirs: &str) -> String {
 }
 
 fn in_trash(kind: &str, id: i64) -> String {
-    format!("The {kind} number {id} is in the trash. Try again after it comes back.")
+    format!("The {kind} number {id} is in Trash. Try again after it's restored.")
 }
 
 fn missing_area(id: &str) -> String {
@@ -1412,18 +1414,17 @@ impl Copying<'_> {
         // price of a few reads on each repeat.
         const CHANGED: &str = "that was changed here since it was copied";
         let is_decided = |this: &str| self.decided_here(kind, id, event, this);
-        let left_out =
-            |effect, what: String, why: &str| -> Result<(), CoreError> {
-                let there = match kind {
-                    "issue" => issues::issue_name(conn, id)?,
-                    _ => format!("{kind} number {id}"),
-                };
-                self.warn(effect, format!(
-                "{what} is back from the trash, but it wasn't added to {there}, because {why}. \
-                 Add it by hand if it belongs there."
-            ));
-                Ok(())
+        let left_out = |effect, what: String, why: &str| -> Result<(), CoreError> {
+            let there = match kind {
+                "issue" => issues::issue_name(conn, id)?,
+                _ => format!("{kind} number {id}"),
             };
+            self.warn(effect, format!(
+                "{what} was restored from Trash but wasn't added to {there} because {why}. Add it \
+                 manually if it belongs there."
+            ));
+            Ok(())
+        };
         let mut missing: Missing = serde_json::from_str(&parts)?;
         let mut changed = false;
         if missing.area
@@ -1609,7 +1610,8 @@ impl Copying<'_> {
                 let group = rules.group_of(id).map(nonlinear_wire::name_key);
                 if group.is_some_and(|key| reserved.contains(&key)) {
                     self.warn(Omitted, format!(
-                        "Label number {id} was left out. Another label in this group is in the trash and still has its place."
+                        "Label number {id} was left out. Another label in this group is in Trash \
+                         and still holds that spot."
                     ));
                     return false;
                 }
@@ -1629,7 +1631,7 @@ impl Copying<'_> {
             let id = crate::given_back(&search::one_line(theirs));
             self.warn(
                 KeptHere,
-                format!("The {kind} {id:?} stays here. Its new team was removed for good."),
+                format!("The {kind} {id:?} stays here. Its new team was permanently removed."),
             );
             return Ok(());
         }
@@ -1991,7 +1993,7 @@ impl Copying<'_> {
         }
         if !issues::is_there(self.tx.conn, found.0)? {
             return Err(invalid(
-                "The issue's team is in the trash. Try again after it comes back.",
+                "The issue's team is in Trash. Try again after it's restored.",
             ));
         }
         Ok(Some(found))

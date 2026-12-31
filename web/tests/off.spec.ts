@@ -3,7 +3,7 @@ import { openGallery, openStill } from './gallery.ts'
 
 // What can't be used now, and says why.
 
-const words = 'Not while Nonlinear doesn’t answer'
+const words = 'Unavailable while Nonlinear isn’t responding'
 const keys = async (page: Page, ...pressed: string[]) => {
   for (const key of pressed) await page.keyboard.press(key)
 }
@@ -23,9 +23,9 @@ const all = (page: Page): Record<string, Locator> => ({
   'what opens a day': part(page).getByRole('button', { name: 'No day yet' }),
   'a picker': part(page).getByRole('button', { name: 'High Priority', exact: true }),
   'a picker in a row': part(page).getByRole('button', { name: 'High Priority in a row' }),
-  'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
+  'a tick': part(page).getByRole('checkbox', { name: 'Marked as met' }),
   'a switch': part(page).getByRole('switch', { name: 'Pause the work' }),
-  'segments': part(page).getByRole('radiogroup', { name: 'Height of a row' }).getByRole('radio', { name: 'Roomy' }),
+  'segments': part(page).getByRole('radiogroup', { name: 'Row height' }).getByRole('radio', { name: 'Roomy' }),
   'a slider': part(page).getByRole('slider', { name: 'How much' }),
   'choices': part(page).getByRole('radiogroup', { name: 'How tall?' }).getByRole('radio', { name: 'Roomy' }),
   'an answer': part(page).getByRole('button', { name: /^Keep them for a day/ }),
@@ -38,7 +38,7 @@ const fields = (page: Page) => ({
   'a long field': part(page).getByRole('textbox', { name: 'What it is about' }),
 })
 const oldName = (page: Page) => part(page).getByRole('textbox', { name: 'Its old name' })
-const HERE = 'Kept only in this window until Nonlinear answers.'
+const HERE = 'Only in this window until Nonlinear responds.'
 
 test('Tab reaches everything that is off, and each says why', async ({ page }) => {
   await openGallery(page)
@@ -322,11 +322,11 @@ test('it keeps the focus while it is off, and works again afterwards', async ({ 
     await one.focus()
     await change()
     await expect(one, what).toBeFocused()
-    await expect(one, what).not.toHaveAccessibleDescription(/Not while/)
+    await expect(one, what).not.toHaveAccessibleDescription(words)
     await expect(tip(page), what).toHaveCount(0)
     await change()
     await expect(one, what).toBeFocused()
-    await expect(one, what).toHaveAccessibleDescription(/Not while/)
+    await expect(one, what).toHaveAccessibleDescription(words)
     // Whoever is just using it is told at once.
     await expect(tip(page), what).toHaveText(words)
   }
@@ -345,7 +345,7 @@ test('a line of a menu that is off says why, and doesn\'t open anything', async 
   const give = page.getByRole('menuitem', { name: 'Give it to' })
   await expect(give).toContainText(words)
   await expect(give).toHaveAttribute('aria-disabled', 'true')
-  await expect(page.getByRole('menuitem', { name: 'Put it in the trash' })).toContainText(words)
+  await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toContainText(words)
   await give.hover()
   // What isn't off opens as usual. If the other one were slower, it would be here by then.
   await page.getByRole('menuitem', { name: 'Move it to' }).hover()

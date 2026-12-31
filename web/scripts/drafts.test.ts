@@ -58,6 +58,16 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
         for (const field of ['name', 'text', 'how', 'wrong']) check('page-100', field)
         continue
       }
+      // A note that is being written on a canvas, and an answer to one that is there.
+      if (/^`(?:canvas|note)-\$\{String\(/.test(arg)) {
+        for (const field of arg.startsWith('`note') ? ['answer'] : ['note', 'note place', 'note for']) check(arg.startsWith('`note') ? 'note-99' : 'canvas-99', field)
+        continue
+      }
+      // What is written in a room, from the box of that room.
+      if (file === 'screens/rooms/live.tsx' && arg === 'key') {
+        for (const field of ['comment', 'comment names', 'become m41']) check('room-everyone', field)
+        continue
+      }
       const about = arg === 'ABOUT'
         ? /const (?:ABOUT|\[ABOUT, NAME\]) = \[?'([^']+)'/.exec(code)?.[1]
         : /^'([^']+)'$/.exec(arg)?.[1]

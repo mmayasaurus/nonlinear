@@ -61,21 +61,21 @@ const weeksOf = (count: number) => (count === 1 ? 'week' : `${number(count)} wee
 export function whenFinished(pace: Pace | NoPace, around: Around): { before: string; strong: string; after: string } {
   const { today, needs, all } = around
   const none = (strong: string, after = '') => ({ before: '', strong, after })
-  if (pace === 'nothing_left') return all === 0 ? none('Nothing is in it any more.') : none('Everything in it is done.')
+  if (pace === 'nothing_left') return all === 0 ? none('No issues left.') : none('All issues are done.')
   if ('too_short' in pace) {
     const { weeks } = pace.too_short
     const from = readOn(around, weeks)
     const away = daysTo(from, today)
     const day = away === 1 ? 'tomorrow' : dayInWords(from, today, away < 7 ? 'date' : 'plain').replace(away < 7 ? /,.*/ : '', '')
-    return none('It is too early to say when it will be finished.', ` That takes ${number(needs)} whole ${needs === 1 ? 'week' : 'weeks'}, and there ${weeks === 1 ? 'is 1' : `are ${weeks === 0 ? 'none' : number(weeks)}`} so far. From ${day} on you read it here.`)
+    return none('It’s too early to estimate a finish date.', ` That takes ${number(needs)} whole ${needs === 1 ? 'week' : 'weeks'}, and there ${weeks === 1 ? 'is 1' : `are ${weeks === 0 ? 'none' : number(weeks)}`} so far. From ${day} on you read it here.`)
   }
   if ('more_comes_than_goes' in pace) {
     const { weeks, added, done } = pace.more_comes_than_goes
     const said = `In the last ${weeksOf(weeks)} ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
-    return none(added.length === done.length ? 'As much comes as goes.' : 'More comes than goes.', ` ${said} If it goes on like this, there is no end.`)
+    return none(added.length === done.length ? 'Work is added as fast as it’s completed.' : 'Work is added faster than it’s completed.', ` ${said} At this rate, the work won’t finish.`)
   }
   const before = `If it goes on like the last ${weeksOf(pace.weeks)}, it is finished `
-  if (pace.late === null) return { before, strong: `on ${dayInWords(pace.early, today, 'plain')} at the earliest`, after: '. At its slowest nothing got done, so there is no latest day.' }
+  if (pace.late === null) return { before, strong: `on ${dayInWords(pace.early, today, 'plain')} at the earliest`, after: '. Some periods had no completed work, so there’s no latest estimate.' }
   const [early, late] = both(pace.early, pace.late, today)
   if (pace.late === pace.early) return { before, strong: `around ${early}`, after: '.' }
   return { before, strong: `between ${early} and ${late}`, after: '.' }

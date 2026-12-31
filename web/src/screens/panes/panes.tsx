@@ -191,7 +191,7 @@ interface OpenedProps {
 /** What is open at the right. */
 export function Opened({ face, who, about, children, foot }: OpenedProps) {
   return (
-    <section className="opened" aria-label="What is open">
+    <section className="opened" aria-label="Selected item">
       <Scroller label="What is open" className="opened-scroll" place="opened">
         <article className="opened-text">
           {who !== undefined && (

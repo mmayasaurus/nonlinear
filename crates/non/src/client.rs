@@ -193,7 +193,7 @@ pub(crate) fn home() -> Result<PathBuf, String> {
 }
 
 pub(crate) const REAL_BOARD: &str =
-    "This is the practice copy. Work on the real board: leave out --practice.";
+    "You're using the practice copy. Omit --practice to work on the real board.";
 pub(crate) const CLOSED: &str =
     "The practice copy isn't open. Open it in Preferences, then try again.";
 
@@ -201,7 +201,7 @@ pub(crate) fn practice_home() -> Result<(PathBuf, bool), String> {
     let data = home()?.canonicalize().map_err(|_| CLOSED)?;
     let folder = nonlinear_wire::practice_folder(&data);
     if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        return Err("There is no practice copy. Fill it in Preferences, then open it.".into());
+        return Err("Create a practice copy in Preferences, then open it.".into());
     }
     if ServerFile::read(&folder).is_none() {
         return Err(CLOSED.into());
@@ -285,6 +285,13 @@ impl Client {
         Client {
             until: Some(until),
             ..self
+        }
+    }
+
+    /// A quiet wait still needs time to bring back its answer.
+    pub(crate) fn allow_for_wait(&mut self, duration: Duration) {
+        if let Some(until) = &mut self.until {
+            *until = (*until).max(Instant::now() + duration + WAIT);
         }
     }
 
@@ -942,16 +949,14 @@ impl Read for Sending<'_> {
         let read = match read {
             Ok(0) => {
                 self.trouble = Some(
-                    "The file below got shorter while it was being sent, so nothing was attached. \
-                     Try again when nothing changes it any more.",
+                    "The file shrank during upload. Nothing was attached. Try again when the file \
+                     stops changing.",
                 );
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             Err(error) => {
-                self.trouble = Some(
-                    "The file below couldn't be read to its end, so nothing was attached. Try \
-                     again.",
-                );
+                self.trouble =
+                    Some("Couldn't read the entire file. Nothing was attached. Try again.");
                 return Err(error);
             }
             Ok(read) => read,

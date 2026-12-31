@@ -196,7 +196,7 @@ fn trouble_that_ended_is_told_again_at_once_when_it_comes_back() {
 /// Also after the very first backup has crashed.
 #[test]
 fn earlier_backups_are_spoken_of_only_when_there_are_some() {
-    const THERE: &str = " Your earlier backups are still there.";
+    const THERE: &str = " Your previous backups are still available.";
     let b = Bench::quick();
     let told = || {
         b.store.tell_trouble(Trouble::Backup, true).unwrap();

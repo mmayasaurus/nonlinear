@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { isSendWith, SEND_WITH_PREF, type SendWith } from '../../keys.ts'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
-import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
+import { LiveAppearance } from '../appearance/live.tsx'
 import { LiveBackups } from '../backups/live.tsx'
 import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
-import { PreferencesLook } from './look.tsx'
 import { AskTheMac, failed, useMac } from './mac-notices.tsx'
 import { useNonLink } from './non-link.ts'
 import { useOwnersName, type OwnersName } from './owners-name.ts'
@@ -43,28 +42,8 @@ const writtenOf = ({ writing, refused }: OwnersName): Written | undefined =>
 function Appearance() {
   const name = useOwnersName(false)
   const saving = useSaving(name)
-  const off = useNotNow()
-  const [theme, setTheme] = usePref<string>(lookPrefs.theme, usualLook.theme)
-  const [mode, setMode] = usePref<Look['mode']>(lookPrefs.mode, usualLook.mode, isMode)
-  const [font, setFont] = usePref<string>(lookPrefs.font, usualLook.font)
-  const [rows, setRows] = usePref(rowsPref, usualRows, isRowHeight)
-  return (
-    <PreferencesLook
-      saving={saving}
-      // While it is being saved the head says that.
-      written={name.isSaving ? undefined : writtenOf(name)}
-      look={{ theme, mode, font }}
-      onLook={(to) => {
-        // Only what was picked: another window may have chosen the rest anew.
-        if (to.theme !== theme) setTheme(to.theme)
-        if (to.mode !== mode) setMode(to.mode)
-        if (to.font !== font) setFont(to.font)
-      }}
-      rowHeight={rows}
-      onRowHeight={setRows}
-      off={off}
-    />
-  )
+  // While it is being saved the head says that.
+  return <LiveAppearance saving={saving} written={name.isSaving ? undefined : writtenOf(name)} />
 }
 
 /** Whether the Mac tells the owner of this kind: `mac_notices.stuck`, and `true` or `false`. Each

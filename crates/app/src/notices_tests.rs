@@ -296,15 +296,15 @@ fn the_first_one_comes_at_once_and_the_others_become_one_with_it() {
     let (shown, mut heard) = tokio::sync::mpsc::unbounded_channel();
     b.notices.when_shown_together(shown);
     assert_eq!(b.tell(1, InboxKind::Asked), Told::Shown);
-    assert_eq!(b.there(), ["agent-a asks you something"]);
+    assert_eq!(b.there(), ["agent-a has a question for you"]);
     assert_eq!(b.tell(2, InboxKind::Stuck), Told::WithOthers);
     assert_eq!(b.tell(3, InboxKind::Stuck), Told::WithOthers);
-    assert_eq!(b.there(), ["agent-a asks you something"]);
+    assert_eq!(b.there(), ["agent-a has a question for you"]);
     assert_eq!(b.notices.there(), [1, 2, 3]);
     assert!(heard.is_empty());
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
     assert_eq!(heard.try_recv().unwrap(), [2, 3]);
-    assert_eq!(b.there(), ["3 things need you"]);
+    assert_eq!(b.there(), ["3 items need your attention"]);
     assert_eq!(b.notices.there(), [1, 2, 3]);
     assert_eq!(b.how_often_shown(), 2);
 }
@@ -318,7 +318,7 @@ fn one_after_the_time_is_one_of_its_own() {
     assert_eq!(b.tell(2, InboxKind::Stuck), Told::Shown);
     assert_eq!(
         b.there(),
-        ["agent-a asks you something", "agent-a is stuck"]
+        ["agent-a has a question for you", "agent-a is stuck"]
     );
 }
 
@@ -331,7 +331,7 @@ fn as_long_as_more_come_there_is_one_for_all_of_them() {
     b.time_goes_by();
     assert_eq!(b.tell(3, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
-    assert_eq!(b.there(), ["3 things need you"]);
+    assert_eq!(b.there(), ["3 items need your attention"]);
     b.time_goes_by();
     assert!(b.nothing_waits());
     assert_eq!(b.how_often_shown(), 3);
@@ -352,7 +352,7 @@ fn as_long_as_nobody_looks_the_next_one_takes_longer() {
         assert_eq!(tell(), Told::WithOthers);
         assert_eq!(b.time_goes_by(), wait);
     }
-    assert_eq!(b.there(), ["5 things need you"]);
+    assert_eq!(b.there(), ["5 items need your attention"]);
     // A quiet time doesn't change that.
     assert_eq!(b.time_goes_by(), minutes(10));
     assert_eq!(tell(), Told::Shown);
@@ -387,7 +387,7 @@ fn a_wait_that_is_short_already_doesnt_begin_anew() {
     b.notices.was_clicked();
     assert_eq!(b.later.lock().unwrap().len(), 1);
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
 }
 
 /// The Inbox puts the same thing about the same issue into one line.
@@ -399,10 +399,10 @@ fn a_line_that_comes_again_counts_once() {
     b.tell(2, InboxKind::Asked);
     b.tell(1, InboxKind::Asked);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
     b.tell(2, InboxKind::Asked);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
 }
 
 #[test]
@@ -470,7 +470,7 @@ fn while_the_window_is_in_front_the_page_says_it() {
     b.time_goes_by();
     let heard = b.heard();
     assert_eq!(heard.len(), 1, "{heard:?}");
-    assert_eq!(heard[0].1["title"], "2 things need you");
+    assert_eq!(heard[0].1["title"], "2 items need your attention");
     assert_eq!(b.how_often_shown(), 1);
 }
 
@@ -486,7 +486,7 @@ fn what_is_over_goes_away_from_the_mac() {
     // One that hasn't come yet never does.
     assert_eq!(b.notices.there(), [2, 3]);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
     // One for several stays as long as one of them counts.
     b.notices.over(&[1, 2, 4]);
     assert_eq!(b.there().len(), 1);
@@ -503,7 +503,7 @@ fn what_is_over_isnt_counted_in_the_next_one() {
     b.notices.over(&[1]);
     b.tell(3, InboxKind::Asked);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
     assert_eq!(b.notices.there(), [2, 3]);
 }
 
@@ -652,7 +652,7 @@ fn what_the_page_doesnt_take_the_mac_shows() {
     // The same for those that were to become one.
     assert_eq!(b.tell(2, InboxKind::Stuck), Told::WithOthers);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
 }
 
 /// It doesn't answer in time, or it refuses the notice.
@@ -686,7 +686,7 @@ fn what_waits_is_kept_when_the_mac_doesnt_answer() {
         hangs(false);
         assert_eq!(b.tell(3, InboxKind::Asked), Told::WithOthers);
         b.time_goes_by();
-        assert_eq!(b.there(), ["3 things need you"]);
+        assert_eq!(b.there(), ["3 items need your attention"]);
     }
 }
 
@@ -698,7 +698,7 @@ fn what_the_mac_took_and_said_so_too_late_counts_as_shown() {
     assert_eq!(b.tell(1, InboxKind::Asked), Told::Shown);
     assert_eq!(b.tell(2, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
     b.time_goes_by();
     assert_eq!((b.how_often_shown(), b.nothing_waits()), (2, true));
     assert!(b.said.lock().unwrap().is_empty());
@@ -863,7 +863,7 @@ fn two_copies_of_the_app_leave_each_others_notices_alone() {
     assert_eq!(one.notices.there(), [4]);
     other.time_goes_by();
     one.notices.over(&[4, 5]);
-    assert_eq!(one.there(), ["2 things need you"]);
+    assert_eq!(one.there(), ["2 items need your attention"]);
     assert_eq!(other.notices.there(), [4, 5]);
     other.notices.over(&[4, 5]);
     assert!(one.there().is_empty());
@@ -880,7 +880,7 @@ fn a_list_that_the_mac_doesnt_give_leaves_nothing_behind() {
     b.notices.over(&[1]);
     b.mac.keeps_it_to_itself.store(true, Ordering::SeqCst);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
     assert!(b.said.lock().unwrap()[0].contains("it hangs"));
     assert_eq!(b.notices.there(), [2, 3]);
     b.notices.over(&[2, 3]);
@@ -901,7 +901,7 @@ fn a_line_that_comes_again_right_away_isnt_shown_again() {
     b.mac.there.lock().unwrap().clear();
     assert_eq!(b.tell(1, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
-    assert_eq!(b.there(), ["agent-a asks you something"]);
+    assert_eq!(b.there(), ["agent-a has a question for you"]);
 }
 
 /// The screen is locked, or it is night, and our window was in front.
@@ -916,7 +916,7 @@ fn a_window_in_front_of_nobody_doesnt_count() {
     assert_eq!(b.tell(2, InboxKind::Asked), Told::Shown);
     assert_eq!(b.tell(3, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
-    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.there(), ["2 items need your attention"]);
     b.time_goes_by();
     // Whoever is told in the page is there again, so what comes later doesn't wait for long.
     away(0);

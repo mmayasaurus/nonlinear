@@ -108,15 +108,15 @@ test('the name and the folder stand on lines of their own, and there are two ans
   await expect(opened(page).getByRole('article')).toMatchAriaSnapshot(`
     - text: Nonlinear asks you something
     - heading "Is this one of your agents?" [level=2]
-    - paragraph: An agent has started in a new folder, and a file there says who it is. Such a file can come along with somebody else’s project. So Nonlinear asks you once.
-    - term: Name in the file
+    - paragraph: An agent started in a new folder. A file there identifies the agent, but it could have come from someone else’s project. Nonlinear asks you to confirm once.
+    - term: Agent name in file
     - definition: agent-d
     - term: Folder
     - definition: /Users/ somebody/ Documents/ Projects for others/ 2026/ Winter catalogue/ shop-website/ .worktrees/ new-front-page
-    - term: Your answer counts for
+    - term: Your answer applies to
     - definition:
-      - text: This folder, every worktree of its project, and folders in them without such a file
-      - button "What a worktree is"
+      - text: This folder, all worktrees for this project, and their subfolders without a name file
+      - button "About worktrees"
     - group "Your answer":
       - button /Yes, that is them The agent goes on under this name by itself\\./
       - button /No Nobody works under this name there\\./
@@ -133,32 +133,32 @@ test('the name and the folder stand on lines of their own, and there are two ans
   // The server's text has both in it too, as Markdown. Nothing of it is shown.
   await expect(opened(page).getByText('agent-d')).toHaveCount(1)
   await expect(opened(page).locator('.markdown')).toHaveCount(0)
-  await button(page, 'What a worktree is').click()
-  await expect(page.getByRole('dialog', { name: 'What a worktree is' })).toContainText('worktree')
+  await button(page, 'About worktrees').click()
+  await expect(page.getByRole('dialog', { name: 'About worktrees' })).toContainText('worktree')
 })
 
 test('without git the answer counts for this folder and what is in it', async ({ page }) => {
   await open(page, 'WaitingFolders')
-  await expect(opened(page).getByRole('definition').last()).toHaveText('This folder, and folders in it without such a file')
-  await expect(button(page, 'What a worktree is')).toHaveCount(0)
+  await expect(opened(page).getByRole('definition').last()).toHaveText('This folder and subfolders without their own name file')
+  await expect(button(page, 'About worktrees')).toHaveCount(0)
   // Two of them wait. The list tells them apart by the name and the folder.
   await expect(page.getByRole('option', { name: /Is this one of your agents\?.*agent-d.*new-front-page/ })).toBeVisible()
   await expect(page.getByRole('option', { name: /Is this one of your agents\?.*agent-c.*label-printer/ })).toBeVisible()
 })
 
-test('one press answers, and then the question stands under “Over”, where it can be answered again', async ({ page }) => {
+test('one press answers, and then the question stands under “Closed”, where it can be answered again', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await open(page, 'WaitingFolder')
-  await expect(page.getByText('5 things, the oldest since yesterday')).toBeVisible()
+  await expect(page.getByText('5 items, the oldest since yesterday')).toBeVisible()
   await answer(page, YES).click()
   await expect(sent(page)).toHaveText([answered(62, YES)])
-  await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
+  await expect(page.getByText('4 items, the oldest since yesterday')).toBeVisible()
   // The next one that waits opens. What the answer did is said, and it is one press away.
   await says(page, 'Your answer is sent. The agent goes on under this name by itself. Next: agent-b, Should answered questions stay')
   await expect(opened(page)).toContainText('Should answered questions stay')
   await page.getByRole('option', { name: /agent-d.*new-front-page.*You: “Yes, that is them”/ }).click()
   await expect(opened(page)).toContainText('Nonlinear asked you this')
-  await expect(opened(page)).toContainText('The agent there goes on under this name by itself.')
+  await expect(opened(page)).toContainText('The agent automatically continues under this name.')
   await expect(opened(page)).toContainText(/You answered (today|yesterday) at/)
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
@@ -166,18 +166,18 @@ test('one press answers, and then the question stands under “Over”, where it
   await expect(fromElsewhere(page)).toBeEmpty()
   await expect(page.getByRole('link', { name: 'All folders' })).toHaveAttribute('href', '#folders')
 
-  await button(page, 'Answer it again').click()
+  await button(page, 'Change answer').click()
   await expect(answer(page, YES)).toContainText('Your answer so far')
   await expect(answer(page, NO)).not.toContainText('so far')
   // What it says already isn't sent again.
   await answer(page, YES).click()
   await expect(answers(page)).toHaveCount(0)
   await expect(sent(page)).toHaveCount(1)
-  await button(page, 'Answer it again').click()
+  await button(page, 'Change answer').click()
   await answer(page, NO).click()
   await expect(sent(page)).toHaveText([answered(62, YES), answered(62, NO)])
   await expect(opened(page).getByText('“No”')).toBeVisible()
-  await expect(opened(page)).toContainText('Nobody works under this name there.')
+  await expect(opened(page)).toContainText('The agent can’t work under this name here.')
   await expect(answers(page)).toHaveCount(0)
   await expect(fromElsewhere(page)).toBeEmpty()
 })
@@ -225,7 +225,7 @@ test('an answer that failed stays where it is and can be sent again, or the othe
 })
 
 test('without Nonlinear nothing can be answered, and it says why', async ({ page }) => {
-  const WHY = 'Not while Nonlinear doesn’t answer'
+  const WHY = 'Unavailable while Nonlinear isn’t responding'
   /** The keyboard gets there, and then it says why, to whoever sees it and to whoever doesn't. */
   const saysWhy = async (one: Locator) => {
     await one.focus()
@@ -243,7 +243,7 @@ test('without Nonlinear nothing can be answered, and it says why', async ({ page
   await expect(sent(page)).toHaveCount(0)
   await open(page, 'WaitingFolderYes')
   await meanwhile(page, 'away')
-  await saysWhy(button(page, 'Answer it again'))
+  await saysWhy(button(page, 'Change answer'))
   await open(page, 'CrewFolders')
   await meanwhile(page, 'away')
   await saysWhy(choice(page, 'garden-planner', 'Yes'))
@@ -260,14 +260,14 @@ test.describe('on a day that isn’t 24 hours long', () => {
     test(`the oldest still waits since yesterday: ${now}`, async ({ page }) => {
       await page.clock.setFixedTime(new Date(now))
       await open(page, 'WaitingFolder')
-      await expect(page.getByText('5 things, the oldest since yesterday')).toBeVisible()
+      await expect(page.getByText('5 items, the oldest since yesterday')).toBeVisible()
     })
   }
 })
 
 test('while another answer is on its way, nothing stays as it is, wherever that was given', async ({ page }) => {
   await open(page, 'WaitingFolderYes')
-  await button(page, 'Answer it again').click()
+  await button(page, 'Change answer').click()
   await meanwhile(page, 'holds')
   await answer(page, NO).click()
   await expect(page.getByText('On its way: “No”')).toBeVisible()
@@ -280,7 +280,7 @@ test('while another answer is on its way, nothing stays as it is, wherever that 
   await expect(button(page, 'Leave it as it is')).toBeDisabled()
   await meanwhile(page, 'answers')
   await expect(opened(page).getByText('“No”')).toBeVisible()
-  await expect(button(page, 'Answer it again')).toBeEnabled()
+  await expect(button(page, 'Change answer')).toBeEnabled()
   await expect(answers(page)).toHaveCount(0)
   await expect(sent(page)).toHaveText([answered(62, NO)])
 })
@@ -291,7 +291,7 @@ test('a second window that answered first is said, and so is one that turned the
   await says(page, 'You answered this in another window.')
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
   // The next answer from here is no longer about the other window.
-  await button(page, 'Answer it again').click()
+  await button(page, 'Change answer').click()
   await answer(page, NO).click()
   await expect(opened(page).getByText('“No”')).toBeVisible()
   await expect(fromElsewhere(page)).toBeEmpty()
@@ -303,14 +303,14 @@ test('a second window that answered first is said, and so is one that turned the
   await expect(opened(page)).not.toContainText('This no longer applies')
   await expect(opened(page)).toContainText('You can still answer here at any time.')
   // It can be answered all the same.
-  await button(page, 'Answer it').click()
+  await button(page, 'Answer').click()
   await expect(answer(page, YES)).not.toContainText('so far')
   await answer(page, YES).click()
   await expect(sent(page)).toHaveText([answered(62, YES)])
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
 })
 
-const STAYS = '“No” wasn’t saved. Meanwhile you also answered "Yes". It stays "Yes" until you answer again.'
+const STAYS = 'Couldn’t save your “No” answer. Meanwhile you also answered "Yes". It stays "Yes" until you answer again.'
 
 test('an answer that hasn’t seen the newest one doesn’t win over it, and can be given again', async ({ page }) => {
   await open(page, 'WaitingFolder')
@@ -347,7 +347,7 @@ test('why an answer wasn’t saved is in sight in the smallest window, and is sa
       await expect(there).toBeEmpty()
       await meanwhile(page, why === 'a newer answer' ? 'holds' : 'fails')
       if (isAgain) {
-        await button(page, 'Answer it again').click()
+        await button(page, 'Change answer').click()
         // As somebody does who reads on to the end.
         await opened(page).getByText('You can change your answer here').scrollIntoViewIfNeeded()
       }
@@ -410,7 +410,7 @@ test('a question that another window turned off while an answer was on its way',
   await expect(opened(page)).toContainText('You didn’t answer')
   await meanwhile(page, 'answers')
   // Only here it says what became of both, so the next one doesn't open.
-  await says(page, 'In another window you had just turned this question off. This answer came after that, and it counts.')
+  await says(page, 'You turned off this question in another window. Your answer arrived afterward and still applies.')
   await expect(opened(page).getByText(`“${YES}”`, { exact: true })).toBeVisible()
 })
 
@@ -448,7 +448,7 @@ test('all of it goes by keyboard, and the focus is never lost', async ({ page })
   await page.waitForTimeout(500)
   await page.keyboard.press('Enter')
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
-  await button(page, 'Answer it again').focus()
+  await button(page, 'Change answer').focus()
   await page.keyboard.press('Enter')
   await expect(button(page, 'Leave it as it is')).toBeFocused()
   await Tab(page.getByRole('link', { name: 'All folders' }))
@@ -456,7 +456,7 @@ test('all of it goes by keyboard, and the focus is never lost', async ({ page })
   await Tab(answer(page, NO))
   await page.keyboard.press('Enter')
   await expect(opened(page).getByText('“No”')).toBeVisible()
-  await expect(button(page, 'Answer it again')).toBeFocused()
+  await expect(button(page, 'Change answer')).toBeFocused()
   await expect(sent(page)).toHaveText([answered(79, YES), answered(79, NO)])
 })
 
@@ -493,10 +493,10 @@ for (const [ask, name, folder] of [
     await page.setViewportSize({ width: 960, height: 640 })
     const said = await open(page, 'WaitingFolderOdd', { ask: String(ask) })
     // Three things are said, in this order, whatever stands in them.
-    await expect(opened(page).getByRole('term')).toHaveText(['Name in the file', 'Folder', 'Your answer counts for'])
+    await expect(opened(page).getByRole('term')).toHaveText(['Agent name in file', 'Folder', 'Your answer applies to'])
     const facts = opened(page).getByRole('definition')
     await expect(facts).toHaveCount(3)
-    await expect(facts.last()).toContainText(/^This folder, .*folders in (it|them) without such a file/)
+    await expect(facts.last()).toContainText(/^This folder( and subfolders without their own name file|, all worktrees for this project, and their subfolders without a name file)/)
     const [called, path] = [await seen(facts.nth(0)), await seen(opened(page).locator('.folder-path'))]
     expect(called.whole).toBe(name)
     expect(path.whole).toBe(folder)
@@ -545,14 +545,14 @@ test('the page with all folders shows the same names the same way', async ({ pag
   await expect(rows.nth(3).locator('.folders-face')).toHaveText('\u0410')
 })
 
-// ---------- "Names in folders" ----------
+// ---------- "Agent names in folders" ----------
 
 const row = (page: Page, folder: string) => page.getByRole('region', { name: 'Folders' }).getByRole('listitem').filter({ hasText: folder })
 const choice = (page: Page, folder: string, which: 'Yes' | 'No') => row(page, folder).getByRole('radio', { name: which, exact: true })
 
 test('each folder has its answer, and one press is the way to the other one', async ({ page }) => {
   await open(page, 'CrewFolders')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Names in folders')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agent names in folders')
   await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
   const printer = page.getByRole('radiogroup', { name: 'Is that them? agent-c, /Users/somebody/Downloads/label-printer' })
   await expect(printer.getByRole('radio', { name: 'No' })).toBeChecked()
@@ -606,7 +606,7 @@ test('a change that failed is taken back, says so at its folder, and can be sent
   await meanwhile(page, 'fails')
   await choice(page, 'label-printer', 'Yes').click()
   const no = refusal(row(page, 'label-printer'))
-  await expect(no).toContainText('“Yes” wasn’t saved.')
+  await expect(no).toContainText('Couldn’t save your “Yes” answer.')
   await expect(no).toContainText(AWAY)
   await expect(choice(page, 'label-printer', 'No')).toBeChecked()
   await expect(page.getByRole('status').filter({ hasText: 'The last change wasn’t saved' })).toBeVisible()
@@ -658,7 +658,7 @@ test('what another window does is said where it was done', async ({ page }) => {
 
 test('the question is turned off and on with one switch, and what that means stands at the folders', async ({ page }) => {
   await open(page, 'CrewFolders')
-  const ask = page.getByRole('switch', { name: 'Ask once for each new folder' })
+  const ask = page.getByRole('switch', { name: 'Ask once per new folder' })
   await expect(ask).toBeChecked()
   await meanwhile(page, 'fails')
   await page.locator('.folders-ask .switch').click()
@@ -681,12 +681,12 @@ test('the question is turned off and on with one switch, and what that means sta
   await expect(row(page, 'garden-planner')).toContainText('Not answered. You are asked again when an agent starts there')
   await expect(sent(page)).toHaveText([asking(false), asking(false), asking(true)])
   await button(page, 'Why you are asked about a new folder').click()
-  await expect(page.getByRole('dialog')).toContainText('Turned off, it counts at once. Where you said No, it stays No.')
+  await expect(page.getByRole('dialog')).toContainText('Turn it off to accept names immediately. Previous “No” answers still apply.')
 })
 
 test('if another window turns the question back at once, the switch goes by that and isn’t stuck', async ({ page }) => {
   await open(page, 'CrewFolders')
-  const ask = page.getByRole('switch', { name: 'Ask once for each new folder' })
+  const ask = page.getByRole('switch', { name: 'Ask once per new folder' })
   await meanwhile(page, 'other-window-turns-back')
   await page.locator('.folders-ask .switch').click()
   await expect(sent(page)).toHaveText([asking(false)])
@@ -703,7 +703,7 @@ test('the page goes by keyboard', async ({ page }) => {
     await page.keyboard.press('Tab')
     await expect(to).toBeFocused()
   }
-  await page.getByRole('navigation', { name: 'The page before this one' }).getByRole('link', { name: 'Crew' }).focus()
+  await page.getByRole('navigation', { name: 'Previous page' }).getByRole('link', { name: 'Crew' }).focus()
   await page.keyboard.press('Tab')
   // What scrolls has a stop of its own, if there is more than fits.
   if (await page.locator('.folders').evaluate((one) => one === document.activeElement)) await page.keyboard.press('Tab')
@@ -731,7 +731,7 @@ test('nothing asked yet: the page says what will stand there', async ({ page }) 
   await open(page, 'CrewFoldersNone')
   await expect(page.getByRole('heading', { name: 'No folders yet' })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Folders' })).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Ask once for each new folder' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Ask once per new folder' })).toBeChecked()
 })
 
 // ---------- The way there ----------
@@ -740,14 +740,14 @@ test('a card on the page of the crew leads there, and the head leads back', asyn
   await page.setViewportSize({ width: 1440, height: 900 })
   await gallery(page, { only: 'settings', view: 'crew' })
   const side = page.getByRole('navigation', { name: 'Crew and accounts' })
-  const card = page.getByRole('main').getByRole('region', { name: 'Names in folders' })
-  await expect(card).toContainText('Asks once for each new folder · 5 folders, 1 waits for you')
+  const card = page.getByRole('main').getByRole('region', { name: 'Agent names in folders' })
+  await expect(card).toContainText('Ask once per new folder · 5 folders, 1 waits for you')
   await card.getByRole('link', { name: 'Manage folders…' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Names in folders')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agent names in folders')
   // The list at the left has no entry for it, and marks the page that it stands behind.
-  await expect(side.getByRole('link', { name: 'Names in folders' })).toHaveCount(0)
+  await expect(side.getByRole('link', { name: 'Agent names in folders' })).toHaveCount(0)
   await expect(side.getByRole('link', { name: 'Who is there', exact: true })).toHaveAttribute('aria-current', 'true')
-  await page.getByRole('navigation', { name: 'The page before this one' }).getByRole('link').click()
+  await page.getByRole('navigation', { name: 'Previous page' }).getByRole('link').click()
   await expect(card).toBeVisible()
   await expect(side.getByRole('link', { name: 'Who is there', exact: true })).toHaveAttribute('aria-current', 'page')
 })
@@ -757,11 +757,11 @@ test('the search of the settings finds the page and what is on it', async ({ pag
   await gallery(page, { only: 'settings', view: 'today' })
   const search = page.getByRole('searchbox', { name: 'Find a setting' })
   const found = page.getByRole('group', { name: 'Search results' }).getByRole('link')
-  for (const [words, name] of [['names in folders', /^Names in folders/], ['new folder', /^Ask once for each new folder/]] as const) {
+  for (const [words, name] of [['names in folders', /^Agent names in folders/], ['new folder', /^Ask once per new folder/]] as const) {
     await search.fill(words)
     await expect(found.filter({ hasText: name }).first()).toBeVisible()
   }
   await search.fill('names in folders')
   await search.press('Enter')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Names in folders')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agent names in folders')
 })

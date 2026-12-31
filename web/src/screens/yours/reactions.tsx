@@ -39,7 +39,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
     setTried(its ? 'take back' : 'add')
     setSays('')
     const send = its ? onTakeBack : onReact
-    send(emoji, () => { setSays(its ? `${nameOf(emoji)} taken back` : `${nameOf(emoji)} added`) })
+    send(emoji, () => { setSays(its ? `${nameOf(emoji)} removed` : `${nameOf(emoji)} added`) })
   }
   return (
     <div className="reactions">
@@ -48,7 +48,7 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
           <li key={emoji} data-key={emoji} title={by?.join(', ')}>
             <MayBeOff
               className="reaction"
-              aria-label={`${nameOf(emoji)}, ${by?.join(', ') ?? 'you'}, ${mine ? 'take it back' : 'add your reaction'}`}
+              aria-label={`${mine ? 'Remove' : 'Add'} ${nameOf(emoji)}${by ? `, ${by.join(', ')}` : ''}`}
               isPending={isGoing}
               onPress={() => {
                 turn(emoji)
@@ -121,13 +121,13 @@ function Picks({ all, has, onPick, onClose }: PicksProps) {
       </div>
       <MenuLines
         label="Emoji"
-        search="Find another one by its name"
+        search="Find a reaction by name"
         onSearch={setTyped}
         filter={false}
         lines={typed}
         startsAtFirst
-        nothing={typed.trim() === '' ? 'Such as “sheep” or “rocket”.' : 'Nothing has this name.'}
-        foot="A reaction is only a sign. It answers no question and accepts no work."
+        nothing={typed.trim() === '' ? 'Try “sheep” or “rocket”.' : 'No matching reactions.'}
+        foot="A reaction doesn’t answer a question or approve work."
         onClose={onClose}
       >
         {found.map(({ emoji, name }) => (

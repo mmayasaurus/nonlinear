@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes } from './gallery.ts'
+import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes, undoToast } from './gallery.ts'
 import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
@@ -151,7 +151,7 @@ for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'dark', 'N
     await press(page, 'Write a new issue')
     await expect(titleOf(page)).toHaveValue(drag)
     await expect(titleOf(page)).toBeFocused()
-    await expect(newIssue(page).getByText('This looks like it is filed already')).toBeVisible()
+    await expect(newIssue(page).getByText('This issue may already exist')).toBeVisible()
     await expect(newIssue(page).getByRole('button', { name: 'Create issue' })).toBeInViewport({ ratio: 1 })
     await expectNoBarriers(page, '.dialog-frame')
     expect(said).toEqual([])
@@ -169,7 +169,7 @@ for (const [size, name] of [[SMALL, 'NewIssueNextSmall']] as const) {
     await newIssue(page).getByText('Create another').click()
     await textOf(page).focus()
     await page.keyboard.press('Meta+Enter')
-    await expect(newIssue(page).getByText('TST-37 is filed, and nobody has it yet.')).toBeVisible()
+    await expect(newIssue(page).getByText('TST-37 is filed, and has no owner yet.')).toBeVisible()
     await expect(titleOf(page)).toBeFocused()
     await expect(titleOf(page)).toHaveValue('')
     await expectNoBarriers(page, '.dialog-frame')
@@ -199,17 +199,17 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await page.keyboard.type(' and more')
   await expect(titleOf(page)).toHaveValue(drag)
   await expect(titleOf(page)).toBeFocused()
-  await expect(newIssue(page).getByRole('status').getByText('It is being filed. Write on once Nonlinear has answered.')).toBeVisible()
+  await expect(newIssue(page).getByRole('status').getByText('Creating the issue. You can continue writing when Nonlinear responds.')).toBeVisible()
   // That says it once. No note lies over what stands below the field.
   await expect(page.getByRole('tooltip')).toHaveCount(0)
   // All that can be picked is pale in the same way, and the team too.
   const pale = await newIssue(page).locator('.new-issue-picks button, .new-issue-head .picker button, .new-issue-means button').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity))
   expect(pale).toHaveLength(10)
   expect(new Set(pale)).toEqual(new Set(['0.42']))
-  // "Add a line" says why, too, and adds none.
-  const add = newIssue(page).getByRole('button', { name: 'Add a line' })
-  await expect(add).toHaveAccessibleDescription('Not while this is being filed')
-  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  // "Add requirement" says why, too, and adds none.
+  const add = newIssue(page).getByRole('button', { name: 'Add requirement' })
+  await expect(add).toHaveAccessibleDescription('Creating issue…')
+  const means = newIssue(page).getByRole('textbox', { name: /^Requirement \d+$/ })
   const count = await means.count()
   await add.dispatchEvent('click')
   await expect(means).toHaveCount(count)
@@ -329,11 +329,11 @@ test('with "Create another" nothing is typed into the wrong place, however long 
   // A line of "Done means".
   await page.keyboard.press('Meta+Enter')
   await page.keyboard.type('With a line')
-  await newIssue(page).getByRole('button', { name: 'Add what has to be so' }).click()
+  await newIssue(page).getByRole('button', { name: 'List the requirements' }).click()
   await page.keyboard.type('A line')
   await answer('TST-43')
   await page.keyboard.type(' that goes on')
-  await expect(newIssue(page).getByRole('textbox', { name: 'Done means, line 1' })).toHaveValue('A line that goes on')
+  await expect(newIssue(page).getByRole('textbox', { name: 'Requirement 1' })).toHaveValue('A line that goes on')
   await expect(titleOf(page)).toHaveValue('With a line')
   // Another draft from the list. It begins with its title too.
   await page.keyboard.press('Meta+Enter')
@@ -418,7 +418,7 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
 
   // "Done means": Backspace takes a letter of a line with words, and a line only if it is
   // empty. A key that is held down does it once.
-  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  const means = newIssue(page).getByRole('textbox', { name: /^Requirement \d+$/ })
   await means.nth(1).focus()
   await means.nth(1).evaluate((field: HTMLTextAreaElement) => {
     field.setSelectionRange(field.value.length, field.value.length)
@@ -500,7 +500,7 @@ test('a key that an input method takes does nothing here', async ({ page }) => {
   await titleOf(page).focus()
   await taken(page, 'Enter')
   await expect(titleOf(page)).toBeFocused()
-  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  const means = newIssue(page).getByRole('textbox', { name: /^Requirement \d+$/ })
   await means.nth(1).focus()
   await taken(page, 'Enter')
   await expect(means).toHaveCount(2)
@@ -535,7 +535,7 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   await expect(textOf(page)).toBeFocused()
   // Behind what stands there.
   await page.keyboard.type(' And say why.')
-  await newIssue(page).getByRole('button', { name: 'Add a line' }).click()
+  await newIssue(page).getByRole('button', { name: 'Add requirement' }).click()
   await page.keyboard.type('The reason stands there')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Backspace')
@@ -546,8 +546,8 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   const expectAll = async () => {
     await expect(titleOf(page)).toHaveValue('Say why a claim ended')
     await expect(textOf(page)).toHaveValue(/^Dragging needs a mouse.*arrow keys\. And say why\.$/)
-    await expect(newIssue(page).getByRole('textbox', { name: 'Done means, line 3' })).toHaveValue('The reason stands there, always')
-    await expect(newIssue(page).getByRole('textbox', { name: 'Done means, line 4' })).toHaveValue('Also when it was me')
+    await expect(newIssue(page).getByRole('textbox', { name: 'Requirement 3' })).toHaveValue('The reason stands there, always')
+    await expect(newIssue(page).getByRole('textbox', { name: 'Requirement 4' })).toHaveValue('Also when it was me')
   }
   await expectAll()
   // A press beside it does nothing. Esc and the cross close it, and it is all there again.
@@ -560,7 +560,7 @@ test('nothing that was typed is lost by a key or a press', async ({ page }) => {
   await expect(newIssue(page)).toHaveCount(0)
   await press(page, 'Write a new issue')
   await expectAll()
-  await press(page, 'Close, and keep the draft')
+  await press(page, 'Close and keep draft')
   await expect(newIssue(page)).toHaveCount(0)
   await press(page, 'Write a new issue')
   await expectAll()
@@ -611,7 +611,7 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
   await press(page, '4 drafts')
   const list = page.getByRole('dialog', { name: 'Drafts' })
   const lines = list.getByRole('listitem')
-  const away = (name: string) => list.getByRole('button', { name: `Throw this draft away: ${name}` })
+  const away = (name: string) => list.getByRole('button', { name: `Discard draft: ${name}` })
   await expect(lines).toHaveCount(4)
   await expect(list.getByText(/^\d min ago, when agent-a’s was kept$/)).toBeVisible()
   await expect(lines.nth(1)).toContainText('in Look and feel')
@@ -624,14 +624,14 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
   // The keyboard is on the line that took its place.
   await expect(lines.nth(1)).toBeFocused()
   // Two more: there is one message for all of them, with one way back.
-  await away('No title yet').focus()
+  await away('Untitled').focus()
   await page.keyboard.press('Enter')
   await away('Your text for TST-14').focus()
   await page.keyboard.press('Enter')
   await expect(lines).toHaveCount(1)
-  await expect(page.getByText('3 drafts are thrown away')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Put (it|them) back$/ })).toHaveCount(1)
-  await page.getByRole('button', { name: 'Put them back' }).click()
+  await expect(page.getByText('Discarded 3 drafts')).toBeVisible()
+  await expect(undoToast(page)).toHaveCount(1)
+  await undoToast(page).click()
   await expect(page.getByRole('button', { name: '4 drafts' })).toBeVisible()
   if ((await list.count()) === 0) await press(page, '4 drafts')
 
@@ -658,7 +658,7 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
   // The focus goes back with the next picture.
   await page.clock.runFor(50)
   await expect(newIssue(page).getByRole('button', { name: /^\d drafts?$/ })).toBeFocused()
-  await page.getByRole('button', { name: 'Put it back' }).click()
+  await undoToast(page).click()
   await press(page, '4 drafts')
   await list.getByRole('button', { name: 'Your text for TST-14' }).first().click()
   await expect(page.getByText('This would open TST-14 with both texts')).toBeVisible()
@@ -683,12 +683,12 @@ test('while the server is away writing goes on, and it says where the text is', 
   await expect(newIssue(page).getByRole('button', { name: /TST-12/ })).toHaveCount(0)
   // At once, and not a moment later: in between, Esc would go nowhere.
   expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Title')
-  await expect(newIssue(page).getByRole('status').getByText('Kept only in this window until Nonlinear answers')).toBeVisible()
+  await expect(newIssue(page).getByRole('status').getByText('Only in this window until Nonlinear responds')).toBeVisible()
   await titleOf(page).fill('Written meanwhile')
   await page.keyboard.press('Meta+Enter')
   await expect(newIssue(page)).toBeVisible()
   await newIssue(page).getByRole('button', { name: 'Create issue' }).hover()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await picture(page, 'NewIssue-away')
   // Nothing can be attached either. By the pointer: the keys may still rest, because the
   // issue that may be the same went by itself.
@@ -703,7 +703,7 @@ test('while the server is away writing goes on, and it says where the text is', 
 
 test('Esc closes it from every place where somebody writes', async ({ page }) => {
   await openGallery(page)
-  for (const name of ['Title', 'Description', 'Done means, line 1']) {
+  for (const name of ['Title', 'Description', 'Requirement 1']) {
     // By keyboard: the pointer would rest on the button that comes up again each time.
     await enter(page, 'Write a new issue')
     await newIssue(page).getByRole('textbox', { name }).focus()
@@ -725,9 +725,9 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'dark', 'Co
     await enter(page, 'Find or do something')
     await expect(menu(page).getByRole('searchbox')).toBeFocused()
     // The first line only opens a choice, so it is the one that Enter does.
-    await expect(marked(page)).toHaveText(/^Change the status/)
+    await expect(marked(page)).toHaveText(/^Change status/)
     await expect(menu(page).getByRole('group').first().getByRole('presentation').first()).toHaveText('TST-14, Two agents can’t claim the same issue')
-    for (const words of ['Change the status', 'Show the history', 'Put it in the trash…', 'New issue', 'Trash', 'Inbox']) {
+    for (const words of ['Change status', 'Show history', 'Move to Trash…', 'New issue', 'Trash', 'Inbox']) {
       await expect(menu(page).getByRole('menuitem').getByText(words, { exact: true })).toHaveCount(1)
     }
     await expect(line(page, /^Inbox/).locator('kbd')).toHaveText(['G', 'I'])
@@ -736,12 +736,12 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'dark', 'Co
     await expect(line(page, /^Trash$/)).toBeInViewport({ ratio: 0.95 })
     await expect(line(page, /^Trash$/)).toHaveAttribute('data-focused', 'true')
     await page.keyboard.press('ArrowDown')
-    await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 0.95 })
-    await expect(line(page, /^Change the status/)).toHaveAttribute('data-focused', 'true')
+    await expect(line(page, /^Change status/)).toBeInViewport({ ratio: 0.95 })
+    await expect(line(page, /^Change status/)).toHaveAttribute('data-focused', 'true')
     // With the title above them, which says which issue they change.
     await expect(menu(page).getByText('TST-14, Two agents can’t claim the same issue')).toBeInViewport({ ratio: 1 })
     // What would be undone stands there.
-    await expect(line(page, /^Undo the last change/)).toContainText('TST-21, status: To do → In progress')
+    await expect(line(page, /^Undo last change/)).toContainText('TST-21, status: To do → In progress')
     await expect(menu(page).getByRole('button', { name: 'All shortcuts' })).toBeInViewport({ ratio: 1 })
     await expectNoBarriers(page, '.dialog-frame')
     expect(said).toEqual([])
@@ -789,7 +789,7 @@ test('the line to search with names no line that is gone', async ({ page }) => {
       const id = field.getAttribute('aria-activedescendant')
       return id === null ? '' : (document.getElementById(id)?.textContent ?? 'a line that is gone')
     })
-  await expect.poll(named).toMatch(/^Change the status/)
+  await expect.poll(named).toMatch(/^Change status/)
 
   // The answer comes between two letters, as for whoever types slowly. The next letter brings new
   // lines, and React Aria says only half a second later which one is marked.
@@ -820,7 +820,7 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   // The pointer was used last, and rests where the trash will be.
   await page.getByRole('button', { name: 'Shortcuts count here' }).focus()
   await page.keyboard.press('Meta+k')
-  const trash = await middle(line(page, 'Put it in the trash'))
+  const trash = await middle(line(page, 'Move to Trash'))
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
   await page.mouse.move(trash.x - 40, trash.y - 30)
@@ -829,8 +829,8 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   await page.mouse.up()
 
   await page.keyboard.press('Meta+k')
-  await expect(marked(page)).toHaveText(/^Change the status/)
-  await expect(line(page, 'Put it in the trash')).not.toHaveAttribute('data-focused')
+  await expect(marked(page)).toHaveText(/^Change status/)
+  await expect(line(page, 'Move to Trash')).not.toHaveAttribute('data-focused')
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: status'])
   // No shortcut counts until it has closed.
@@ -839,7 +839,7 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   // What is typed never leads to a line that changes something at once. An arrow does.
   for (const [typed, words, done] of [
     ['claim', /^End agent-a’s claim/, 'It would do this with TST-14: end-claim of agent-a'],
-    ['undo', /^Undo the last change/, 'It would do this: undo 71'],
+    ['undo', /^Undo last change/, 'It would do this: undo 71'],
   ] as const) {
     await page.keyboard.press('Meta+k')
     await page.keyboard.type(typed)
@@ -875,7 +875,7 @@ test('the command menu never does what nobody chose', async ({ page }) => {
   await page.mouse.move(trash.x - 40, trash.y - 70)
   await page.mouse.move(trash.x - 20, trash.y - 34)
   await page.mouse.move(trash.x, trash.y)
-  await expect(marked(page)).toHaveText(/^Put it in the trash/)
+  await expect(marked(page)).toHaveText(/^Move to Trash/)
   await page.mouse.down()
   await page.mouse.up()
   await expect(page.getByText('It would do this with TST-14: trash')).toBeVisible()
@@ -930,7 +930,7 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
   await enter(page, 'Find or do something')
   await rest(page, copy)
   await tryThis(page, { row: { claim: null } })
-  await slid('Copy a name for its branch', 'Copy as Markdown')
+  await slid('Copy branch name', 'Copy as Markdown')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
 
   // Lines come in above it: the answer of the server for what was typed.
@@ -950,7 +950,7 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
   await enter(page, 'Find or do something')
   await rest(page, line(page, /^End agent-a’s claim/))
   await tryThis(page, { row: { claim: { crew: 'agent-b', kind: 'work', since: 0, last_heard: 0, running_quiet: false } } })
-  await slid(/^Put your flag on it/)
+  await slid(/^Flag issue/)
   await expect(menu(page)).toBeVisible()
   await expect(did(page).filter({ hasText: 'flag' })).toHaveCount(0)
 
@@ -975,31 +975,31 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
   // Lines only get lower: the server is back, and nothing has to say that it is away.
   await again(page)
   await answers(page)
-  await expect(line(page, /^Change the status/)).toContainText('Not while Nonlinear doesn’t answer')
-  await rest(page, line(page, 'Show the history'))
+  await expect(line(page, /^Change status/)).toContainText('Unavailable while Nonlinear isn’t responding')
+  await rest(page, line(page, 'Show history'))
   await answers(page)
-  await expect(line(page, /^Change the status/)).not.toContainText('Not while Nonlinear doesn’t answer')
+  await expect(line(page, /^Change status/)).not.toContainText('Unavailable while Nonlinear isn’t responding')
   await expect(page.locator('.command [data-hovered]')).toHaveCount(1)
-  await expect(line(page, 'Show the history')).not.toHaveAttribute('data-hovered')
-  await expect(marked(page)).toHaveText(['Show the history'])
+  await expect(line(page, 'Show history')).not.toHaveAttribute('data-hovered')
+  await expect(marked(page)).toHaveText(['Show history'])
 
   // The lines are scrolled under it.
   await page.setViewportSize(SMALL)
   await again(page)
-  await rest(page, line(page, 'Change the priority'))
+  await rest(page, line(page, 'Change priority'))
   await page.mouse.wheel(0, 100)
-  await expect(line(page, 'Change the priority')).not.toHaveAttribute('data-hovered')
+  await expect(line(page, 'Change priority')).not.toHaveAttribute('data-hovered')
   await expect(page.locator('.command [data-hovered]')).toHaveCount(1)
-  await expect(marked(page)).toHaveText([/^Change the priority/])
+  await expect(marked(page)).toHaveText([/^Change priority/])
 })
 
 test('a hand that moves by a little while the lines move goes to none of them', async ({ page }) => {
   await page.setViewportSize(BIG)
   await openStill(page)
   const copy = line(page, 'Copy as Markdown')
-  const branch = line(page, 'Copy a name for its branch')
-  const trash = line(page, 'Put it in the trash')
-  const history = line(page, 'Show the history')
+  const branch = line(page, 'Copy branch name')
+  const trash = line(page, 'Move to Trash')
+  const history = line(page, 'Show history')
 
   // It opens over a pointer that rests. Going along a line that isn't marked marks it, but not
   // by the first few pixels.
@@ -1013,9 +1013,9 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(trash).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(over.x + 1, over.y)
   await page.mouse.move(over.x + 9, over.y)
-  await expect(marked(page)).toHaveText([/^Change the status/])
+  await expect(marked(page)).toHaveText([/^Change status/])
   await page.mouse.move(over.x + 11, over.y)
-  await expect(marked(page)).toHaveText(['Put it in the trash…'])
+  await expect(marked(page)).toHaveText(['Move to Trash…'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: trash'])
   await isGone(page, menu(page))
@@ -1040,7 +1040,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await page.mouse.move(x + 1, y)
   await page.mouse.move(x + 12, y)
-  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
+  await expect(marked(page)).toHaveText(['Copy branch name'])
   await page.mouse.move(x + 12, y - 34)
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
 
@@ -1048,10 +1048,10 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await again(page)
   ;({ x, y } = await rest(page, trash))
   await page.keyboard.press('ArrowUp')
-  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
+  await expect(marked(page)).toHaveText(['Copy branch name'])
   await page.mouse.move(x + 1, y)
   await page.mouse.move(x + 9, y)
-  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
+  await expect(marked(page)).toHaveText(['Copy branch name'])
   // A letter begins anew, also if the same lines stay.
   const end = line(page, /^End agent-a’s claim/)
   await page.keyboard.type('clai')
@@ -1071,25 +1071,25 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   // A note goes: the server is back. A line that is off is never marked.
   await again(page)
   await answers(page)
-  await expect(line(page, /^Change the status/)).toContainText('Not while Nonlinear doesn’t answer')
-  const off = await middle(line(page, /^Change the priority/))
+  await expect(line(page, /^Change status/)).toContainText('Unavailable while Nonlinear isn’t responding')
+  const off = await middle(line(page, /^Change priority/))
   await rest(page, history)
   await page.mouse.move(off.x, off.y)
   await page.mouse.move(off.x + 30, off.y)
-  await expect(marked(page)).toHaveText(['Show the history'])
+  await expect(marked(page)).toHaveText(['Show history'])
   ;({ x, y } = await rest(page, history))
   await answers(page)
-  await expect(line(page, /^Change the status/)).not.toContainText('Not while Nonlinear doesn’t answer')
+  await expect(line(page, /^Change status/)).not.toContainText('Unavailable while Nonlinear isn’t responding')
   await page.mouse.move(x + 1, y)
   await expect(page.locator('.command [data-hovered]')).toHaveCount(1)
   await expect(history).not.toHaveAttribute('data-hovered')
   await page.mouse.move(x + 9, y)
-  await expect(marked(page)).toHaveText(['Show the history'])
+  await expect(marked(page)).toHaveText(['Show history'])
 
   // The page scrolls them, and then the hand does. That one looks at what it moves.
   await page.setViewportSize(SMALL)
   await again(page)
-  ;({ x, y } = await rest(page, line(page, 'Change the priority')))
+  ;({ x, y } = await rest(page, line(page, 'Change priority')))
   await menu(page).getByRole('menu').evaluate(
     (list) =>
       new Promise((done) => {
@@ -1098,17 +1098,17 @@ test('a hand that moves by a little while the lines move goes to none of them', 
       }).then(() => undefined),
   )
   await page.mouse.move(x + 1, y)
-  await expect(line(page, 'Change the priority')).not.toHaveAttribute('data-hovered')
+  await expect(line(page, 'Change priority')).not.toHaveAttribute('data-hovered')
   await page.mouse.move(x + 9, y)
-  await expect(marked(page)).toHaveText([/^Change the priority/])
-  await expect(line(page, 'Change the project')).toHaveAttribute('data-hovered', 'true')
+  await expect(marked(page)).toHaveText([/^Change priority/])
+  await expect(line(page, 'Change project')).toHaveAttribute('data-hovered', 'true')
   await page.mouse.wheel(0, 34)
-  await expect(line(page, /^Change the owner/)).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, /^Change owner/)).toHaveAttribute('data-hovered', 'true')
   // On a slow Mac the page hears only after the first pixel that it was scrolled.
   await expect(async () => {
     await page.mouse.move(x + 8, y)
     await page.mouse.move(x + 9, y)
-    await expect(marked(page)).toHaveText([/^Change the owner/], { timeout: 200 })
+    await expect(marked(page)).toHaveText([/^Change owner/], { timeout: 200 })
   }).toPass()
 })
 
@@ -1127,7 +1127,7 @@ test('a line that goes while the list still rolls from the wheel leads the mark 
     await rolled
   }
   const copy = line(page, 'Copy as Markdown')
-  const first = await middle(line(page, 'Change the owner'))
+  const first = await middle(line(page, 'Change owner'))
   await page.mouse.move(first.x - 20, first.y - 20)
   await page.mouse.move(first.x, first.y)
   await roll(34)
@@ -1136,7 +1136,7 @@ test('a line that goes while the list still rolls from the wheel leads the mark 
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await roll(1)
   await page.mouse.move(x + 1, y)
-  await expect(line(page, 'Copy a name for its branch')).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, 'Copy branch name')).toHaveAttribute('data-hovered', 'true')
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
@@ -1146,7 +1146,7 @@ test('the wheel counts as the hand also if the next picture comes late', async (
   await page.setViewportSize(SMALL)
   await openGallery(page)
   await enter(page, 'Find or do something')
-  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  const { x, y } = await rest(page, line(page, 'Change priority'))
   // A page hears that it was scrolled right before its next picture. On a slow Mac that takes half
   // a second. Here the page is held up for so long as soon as it has heard of the wheel.
   await page.evaluate(() => {
@@ -1165,7 +1165,7 @@ test('the wheel counts as the hand also if the page was drawn once before it hea
   await page.setViewportSize(SMALL)
   await openGallery(page)
   await enter(page, 'Find or do something')
-  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  const { x, y } = await rest(page, line(page, 'Change priority'))
   // WebKit scrolls beside the page, and a slow computer can be late with that too. Here it always is:
   // the wheel is heard, half a second goes by, one picture is drawn, and only then the lines move.
   await menu(page).getByRole('menu').evaluate((list) => {
@@ -1191,7 +1191,7 @@ test('one turn of the wheel counts as the hand as long as it rolls on', async ({
   })
   await openGallery(page)
   await enter(page, 'Find or do something')
-  const { x, y } = await rest(page, line(page, 'Change the priority'))
+  const { x, y } = await rest(page, line(page, 'Change priority'))
   // On Linux WebKit scrolls by a little in each picture. On a slow computer that goes on for a
   // while after the page has heard of the wheel. Here it takes more than half a second, by the
   // clock of the page, so no step can be late.
@@ -1247,7 +1247,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
     await wheel
   }
   const end = line(page, /^End agent-a’s claim/)
-  let { x, y } = await rest(page, line(page, 'Change the priority'))
+  let { x, y } = await rest(page, line(page, 'Change priority'))
   await turn(204)
   await expect(end).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
@@ -1263,7 +1263,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
     await expect(end).toHaveCount(0)
     await turn(1, times)
     await page.mouse.move(x + 1, y)
-    await expect(line(page, 'Copy a name for its branch')).toHaveAttribute('data-hovered', 'true')
+    await expect(line(page, 'Copy branch name')).toHaveAttribute('data-hovered', 'true')
     await expect(marked(page), `${String(times)} scrolls before the wheel`).toHaveText(['Copy as Markdown'])
   }
 })
@@ -1286,26 +1286,26 @@ test('a line that means something else by now is gone, and several issues have t
   // The flag is put on in another window while its line is marked.
   await page.keyboard.type('flag')
   await page.keyboard.press('ArrowDown')
-  await expect(marked(page)).toHaveText(/^Put your flag on it/)
+  await expect(marked(page)).toHaveText(/^Flag issue/)
   await tryThis(page, { row: { claim: other, flags: ['flagged'] } })
   await expect(line(page, /your flag/)).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveCount(0)
-  // Something newer was changed while "Undo the last change" is marked.
+  // Something newer was changed while "Undo last change" is marked.
   await page.keyboard.press(selectAll)
   await page.keyboard.type('undo')
   await page.keyboard.press('ArrowDown')
-  await expect(marked(page)).toHaveText(/^Undo the last change/)
+  await expect(marked(page)).toHaveText(/^Undo last change/)
   await tryThis(page, { last: { event: 72, words: 'TST-14, title', values: ['One', 'Two'] } })
-  await expect(line(page, /^Undo the last change/)).toHaveCount(0)
+  await expect(line(page, /^Undo last change/)).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveCount(0)
   // The page behind shows another issue now.
   await page.keyboard.press(selectAll)
   await page.keyboard.press('Backspace')
-  await expect(line(page, 'Put it in the trash')).toHaveCount(1)
+  await expect(line(page, 'Move to Trash')).toHaveCount(1)
   await tryThis(page, { row: { id: 'TST-99', title: 'Another one' } })
-  await expect(line(page, 'Put it in the trash')).toHaveCount(0)
+  await expect(line(page, 'Move to Trash')).toHaveCount(0)
   await expect(line(page, /^Inbox/)).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
@@ -1315,8 +1315,8 @@ test('a line that means something else by now is gone, and several issues have t
   await tryThis(page, { row: { title: long }, last: { event: 73, words: 'TST-14, title', values: [long, `Another one now. ${long}`] } })
   await enter(page, 'Find or do something')
   expect((await menu(page).getByRole('group').first().getByRole('presentation').first().boundingBox())?.height).toBeLessThan(60)
-  await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 1 })
-  const note = line(page, /^Undo the last change/).locator('.pop-note')
+  await expect(line(page, /^Change status/)).toBeInViewport({ ratio: 1 })
+  const note = line(page, /^Undo last change/).locator('.pop-note')
   await expect(note).toContainText('TST-14, title: A long title of many words.')
   await expect(note).toContainText('… → Another one now. A long title')
   // Two lines of 13 pixels, and all of it stands in them: also what the title is now.
@@ -1331,10 +1331,10 @@ test('a line that means something else by now is gone, and several issues have t
   await tryThis(page, { row: {}, several: true })
   await enter(page, 'Find or do something')
   await expect(menu(page).getByText('3 issues selected: TST-14, TST-21 and TST-34')).toBeVisible()
-  await expect(line(page, /^Put them in the trash/)).toContainText('agent-a has TST-14 and TST-34 and agent-b has TST-21. You’re asked before a claim ends.')
+  await expect(line(page, /^Move them to Trash…/)).toContainText('agent-a has TST-14 and TST-34 and agent-b has TST-21. You’re asked before a claim ends.')
   await picture(page, 'CommandSeveral')
   await page.keyboard.type('put them')
-  await expect(marked(page)).toHaveText(/^Put them in the trash/)
+  await expect(marked(page)).toHaveText(/^Move them to Trash…/)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14, TST-21, TST-34: trash'])
 })
@@ -1451,16 +1451,16 @@ test('while the server is away the menu says what can’t be done, and does the 
   await openGallery(page)
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
   await press(page, 'Find or do something')
-  await expect(line(page, /^Change the status/)).toContainText('Not while Nonlinear doesn’t answer')
-  await expect(line(page, /^Change the status/)).toBeDisabled()
+  await expect(line(page, /^Change status/)).toContainText('Unavailable while Nonlinear isn’t responding')
+  await expect(line(page, /^Change status/)).toBeDisabled()
   await page.keyboard.type('history')
   await expect(menu(page).getByRole('menuitem')).toHaveCount(3)
-  await line(page, 'Show the history').click()
+  await line(page, 'Show history').click()
   await expect(page.getByText('It would do this with TST-14: history')).toBeVisible()
 })
 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search everything' })
-const hits = (page: Page) => page.getByRole('listbox', { name: 'What was found' }).getByRole('option')
+const hits = (page: Page) => page.getByRole('listbox', { name: 'Search results' }).getByRole('option')
 
 for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'dark', 'Search-dark']] as const) {
   test(`${name}: everything that has the word, and where it was found`, async ({ page }) => {
@@ -1542,7 +1542,7 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await page.keyboard.press('ArrowUp')
   await expect(hits(page).last()).toHaveAttribute('data-focused', 'true')
   await expect(hits(page).last()).toBeInViewport({ ratio: 0.95 })
-  await expect(hits(page).last()).toContainText('An agent passed this on, and you haven’t confirmed it.')
+  await expect(hits(page).last()).toContainText('An agent relayed this answer. You haven’t confirmed it yet.')
   // Backspace takes a letter away, and doesn't go to the list, where it means "one page back".
   await page.keyboard.press('Backspace')
   await expect(search(page)).toHaveValue('marke')
@@ -1590,7 +1590,7 @@ for (const [size, name] of [[SMALL, 'SearchEmptySmall']] as const) {
     await page.setViewportSize(size)
     const said = await openGallery(page)
     await press(page, 'Go to the search page')
-    await expect(page.getByText('Search looks in issues, comments, the names of files and the shared brain.')).toBeVisible()
+    await expect(page.getByText('Search covers issues, comments, filenames, and the shared brain.')).toBeVisible()
     await page.keyboard.type('markr')
     await expect(page.getByRole('heading', { name: 'Nothing found for “markr”' })).toBeVisible()
     await expectNoBarriers(page, '.search')

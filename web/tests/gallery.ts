@@ -134,6 +134,8 @@ export async function typeBehind(page: Page, happens: () => Promise<unknown>, is
   await page.clock.resume()
 }
 
+export const undoToast = (page: Page) => page.getByRole('region', { name: 'Messages', exact: true }).getByRole('button', { name: 'Undo', exact: true })
+
 /** Goes to a button and presses it, as somebody with a keyboard does. */
 export async function enter(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).focus()

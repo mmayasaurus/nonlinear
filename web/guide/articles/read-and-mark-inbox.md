@@ -15,10 +15,10 @@ Your `screen:/inbox` keeps a running list of finished work, stuck issues, merged
 2. To read an unread item and mark it read, click it in the left list—or move to it with the arrow keys and press Enter.
 3. Moving to another line marks both the new line and the previously open one (including the first line that opened on arrival) as read.
 4. To mark every unread line as read at once, press `button:Mark all as read` at the top right (it turns off when nothing is unread).
-5. To load older items, scroll to the bottom of the left list and press `button:Show earlier ones`.
+5. To load older items, scroll to the bottom of the left list and press `button:Show earlier activity`.
 
 ## Good to know
 
-- The first line opens by itself when you visit `screen:/inbox`, so it stays marked **New** until you press it, move to another line, or press `button:Mark all as read`.
+- The first line opens automatically when you visit `screen:/inbox`, so it stays marked **New** until you press it, move to another line, or press `button:Mark all as read`.
 - Anything that arrives while you press `button:Mark all as read` stays unread so you do not miss it.
 - Marking lines as read cannot be undone, because every item stays in `screen:/inbox` under **Before that**.

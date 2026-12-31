@@ -123,7 +123,7 @@ export function Presses() {
             <li key={name} data-key={name}>
               <span>{name}</span>
               <Button
-                label={`Bring back ${name}`}
+                label={`Reactivate ${name}`}
                 onPress={() => {
                   say(`bring back ${name}`)
                   later(() => {
@@ -131,7 +131,7 @@ export function Presses() {
                   })
                 }}
               >
-                Bring back
+                Reactivate
               </Button>
             </li>
           ))}

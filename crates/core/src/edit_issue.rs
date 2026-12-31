@@ -521,7 +521,7 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<Person>, CoreError> {
     Ok(owners)
 }
 
-fn set_owners(
+pub(crate) fn set_owners(
     tx: &Tx,
     issue: &Thing,
     rule: &Rule,
@@ -563,8 +563,8 @@ fn set_owners(
                 // Nobody chooses anybody here.
                 Purpose::TakeBack { .. } if person.retired => {
                     return Err(CoreError::Invalid(format!(
-                        "\"{}\" isn't in the crew any more. {} can't go back to it, so nothing \
-                         was changed. Bring it back first, or choose the owners yourself.",
+                        "\"{}\" isn't in the crew any more. {} can't be reassigned to that agent. \
+                         Nothing changed. Reinstate the agent first or choose the owners yourself.",
                         person.name, issue.name
                     )));
                 }

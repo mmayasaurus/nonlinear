@@ -18,6 +18,6 @@ Save a view to return to the same filters, order, groups, layout, and table colu
 
 ## Good to know
 
-Choose `button:Unsaved changes` to update a view or save a new one under another name. To rename a view or move it to the trash, choose `button:Edit saved view`.
+Choose `button:Unsaved changes` to update a view or save a new one under another name. To rename a view or move it to Trash, choose `button:Edit saved view`.
 
 An agent can use `non:list` with the --view option and the view’s name to list matching open issues.

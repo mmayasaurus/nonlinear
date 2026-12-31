@@ -174,6 +174,11 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::OwnField => "own_fields",
         TrashKind::View => "saved_views",
         TrashKind::Chat => "chats",
+        TrashKind::Canvas => "canvases",
+        TrashKind::Note => "notes",
+        TrashKind::Look => "looks",
+        TrashKind::Font => "fonts",
+        TrashKind::Template => "templates",
     };
     let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
     texts(b, &sql)
@@ -892,21 +897,23 @@ fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String>
 /// before, and then that one can't have it again.
 fn has_the_name(why: &str) -> bool {
     why.starts_with("The label \"") && why.ends_with("\" is there already.")
-        || why.starts_with("There is another label \"")
+        || why.starts_with("Another label now uses the name \"")
 }
 
 /// A filing isn't taken back once something has happened to the issue, whoever did it.
 fn has_happened(why: &str) -> bool {
-    why.starts_with("Something has happened to ")
-        && why.ends_with(" Put it into the trash instead: there you see first what goes along.")
+    why.starts_with("Something has changed on ")
+        && why.ends_with(
+            " Move it to Trash instead. You’ll see what else will move before you confirm.",
+        )
 }
 
 /// The first label might have been brought back by hand since the later join.
 fn a_later_join(why: &str) -> bool {
     why.starts_with("The label \"")
-        && why.contains("\" was joined into \"")
-        && (why.ends_with("\" since then. Take that back first, then this.")
-            || why.ends_with("\" in the trash again, then take that join back first."))
+        && why.contains("\" was merged into \"")
+        && (why.ends_with("\" since then. Undo that merge first, then this one.")
+            || why.ends_with("\" to Trash again, then undo that merge first."))
 }
 
 // ---- With something else in between ----
@@ -934,20 +941,20 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
     }
     let ends = [
         // What the call was about, or what it would be given again.
-        " is in the trash.",
-        " is in the trash already.",
-        " is in the trash. Put it back first.",
-        " can't come back alone. Put that back first.",
+        " is in Trash.",
+        " is already in Trash.",
+        " is in Trash. Restore it first.",
         " went there with it.",
-        " and all of it comes back.",
+        " Restore that item to restore everything that went with it.",
         // Somebody has done that by hand.
-        " isn't in the trash, so nothing changed.",
+        " isn't in Trash, so nothing changed.",
         " isn't retired, so nothing changed.",
         " What it lost on the way, such as its project, has to be set by hand.",
         // Nobody who left the crew gets anything.
         " isn't in the crew any more.",
-        " can't go back to it, so nothing was changed. Bring it back first, or choose the owners yourself.",
-        " is retired already.",
+        " can't be reassigned to that agent. Nothing changed. Reinstate the agent first or choose \
+         the owners yourself.",
+        " is already retired.",
         // It is in another team by now.
         ", and this team has no such label.",
         " of another team can't have it.",
@@ -960,17 +967,18 @@ fn is_in_the_way(b: &Bench, event: i64, why: &str) -> bool {
         // It is finished by now.
         " is finished, so it can't be stuck.",
         // Two labels were joined, and the second one went on since.
-        " in the trash again, then take this join back.",
-        " Put it back first, then take this back.",
+        " to Trash again, then undo this merge.",
+        " Restore it first, then undo this change.",
     ];
     has_the_name(why)
         || has_happened(why)
         || a_later_join(why)
+        || why.contains(" is in Trash. Restore it before restoring ")
         || ends.iter().any(|end| why.ends_with(end))
         || why.contains("\" belongs to another team than ")
         || why.starts_with("That would make a circle: ")
         // Somebody works in a project or a team that would go there again.
-        || why.contains(" can't go to the trash now: ")
+        || why.contains(" can't be moved to Trash right now: ")
 }
 
 /// Whether the group of a label allows one label at most. One for every team decides too.
@@ -1404,8 +1412,8 @@ proptest! {
                 let why = undone.as_ref().map_err(ToString::to_string);
                 let refused = |why: &String| {
                     has_happened(why)
-                        || why.ends_with(" is in the trash already.")
-                        || (why.contains(" is in the trash, and ") && why.ends_with(" went there with it."))
+                        || why.ends_with(" is already in Trash.")
+                        || (why.contains(" is in Trash, and ") && why.ends_with(" went there with it."))
                 };
                 prop_assert!(why.as_ref().is_err_and(refused), "{:?}", why);
             }
@@ -1468,7 +1476,7 @@ proptest! {
                 if let Err(why) = goes_back(&walk, *event, retires(&lines)) {
                     // What somebody put in the trash in between can't be put on again, and
                     // nobody who was retired gets an open issue back.
-                    let gone = [" in the trash", " isn't in the crew any more"];
+                    let gone = [" in Trash", " isn't in the crew any more"];
                     prop_assert!(gone.iter().any(|it| why.contains(it)), "{}", why);
                     continue;
                 }

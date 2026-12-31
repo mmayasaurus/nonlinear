@@ -22,13 +22,13 @@ case "${1-}" in
   "") ;;
   --trial) settings+=(--config '{"identifier":"io.github.mmayasaurus.nonlinear.trial-app"}') ;;
   *)
-    echo "build-app.sh knows only --trial." >&2
+    echo "The only option for build-app.sh is --trial." >&2
     exit 2
     ;;
 esac
 
 if [ "$(uname -sm)" != "Darwin arm64" ]; then
-  echo "The app is only for a Mac with an Apple chip." >&2
+  echo "The app requires a Mac with Apple silicon." >&2
   exit 2
 fi
 # need <what> <version> <what it says> <options to install it with...>
@@ -91,7 +91,7 @@ codesign --verify --deep --strict "$app"
 # Whoever gets the app learns nothing about the folders of the one who built it. Cargo leaves them
 # out: see `trim-paths` in Cargo.toml.
 if told="$(grep -rlF -e "/Users/" -e "$HOME/" -e "$top/" "$app")"; then
-  printf 'These files name folders of this Mac:\n%s\n' "$told" >&2
+  printf 'These files contain local folder paths:\n%s\n' "$told" >&2
   exit 1
 fi
 echo "$app"

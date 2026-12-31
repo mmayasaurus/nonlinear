@@ -62,6 +62,7 @@
   /* ---------- The list ---------- */
 
   .rooms-list {
+    font-family: var(--font-list);
     flex: 0 0 222px;
     display: flex;
     flex-direction: column;
@@ -619,6 +620,7 @@
     --ko: var(--card);
   }
   .room-names-list {
+    font-family: var(--font-list);
     flex: 1;
     min-height: 0;
     padding: 6px;
@@ -741,6 +743,7 @@
     }
   }
   .room-people {
+    font-family: var(--font-list);
     display: flex;
     flex-direction: column;
     gap: 11px;

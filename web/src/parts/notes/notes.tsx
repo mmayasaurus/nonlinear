@@ -1,0 +1,143 @@
+import { useId, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import type { NoteView } from '../../wire/NoteView.ts'
+import { Ago } from '../ago.tsx'
+import { Button, IconButton } from '../button.tsx'
+import { Field } from '../field.tsx'
+import { useNextLine } from '../lines.ts'
+import { Words } from '../long-words.tsx'
+import { Markdown } from '../markdown.tsx'
+import { Menu, MenuItem } from '../menu.tsx'
+import { howFar, whoIs } from './said.ts'
+import './notes.css'
+
+// Notes on a spot: of a canvas now, and on lines of code later. What a note is pinned to is said by
+// whoever shows it, in `where`: "on a box".
+
+export interface People {
+  owner: string
+  crew: readonly { name: string; portrait: string | null }[]
+}
+export function Face({ who, people, size = 28 }: { who: string; people: People; size?: number }) {
+  if (who === 'owner') return <Portrait name={people.owner} owner size={size} silent />
+  return <Portrait name={who} face={people.crew.find(({ name }) => name === who)?.portrait} size={size} silent />
+}
+
+/** The sign of a note, with its number: at its spot, in the list and at its thread. */
+export function NoteSign({ number, state, found, size = 24 }: { number: number | null; state: NoteView['state']; found: NoteView['found']; size?: number }) {
+  return (
+    <span className="note-sign" data-state={state} data-found={found} style={{ width: size, height: size }} aria-hidden="true">
+      {state === 'did' ? <Icon name="check" size={Math.round(size * 0.6)} /> : (number ?? '')}
+      {found === 'guess' && state !== 'settled' && <span className="note-unsure">?</span>}
+    </span>
+  )
+}
+
+/** All notes of a place. A press on one opens it there. */
+export function NoteList({ notes, where, now, onOpen }: {
+  notes: readonly NoteView[]
+  where: (note: NoteView) => string
+  /** The one that is open. */
+  now: number | null
+  onOpen: (id: number) => void
+}) {
+  const list = useNextLine()
+  return (
+    <ul className="note-list" ref={list} tabIndex={-1} aria-label="Notes">
+      {notes.map((note) => {
+        const { says, color } = howFar(note)
+        return (
+          <li key={note.id} data-key={note.id} tabIndex={-1} className="note-line" data-now={note.id === now || undefined}>
+            <NoteSign number={note.id} state={note.state} found={note.found} />
+            <div>
+              <p className="note-by"><strong><Words>{whoIs(note.author)}</Words></strong> <span>{where(note)}</span></p>
+              <Button look="text" label={`Open note ${String(note.id)}: ${note.body}`} onPress={() => { onOpen(note.id) }}>
+                <span className="note-first"><Words>{note.body}</Words></span>
+              </Button>
+              <p className="note-far" data-color={color}><Words>{says}</Words></p>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+interface ThreadProps {
+  note: NoteView
+  where: string
+  people: People
+  /** What is being written as an answer. It is a draft until the server has it. */
+  answer: string
+  onWrite: (text: string) => void
+  onAnswer: () => void
+  onSettle: (settled: boolean) => void
+  onTrash: () => void
+  onClose: () => void
+  /** What an answer changed, if it says so. */
+  changed?: (ref: string) => ReactNode
+  isSending: boolean
+  problem?: ReactNode
+  off: string | undefined
+}
+
+/** One note with its answers. Only the owner settles it: an agent can say that it is done. */
+export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onClose, changed, isSending, problem, off }: ThreadProps) {
+  const title = useId()
+  const { says, color } = howFar(note)
+  const said = [{ id: 0, author: note.author, body: note.body, at: note.at, change_ref: null as string | null }, ...note.replies]
+  const isSettled = note.state === 'settled'
+  const isEmpty = answer.trim() === ''
+  return (
+    <section
+      className="note-thread"
+      role="dialog"
+      tabIndex={-1}
+      aria-labelledby={title}
+      onKeyDown={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          onClose()
+        }
+        if (event.key === 'Enter' && event.metaKey && !isEmpty && !isSending && off === undefined) {
+          event.preventDefault()
+          onAnswer()
+        }
+      }}
+    >
+      <header>
+        <NoteSign number={note.id} state={note.state} found={note.found} />
+        <h2 id={title}>Note {note.id}, {where}</h2>
+        <Menu label="More about this note" button={<IconButton icon="more" label="More" size={28} />}>
+          <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
+        </Menu>
+        <IconButton icon="close" label="Close" size={28} iconSize={14} onPress={onClose} />
+      </header>
+      <ol className="note-said" tabIndex={0} aria-label="What was said">
+        {said.map((one) => (
+          <li key={one.id}>
+            <Face who={one.author} people={people} />
+            <div>
+              <p className="note-by"><strong><Words>{whoIs(one.author)}</Words></strong> <span><Ago at={one.at} /></span></p>
+              <Markdown text={one.body} />
+              {one.change_ref !== null && changed?.(one.change_ref)}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="note-far" data-color={color} role="status"><Words>{says}</Words></p>
+      <div className="note-answer">
+        <Field label="Reply" hideLabel placeholder="Reply" lines={1} look="medium" value={answer} onChange={onWrite} off={off} />
+      </div>
+      {problem}
+      <footer>
+        {isSettled
+          ? <Button size="small" icon="undo" off={off} onPress={() => { onSettle(false) }}>Reopen</Button>
+          : <Button size="small" look={note.state === 'did' && isEmpty ? 'primary' : 'secondary'} icon="check" off={off} onPress={() => { onSettle(true) }}>Settle</Button>}
+        {!isEmpty && <Button size="small" look="primary" keys="⌘ Enter" isPending={isSending} off={off} onPress={onAnswer}>Reply</Button>}
+      </footer>
+    </section>
+  )
+}

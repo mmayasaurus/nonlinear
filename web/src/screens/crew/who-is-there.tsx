@@ -79,7 +79,7 @@ export function WhoIsThere(props: WhoIsThereProps) {
         <>
           {!stopped && members.length > 0 && (
             <>
-              <Button icon="pause" off={off} onPress={() => { props.onPause() }}>Pause…</Button>
+              <Button icon="pause" off={off} onPress={() => { props.onPause() }}>Pause new work…</Button>
               <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything</Button>
             </>
           )}
@@ -95,7 +95,7 @@ export function WhoIsThere(props: WhoIsThereProps) {
             <YouWereWriting {...writing} gone={(name) => whoseWords(name, members, retired)} />
             {members.length === 0 ? (
               <div className="crew-empty">
-                <Empty icon="crew" title="Nobody is in the crew yet">
+                <Empty icon="crew" title="No agents yet">
                   Give an agent a name here, and then tell it that name.
                 </Empty>
               </div>
@@ -115,9 +115,9 @@ export function WhoIsThere(props: WhoIsThereProps) {
                 {!stopped && <PausedList {...{ pauses, goingOn, projects, teams, accounts, crew, off }} onGoOn={props.onGoOn} />}
                 <Groups {...props} groups={groupsThere(members, there, stopped)} stopped={stopped} now={now} isPaid={isPaid} list={list} />
                 {!stopped && (
-                  <section className="there-card there-talk" aria-label="Talk between agents">
+                  <section className="there-card there-talk" aria-label="Agent conversations">
                     <Icon name="rooms" size={19} color="acc" />
-                    <h2>Talk between agents</h2>
+                    <h2>Agent conversations</h2>
                     <p><strong>{stepNames[talk]}</strong> <span>· It uses their plans</span></p>
                     <Button href={talkHref} label="Change… how much agents talk with each other">Change…</Button>
                   </section>
@@ -161,7 +161,7 @@ function Groups(props: GroupsProps) {
       <div className="there-titles there-columns" aria-hidden="true">
         <span>Agent</span>
         <span>Right now</span>
-        <span>Runs on</span>
+        <span>Account</span>
         <span>{stopped ? '' : 'Last heard from'}</span>
       </div>
       {/* One list for all groups, so that an agent keeps its line, and the focus with it, when it goes to another one. */}
@@ -208,7 +208,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
         <span className="there-runs">
           {group === 'ended' ? 'Started by Nonlinear' : group === 'asked' ? <Words>{`In ${one?.where ?? 'another program'}`}</Words> : isPaid(crew) ? (
             <span className="crew-costs"><Icon name="key" size={17} /><Words>{`${crew.account ?? ''}, on a paid key`}</Words></span>
-          ) : <Words>{crew.account ?? 'No account yet'}</Words>}
+          ) : <Words>{crew.account ?? 'No accounts yet'}</Words>}
         </span>
         <span className="there-heard">{group !== 'ended' && <Right row={row} group={group} said={after?.right ?? null} since={one?.heard_at ?? null} />}</span>
       </Leads>

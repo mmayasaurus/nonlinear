@@ -62,7 +62,7 @@ export function snoozeChoices(now: Ms, zone: string): SnoozeChoice[] {
 /** "until Monday, December 21" where there is room, and "until December 21" where there isn't. */
 export function untilWords(until: Ms | null, now: Ms): { long: string; short: string } {
   if (until === null) return { long: 'until the next update', short: 'until the next update' }
-  if (when(until, now, 'day') === 'Today') {
+  if (dayAt(until) === dayAt(now)) {
     const time = when(until, now, 'time')
     return { long: `until ${time} today`, short: `until ${time}` }
   }
@@ -76,7 +76,7 @@ export function asked(id: string, until: Ms | null, now: Ms): string {
 
 /** When the owner sees it again, for the page of the issue. */
 export function againFrom(until: Ms | null, now: Ms): string {
-  return `${until === null ? 'With the next update' : `From ${byName(until, now)} on`}, you’ll see this issue again. Agents can still work on it.`
+  return `Snoozed for you until ${until === null ? 'the next update' : byName(until, now)}. Agents can still work on it.`
 }
 
 /** "5:00 PM", "tomorrow", "Monday" or "January 4": the shortest that means one day only. Days are

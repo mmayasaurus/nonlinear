@@ -54,9 +54,9 @@ export function Compare({ ids, index, go, marks, mark, issue, url, links = [], p
         <section className="practice-stack">
           <h2>Does <Words>{id}</Words> match Linear?</h2>
           {url ? <>
-            <p>Open it in Linear beside this window and compare by eye.</p>
+            <p>Open the issue in Linear and compare the two windows side by side.</p>
             <Button href={url} icon="link">Open in Linear</Button>
-          </> : <p>Find this issue in Linear and compare it beside this window.</p>}
+          </> : <p>Find this issue in Linear and compare it with this window side by side.</p>}
           <div className="practice-line">
             {(['Right', 'Wrong'] as const).map((answer) => (
               <Button key={answer} aria-pressed={one.answer === answer} look={one.answer === answer ? 'primary' : 'secondary'}
@@ -64,12 +64,12 @@ export function Compare({ ids, index, go, marks, mark, issue, url, links = [], p
             ))}
           </div>
           <Field label="What looks different?" lines={4} off={off} value={one.note} onChange={(note) => { mark({ ...one, note }) }} />
-          <p>Marks and notes stay with this copy. Filling Practice anew replaces them.</p>
+          <p>Marks and notes belong to this copy. Replacing the practice copy replaces them too.</p>
           {index + 1 < ids.length && <Button look="primary" onPress={() => { go(index + 1) }}>Go to {index + 2} of {ids.length}</Button>}
           <div className="practice-dots" aria-hidden="true">
             {ids.map((key) => <span key={key} data-mark={marks[key]?.answer} data-here={key === id || undefined} />)}
           </div>
-          <p>Picked by chance</p>
+          <p>Randomly selected</p>
         </section>
       </div>
     </Scroller>

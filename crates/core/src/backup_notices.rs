@@ -30,20 +30,20 @@ pub(crate) struct About {
 
 pub(crate) const FAILED: About = About {
     what: "The last backup didn't work.",
-    advice: "Free up some space on the disk, and check that you're allowed to change the folder \
-             \"backups\" in Nonlinear's data folder and what is in it.",
+    advice: "Free up disk space. Check that you can write to the \"backups\" folder in Nonlinear's \
+             data folder and change its contents.",
     quiet: Some(DAY),
 };
 
 /// In place of `FAILED`, when it is the database that is wrong.
 pub(crate) const DAMAGED: About = About {
     what: "Nonlinear's database is damaged, so it can't be backed up.",
-    advice: "Stop work now, so that nothing more is lost.",
+    advice: "Stop work now to prevent further data loss.",
     quiet: Some(DAY),
 };
 
 /// Only for when there is one.
-const STILL_THERE: &str = "Your earlier backups are still there.";
+const STILL_THERE: &str = "Your previous backups are still available.";
 
 pub(crate) const UNREACHABLE: About = About {
     what: "The second backup folder can't be reached.",
@@ -63,7 +63,7 @@ pub(crate) const AWAY: About = About {
 
 /// One notice for as long as the disk doesn't answer, whatever the owner does with it.
 pub(crate) const SILENT: About = About {
-    advice: "The disk it's on doesn't answer. Take it off the Mac and connect it again. If that \
+    advice: "The disk isn’t responding. Disconnect it from your Mac and reconnect it. If that \
              doesn't help, restart the Mac, or choose another folder. The backups on this Mac \
              still work.",
     quiet: None,
@@ -112,8 +112,8 @@ pub(crate) fn second_notice(
 
 pub(crate) const NO_SECOND: About = About {
     what: "There's no second backup folder yet, so your backups are only on this Mac.",
-    advice: "Choose a folder on another disk, or one that is copied to the internet by itself. \
-             Then your work is safe even if this Mac is lost.",
+    advice: "Choose a folder on another disk or one that automatically syncs over the internet. \
+             That way, you’ll still have a backup if you lose this Mac.",
     quiet: Some(7 * DAY),
 };
 
@@ -208,17 +208,16 @@ pub(crate) fn damaged(there: ToGoBackTo) -> String {
     if there.backup {
         return format!(
             "{} If somebody replaced nonlinear.db and you still have the right one, stop \
-             Nonlinear and put that in its place, alone. Otherwise go back to a backup: \
-             {IN_THE_APP} If Nonlinear doesn't start any more, or if that doesn't work, do it by \
-             hand: stop Nonlinear, then {place}{by_hand} {STILL_THERE}",
+             Nonlinear and put that in its place, alone. Otherwise, restore a backup: \
+             {IN_THE_APP} If Nonlinear won’t start or the restore fails, restore the backup \
+             manually: stop Nonlinear, then {place}{by_hand} {STILL_THERE}",
             DAMAGED.text()
         );
     }
     let look = if there.copy {
         ""
     } else {
-        "Once you stop Nonlinear, it may not start again, so if you still see something in it \
-         that you need, copy that out first. "
+        "Nonlinear may not restart. Before you stop it, copy any work you still need from the window. "
     };
     format!(
         "{} {look}Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the \

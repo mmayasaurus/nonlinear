@@ -44,7 +44,7 @@ const over = ['done', 'canceled', 'duplicate']
 /** "TST-21, agent-c" */
 export function calledIn({ id, claim, status_kind: kind }: LiveIssue): string {
   if (claim) return `${id}, ${claim.crew}`
-  return over.includes(kind) ? id : `${id}, nobody has it`
+  return over.includes(kind) ? id : `${id}, unclaimed`
 }
 
 /** What stands in the line once a button has written something into it. It never takes the place
@@ -79,7 +79,7 @@ export function ask(issue: string | null, words: string): string {
 /** What the history calls a field, as a line begins with it. */
 const fields: Readonly<Record<string, string>> = {
   priority: 'Priority', status: 'Status', owners: 'Owner', title: 'Title', type: 'Type', area: 'Area', due_on: 'Due date',
-  project: 'Project', parent: 'Issue above it', estimate: 'Estimate',
+  project: 'Project', parent: 'Parent issue', estimate: 'Estimate',
 }
 
 /** A change in words: "Priority" with what was there and what is there since, or a whole sentence
@@ -114,7 +114,7 @@ export function undoOf(line: DidLine, lines: readonly DidLine[], everything: rea
   // As in the history: the first event of a call gives all of them its number.
   const isCut = line.step !== null && (line.together > issues.size || !everything.some(({ event }) => event === line.step))
   if (all.length < 2 && !isCut) return { button: 'Undo', asks: false, isCut }
-  if (here[0] !== line) return { why: 'Goes back with the lines beside it' }
+  if (here[0] !== line) return { why: 'Undone with the adjacent changes' }
   return { button: isCut ? 'Undo all' : all.length === 2 ? 'Undo both' : `Undo all ${String(all.length)}`, asks: isCut || all.length > here.length, isCut }
 }
 
@@ -150,11 +150,11 @@ const issuesOf = (count: number) => `${String(count)} ${count === 1 ? 'issue' : 
 export function tookInWords({ what, state }: Pick<OfferView, 'what' | 'state'>, nameOf: (crew: number) => string): string {
   if (state === 'left') return 'You left it as it is'
   if (state !== 'taken') return 'This isn’t offered any more'
-  if ('trash' in what) return `You put ${what.trash.issue} in the trash`
+  if ('trash' in what) return `You moved ${what.trash.issue} to Trash`
   if ('give_to' in what) return `You gave ${what.give_to.issue} to ${nameOf(what.give_to.crew)}`
   if ('end_claim' in what) return `You ended the claim on ${what.end_claim.issue}`
   if ('mark_done' in what) return `You marked ${what.mark_done.issue} as done`
-  return 'make_issues' in what ? 'You made issues of your notes' : 'You made this a goal'
+  return 'make_issues' in what ? 'You created issues from your notes' : 'You made this a goal'
 }
 
 // ---------------------------------------------------------------- Notes, and a goal being written
@@ -254,12 +254,12 @@ export interface RunWords {
 /** What a piece does, or what it waits for. */
 export function runInWords(state: RunState, goal: GoalView['state'] = 'running'): RunWords {
   // While it is paused nobody waits for a press: nothing is merged.
-  if (state === 'waits_for_merge') return goal === 'paused' ? { words: 'To be merged', color: 'mut' } : { words: 'Waits for your merge', color: 'ask', icon: 'waiting' }
+  if (state === 'waits_for_merge') return goal === 'paused' ? { words: 'To be merged', color: 'mut' } : { words: 'Waiting for you to merge', color: 'ask', icon: 'waiting' }
   if (state === 'waits_for_main') return { words: 'Waits for the main branch', color: 'mut', icon: 'away' }
   if ('stopped' in state) return { words: 'Stopped', color: 'mut', icon: 'stopped' }
   if ('works' in state) return { words: 'Working', since: state.works.since, color: 'mut' }
   if ('stuck' in state) return state.stuck.says === null ? { words: 'Stuck', since: state.stuck.since, color: 'stuck' } : { words: state.stuck.says, color: 'stuck' }
-  if ('being_checked' in state) return { words: 'Being checked', since: state.being_checked.since, color: 'mut' }
+  if ('being_checked' in state) return { words: 'In review', since: state.being_checked.since, color: 'mut' }
   if ('rests' in state) return { words: state.rests.until === null ? 'Rests' : 'Rests until', until: state.rests.until, color: 'mut', icon: 'away' }
   if ('proven' in state) return { words: 'Proven', at: state.proven.at, color: 'done' }
   const { blocked_by: by } = state.next

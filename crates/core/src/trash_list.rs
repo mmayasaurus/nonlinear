@@ -188,25 +188,30 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         // One that only came with a file says nothing by itself.
         TrashKind::Comment => {
             "SELECT NULL, coalesce(check_mark || ': ', '') || iif(trim(body) = '', coalesce((SELECT iif(emptied_at IS NULL, name,
-                 'a file that was removed for good') FROM attachments
+                 'a file that was permanently removed') FROM attachments
                  WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
+        TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
         TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
         TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
+        TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
+        TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
+        TrashKind::Look => "SELECT NULL, name FROM looks WHERE id = ?1",
+        TrashKind::Font => "SELECT NULL, name FROM fonts WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let whole = in_group(group.as_deref(), &name);
     Ok(match one.kind {
-        TrashKind::Comment | TrashKind::Fact => cut(&one_line(&whole), BEGINNING),
+        TrashKind::Note | TrashKind::Comment | TrashKind::Fact => cut(&one_line(&whole), BEGINNING),
         _ => whole,
     })
 }
@@ -216,11 +221,12 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
 pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
 pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
-    // As the index has it, so that no other event is read.
+    // As the index `trashings` has it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'view.trash', 'own_field.trash', 'team.trash')
+         WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
+             'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'note.trash',
+             'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -318,6 +324,12 @@ fn of_kind(
         TrashKind::File => (
             "it.issue_id, (SELECT author FROM attachment_versions WHERE attachment_id=it.id AND version=1), NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
+            "",
+        ),
+        TrashKind::Canvas | TrashKind::Note => (
+            "it.issue_id, NULL, NULL, NULL,
+             EXISTS(SELECT 1 FROM issues WHERE id=it.issue_id AND outside)
+             OR EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
             "",
         ),
         TrashKind::Fact => (
@@ -420,6 +432,22 @@ fn holds(
                 ..Holds::default()
             });
         }
+        (None, TrashKind::Note) => {
+            return Ok(Holds {
+                files: conn.query_row(
+                    "SELECT count(*) FROM canvas_files WHERE note_id=?1",
+                    [id],
+                    |r| r.get(0),
+                )?,
+                ..Holds::default()
+            });
+        }
+        (None, TrashKind::Canvas) => {
+            let mut holds = Holds::default();
+            count_drawings(conn, id, "id=?1", &mut holds)?;
+            holds.canvases = 0;
+            return Ok(holds);
+        }
         (None, TrashKind::Chat) => {
             let sql = "SELECT count(*), (SELECT count(*) FROM chat_files WHERE said_id IN
                            (SELECT id FROM chat_said WHERE chat_id = ?1))
@@ -431,6 +459,13 @@ fn holds(
                     ..Holds::default()
                 })
             })?);
+        }
+        (None, TrashKind::Font) => {
+            let sql = "SELECT count(*) FROM font_files WHERE font_id = ?1";
+            return Ok(Holds {
+                files: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
         }
         (None, _) => return Ok(Holds::default()),
     };
@@ -490,8 +525,7 @@ fn holds(
             versions: 0,
             comments: r.get(5)?,
             facts: r.get(6)?,
-            messages: 0,
-            folder: None,
+            ..Holds::default()
         })
     })?;
     if kind == TrashKind::Issue {
@@ -523,7 +557,53 @@ fn holds(
             }
         }
     }
+    if kind != TrashKind::Label {
+        let projects = match kind {
+            TrashKind::Project => "project_id=?1",
+            TrashKind::Team => {
+                "project_id IN (SELECT id FROM projects WHERE team_id=?1 AND trashed_at IS NULL
+                AND id NOT IN (SELECT value FROM json_each(?2)))"
+            }
+            _ => "0",
+        };
+        let drawings = format!(
+            "trashed_at IS NULL AND ({projects} OR issue_id IN (SELECT i.id FROM issues i WHERE {issues}))"
+        );
+        count_drawings(conn, id, &drawings, &mut holds)?;
+    }
     Ok(holds)
+}
+
+// A separately trashed canvas or note has its own line. A project that passes
+// to another team keeps its drawings.
+fn count_drawings(
+    conn: &Connection,
+    id: i64,
+    drawings: &str,
+    holds: &mut Holds,
+) -> Result<(), CoreError> {
+    let sql = format!(
+        "WITH drawings AS (SELECT id FROM canvases WHERE {drawings}),
+         pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
+         SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    stmt.raw_bind_parameter(1, id)?;
+    if stmt.parameter_count() == 2 {
+        let stay: Vec<_> = holds
+            .project_leads
+            .iter()
+            .map(|(project, _)| project)
+            .collect();
+        stmt.raw_bind_parameter(2, serde_json::to_string(&stay)?)?;
+    }
+    if let Some(row) = stmt.raw_query().next()? {
+        holds.canvases = row.get(0)?;
+        holds.notes = row.get(1)?;
+        holds.files += row.get::<_, u32>(2)?;
+    }
+    Ok(())
 }
 
 /// The decisions from questions on the issues that go along, apart from those that go along

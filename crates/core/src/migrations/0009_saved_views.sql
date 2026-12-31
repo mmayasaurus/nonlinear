@@ -6,5 +6,6 @@ CREATE TABLE saved_views(
   trashed_at INTEGER, emptied_at INTEGER
 ) STRICT;
 DROP INDEX trashings;
-CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
-  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'view.trash', 'team.trash');
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash',
+  'chat.trash', 'comment.trash', 'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash',
+  'note.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash');

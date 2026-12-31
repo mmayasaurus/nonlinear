@@ -171,6 +171,18 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 b.store.saved_views().unwrap(),
                 b.store.favorites().unwrap()
             ),
+            Part::Canvases => format!(
+                "{:?}",
+                b.store
+                    .canvases(nonlinear_core::Actor::Owner, nonlinear_wire::CanvasOf::All)
+                    .unwrap()
+            ),
+            Part::Notes => format!(
+                "{:?}",
+                b.store
+                    .notes(nonlinear_core::Actor::Owner, nonlinear_wire::NotesOf::All)
+                    .unwrap()
+            ),
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
@@ -214,6 +226,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             }
             // What was counted and what the plans say are readings, and no event tells of them.
             Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
+            Part::Rooms => format!(
+                "{} {} {}",
+                rows("SELECT * FROM messages ORDER BY id"),
+                rows("SELECT * FROM room_names ORDER BY id"),
+                rows("SELECT * FROM room_seen ORDER BY rowid")
+            ),
             // Which there are and how they are set. The words of an answer come another way.
             Part::Chats => {
                 let list = b.store.chats(&ChatFind::default()).unwrap();
@@ -224,6 +242,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                     rows("SELECT id, usual FROM mac_models WHERE trashed_at IS NULL ORDER BY id");
                 format!("{list:?} {pages:?} {usual} {mac}")
             }
+            Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.
             Part::Lately => String::new(),
         }
@@ -806,4 +825,26 @@ pub fn plan(b: &Bench, sql: &str, value: Option<i64>) -> Vec<String> {
             Ok(steps.collect::<Result<_, _>>()?)
         })
         .unwrap()
+}
+
+/// How a window looks that nobody has changed.
+pub fn plain_look() -> nonlinear_wire::Look {
+    serde_json::from_value(
+        serde_json::json!({ "v": 1, "theme": "fleece", "mode": "mac",
+        "rows": "roomy", "icons": "pencil" }),
+    )
+    .unwrap()
+}
+
+/// A real font, one of those that come with the app.
+pub fn font_file() -> Vec<u8> {
+    let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/fonts");
+    std::fs::read(web.join("lexend/Lexend.ttf")).unwrap()
+}
+
+/// It is one of the owner's own now. Gives back its number.
+pub fn own_font(b: &Bench) -> i64 {
+    let owner = nonlinear_core::testing::owner_ctx;
+    let (sha, _) = b.store.save_blob(&owner(), &font_file()[..]).unwrap();
+    b.store.add_font(&owner(), &sha, "Lexend.ttf").unwrap()
 }

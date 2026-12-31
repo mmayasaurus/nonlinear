@@ -25,8 +25,8 @@ export interface Group {
 }
 
 const titles: Record<GroupId, string> = {
-  shift: 'On shift', resting: 'Resting', out: 'Out of plan', free: 'Free', off: 'Not on shift',
-  ended: 'Stopped', asked: 'Told to stop', idle: 'Weren’t working',
+  shift: 'On shift', resting: 'Resting', out: 'Plan exhausted', free: 'Free', off: 'Not on shift',
+  ended: 'Stopped', asked: 'Stop requested', idle: 'Weren’t working',
 }
 
 function groupOf({ member, now }: There): GroupId {
@@ -138,6 +138,6 @@ export function whatStopped({ member, now }: There, one: StoppedView['agents'][n
     const has = holds.length === 0 ? '' : `. Has ${listed(holds)}${howFar(member, holds)}`
     return says(`Resting${has}`, until === null ? null : `Back ${atTime(until, at)}`)
   }
-  if (typeof shift === 'object' && 'out_of_plan' in shift) return says('Out of plan', `Back ${atTime(shift.out_of_plan.until, at)}`)
+  if (typeof shift === 'object' && 'out_of_plan' in shift) return says('Plan exhausted', `Back ${atTime(shift.out_of_plan.until, at)}`)
   return says(shift === 'off' || (!now && !member.crew.on_shift) ? 'Not on shift' : 'Had nothing')
 }

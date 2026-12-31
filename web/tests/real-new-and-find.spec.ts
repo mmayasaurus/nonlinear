@@ -24,7 +24,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'New issue' })
 const title = (page: Page) => dialog(page).getByRole('textbox', { name: 'Title' })
 const text = (page: Page) => dialog(page).getByRole('textbox', { name: 'Description' })
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search everything' })
-const hits = (page: Page) => page.getByRole('listbox', { name: 'What was found' }).getByRole('option')
+const hits = (page: Page) => page.getByRole('listbox', { name: 'Search results' }).getByRole('option')
 const marked = (page: Page) => page.locator('.search-hit[data-focused]')
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu' })
 const line = (page: Page, name: string | RegExp) => menu(page).getByRole('menuitem', { name })
@@ -58,7 +58,7 @@ async function attach(page: Page, name: string, words = `The words of ${name}`) 
 }
 /** The files on their way into the draft that is open. */
 const coming = (page: Page) => dialog(page).locator('.files-going > li')
-const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
+const UNCLEAR = 'Nonlinear can’t confirm yet whether the issue was created.'
 const isFiling = (route: Route) => (route.request().postData() ?? '').includes('file_issue')
 /** A window at Drafts, which has nothing that takes a letter. */
 const start = { path: '/drafts' } as const
@@ -76,7 +76,7 @@ test.describe('New issue', () => {
     await page.keyboard.type('Blue, and not too dark')
     await dialog(page).getByRole('button', { name: /^Team/ }).or(dialog(page).getByRole('button', { name: /Test/ })).first().click()
     await page.getByRole('option', { name: /Website/ }).click()
-    await press(page, /^Add what has to be so/, dialog(page))
+    await press(page, /^List the requirements/, dialog(page))
     await page.keyboard.type('It is blue')
     await page.keyboard.press('Enter')
     await page.keyboard.type('It is dry')
@@ -92,7 +92,7 @@ test.describe('New issue', () => {
     await page.keyboard.press('Meta+Enter')
     await page.keyboard.press('Meta+Enter')
     await expect(dialog(page)).toHaveCount(0)
-    await expect(toast(page)).toContainText('WEB-1 is filed.')
+    await expect(toast(page)).toContainText('Created WEB-1.')
     expect(await there(nonlinear, 'WEB-1')).toMatchObject({
       title: 'Dye the wool', description: 'Blue, and not too dark', priority: 2, owners: ['owner'], project,
       done_means: [{ text: 'It is blue' }, { text: 'It is dry' }], attachments: [{ name: 'colors.txt' }],
@@ -143,7 +143,7 @@ test.describe('New issue', () => {
     await openNew(one)
     await one.keyboard.type('Dye')
     await kept(nonlinear, 'title').toEqual(['Dye'])
-    await press(other, 'Go on writing')
+    await press(other, 'Resume draft')
     await expect(title(other)).toHaveValue('Dye')
     await Promise.all([
       (async () => { await text(one).focus(); await one.keyboard.type('From the first window') })(),
@@ -179,7 +179,7 @@ test.describe('New issue', () => {
     await page.keyboard.press('Meta+Enter')
     await expect(dialog(page)).toHaveCount(0)
     expect(lost).toBe(2)
-    await expect(toast(page)).toContainText('TST-1 is filed.')
+    await expect(toast(page)).toContainText('Created TST-1.')
     expect(await titles(nonlinear)).toEqual(['Dye the wool'])
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
@@ -201,10 +201,10 @@ test.describe('New issue', () => {
     await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
     await expect(dialog(page).getByText('It wasn’t filed.')).toHaveCount(0)
     // By now it stands there as a likely copy of itself.
-    await expect(dialog(page).getByText('This looks like it is filed already')).toBeVisible()
+    await expect(dialog(page).getByText('This issue may already exist')).toBeVisible()
     await page.keyboard.press('Meta+Enter')
     await expect(dialog(page)).toHaveCount(0)
-    await expect(toast(page)).toContainText('TST-1 is filed.')
+    await expect(toast(page)).toContainText('Created TST-1.')
     expect(await titles(nonlinear)).toEqual(['Dye the wool dark blue'])
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
@@ -228,7 +228,7 @@ test.describe('New issue', () => {
     await expect(dialog(page).getByText(UNCLEAR)).toBeVisible()
     await title(page).focus()
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-1 is filed.')
+    await expect(toast(page)).toContainText('Created TST-1.')
     expect(await titles(nonlinear)).toEqual(['Dye the wool'])
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
@@ -240,10 +240,10 @@ test.describe('New issue', () => {
     await openNew(one)
     await one.keyboard.type('Dye the wool')
     await kept(nonlinear, 'title').toEqual(['Dye the wool'])
-    await press(other, 'Go on writing')
+    await press(other, 'Resume draft')
     await expect(title(other)).toHaveValue('Dye the wool')
     await Promise.all([one, other].map((page) => page.keyboard.press('Meta+Enter')))
-    const heard = [one, other].map((page) => toast(page).filter({ hasText: 'TST-1 was filed already, from another window.' }))
+    const heard = [one, other].map((page) => toast(page).filter({ hasText: 'TST-1 was already created in another window.' }))
     await expect.poll(async () => (await Promise.all(heard.map((said) => said.count()))).reduce((sum, count) => sum + count)).toBe(1)
     for (const page of [one, other]) await expect(page.getByRole('alert').filter({ hasText: 'It wasn’t filed.' })).toHaveCount(0)
     expect(await titles(nonlinear)).toEqual(['Dye the wool'])
@@ -266,10 +266,10 @@ test.describe('New issue', () => {
     await title(page).focus()
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
-    await press(page, /^Throw this draft away/)
+    await press(page, /^Discard draft/)
     await expect.poll(() => drafts(nonlinear)).toEqual([])
     come()
-    await expect(toast(page).filter({ hasText: '“colors.txt” wasn’t attached.' })).toContainText('The draft that it was for isn’t there any more.')
+    await expect(toast(page).filter({ hasText: '“colors.txt” wasn’t attached.' })).toContainText('The draft for this file is no longer available.')
     await expect(page.getByRole('list', { name: 'Drafts' }).getByRole('listitem')).toHaveCount(0)
     expect(await drafts(nonlinear)).toEqual([])
     // And if another window has filed it meanwhile.
@@ -279,10 +279,10 @@ test.describe('New issue', () => {
     await attach(page, 'fleece.txt')
     await expect.poll(() => isComing).toBe(2)
     const other = await openWindow(start)
-    await press(other, 'Go on writing')
+    await press(other, 'Resume draft')
     await expect(title(other)).toHaveValue('Card the fleece')
     await other.keyboard.press('Meta+Enter')
-    await expect(toast(other)).toContainText('TST-1 is filed.')
+    await expect(toast(other)).toContainText('Created TST-1.')
     await expect(title(page)).toHaveValue('')
     come()
     // New issue is open at that very draft, so it stands there.
@@ -320,7 +320,7 @@ test.describe('New issue', () => {
     await expect(coming(page)).toHaveCount(0)
     await title(page).focus()
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-1 is filed.')
+    await expect(toast(page)).toContainText('Created TST-1.')
     expect((await there(nonlinear, 'TST-1')).attachments.map(({ name }) => name)).toEqual(['fleece.txt'])
   })
 
@@ -335,7 +335,7 @@ test.describe('New issue', () => {
     await expect(files).toHaveText(['notes.txt', 'copy of notes.txt'])
     await title(page).focus()
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-1 is filed.')
+    await expect(toast(page)).toContainText('Created TST-1.')
     expect((await there(nonlinear, 'TST-1')).attachments.map(({ name }) => name).sort()).toEqual(['copy of notes.txt', 'notes.txt'])
   })
 
@@ -359,7 +359,7 @@ test.describe('New issue', () => {
     await title(page).focus()
     await page.keyboard.press('Meta+Enter')
     await expect(dialog(page)).toHaveCount(0)
-    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toContainText('Created TST-2.')
     expect(await titles(nonlinear)).toEqual(['Dye the wool'])
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
@@ -383,7 +383,7 @@ test.describe('New issue', () => {
     await intoTrash(nonlinear, 'TST-1')
     await title(page).fill('Dye the wool')
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toContainText('Created TST-2.')
     expect(await titles(nonlinear)).toEqual(['Dye the wool'])
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
@@ -393,15 +393,15 @@ test.describe('New issue', () => {
     await openNew(page)
     await nonlinear.stop()
     await page.keyboard.type('Dye the wool')
-    await expect(dialog(page).getByText('Kept only in this window until Nonlinear answers')).toBeVisible()
+    await expect(dialog(page).getByText('Only in this window until Nonlinear responds')).toBeVisible()
     await page.waitForTimeout(1_000)
     await expect(notSaved(page)).toHaveCount(0)
     await title(page).focus()
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
     // Nobody else says it now. It is one title, so it is one line, and called what it is.
-    await expect(notSaved(page)).toContainText('1 change is kept in this window until Nonlinear answers')
-    await press(page, 'Look at it', notSaved(page))
+    await expect(notSaved(page)).toContainText('1 change is only in this window until Nonlinear responds')
+    await press(page, 'Review change', notSaved(page))
     const list = page.getByRole('dialog').filter({ hasText: 'The title of a new issue' })
     await expect(list).toContainText('Dye the wool')
     await expect(list).not.toContainText(/settings|team TST/)
@@ -419,7 +419,7 @@ test.describe('New issue', () => {
     await expect(dialog(page).getByRole('heading', { name: `Sub-issue of ${parent} in` })).toBeVisible()
     await page.keyboard.type('Buy the dye')
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toContainText('Created TST-2.')
     expect(await there(nonlinear, 'TST-2')).toMatchObject({ title: 'Buy the dye', parent })
     // The next one belongs to nothing.
     await expect(dialog(page)).toHaveCount(0)
@@ -490,7 +490,7 @@ test.describe('New issue', () => {
     await again.keyboard.type('Buy the dye')
     await again.keyboard.press('Meta+Enter')
     await expect(dialog(again)).toHaveCount(0)
-    await expect(toast(again)).toContainText('WEB-2 is filed.')
+    await expect(toast(again)).toContainText('Created WEB-2.')
     expect(await there(nonlinear, 'WEB-2')).toMatchObject({ team: 'WEB', project: wool, parent, title: 'Buy the dye' })
   })
 
@@ -509,7 +509,7 @@ test.describe('New issue', () => {
     await expect(title(page)).toBeFocused()
     await page.keyboard.type('Buy a new kettle')
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toContainText('Created TST-2.')
     expect(await there(nonlinear, 'TST-2')).toMatchObject({ title: 'Buy a new kettle', parent: null })
     await expect(page.locator('.veil')).toHaveCount(0)
     await page.waitForTimeout(500)
@@ -586,7 +586,7 @@ test.describe('New issue', () => {
     await expect(title(page)).toHaveValue('Dye the wool twice')
     await page.keyboard.press('Meta+Enter')
     await nonlinear.startAgain()
-    await expect(toast(page).filter({ hasText: 'TST-1 is filed.' })).toContainText('What you wrote since then is still a draft.')
+    await expect(toast(page).filter({ hasText: 'Created TST-1.' })).toContainText('Later edits are still in your draft.')
     expect(await titles(nonlinear)).toEqual(['Dye the wool'])
     await expect(title(page)).toHaveValue('Dye the wool twice')
     await kept(nonlinear, 'title').toEqual(['Dye the wool twice'])
@@ -606,7 +606,7 @@ test.describe('New issue', () => {
     await openNew(page)
     await page.keyboard.type('Dye the wool')
     await page.keyboard.press('Meta+Enter')
-    await expect(dialog(page).getByText('It is being filed. Write on once Nonlinear has answered.')).toBeVisible()
+    await expect(dialog(page).getByText('Creating the issue. You can continue writing when Nonlinear responds.')).toBeVisible()
     await page.keyboard.type(' / ? g d')
     await expect(title(page)).toHaveValue('Dye the wool')
     says = 'The server says no to this one.'
@@ -647,12 +647,12 @@ test.describe('New issue', () => {
     await page.route('**/v1/call', (route) => ((route.request().postData() ?? '').includes('"alike"') ? new Promise((go) => setTimeout(go, 1_500)).then(() => route.fallback()) : route.fallback()))
     await file(agent.call, 'Dye the wool dark blue')
     await page.keyboard.press('Meta+Enter')
-    await expect(dialog(page).getByRole('alert')).toContainText('It looks like it is filed already.')
-    await expect(dialog(page).getByText('This looks like it is filed already')).toBeVisible()
+    await expect(dialog(page).getByRole('alert')).toContainText('This issue may already exist.')
+    await expect(dialog(page).getByText('This issue may already exist')).toBeVisible()
     await expect(dialog(page).locator('.new-issue-alike')).toContainText('TST-1')
     expect(await titles(nonlinear)).toHaveLength(1)
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toContainText('Created TST-2.')
   })
 
   test('"Create another": the next one begins at once with its title, and what was filed is said above it', async ({ nonlinear, openWindow }) => {
@@ -834,7 +834,7 @@ test.describe('Search', () => {
     await press(page, 'New issue called “Shear the sheep”')
     await expect(title(page)).toHaveValue('Shear the sheep')
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-1 is filed.')
+    await expect(toast(page)).toContainText('Created TST-1.')
     // The very same words find it now, without anybody asking again.
     await expect(hits(page)).toHaveCount(1)
     await nonlinear.stop()
@@ -879,21 +879,21 @@ test.describe('Drafts', () => {
     await expect(page.getByRole('listitem', { name: 'Card the fleece' })).toContainText('With the small combs')
     // An agent can't put it there, but the owner can, in another window.
     await nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
-    await expect(page.getByRole('listitem', { name: `A comment on ${id}` })).toContainText(`${id} is in the trash, or was removed. Your words are still here.`)
+    await expect(page.getByRole('listitem', { name: `A comment on ${id}` })).toContainText(`${id} is in Trash or was removed. Your draft is still here.`)
     // By the keys: it goes, and the next line has the focus.
-    await page.getByRole('button', { name: 'Throw this draft away: Card the fleece' }).focus()
+    await page.getByRole('button', { name: 'Discard draft: Card the fleece' }).focus()
     await page.keyboard.press('Enter')
     await expect(lines).toHaveCount(1)
     await expect(lines).toBeFocused()
     await expect.poll(async () => (await drafts(nonlinear)).map(([name]) => name)).toEqual(['comment'])
-    await press(page, /^Throw this draft away: A comment/)
-    await expect(page.getByText('No draft is kept')).toBeVisible()
-    await expect(toast(page)).toContainText('2 drafts are thrown away')
-    await toast(page).getByRole('button', { name: 'Put them back' }).click()
+    await press(page, /^Discard draft: A comment/)
+    await expect(page.getByText('No drafts yet')).toBeVisible()
+    await expect(toast(page)).toContainText('Discarded 2 drafts')
+    await toast(page).getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(lines).toHaveCount(2)
     await expect.poll(async () => (await drafts(nonlinear)).map(([, one]) => one).sort()).toEqual(['Card the fleece', 'It should be blue', 'With the small combs'])
     // It opens where it is written on.
-    await press(page, 'Go on writing')
+    await press(page, 'Resume draft')
     await expect(title(page)).toHaveValue('Card the fleece')
     await expect(text(page)).toHaveValue('With the small combs')
   })
@@ -926,7 +926,7 @@ test.describe('Drafts', () => {
     const projectDialog = page.getByRole('dialog', { name: 'Add a project' })
     await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
     await page.keyboard.type('Night shift')
-    await projectDialog.getByRole('textbox', { name: 'What it is for' }).fill('In the morning I see what they did.')
+    await projectDialog.getByRole('textbox', { name: 'Description' }).fill('In the morning I see what they did.')
     await kept(nonlinear, 'new project name').toEqual(['Night shift'])
     await press(page, 'Cancel', projectDialog)
     await expect(page.locator('.veil')).toHaveCount(0)
@@ -938,10 +938,10 @@ test.describe('Drafts', () => {
     await page.getByRole('menuitemradio', { name: /Website/ }).click()
     await expect(page.locator('.pop')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Website, go to another team' })).toBeVisible()
-    // "Go on writing" in Drafts opens the form for Test with its words, and makes the project in Test.
-    await press(page, 'Go on writing', entry)
+    // "Resume draft" in Drafts opens the form for Test with its words, and makes the project in Test.
+    await press(page, 'Resume draft', entry)
     await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Night shift')
-    await expect(projectDialog.getByRole('textbox', { name: 'What it is for' })).toHaveValue('In the morning I see what they did.')
+    await expect(projectDialog.getByRole('textbox', { name: 'Description' })).toHaveValue('In the morning I see what they did.')
     expect(at(page).pathname).toBe('/projects/new')
     expect(at(page).search).toBe('?team=TST')
     await press(page, 'Add Night shift', projectDialog)
@@ -952,7 +952,7 @@ test.describe('Drafts', () => {
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
 
-  test('drafts whose page can’t show their words keep Copy it, and project agreement opens Shared brain', async ({ nonlinear, openWindow }) => {
+  test('drafts whose page can’t show their words keep Copy draft, and project agreement opens Shared brain', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
     const set = (key: string, value: string) => nonlinear.call({ window: { set_draft: { key, there: null, value: { from: '', text: value } } } })
@@ -961,14 +961,14 @@ test.describe('Drafts', () => {
     await set('draft.welcome.team', 'Leftover')
     const page = await openWindow(start)
     await isThere(page)
-    for (const name of [`The list of what done means of ${id}`, 'Your first team']) {
+    for (const name of [`The requirements under “Done means” of ${id}`, 'Your first team']) {
       const item = page.getByRole('listitem', { name })
-      await expect(item.getByRole('button', { name: 'Copy it' })).toBeVisible()
-      await expect(item.getByRole('button', { name: 'Go on writing' })).toHaveCount(0)
+      await expect(item.getByRole('button', { name: 'Copy draft' })).toBeVisible()
+      await expect(item.getByRole('button', { name: 'Resume draft' })).toHaveCount(0)
     }
-    await press(page, 'Go on writing', page.getByRole('listitem', { name: 'The text “How to work here” of Wool' }))
+    await press(page, 'Resume draft', page.getByRole('listitem', { name: 'The text “How to work here” of Wool' }))
     await expect.poll(() => at(page).pathname).toBe(`/project/${String(project)}/brain`)
-    await expect(page.getByText('What you wrote isn’t saved yet.')).toBeVisible()
+    await expect(page.getByText('Changes aren’t saved yet.')).toBeVisible()
   })
 })
 
@@ -982,13 +982,13 @@ test.describe('the command menu', () => {
     await expect(line(page, 'New issue')).toBeVisible()
     await expect(line(page, 'Search everything')).toBeVisible()
     // Nothing was changed that could be taken back, and Enter does what the first line says.
-    await expect(line(page, /^Undo the last change/)).toHaveAttribute('aria-disabled', 'true')
+    await expect(line(page, /^Undo last change/)).toHaveAttribute('aria-disabled', 'true')
     await page.keyboard.press('Escape')
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'priority', from: 0, to: 1 }] }] })
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye the wool blue' }] }] })
     await page.waitForTimeout(300)
     await page.keyboard.press('Meta+k')
-    const undo = line(page, /^Undo the last change/)
+    const undo = line(page, /^Undo last change/)
     await expect(undo).toContainText(`${id}, you changed the title: Dye the wool → Dye the wool blue`)
     // Typing and Enter never do it.
     await page.keyboard.type('undo')
@@ -1014,7 +1014,7 @@ test.describe('the command menu', () => {
     expect(at(page).search).toBe('?words=wool')
     // The server is gone: what changes something is off, and the rest goes on.
     await nonlinear.stop()
-    await expect(page.getByText(/doesn’t answer/).first()).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding', exact: true })).toBeVisible()
     await page.keyboard.press('Meta+k')
     await expect(undo).toHaveAttribute('aria-disabled', 'true')
     await line(page, 'Drafts').click()
@@ -1028,7 +1028,7 @@ test.describe('the last change', () => {
   const undoLine = async (page: Page) => {
     await expect(page.locator('.veil, .pop')).toHaveCount(0)
     await page.keyboard.press('Meta+k')
-    return line(page, /^Undo the last change/)
+    return line(page, /^Undo last change/)
   }
 
   test('the command menu names what ⌘Z takes back: first the changes of this window, then the owner’s last one', async ({ nonlinear, openWindow }) => {
@@ -1036,7 +1036,7 @@ test.describe('the last change', () => {
     const page = await openWindow({ path: `/issue/${first}`, mayComplain: true })
     await expect(heading(page, 'Dye the wool').or(page.getByRole('heading', { name: /Dye the wool/ })).first()).toBeVisible()
     await page.keyboard.press('Meta+k')
-    await pick(page, 'Put your flag on it')
+    await pick(page, 'Flag issue')
     await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [first] } } })).rows[0]?.flags).toEqual(['flagged'])
     // Another window is the last one that changed something.
     await edit(nonlinear.call, [second, 'title', 'Card the fleece', 'Card the grey fleece'])
@@ -1053,8 +1053,8 @@ test.describe('the last change', () => {
     await expect(menu(page)).toHaveCount(0)
     await page.keyboard.press('Meta+z')
     const ask = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
-    await expect(ask).toContainText(`Your last change was this: ${second}, you changed the title.`)
-    await press(page, 'Undo it', ask)
+    await expect(ask).toContainText(`Your last change was “${second}, you changed the title”.`)
+    await press(page, 'Undo', ask)
     await expect.poll(async () => (await there(nonlinear, second)).title).toBe('Card the fleece')
   })
 
@@ -1066,13 +1066,13 @@ test.describe('the last change', () => {
     await page.waitForTimeout(500)
     await page.locator(`[data-issue="${id}"]`).focus()
     await page.keyboard.press('Meta+k')
-    await pick(page, 'Put your flag on it')
+    await pick(page, 'Flag issue')
     await expect(toast(page)).toContainText('was changed.')
     await expect(page.locator('.veil')).toHaveCount(0)
     await page.keyboard.press('Meta+z')
     await page.keyboard.press('Meta+z')
     await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [id] } } })).rows[0]).toMatchObject({ title: 'Dye the wool', flags: [] })
-    await expect(toast(page).filter({ hasText: 'It wasn’t taken back.' })).toHaveCount(0)
+    await expect(toast(page).filter({ hasText: 'Couldn’t undo this change.' })).toHaveCount(0)
   })
 
   test('⌘Z takes back what was just filed, and never an older change instead', async ({ nonlinear, openWindow }) => {
@@ -1082,7 +1082,7 @@ test.describe('the last change', () => {
     await openNew(page)
     await page.keyboard.type('Card the fleece')
     await page.keyboard.press('Meta+Enter')
-    await expect(toast(page)).toContainText('TST-2 is filed.')
+    await expect(toast(page)).toContainText('Created TST-2.')
     await expect(toast(page)).toHaveCount(0, { timeout: 20_000 })
     await expect(await undoLine(page)).toContainText('TST-2, you filed it')
     await page.keyboard.press('Escape')
@@ -1158,7 +1158,7 @@ test.describe('the command menu about issues', () => {
     await seen(page)
     await row(page, first).focus()
     await openMenu(page)
-    await pick(page, /^Change the owner/)
+    await pick(page, /^Change owner/)
     const owners = page.getByRole('menu', { name: `Owners of ${first}` })
     await page.mouse.move(3, 3)
     await owners.getByRole('menuitemcheckbox', { name: 'agent-a' }).click()
@@ -1181,7 +1181,7 @@ test.describe('the command menu about issues', () => {
     await press(page, 'Put in the trash', ask)
     await expect(row(page, first)).toHaveCount(0)
     await expect(row(page, second)).toBeVisible()
-    await toast(page).filter({ hasText: 'in the trash' }).getByRole('button', { name: 'Undo' }).click()
+    await toast(page).filter({ hasText: 'to Trash' }).getByRole('button', { name: 'Undo' }).click()
     await expect(row(page, first)).toBeVisible()
   })
 
@@ -1212,13 +1212,13 @@ test.describe('the command menu about issues', () => {
       await expect(line(page, 'End agent-b’s claim')).toBeVisible({ timeout: 500 })
     }).toPass()
     await pick(page, 'End agent-b’s claim')
-    await press(page, 'End the claim', page.getByRole('dialog', { name: /^End agent-b’s claim/ }))
+    await press(page, 'End claim', page.getByRole('dialog', { name: /^End agent-b’s claim/ }))
     await has(nonlinear, id, { claim: null, status: 'To do' })
     // A choice that ends a claim asks as well.
     await b.call({ claim: { id, anyway: false, with: [] } })
-    await expect(page.getByText('agent-b has this').first()).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Claimed by agent-b', exact: true })).toBeVisible()
     await openMenu(page)
-    await pick(page, /^Change the status/)
+    await pick(page, /^Change status/)
     await page.mouse.move(3, 3)
     await page.getByRole('menuitemradio', { name: 'To do' }).click()
     await press(page, 'Leave it', page.getByRole('dialog', { name: /agent-b has/ }))
@@ -1232,7 +1232,7 @@ test.describe('the command menu about issues', () => {
     await seen(page)
     await row(page, id).focus()
     await openMenu(page)
-    await pick(page, /^Put it in the trash/)
+    await pick(page, /^Move to Trash/)
     const ask = page.getByRole('dialog', { name: `Put ${id} in the trash?` })
     await expect(ask).toBeVisible()
     await agent.call({ claim: { id, anyway: false, with: [] } })
@@ -1265,11 +1265,11 @@ test.describe('the command menu about issues', () => {
     await expect(page.getByRole('button', { name: `More about ${id}` })).toBeVisible()
     await page.keyboard.press('Meta+k')
     await expect(menu(page)).toBeVisible()
-    for (const name of ['Change the status', 'Change the project', 'Move it to another team…', 'Copy a name for its branch', 'Put it in the trash']) await expect(line(page, new RegExp(`^${name}`))).toBeVisible()
-    await pick(page, 'Copy a name for its branch')
-    await expect(toast(page)).toContainText('The name of its branch')
+    for (const name of ['Change status', 'Change project', 'Move to another team…', 'Copy branch name', 'Move to Trash']) await expect(line(page, new RegExp(`^${name}`))).toBeVisible()
+    await pick(page, 'Copy branch name')
+    await expect(toast(page)).toContainText('Branch name')
     await openMenu(page)
-    await pick(page, 'Move it to another team…')
+    await pick(page, 'Move to another team…')
     await expect(page.getByRole('dialog').filter({ hasText: 'Website' })).toBeVisible()
     await page.keyboard.press('Escape')
     // From its line in a list, too. There nobody has asked for it before, and the answer takes a while.
@@ -1283,9 +1283,9 @@ test.describe('the command menu about issues', () => {
     await seen(list)
     await row(list, id).focus()
     await openMenu(list)
-    await expect(line(list, /^Change the status/)).toBeVisible()
+    await expect(line(list, /^Change status/)).toBeVisible()
     // It is the first line, as always, so it is the one that Enter does.
-    await expect(line(list, /^Change the status/)).toHaveAttribute('data-focused', 'true')
+    await expect(line(list, /^Change status/)).toHaveAttribute('data-focused', 'true')
   })
 
   test('several that are selected change together, and in one step back', async ({ nonlinear, openWindow }) => {
@@ -1295,19 +1295,19 @@ test.describe('the command menu about issues', () => {
     await row(page, second).click({ modifiers: ['Meta'] })
     await openMenu(page)
     await expect(menu(page).getByText(/^2 issues selected: /)).toBeVisible()
-    await pick(page, /^Change the priority/)
+    await pick(page, /^Change priority/)
     await page.mouse.move(3, 3)
     await page.getByRole('menuitemradio', { name: 'High' }).click()
     for (const [id, priority] of [[first, 2], [second, 2], [third, 0]] as const) await has(nonlinear, id, { priority })
     await toast(page).filter({ hasText: 'The priority of 2 issues was changed.' }).getByRole('button', { name: 'Undo' }).click()
     for (const id of [first, second]) await has(nonlinear, id, { priority: 0 })
     await openMenu(page)
-    await pick(page, /^Put them in the trash/)
+    await pick(page, /^Move them to Trash…/)
     await press(page, 'Put in the trash', page.getByRole('dialog', { name: /^Put 2 issues in the trash/ }))
     await expect(row(page, first)).toHaveCount(0)
     await expect(row(page, second)).toHaveCount(0)
     await expect(row(page, third)).toBeVisible()
-    await toast(page).filter({ hasText: '2 issues are in the trash.' }).getByRole('button', { name: 'Undo' }).click()
+    await toast(page).filter({ hasText: 'Moved 2 issues to Trash.' }).getByRole('button', { name: 'Undo' }).click()
     await expect(row(page, second)).toBeVisible()
   })
 
@@ -1357,7 +1357,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
   if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
   /** Each line, what to press for it, and how one sees that it did something. */
   const does: Record<string, () => Promise<void>> = {
-    'Do something, or find an issue': async () => {
+    'Find a command or issue': async () => {
       await page.keyboard.press('Meta+k')
       await expect(menu(page)).toBeVisible()
       await line(page, 'Drafts').click()
@@ -1367,31 +1367,31 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await page.keyboard.press('c')
       await expect(dialog(page)).toBeVisible()
     },
-    'Send, or create': async () => {
+    'Send or create': async () => {
       await page.keyboard.type('Dye the wool')
       await page.keyboard.press('Meta+Enter')
-      await expect(toast(page)).toContainText('is filed.')
+      await expect(toast(page)).toContainText('Created TST-1.')
     },
-    'Undo the last change': async () => {
+    'Undo last change': async () => {
       await page.waitForTimeout(500)
       await page.keyboard.press('Meta+z')
-      await expect(toast(page).filter({ hasText: 'is filed.' })).toHaveCount(0)
+      await expect(toast(page).filter({ hasText: 'Created TST-1.' })).toHaveCount(0)
     },
     'Search everything': async () => {
       await page.keyboard.press('/')
       await expect(search(page)).toBeFocused()
     },
-    'Close, or leave a page that you opened': async () => {
+    'Close or go back': async () => {
       await page.keyboard.press('Escape')
       await expect(heading(page, 'Drafts')).toBeVisible()
     },
-    'Show this list': async () => {
+    'Show shortcuts': async () => {
       await page.keyboard.press('?')
       await expect(list).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(list).toHaveCount(0)
     },
-    'Open the guide for this screen': async () => {
+    'Open guide for this screen': async () => {
       const pressGuide = () => page.evaluate(() => (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })))
       await pressGuide()
       const guide = page.getByRole('complementary', { name: 'Guide' })
@@ -1401,7 +1401,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, 'Up and down', 'Open it', 'Select it', 'Select all', 'Look at it, without opening it', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })

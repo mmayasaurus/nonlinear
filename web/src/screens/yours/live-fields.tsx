@@ -44,7 +44,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
     })
   }
   if (loading) return <>
-    <PageHead title={`Settings of ${team.name}`} tabs={tabs} page="fields" />
+    <PageHead title={`${team.name} settings`} tabs={tabs} page="fields" />
     {problem ? <Refused what="Couldn’t load custom fields.">{problem}</Refused> : <p role="status">Loading custom fields…</p>}
   </>
   return (
@@ -72,7 +72,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
         }}
         onTrash={({ id }) => {
           sending.send({ owner: { trash: [{ kind: 'own_field', id: String(id) }] } }, (events) => {
-            undoing.changed('Moved the field to the trash.', events ?? [], [])
+            undoing.changed('Moved the field to Trash.', events ?? [], [])
           })
         }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}

@@ -58,12 +58,12 @@ test('how far a page can be trusted is said in words, wherever it stands', () =>
 })
 
 test('whose page it is, and what made a version', () => {
-  expect([whosePage('owner'), whosePage('agent-a'), whosePage(null)]).toEqual(['Your page', 'agent-a’s page', 'Nobody looks after it'])
+  expect([whosePage('owner'), whosePage('agent-a'), whosePage(null)]).toEqual(['Your page', 'agent-a’s page', 'No owner'])
   const version = { version: 2, author: 'agent-a', how: 'written', at: 0, places: 0, left_out: 0, checked_by: null } as const
-  expect(versionInWords({ ...version, author: 'owner', how: 'not_taken' })).toBe('What you wrote wasn’t taken')
-  expect(versionInWords({ ...version, how: 'not_taken', left_out: 2 })).toBe('agent-a left out 2 paragraphs, so this one wasn’t taken')
-  expect(versionInWords({ ...version, how: 'put_back' })).toBe('agent-a put an earlier one back')
+  expect(versionInWords({ ...version, author: 'owner', how: 'not_taken' })).toBe('Your changes weren’t applied')
+  expect(versionInWords({ ...version, how: 'not_taken', left_out: 2 })).toBe('agent-a left out 2 paragraphs, so this version wasn’t applied')
+  expect(versionInWords({ ...version, how: 'put_back' })).toBe('agent-a restored an earlier version')
   expect([versionInWords(version), versionInWords({ ...version, places: 1 })]).toEqual(['agent-a wrote in it', 'agent-a changed 1 place'])
-  expect(versionInWords({ ...version, version: 1, author: 'owner' })).toBe('You began this page')
+  expect(versionInWords({ ...version, version: 1, author: 'owner' })).toBe('You created this page')
   expect(versionInWords({ ...version, places: 3, checked_by: 'owner' })).toBe('You checked it')
 })

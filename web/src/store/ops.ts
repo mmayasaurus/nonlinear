@@ -3,13 +3,26 @@ import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
+import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { lookPref } from '../theme/look.ts'
 import { callName } from './calls.ts'
 import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
+
+/** A room as one word: the key of a line, and what its drafts are about. An issue's room has the
+    drafts of its issue, because what is written there is a comment on it. */
+export function roomKey(room: RoomId): string {
+  if (room === 'everyone') return 'room-everyone'
+  if ('project' in room) return `room-project-${String(room.project)}`
+  if ('issue' in room) return room.issue
+  if ('one' in room) return `room-one-${String(room.one)}`
+  return `room-pair-${room.pair.toSorted((a, b) => a - b).join('-')}`
+}
 
 function placeOf(op: Op) {
   return typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'place' in op.owner
@@ -18,6 +31,7 @@ function placeOf(op: Op) {
 }
 
 type Choice = Extract<WindowOp, { set_pref: unknown }>['set_pref']
+type LookChange = { key: typeof lookPref; value: Extract<OwnerOp, { set_look: unknown }>['set_look'] }
 type DraftChange = Extract<WindowOp, { set_draft: unknown }>['set_draft']
 
 const nameCall = (op: Op) => (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner ? op.owner.call_owner : undefined)
@@ -107,8 +121,10 @@ export function conflictsWithProof(to: JsonValue, now: JsonValue): boolean {
   })
 }
 
-/** What a call keeps for the owner, and under which name: a choice, or a draft. */
-export function prefOf(op: Op): Choice | DraftChange | undefined {
+/** What a call keeps for the owner, and under which name: a choice, or a draft. The look is a choice too,
+    with a call of its own: the core checks it, and can take it back. */
+export function prefOf(op: Op): Choice | LookChange | DraftChange | undefined {
+  if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'set_look' in op.owner) return { key: lookPref, value: op.owner.set_look }
   if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object') return undefined
   if ('set_pref' in op.window) return op.window.set_pref
   return 'set_draft' in op.window ? op.window.set_draft : undefined
@@ -208,6 +224,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('reject_report' in owner) return `ask ${String(owner.reject_report.ask)}`
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
   if ('rename_crew' in owner) return `crew name ${String(owner.rename_crew.id)}`
+  if ('set_look' in owner) return prefThing(lookPref)
   if ('call_owner' in owner) return 'owner.name'
   if ('set_waits_for_me' in owner) return 'owner.waits_for_me'
   if ('set_second_backup_folder' in owner) return 'second backup folder'
@@ -235,6 +252,7 @@ export function issuesOf(op: Op): string[] {
   if (typeof op === 'object') {
     if ('check' in op) return [op.check.id]
     if ('owner' in op && typeof op.owner === 'object' && 'end_claim' in op.owner) return [op.owner.end_claim.id]
+    if ('say' in op && typeof op.say.room === 'object' && 'issue' in op.say.room) return [op.say.room.issue]
     if ('comment' in op) return [op.comment.id]
     if ('prove' in op) return [op.prove.id]
     if ('stuck' in op) return [op.stuck.id]
@@ -394,7 +412,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
-  'id', 'ids', 'issue', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'id', 'ids', 'issue', 'room', 'names', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
   'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', ...ties,
 ])
 
@@ -434,6 +452,9 @@ export function draftsOf(op: Op): { about: string; name: string; draft: { from: 
     })
   }
   const written = writtenIn(op)
+  if (typeof op === 'object' && 'say' in op) {
+    return written.map(({ text }) => ({ about: roomKey(op.say.room), name: 'comment', draft: { from: '', text } }))
+  }
   const { id, issue } = insideOf(op)
   const name = callName(op)
   const about = [id, issue].find((one) => typeof one === 'string') ?? name

@@ -1,4 +1,7 @@
+import { CanvasScreen } from './canvas/live.tsx'
+import { LiveTriage, useTriageCount } from './triage/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
+import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
 import { FileScreen } from './files/live-file.tsx'
@@ -38,15 +41,17 @@ export const screens: readonly Line[] = [
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useHowManyWait, loud: true, screen: WaitingOnYou },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
+  { address: '/rooms', name: 'Rooms', place: 'news', icon: 'rooms', useCount: useUnreadRooms, screen: LiveRooms },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
+  { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
   { address: '/view/:view', name: 'Saved view', screen: SavedIssues },
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
-    name: ({ team }) => `Settings of ${team?.name ?? 'a team'}`,
+    name: ({ team }) => team ? `${team.name} settings` : 'Settings of a team',
     pages: teamPages,
     screen: SettingsOfTeam,
   },
@@ -55,16 +60,19 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', brain: 'Shared brain' },
+    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain', canvases: 'Canvases' },
     screen: Project,
   },
-  { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}`, screen: SettingsOfProject },
+  { address: '/project/:project/settings', name: ({ project }) => `${project?.name ?? 'Project'} settings`, screen: SettingsOfProject },
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
-  { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}`, screen: IssueHistory },
-  { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}`, screen: FileScreen },
+  { address: '/issue/:issue/history', name: ({ issue }) => issue ? `History for ${issue}` : 'History of an issue', screen: IssueHistory },
+  { address: '/issue/:issue/file/:file', name: ({ issue }) => `Attachment on ${issue ?? 'this issue'}`, screen: FileScreen },
+
+  // A page to sketch on, of a project or an issue.
+  { address: '/canvas/:canvas', name: 'Canvas', screen: CanvasScreen },
 
   // At the bottom.
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },

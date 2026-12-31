@@ -26,7 +26,7 @@ test('Enter in an any-number estimate does nothing while off (inherited or direc
   type AnyProps = { label: string; value: number | null; onChange: (to: number) => void; off?: string | undefined }
   type AnyEl = ReactElement<AnyProps, (props: AnyProps) => ReactElement<{ onKeyDown: (event: { key: string; target?: unknown; preventDefault: () => void }) => void }>>
   function Press({ off }: { off?: string | undefined }) {
-    const any = Steps({ label: 'How big is it?', estimates: anyScale, value: 5, off, onChange }) as unknown as AnyEl
+    const any = Steps({ label: 'Estimate size', estimates: anyScale, value: 5, off, onChange }) as unknown as AnyEl
     const box = any.type(any.props)
     box.props.onKeyDown({ key: 'Enter', preventDefault })
     return null
@@ -55,7 +55,7 @@ test('Enter on the Take it button is left to the button itself rather than doubl
   type AnyProps = { label: string; value: number | null; onChange: (to: number) => void }
   type AnyEl = ReactElement<AnyProps, (props: AnyProps) => ReactElement<{ onKeyDown: (event: { key: string; target: unknown; preventDefault: () => void }) => void }>>
   function Press() {
-    const any = Steps({ label: 'How big is it?', estimates: anyScale, value: 5, onChange }) as unknown as AnyEl
+    const any = Steps({ label: 'Estimate size', estimates: anyScale, value: 5, onChange }) as unknown as AnyEl
     const box = any.type(any.props)
     box.props.onKeyDown({ key: 'Enter', target: new FakeButton(), preventDefault })
     return null

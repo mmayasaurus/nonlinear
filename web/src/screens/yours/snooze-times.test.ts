@@ -83,11 +83,11 @@ test('a weekday alone means the next one, and never the one after a week', () =>
     expect(asked('TST-14', on(20), now(hour))).toBe('Snooze TST-14 until Sunday?')
     // It is a Monday, and so is the day in question.
     expect(asked('TST-14', on(21), now(hour))).toBe('Snooze TST-14 until December 21?')
-    expect(againFrom(on(18), now(hour))).toMatch(/^From Friday on, you/)
-    expect(againFrom(on(21), now(hour))).toMatch(/^From December 21 on, you/)
+    expect(againFrom(on(18), now(hour))).toMatch(/until Friday\./)
+    expect(againFrom(on(21), now(hour))).toMatch(/until December 21\./)
   }
-  expect(againFrom(new Date(2027, 5, 14, 8).getTime(), now(9))).toMatch(/^From June 14 on, you/)
-  expect(againFrom(on(15), now(9))).toMatch(/^From tomorrow on, you/)
-  expect(againFrom(new Date(2026, 11, 14, 17).getTime(), now(9))).toMatch(/^From 5:00 PM on, you/)
-  expect(againFrom(null, now(9))).toMatch(/^With the next update, you/)
+  expect(againFrom(new Date(2027, 5, 14, 8).getTime(), now(9))).toMatch(/until June 14\./)
+  expect(againFrom(on(15), now(9))).toMatch(/until tomorrow\./)
+  expect(againFrom(new Date(2026, 11, 14, 17).getTime(), now(9))).toMatch(/until 5:00 PM\./)
+  expect(againFrom(null, now(9))).toMatch(/until the next update\./)
 })

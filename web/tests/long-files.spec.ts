@@ -26,5 +26,5 @@ test('no text takes long: half a million lines, one line without an end, odd let
     expect(slowest, show).toBeLessThan(2_000)
   }
   await open(page, 'FileSlowOne')
-  await expect(page.locator('.text-cut')).toContainText('Lines with more than 1,000 letters are cut here.')
+  await expect(page.locator('.text-cut')).toContainText('Lines longer than 1,000 characters are truncated here.')
 })

@@ -55,7 +55,7 @@ impl Settings {
         if self.limits.allowance.len() + usize::from(self.requests_a_day.is_some())
             > nonlinear_wire::carry::ALLOWANCES_MOST
         {
-            return Err("Give at most 100 allowances, including the daily request limit.".into());
+            return Err("Set up to 100 allowances, including the daily request limit.".into());
         }
         if self.queue == 0 || self.queue > tokio::sync::Semaphore::MAX_PERMITS {
             return Err("Choose a queue size that fits in memory.".into());

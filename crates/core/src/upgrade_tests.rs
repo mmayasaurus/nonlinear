@@ -776,7 +776,12 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
             .create_issue(&owner_ctx(), issue("Stays"), true)
             .unwrap();
         let goes = old.create_issue(&owner_ctx(), issue("Goes"), true).unwrap();
-        old.comment(&owner_ctx(), &stays, "Said before.").unwrap();
+        // Before Rooms, an owner comment had no delivery record.
+        old.write(&owner_ctx(), "comment", &stays, |tx| {
+            let issue = crate::issues::find_issue(tx.conn, &stays)?;
+            crate::issues::add_comment(tx, issue.id, "comment", "Said before.", None)
+        })
+        .unwrap();
         old.trash(&owner_ctx(), TrashKind::Issue, &goes).unwrap();
         let events = |store: &Store| -> Vec<(i64, String, String)> {
             let read = store.read(|c| {
@@ -852,7 +857,7 @@ fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
     let home = Home::open(dir.path()).unwrap();
     let opened = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
     let said = opened.err().unwrap().to_string();
-    let what_to_do = "Put back a backup from a time when it still started, or ask whoever gave you \
+    let what_to_do = "Restore a backup from when Nonlinear still started or ask whoever gave you \
                       this folder.\n> ";
     assert!(said.contains(what_to_do), "{said}");
 }

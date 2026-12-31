@@ -58,7 +58,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
     Promise.resolve()
       .then(() => onAsk({ who, until: of[until], shows_at_once: shows === 'at_once' }))
       .then(onDone, (wrong: unknown) => {
-        setRefused(wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.')
+        setRefused(wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.')
         setGoing(false)
       })
   }
@@ -86,10 +86,10 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
           </Menu>
         )}</WhileHere>
       )}
-      <h3>Until when?</h3>
+      <h3>Voting deadline</h3>
       <div ref={times} className="vote-until">
         <Segments<Until>
-          label="Until when?"
+          label="Voting deadline"
           choices={[{ id: 'hour', name: '1 hour' }, { id: 'today', name: 'Today' }, ...(until === 'day' ? [{ id: 'day', name: dayInWords(day, today, 'plain') } as const] : []), { id: 'other', name: 'Other…' }, { id: 'none', name: 'No end' }]}
           value={until}
           onChange={(to) => {
@@ -98,7 +98,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
           }}
         />
         <DayPick
-          label="Until when?"
+          label="Voting deadline"
           anchor={times}
           side="bottom start"
           isOpen={isPicking}
@@ -116,14 +116,14 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
         />
       </div>
       <div className="vote-more">
-        <MoreOptions count={1} about="When the numbers show">
-          <Segments label="When the numbers show" choices={[{ id: 'over', name: 'When it is over' }, { id: 'at_once', name: 'At once' }]} value={shows} onChange={setShows} />
-          <p className="plan-quiet">If they show at once, whoever votes later follows the first.</p>
+        <MoreOptions count={1} about="Show votes">
+          <Segments label="Show votes" choices={[{ id: 'over', name: 'When voting ends' }, { id: 'at_once', name: 'Immediately' }]} value={shows} onChange={setShows} />
+          <p className="plan-quiet">Showing votes immediately influences later votes.</p>
         </MoreOptions>
       </div>
       <div className="vote-ask-foot">
         <span className="plan-quiet">{number(who.length)} {who.length === 1 ? 'agent reads' : 'agents read'} {number(issues)} {issues === 1 ? 'issue' : 'issues'}.</span>
-        <Button look="primary" off={off} isPending={isGoing} isDisabled={who.length === 0} onPress={ask}>Ask them</Button>
+        <Button look="primary" off={off} isPending={isGoing} isDisabled={who.length === 0} onPress={ask}>Start vote</Button>
       </div>
       <Refused what="Not asked.">{refused}</Refused>
     </div>

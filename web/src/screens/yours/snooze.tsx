@@ -33,7 +33,7 @@ interface SnoozeAtProps {
   onSnooze: (op: SnoozeOp) => void
   off?: string | undefined
   returnTo?: ReturnTo | undefined
-  side?: 'bottom end' | 'left top'
+  side?: 'bottom end' | 'left top' | 'top start'
 }
 
 type Step = { is: 'when' } | { is: 'day' } | { is: 'claim'; until: Ms | null; had: Had }
@@ -62,7 +62,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
   /** Something was chosen, so what closes now closes for that. */
   const isPicked = useRef(false)
   const tooLate = (what: 'day' | 'time') => {
-    toast({ text: 'That time is over', note: `Pick a later ${what} for ${id}.`, wrong: true })
+    toast({ text: 'That time has passed', note: `Pick a later ${what} for ${id}.`, wrong: true })
   }
   /** The one place where it is sent. What hangs here can stay open for hours, so the clock is asked
       now, and not when "Later today" was drawn. */
@@ -97,7 +97,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
                 send({ until, end_claim: had })
               }}
             >
-              End the claim and snooze
+              End claim and snooze
             </Button>
             <Button onPress={onClose}>Leave it</Button>
           </>
@@ -106,7 +106,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
         <span className="snooze-who">
           {claim?.face}
           <span>
-            <strong>{crew} has it.</strong> Its claim ends, and what it found out stays with the issue. {crew} is told at its next step.
+            <strong>{crew} has it.</strong> The claim ends. The agent’s findings stay with the issue. {crew} is told at its next step.
           </span>
         </span>
       </Ask>
@@ -152,7 +152,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
           <Keys press={['H']} />
         </>
       }
-      foot="If something happens on it, it comes back early, and your Inbox says why."
+      foot="Activity brings the issue back early. Inbox tells you why."
     >
       {choices.map(({ id: which, name, at, says }) => (
         <MenuItem
@@ -227,7 +227,7 @@ export function SnoozeBar({ snoozed: { until }, isGoing, onWake, onChange, retur
           Change…
         </Button>
         <Button look="primary" isPending={isGoing} onPress={onWake}>
-          Wake it
+          Unsnooze
         </Button>
       </div>
     </div>

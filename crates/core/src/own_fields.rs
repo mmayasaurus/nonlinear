@@ -233,7 +233,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
             &Binned::numbered(tx.conn, TrashKind::OwnField, current.id)?,
             None,
         )?;
-        return Ok("The field is in the trash.".into());
+        return Ok("Moved the field to Trash.".into());
     }
     let mut was: OwnField = serde_json::from_value(event.before["saved"].clone())?;
     was.revision = current.revision;

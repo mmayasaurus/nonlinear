@@ -18,8 +18,7 @@ use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 
-const ONLY_LOOKED_AT: &str = "This is a backup that was opened to look into, so nothing in it can \
-                              be changed.";
+const ONLY_LOOKED_AT: &str = "Backup previews are read-only.";
 
 /// A backup of one issue with a file on it.
 fn backed_up(s: &Open) -> Snapshot {
@@ -157,7 +156,7 @@ fn nothing_in_a_backup_that_is_looked_into_can_be_changed() {
     let why = page.asks(&json!({ "new_window": { "address": "/issues/TST-1" } }));
     let why = why.refused(400);
     assert!(
-        why.starts_with("A backup that is looked into has only"),
+        why.starts_with("Backup previews use a single window"),
         "{why}"
     );
     assert_eq!(count(&folder, "events"), events);
@@ -423,7 +422,7 @@ fn only_one_backup_is_looked_into_at_a_time() {
     let snapshot = s.store.snapshots().unwrap().remove(0);
     let why = look_inside(&s, &snapshot).refused(429);
     assert!(
-        why.starts_with("A backup is open to look into already"),
+        why.starts_with("Only one backup preview can be open"),
         "{why}"
     );
     assert_eq!(folders_beside(&s), std::slice::from_ref(&folder));
@@ -444,7 +443,10 @@ fn only_a_backup_of_this_data_folder_is_looked_into() {
     for backup in [s.store.dir(), &database, Path::new("/"), Path::new("")] {
         let why = s.asks(&json!({ "look_inside": { "backup": backup } }));
         let why = why.refused(404);
-        assert!(why.starts_with("That isn't one of the backups"), "{why}");
+        assert!(
+            why.starts_with("That backup isn't in Nonlinear's data folder"),
+            "{why}"
+        );
     }
     assert_eq!(folders_beside(&s), [] as [PathBuf; 0]);
     assert_eq!(s.desk.asked(), []);
@@ -526,7 +528,10 @@ fn only_the_window_of_a_backup_can_close_itself() {
     let s = open();
     for op in ["kept_in_copies", "show_kept_copies", "close_copy"] {
         let why = s.asks(&json!(op)).refused(400);
-        assert!(why.starts_with("Only the window of a backup"), "{why}");
+        assert!(
+            why.starts_with("This action requires a backup preview"),
+            "{why}"
+        );
     }
     assert_eq!(s.desk.asked(), []);
 }

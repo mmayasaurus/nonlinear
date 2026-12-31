@@ -71,7 +71,7 @@ impl Store {
     ) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can choose where backups go.".into(),
+                "Only the owner can choose backup locations.".into(),
             ));
         }
         let data_folder = text(self.dir())?;
@@ -181,7 +181,7 @@ impl Store {
     /// Where a folder really is, if backups can be copied into it.
     fn can_serve(data: &Path, folder: &Path) -> Result<PathBuf, CoreError> {
         let real = real_data_folder()?;
-        let place = outside(folder, &real, SECOND_FOLDER, "Choose a different folder.")?;
+        let place = outside(folder, &real, SECOND_FOLDER, "Choose another folder.")?;
         // It is kept as text, so find out now if it can't be.
         text(&place)?;
         if is_inside(&place, data) || is_inside(data, &place) {
@@ -194,7 +194,7 @@ impl Store {
         }
         if !fs::metadata(&place).is_ok_and(|found| found.is_dir()) {
             return Err(CoreError::Invalid(about_path(
-                "There's no folder at the path below. Make it first, or choose another.",
+                "No folder exists at the path below. Create it first or choose another folder.",
                 folder,
             )));
         }
@@ -244,7 +244,7 @@ pub(crate) fn explain(folder: &Path, keep_going: &dyn Fn() -> bool) -> io::Resul
         return Ok(());
     }
     let (_, section) = TEXT.split_once(SECTION).unwrap_or(("", TEXT));
-    let steps = format!("How to begin again from one of these backups\n\n{section}");
+    let steps = format!("How to restore one of these backups\n\n{section}");
     // Not in the way that never writes over anything. Some of the disks that people keep
     // backups on can't do that, and nobody else makes this name.
     let copy = unfinished_while(folder, steps.as_bytes(), keep_going)?;

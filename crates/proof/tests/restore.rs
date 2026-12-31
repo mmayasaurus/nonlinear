@@ -457,7 +457,7 @@ fn all_that_shows(place: &Place) -> BTreeMap<String, Value> {
             let (code, view) = reader.json(&["view", &id]);
             if code != Some(0) {
                 let said = view["error"]["message"].clone();
-                if said == format!("{id} is in the trash.") {
+                if said == format!("{id} is in Trash.") {
                     all.insert(format!("view {id}"), said);
                     continue;
                 }

@@ -40,6 +40,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
   const all = [
     holds.projects > 0 && counted(holds.projects, 'project'),
     issues > 0 && counted(issues, 'issue'),
+    holds.canvases > 0 && counted(holds.canvases, 'canvas', 'canvases'),
+    holds.notes > 0 && counted(holds.notes, 'note'),
     holds.files > 0 && counted(holds.files, 'file'),
     holds.messages > 0 && counted(holds.messages, 'message'),
     holds.comments > 0 && counted(holds.comments, 'comment'),
@@ -63,6 +65,14 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `Agent${inside}`
     case 'own_field': return 'Custom field'
     case 'view': return 'Saved view'
+    case 'canvas':
+      return `Canvas${there}${inside}`
+    case 'note':
+      return `Note${there}${inside}`
+    case 'look':
+      return 'Saved look'
+    case 'font':
+      return `Font${inside}`
     case 'chat':
       return `Chat${inside}`
     case 'link':
@@ -71,12 +81,14 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `File${there}${holds.versions > 1 ? `, ${counted(holds.versions, 'version')}` : ''}`
     case 'comment':
       return `Comment${there}${author === null ? '' : `, by ${who(author) ?? ''}`}`
+    case 'template':
+      return 'Issue template'
     case 'label': {
       // Issues have it, and projects can have it too.
       const has = [issues > 0 && counted(issues, 'issue'), holds.projects > 0 && counted(holds.projects, 'project')].filter(
         (one) => one !== false,
       )
-      return has.length > 0 ? `Label on ${listed(has)}` : 'Label that nothing has'
+      return has.length > 0 ? `Label on ${listed(has)}` : 'Unused label'
     }
     case 'fact': {
       const by = author === null ? '' : ` by ${who(author) ?? ''}`
@@ -115,9 +127,9 @@ export function keptElsewhere(until: string | null, copies: number, hasFiles: bo
       ? `${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade, still ${copies === 1 ? 'has' : 'have'} them`
       : null
   let backups: string
-  if (unreadable) backups = 'Nonlinear couldn’t read a backup folder, so there may still be copies in it.'
+  if (unreadable) backups = 'Nonlinear couldn’t read a backup folder. It may still contain copies.'
   else if (until === null) return others === null ? 'No backup has them.' : `No backup has them. But ${others}.`
-  else backups = `Backups made up to now still have them, the last one until ${until}.`
+  else backups = `Existing backups still contain copies. The last one keeps them until ${until}.`
   return [
     backups,
     others !== null && (unreadable ? `${others}.` : `${others} too.`),
@@ -135,7 +147,7 @@ export function stillThere({ unfinished, files_that_stay: stay, files_may_stay_l
   const [again, newer] = [stay.sent_again, stay.maybe_of_a_newer_copy]
   return [
     unfinished &&
-      'Traces of what you removed for good can still be in Nonlinear’s files or in the folders of chats. Nonlinear tries again by itself.',
+      'Traces of permanently removed items may remain in Nonlinear’s files or chat folders. Nonlinear retries automatically.',
     again > 0 &&
       `${files(again)} ${again === 1 ? 'is' : 'are'} still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, ${again === 1 ? 'it goes by itself' : 'they go by themselves'} in a day or two.`,
     newer > 0 &&

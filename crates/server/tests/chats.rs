@@ -189,7 +189,12 @@ async fn a_backup_that_is_looked_into_starts_nothing() {
         chats(json!({"new":{"model":1}})),
         chats(json!({"go_on":{"chat":chat}})),
     ] {
-        assert!(s.call(&page, op).await.refused(403).contains("backup"));
+        assert!(
+            s.call(&page, op)
+                .await
+                .refused(403)
+                .contains("Backup previews")
+        );
     }
     assert_eq!(s.call(&page, chats(json!("models"))).await.ok(), json!([]));
     assert_eq!(fake.looks(), 0);
@@ -665,7 +670,20 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     // Adding a call means deciding here whether it may ever begin a chat.
     fn kind(op: &Op) -> &'static str {
         match op {
-            Op::Whoami
+            Op::Wait { .. }
+            | Op::Canvas { .. }
+            | Op::CanvasList(_)
+            | Op::CanvasNew(_)
+            | Op::CanvasDraw(_)
+            | Op::CanvasUndo { .. }
+            | Op::Notes(_)
+            | Op::AddNote(_)
+            | Op::AnswerNote { .. }
+            | Op::Whoami
+            | Op::Say(_)
+            | Op::Rooms
+            | Op::ReadRoom { .. }
+            | Op::ReadNew
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsAs { .. }
@@ -698,6 +716,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskList
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
+            | Op::Submit { .. }
+            | Op::Templates { .. }
+            | Op::Triage { .. }
+            | Op::Judge { .. }
             | Op::Create { .. }
             | Op::CreateMany { .. }
             | Op::Edit(_)
@@ -712,7 +734,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Told { .. }
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
-                OwnerOp::AddTeam { .. }
+                OwnerOp::SettleNote { .. }
+                | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)
                 | OwnerOp::SaveView(_)
                 | OwnerOp::Snooze(_)
@@ -737,13 +760,25 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::SaveTemplate { .. }
+                | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
                 | OwnerOp::SetWaitsForMe { .. }
+                | OwnerOp::SetLook(_)
+                | OwnerOp::SaveLook { .. }
+                | OwnerOp::RenameLook { .. }
+                | OwnerOp::AddFont { .. }
+                | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::AddLink { .. }
+                WindowOp::CanvasSince { .. }
+                | WindowOp::FinishShapes { .. }
+                | WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::ListRoom { .. }
+                | WindowOp::AddLink { .. }
                 | WindowOp::Favorites
                 | WindowOp::SavedViews
                 | WindowOp::Snoozed
@@ -759,6 +794,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::ChangesSince { .. }
+                | WindowOp::Looks
                 | WindowOp::Trash
                 | WindowOp::BeforeTrash(_)
                 | WindowOp::BeforeJoin { .. }
@@ -805,6 +841,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
                 | WindowOp::Fit { .. }
+                | WindowOp::CodeFolders { .. }
+                | WindowOp::CodeLook { .. }
+                | WindowOp::CodeFile { .. }
+                | WindowOp::CodeTree { .. }
+                | WindowOp::OpenTool { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices
@@ -2094,7 +2135,7 @@ async fn a_failed_save_is_said_once_until_a_save_works() {
         s.lines
             .all()
             .iter()
-            .filter(|l| l.contains("last words of a chat"))
+            .filter(|l| l.contains("end of the chat"))
             .count()
     };
     for times in 1..=2 {

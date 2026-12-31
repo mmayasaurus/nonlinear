@@ -39,7 +39,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     })
     const { path } = splitAddress(item.href)
     const icon = target?.icon
-    const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check the trash.' }
+    const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check Trash.' }
     const loading = { ...unavailable, name: 'Loading…' }
     if (path.startsWith('/view/')) {
       if (!views) return loading

@@ -23,6 +23,7 @@ mod brief_facts;
 mod brief_parts;
 mod brief_warnings;
 mod cant_use;
+mod canvas;
 mod changes;
 mod chat_says;
 mod chat_search;
@@ -30,6 +31,7 @@ mod chat_tuning;
 mod chats;
 mod claims;
 mod clock;
+pub mod code;
 mod crew;
 mod crew_settings;
 mod cut_off;
@@ -51,6 +53,7 @@ mod favorites;
 pub mod file_states;
 mod files;
 pub mod find;
+mod fonts;
 mod go_back;
 mod guarded;
 mod history;
@@ -71,6 +74,7 @@ mod limits;
 mod lines;
 mod links;
 pub mod look_through;
+mod looks;
 mod mac_models;
 mod made_here;
 mod moved;
@@ -78,6 +82,7 @@ mod moved_issues;
 mod name_folders;
 mod named_in;
 mod next;
+mod notes;
 mod notices;
 mod overlaps;
 mod own_fields;
@@ -103,6 +108,7 @@ mod replies;
 mod restore;
 mod retired;
 mod room;
+mod rooms;
 mod rows;
 mod runs;
 mod search;
@@ -118,6 +124,7 @@ mod stuck;
 mod table_files;
 mod team_settings;
 mod teams;
+mod templates;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -127,6 +134,7 @@ mod token_sums;
 mod tokens;
 mod trash;
 mod trash_list;
+mod triage;
 mod troubles;
 mod undo;
 mod undo_ends;
@@ -147,6 +155,7 @@ pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, othe
 pub use backup_let_go::{LetGoStep, Meddle};
 pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
+pub use canvas::find_again;
 pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
@@ -196,6 +205,10 @@ pub use nonlinear_wire::{
     InboxFilter, InboxKind, InboxLine, InboxPage, NoticeNews, Numbers, ReadLines, Waiting,
     WorthNotice,
 };
+pub use nonlinear_wire::{
+    Name, Named, NamedView, NoMore, RoomId, RoomLine, RoomPage, RoomReading, RoomView, RoomWait,
+    Said, SaidId, SaidView, Say,
+};
 // Who checks an agent's work. What it is asked for is `proof::What`.
 pub use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, WhoChecksLine};
 // Chats with AI models.
@@ -213,6 +226,7 @@ pub use nonlinear_wire::{
 };
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
+pub use looks::is_a_color;
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
 pub use prices::{BESIDE_FAST, Priced, plain_word, rate_of};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};

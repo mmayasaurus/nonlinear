@@ -62,7 +62,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   return (
     <div
       className="search"
-      {...lines}
+      onKeyDownCapture={lines.onKeyDownCapture}
       // React Aria sends this to the line that it marks. The focus itself stays where one types.
       onFocusCapture={(event) => {
         lines.onFocusCapture(event)
@@ -98,7 +98,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
         {typed !== '' && !isNothing && (
           <div className="search-kinds">
             <Segments
-              label="What to show"
+              label="Result types"
               size="medium"
               // With more than it shows, the count of all is only where it begins.
               choices={hitChoices.map(({ id, name }) => ({ id, name: `${name} ${String(countOf(hits, id))}${isMore && id === 'all' ? '+' : ''}` }))}
@@ -111,7 +111,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           {isSearching ? (problem === undefined ? 'Searching…' : <Words>{problem}</Words>) : hits.length > 0 && `${isMore ? 'More than ' : ''}${String(hits.length)} found`}
         </p>
         {groups.length > 0 && (
-          <ListBox aria-label="What was found" className="search-hits" data-place="found" shouldFocusWrap>
+          <ListBox aria-label="Search results" className="search-hits" data-place="found" shouldFocusWrap>
             {groups.map(({ id, name, hits: some }) => (
               <ListBoxSection key={id} id={id}>
                 <Header className="search-group">
@@ -156,10 +156,10 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                 )
               }
             >
-              Check how it is spelled, or try one word less. {PLACES} It doesn’t look inside files or in the trash.
+              Check the spelling or try fewer words. {PLACES} Search skips file contents and Trash.
             </Empty>
           ) : (
-            <p>{typed === '' ? PLACES : isSearching ? null : 'Nothing of this kind has these words.'}</p>
+            <p>{typed === '' ? PLACES : isSearching ? null : 'No matches in this category.'}</p>
           )}
         </div>
       )}
@@ -167,7 +167,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   )
 }
 
-const PLACES = 'Search looks in issues, comments, the names of files and the shared brain.'
+const PLACES = 'Search covers issues, comments, filenames, and the shared brain.'
 
 /** Of anything else it is the shared brain's. */
 const leads: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file' }
@@ -207,7 +207,7 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
           <span className="search-where">
             {said !== undefined && `${said}: `}
             {kind === 'file' ? <Words>{aboutFile(hit)}</Words> : <Found words={words}>{snippet}</Found>}
-            {reported && ' An agent passed this on, and you haven’t confirmed it.'}
+            {reported && ' An agent relayed this answer. You haven’t confirmed it yet.'}
           </span>
         )}
       </span>

@@ -29,14 +29,14 @@ export function SnoozedUntil({ id, snoozed, snoozing, off }: { id: string; snooz
       </span>
       <Button
         size="small"
-        label={`Wake it, ${id}`}
+        label={`Unsnooze ${id}`}
         off={off}
         isPending={snoozing.going.has(id)}
         onPress={() => {
           snoozing.onWake(id)
         }}
       >
-        Wake it
+        Unsnooze
       </Button>
     </>
   )

@@ -20,8 +20,7 @@ fn about(why: &str, path: &Path) -> String {
 
 fn taken(path: &Path) -> String {
     about(
-        "There is something at the path below already, so nothing was saved. Give a path where \
-         nothing is.",
+        "That path already exists. Nothing was saved. Choose a new path.",
         path,
     )
 }
@@ -73,8 +72,8 @@ pub(crate) fn save(from: &mut dyn Read, sha: &str, path: &Path) -> Result<Option
     }
     if hex(&hash.finalize()) != sha {
         return Err(
-            "What came isn't what was attached: its content doesn't match its hash, so nothing \
-             was saved. The stored file may be damaged. Tell the owner."
+            "The downloaded file doesn't match the attachment's hash. Nothing was saved. The \
+             stored file may be damaged. Tell the owner."
                 .into(),
         );
     }

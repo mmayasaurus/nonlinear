@@ -9,7 +9,7 @@ import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
-import { useChosenLook } from '../../theme/chosen-look.ts'
+import { ChosenLook } from '../appearance/chosen.tsx'
 import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
@@ -56,13 +56,15 @@ const isInGuide = () => !!document.activeElement?.closest('.guide')
 
 export function Shell(props: ShellProps) {
   return (
-    <Broke as="window" name="Nonlinear">
-      <Router>
-        <UndoingProvider>
-          <Window {...props} />
-        </UndoingProvider>
-      </Router>
-    </Broke>
+    <ChosenLook>
+      <Broke as="window" name="Nonlinear">
+        <Router>
+          <UndoingProvider>
+            <Window {...props} />
+          </UndoingProvider>
+        </Router>
+      </Broke>
+    </ChosenLook>
   )
 }
 
@@ -99,7 +101,6 @@ function whereTo(built: readonly Built[], known: Known, path: string, home: stri
 }
 
 function Window({ lines, copy: madeUp }: ShellProps) {
-  useChosenLook()
   const store = useStore()
   const basics = useBasics()
   const standing = useStanding()
@@ -112,7 +113,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const copy = madeUp ?? basics.copy
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
-  const offered = useMemo(() => (isStill ? built.filter(({ makes }) => makes !== true) : built), [built, isStill])
+  const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
 
   // ---- The team that the sidebar shows ----
 
@@ -242,7 +244,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     // An address that was put in the place of another is the same entry under a new name.
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
-    if (!frame || isOver || staysHere(was.below, below, address.came)) return
+    if (!frame || isOver) return
+    // A setting on another part of the page that is open is looked for as on a new page.
+    if (staysHere(was.below, below, address.came) && pendingSetting.current === undefined) return
     cancelSetting.current?.()
     cancelSetting.current = undefined
     const target = pendingSetting.current
@@ -267,6 +271,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
     if (hit.href === below.path) {
+      // It can be on another part of the page that is open. The search is empty again by now, and
+      // its link gone before the click, so the link doesn't lead there.
+      if (hit.choices !== undefined && hit.settingId !== undefined) {
+        pendingSetting.current = { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
+        go.to(hit.href + hit.choices, { instead: true })
+        return
+      }
       pendingSetting.current = undefined
       cancelSetting.current?.()
       cancelSetting.current = undefined
@@ -289,7 +300,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       hit.settingId !== undefined
         ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
         : undefined
-    if (!fromLink) go.to(hit.href)
+    if (!fromLink) go.to(hit.href + (hit.choices ?? ''))
   }
 
   // ---- The sidebar ----
@@ -414,10 +425,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     // From a screen that stands alone, such as the first start, only the screen leads on.
     if (isAlone) return false
-    const line = offered.find(({ key }) => key === does)
+    const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
-    go.to(leads)
+    go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
     return true
   }
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
@@ -633,7 +644,7 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
       id={at.issue}
       onGone={onGone}
       now={isUnder ? undefined : (id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
-      gone={(says) => <GoneIssue id={at.issue ?? ''} says={says} home={home} />}
+      gone={(says, current) => <GoneIssue id={at.issue ?? ''} current={current} says={says} home={home} />}
     >
       {drawn}
     </ForAnIssue>
@@ -656,7 +667,7 @@ interface ForAnIssueProps {
   /** The address of the same screen for another ID. Without it the window goes nowhere now. */
   now: ((id: string) => string) | undefined
   /** What stands there if there is no such issue, by what the server says of it. */
-  gone: (says: string) => ReactNode
+  gone: (says: string, current: string) => ReactNode
   onGone: (id: string | undefined) => void
   children: ReactNode
 }
@@ -665,13 +676,13 @@ interface ForAnIssueProps {
     one leads there, while the screen goes on. One that is in the trash, or never was, has no
     screen. */
 function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
-  const { issue, isGone, problem = '' } = useIssue(id)
+  const { issue, isGone, goneIssue, problem = '' } = useIssue(id)
   const called = useCalledNow(id)
   useEffect(() => {
     // One can come back from the trash.
     onGone(isGone ? id : undefined)
   }, [isGone, id, onGone])
-  if (isGone) return gone(problem)
+  if (isGone) return gone(problem, goneIssue ?? called)
   return (
     <>
       {children}

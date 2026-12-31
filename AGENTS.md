@@ -7,6 +7,9 @@ Read these before you change anything. The project owner is "the owner".
 - **No service of the makers.** Nothing may count on a service that only the
   makers have. Every new web address or host name in a program needs its line
   and reason in `docs/addresses.txt`.
+- **Drawings first.** The layout of nearly every screen is approved and stands in
+  `docs/mockups/`. `where.md` there says which drawing shows what and what is built.
+  Look before you build or change a screen, and build what is drawn.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
@@ -152,6 +155,7 @@ Read these before you change anything. The project owner is "the owner".
   `crates/server/src/gh.rs`: three addresses, only for looking.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
+- For screen text, command help and the guide, follow [How Nonlinear talks](docs/how-the-app-talks.md).
 - Checks never run on the owner's Mac as a GitHub runner. Agents may build and
   test there.
 - Each task is one branch, one worktree and one pull request. The pull request
@@ -1072,9 +1076,17 @@ A walk opens on the Mac only, for now: on a phone there is no room for its steps
 - Name a color or a font by its job: `var(--mut)`, `var(--font-head)`. The colors are
   in `web/src/theme/themes.css`, the fonts in `web/src/theme/fonts.css`. `check`
   refuses any other way.
-- The server writes the owner's theme and font into `<html>`, so that no other colors flash up
-  first. It writes only names that it knows. So a new theme or font goes into
-  `crates/server/src/look.rs` too, and a test says so if you forget it.
+- **How the window looks is one value,** `Look` in `crates/wire/src/looks.rs`: the preference `look`,
+  kept with `set_look`, which checks it and can be taken back. `ChosenLook` around the window wears
+  it (`web/src/screens/appearance/`), so read it with `useChosenLook()` and never by its parts. What
+  a page only tries on goes through `useTryOn()`.
+- The server writes the owner's theme, font, icons and row height into `<html>`, and their own
+  colors into `/assets/look.css`, so that no other colors flash up first. It writes only names that
+  it knows. So a new theme, font or icon set goes into `crates/server/src/look.rs` too, and a test
+  says so if you forget it. The colors that are worked out come from the window, in `Look::paint`:
+  the server can't work them out.
+- **A font of the owner's own** is `own-12` to the page and never its own name. `web/src/theme/own-fonts.ts`
+  loads it from bytes, because no style sheet can send the window's key.
 - What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
   themes go by it, and so does what mends a person's own colors. If you put words or marks on a
   ground where none stood before, or mix two colors, add a rule there. Otherwise nobody
@@ -1327,6 +1339,13 @@ When you build a screen:
   and a `focus()` on the grip isn't that.
 - **A question that closes by itself** says so: `onClose` of `Ask` is given `true` then. Nothing was
   changed, and whoever was asked may not have seen it go.
+- **A canvas** (`web/src/screens/canvas/`). Only `excalidraw.ts` calls Excalidraw, and it is loaded once a
+  canvas opens. From anywhere else take `import type`. `sync.ts` saves what is drawn and takes in what
+  others drew. It goes by the numbers of the core's changes and never by Excalidraw's `version`, or an
+  agent's change after a drag is lost. Give Excalidraw only props that stay the same: with a new one at
+  each draw it never stops drawing. `web/scripts/canvas-parts.ts` takes the addresses of others out of it
+  and stops the build if a new version has them elsewhere. `docs/notes/stage-8-trial.md` says what was
+  tried. Notes on a spot are in `web/src/parts/notes/`, for other places too.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

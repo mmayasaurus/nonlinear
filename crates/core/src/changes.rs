@@ -140,7 +140,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
         | "issue.type" => (&[Part::Inbox], Others::None),
-        "issue.create" | "issue.outside" => (&[], Others::Tied),
+        "template.save" => (&[Part::Teams], Others::None),
+        "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
+        "team.triage" => (&[Part::Teams], Others::None),
+        "issue.outside" => (&[], Others::Tied),
+        "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
@@ -222,9 +226,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "tokens.count" => (&[Part::Usage], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
-            (&[], Others::None)
-        }
+        "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
+        | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.
@@ -253,12 +256,15 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
                 Part::Brain,
                 Part::Teams,
                 Part::Snooze,
+                Part::Inbox,
             ],
             Others::None,
         ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
-        "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
+        "crew.bring_back" | "crew.retire" => {
+            (&[Part::Crew, Part::Inbox, Part::Names], Others::None)
+        }
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
         "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
@@ -271,10 +277,24 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Fields, Part::Trash], Others::OfField)
         }
         "issue.own" => (&[], Others::None),
-        "issue.snooze" | "issue.woke" => (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None),
+        "issue.snooze" | "issue.snooze_time" | "issue.woke" => {
+            (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None)
+        }
         "owner.favorites" => (&[Part::Views], Others::None),
         "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
+        "canvas.new" | "canvas.change" => (&[Part::Canvases], Others::None),
+        "note.add" | "note.answer" | "note.settle" | "note.seen" => (&[Part::Notes], Others::None),
+        "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {
+            (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
+        }
+        "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
+        "room.read" | "room.list" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
+        "look.wear" => (&[Part::Prefs], Others::None),
+        "font.add" | "font.name" | "look.add" | "look.name" => (&[Part::Looks], Others::None),
+        "font.put_back" | "font.trash" | "look.put_back" | "look.trash" => {
+            (&[Part::Trash, Part::Looks], Others::None)
+        }
         _ => return None,
     })
 }
@@ -284,7 +304,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
 fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
-        "claim.end" | "claim.start" => &[Part::Crew],
+        "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
+        "claim.told" => &[Part::Rooms],
+        "comment.add" => &[Part::Rooms, Part::Inbox],
+        "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
         "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain, Part::Snooze],

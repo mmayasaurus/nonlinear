@@ -3,14 +3,14 @@
 one, an issue for each task that isn't finished, what waits for what, and what only the owner can
 decide.
 
-    scripts/bring-plans.py                 print all of it. Nothing is asked and nothing changed
+    scripts/bring-plans.py                 preview all issues without asking questions or making changes
     scripts/bring-plans.py --projects      the names and goals of the projects, to paste into "Add a project"
-    scripts/bring-plans.py --check         only what is wrong in the plans and the two lists
-    scripts/bring-plans.py --look          compare with the board, and say what --do would do
-    scripts/bring-plans.py --do            do it
+    scripts/bring-plans.py --check         check the plans and both lists for errors
+    scripts/bring-plans.py --look          compare plans with the board and preview changes
+    scripts/bring-plans.py --do            apply the changes
 
     --only NAME      this project only. Repeat it for each
-    --no-questions   ask the owner nothing yet. A later run without this asks what is missing
+    --no-questions   skip questions. Run again without this option to ask any missing questions
     --in-turn        ask the owner only what holds up an issue that could begin now. A later run
                      asks the next ones, once what their issues wait for is finished
     --team PREFIX    the team, if the projects of several teams have the same names
@@ -101,7 +101,7 @@ PROJECTS = [
     ("Folders, tables and files", "7", "14-23", "23",
      "The owner opens and edits notes, texts, tables and code in the app, and no file outside of "
      "Nonlinear is ever changed without a way back."),
-    ("The canvas", "8", "1-13", "11", ""),
+    ("The canvas", "8", "1-21", "11", ""),
     ("Planning", "9a", "1-20", "19", ""),
     ("Automation and reports", "9b", "1-21", "20", ""),
     ("Code review", "9c", "1-11", "9", ""),
@@ -540,7 +540,7 @@ def read_done(text):
             raise Wrong(f"done.md, line {line}: a row is | task | state | pull requests | what is missing |, "
                         f"and the state is one of: {', '.join(STATES)}.")
         if cells[0] in states:
-            raise Wrong(f"done.md, line {line}: {cells[0]} has two rows. Take one out.")
+            raise Wrong(f"done.md, line {line}: {cells[0]} has two rows. Remove one.")
         states[cells[0]] = cells[1:]
     return states
 
@@ -559,7 +559,7 @@ def read_issues(text):
         if len(cells) != 3:
             raise Wrong(f"issues.md, line {line}: a row is | task | title | waits for |.")
         if cells[0] in said:
-            raise Wrong(f"issues.md, line {line}: {cells[0]} has two rows. Take one out.")
+            raise Wrong(f"issues.md, line {line}: {cells[0]} has two rows. Remove one.")
         one = said[cells[0]] = Said()
         one.title = cells[1]
         if cells[2]:
@@ -593,7 +593,7 @@ def read_issues(text):
                             "gets a number that none had before.")
             about.questions.append({"number": number, "question": value, "choices": [], "pick": None, "because": None})
         elif not about.questions:
-            raise Wrong(f"issues.md, line {line}: a question has to come before its answers.")
+            raise Wrong(f"issues.md, line {line}: Put the question before its answers.")
         elif kind == "Choice":
             about.questions[-1]["choices"].append(value)
         elif kind == "Pick":
@@ -668,12 +668,12 @@ class Everything:
         self.plans = {}
         for plan, (file, _) in FILES.items():
             if not (folder / file).is_file():
-                raise Wrong(f"The plan {file} isn't there. If it has another name now, change FILES in this script.")
+                raise Wrong(f"The plan {file} is missing. If it was renamed, update FILES in this script.")
             self.plans[plan] = read_plan(plan, (folder / file).read_text(encoding="utf-8"))
         known = {file for file, _ in FILES.values()} | NO_TASKS
         for path in sorted(folder.glob("*.md")):
             if path.name not in known:
-                self.problems.append(f"{path.name} is in no project. Add it to FILES and PROJECTS in "
+                self.problems.append(f"{path.name} isn't assigned to a project. Add it to FILES and PROJECTS in "
                                      "scripts/bring-plans.py, or to NO_TASKS if it has no tasks.")
         self.done = read_done((folder / "done.md").read_text(encoding="utf-8"))
         self.said = read_issues((folder / "issues.md").read_text(encoding="utf-8"))
@@ -779,7 +779,7 @@ class Everything:
                 circle = on_the_way[on_the_way.index(key):] + [key]
                 named = [f"{FILES[self.tasks[one].plan][0]}, line {self.tasks[one].line} (Task "
                          f"{self.tasks[one].number})" for one in circle]
-                raise Wrong("These tasks wait for each other in a circle:\n  " + "\n  waits for ".join(named))
+                raise Wrong("Circular dependency between these tasks:\n  " + "\n  waits for ".join(named))
             on_the_way.append(key)
             for before in self.issues[key].waits:
                 if before in self.issues:
@@ -861,7 +861,7 @@ class Board:
             answer = subprocess.run([self.program, "--json", *words], capture_output=True, text=True,
                                     stdin=subprocess.DEVNULL, check=False)
         except OSError as error:
-            raise Wrong(f"`{self.program}` can't be started: {error}. Say where it is with --non.") from None
+            raise Wrong(f"`{self.program}` can't be started: {error}. Specify its path with --non.") from None
         try:
             document = json.loads(answer.stdout)
         except ValueError:
@@ -887,7 +887,7 @@ class Board:
                 there.setdefault(one["name"], []).append(one)
         missing = [name for name in names if name not in there]
         if missing:
-            raise Wrong("These projects aren't there, so nothing was added. Only the owner can make them: "
+            raise Wrong("Nothing was added. Only the owner can create these missing projects: "
                         "\"Add a project\" in the window takes the whole list that --projects prints.\n  " + "\n  ".join(missing))
         # Also those that aren't brought now: what is brought can wait for an issue of theirs.
         teams = {name: {one["team"] for one in there.get(name, [])} for name, *_ in PROJECTS}
@@ -1163,7 +1163,7 @@ class Bringing:
         described = with_mark(issue.key, issue.title, text, rest_then if differs else rest) + below
         if not untouched:
             if number_of_text(issue.title, text) != text_then:
-                self.say(f"look     {identity} was changed by somebody, so its text stays. The plan says now: "
+                self.say(f"look     {identity} was edited, so its text was kept. The plan now says: "
                          f"{issue.title}, in the project \"{issue.project}\"")
         elif (view["title"], view["description"]) != (issue.title, described):
             words += [f"--seen={view['seen']}", f"--title={issue.title}", f"--desc={described}"]
@@ -1209,11 +1209,11 @@ def print_issue(all_of_it, issue):
         print(f"    - {line}")
     waits = [key for key in issue.waits if key in all_of_it.issues]
     for key in waits:
-        print(f"  Is blocked by: [{key}] {all_of_it.issues[key].title}")
+        print(f"  Blocked by: [{key}] {all_of_it.issues[key].title}")
     for question in issue.questions:
-        print(f"  A question to the owner: {question['question']}")
+        print(f"  Question for the owner: {question['question']}")
         for choice in question["choices"]:
-            print(f"    - {choice}{' (the pick)' if choice == question['pick'] else ''}")
+            print(f"    - {choice}{' (recommended)' if choice == question['pick'] else ''}")
         if question["because"]:
             print(f"    Because: {question['because']}")
     print()
@@ -1239,16 +1239,16 @@ def main(given):
         names = [one[0] for one in PROJECTS]
         for name in asked.only or []:
             if name not in names:
-                raise Wrong(f"There is no project \"{name}\" in this script. All of them: --projects")
+                raise Wrong(f"Unknown project \"{name}\". Use --projects to list projects.")
         with_issues = {issue.project for issue in all_of_it.issues.values()}
         names = [name for name in names if name in with_issues and (not asked.only or name in asked.only)]
         if asked.projects:
             print_projects(all_of_it, names)
         elif asked.look or asked.do:
             if all_of_it.problems:
-                raise Wrong("Mend these first. Nothing was added.\n  " + "\n  ".join(all_of_it.problems))
+                raise Wrong("Fix these problems first. Nothing was added.\n  " + "\n  ".join(all_of_it.problems))
             if asked.do and not os.environ.get("NONLINEAR_AGENT"):
-                raise Wrong("Say which agent of the crew files the issues: NONLINEAR_AGENT=its name. It has to be "
+                raise Wrong("Set NONLINEAR_AGENT to the name of the crew member filing the issues. The agent must be "
                             "on shift. Nothing was added.")
             Bringing(all_of_it, Board(asked.non), names, asked.team, asked.do, asked.asks).run()
             return 0

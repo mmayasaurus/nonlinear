@@ -5,7 +5,9 @@ import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { NewProject as NewProjectOf } from '../../wire/NewProject.ts'
+import { ProjectRoom } from '../rooms/live.tsx'
 import { ProjectBrain } from '../brain/live.tsx'
+import { ProjectCanvases } from '../canvas/live.tsx'
 import { useToday } from '../brain/today.ts'
 import { ProjectIssues } from '../issues/screen.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
@@ -23,6 +25,8 @@ import { ProjectSettings } from './settings.tsx'
 export function Project(props: ScreenProps) {
   const { project, page } = props
   if (!project) return null
+  if (page === 'canvases') return <ProjectPlace project={project} page="canvases"><ProjectCanvases project={project} /></ProjectPlace>
+  if (page === 'room') return <ProjectPlace project={project} page="room"><ProjectRoom project={project} /></ProjectPlace>
   if (page !== 'brain') return <ProjectIssues {...props} />
   return <ProjectPlace project={project} page="brain"><ProjectBrain project={project} /></ProjectPlace>
 }
@@ -85,7 +89,7 @@ export function NewProject({ close }: ScreenProps) {
         <p>
           {hasAny
             ? <>There is no team called <Words>{asked}</Words>. Whatever you wrote is still among your drafts.</>
-            : 'There is no team yet, and every project belongs to one. Add a team first.'}
+            : 'Every project needs a team. Add your first team to continue.'}
         </p>
       </Dialog>
     )

@@ -11,10 +11,10 @@ const lines = (...shown: boolean[]) => shown.map((is) => ({ met_at: is ? 1_766_0
 test('Accept says which lines it counts although nobody showed them', () => {
   expect(linesLeft([])).toBeNull()
   expect(linesLeft(lines(true, true, true))).toBeNull()
-  expect(linesLeft(lines(true, true, false))).toBe('2 of 3 lines were shown. Accepting counts the other one too.')
-  expect(linesLeft(lines(true, false, false))).toBe('1 of 3 lines was shown. Accepting counts the other 2 too.')
-  expect(linesLeft(lines(false, false, false))).toBe('None of its 3 lines was shown. Accepting counts all of them too.')
-  expect(linesLeft(lines(false))).toBe('Its one line wasn’t shown. Accepting counts it too.')
+  expect(linesLeft(lines(true, true, false))).toBe('2 of 3 requirements are marked as met. Accepting marks the remaining one as met too.')
+  expect(linesLeft(lines(true, false, false))).toBe('1 of 3 requirements is marked as met. Accepting marks the remaining 2 as met too.')
+  expect(linesLeft(lines(false, false, false))).toBe('None of the 3 requirements are marked as met. Accepting marks them all as met.')
+  expect(linesLeft(lines(false))).toBe('The only requirement hasn’t been marked as met. Accepting the work marks it as met too.')
   expect(linesLeft(lines(true))).toBeNull()
 })
 

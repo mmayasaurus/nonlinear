@@ -136,7 +136,7 @@ fn a_project_is_made_and_changed() {
     let refused = set(&b, &ours, Field::Project, json!(null), json!(id)).unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "The project \"A project\" is in the trash."
+        "The project \"A project\" is in Trash."
     );
 }
 

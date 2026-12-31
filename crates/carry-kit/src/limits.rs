@@ -186,7 +186,7 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
                     .collect();
                 let end = at + mail.len();
                 if end <= at || end > waiting.len() || end - at > batch {
-                    return wrong("the waiting mail didn't come in parts");
+                    return wrong("the pending mail didn't arrive in parts");
                 }
                 same("the mail after a 507", &mail.as_slice(), &&waiting[at..end])?;
                 same("more mail", &down.more, &(end < waiting.len()))?;
@@ -253,7 +253,7 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
     }
     if !not_tried.is_empty() {
         return not_looked_at(format!(
-            "the carrier's limits leave these checks out: {}",
+            "carrier limits prevent these checks: {}",
             not_tried.join(", ")
         ));
     }
@@ -270,7 +270,7 @@ fn restart(kit: &Kit, again: &dyn Fn() -> Result<(), String>) -> Seen {
 
 pub(crate) fn a_closed_box_stays_closed_after_a_hard_stop(kit: &Kit) -> Seen {
     let Some(again) = kit.again else {
-        return not_looked_at("the kit wasn't told how to stop it and start it again");
+        return not_looked_at("no instructions for stopping and restarting the carrier");
     };
     crate::marks::room(kit, 1, 1)?;
     let one = kit.open(May::Both)?;
@@ -307,7 +307,7 @@ pub(crate) fn a_closed_box_stays_closed_after_a_hard_stop(kit: &Kit) -> Seen {
 
 pub(crate) fn what_was_taken_in_is_there_after_a_hard_stop(kit: &Kit) -> Seen {
     let Some(again) = kit.again else {
-        return not_looked_at("the kit wasn't told how to stop it and start it again");
+        return not_looked_at("no instructions for stopping and restarting the carrier");
     };
     crate::marks::room(kit, 1, 1)?;
     let one = kit.open(May::Both)?;
@@ -355,10 +355,12 @@ pub(crate) fn a_day_that_is_used_up_is_said_with_its_end(kit: &Kit) -> Seen {
     let allowance = limits.allowance;
     let requests = allowance.iter().find(|it| it.of == Of::Requests);
     let Some(day) = requests else {
-        return not_looked_at("it names no end of a day for requests");
+        return not_looked_at("the carrier doesn't specify when the daily request limit resets");
     };
     if !kit.use_up_the_day {
-        return not_looked_at("that would use up the day. Say --use-up-the-day if it may");
+        return not_looked_at(
+            "this would exhaust the daily allowance. Use --use-up-the-day to allow it",
+        );
     }
     let left = day.most.saturating_sub(day.used.unwrap_or(0));
     if left > REQUESTS_MOST {

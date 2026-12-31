@@ -77,7 +77,7 @@ fn a_trashed_issue_is_nowhere_but_in_the_trash() {
     assert!(page.rows.iter().all(|row| row.id != id));
     let page = b.store.rows(Rows::These(vec![id.clone()])).unwrap();
     assert_eq!((page.rows.len(), page.gone), (0, vec![id.clone()]));
-    let gone = format!("{id} is in the trash.");
+    let gone = format!("{id} is in Trash.");
     assert_eq!(not_found(b.store.view_issue(&id)), gone);
     assert_eq!(not_found(b.store.brief(&a.ctx(), &id, None)), gone);
     assert_eq!(not_found(b.store.claim(&a.ctx(), &id, true, &[])), gone);
@@ -234,6 +234,21 @@ fn the_trash_says_what_a_person_wants_to_know() {
     assert_eq!((holds.open_issues, holds.finished_issues), (1, 1));
 }
 
+fn template(b: &Bench, name: &str) -> i64 {
+    b.store
+        .save_template(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::IssueTemplate {
+                team: Some("TST".into()),
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id
+}
+
 #[test]
 fn putting_back_restores_every_link() {
     let b = Bench::quick();
@@ -288,7 +303,12 @@ fn putting_back_restores_every_link() {
     let label = basics(&b).labels[0].id;
     // A chat with a model is in no team, and goes and comes back like the rest.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
+    let form = template(&b, "Bug");
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -317,6 +337,11 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Canvas, canvas.to_string()),
+        (TrashKind::Note, note.to_string()),
+        (TrashKind::Look, look.to_string()),
+        (TrashKind::Font, font.to_string()),
+        (TrashKind::Template, form.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -395,7 +420,8 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
     let (words, held_by) = held::<()>(Err(e));
     assert_eq!(
         words,
-        "TST-1 can't go to the trash now: agent-a has TST-1. Wait until the work is done, or end \
+        "TST-1 can't be moved to Trash right now: agent-a has TST-1. Wait until the work is done, \
+         or end \
          that claim first. Nothing was changed."
     );
     assert_eq!(held_by, [has("TST-1", "One", "agent-a", false)]);
@@ -413,7 +439,7 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
     let (words, held_by) = held::<()>(Err(e));
     assert_eq!(
         words,
-        "TST-1, TST-2 can't go to the trash now: agent-a has TST-1, agent-c checks TST-2. Wait \
+        "TST-1, TST-2 can't be moved to Trash right now: agent-a has TST-1, agent-c checks TST-2. Wait \
          until they are done, or end their claims first. Nothing was changed."
     );
     let both = [
@@ -523,7 +549,7 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     assert_eq!(who, "TST-2: agent-c");
     assert_eq!(
         words,
-        "TST-2 can't go to the trash now: agent-c checks TST-2. Wait until the work is done, or \
+        "TST-2 can't be moved to Trash right now: agent-c checks TST-2. Wait until the work is done, or \
          end that claim first. Nothing was changed."
     );
     let (_, who) = refused([Some("agent-c"), Some("agent-c"), None]);
@@ -549,7 +575,8 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     };
     let ended = |id: &str| {
         format!(
-            "Your claim on {id} ended less than a minute ago: the owner put it in the trash. Stop working on it."
+            "Your claim on {id} ended less than a minute ago: the owner moved it to Trash. Stop \
+             working on it."
         )
     };
     stands_down(
@@ -562,7 +589,7 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     );
     // Somebody who never had it only hears where it is.
     let other = b.store.comment(&c.ctx(), &ids[0], "Hm.").unwrap_err();
-    assert_eq!(other.to_string(), "TST-1 is in the trash.");
+    assert_eq!(other.to_string(), "TST-1 is in Trash.");
 
     // The issues come back as they were, and nobody has them.
     let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
@@ -591,12 +618,13 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
             panic!("{handoffs:?}")
         };
         assert_eq!((&*handoff.tried, handoff.automatic), (tried, true));
-        let why = "The owner put it in the trash.";
+        let why = "The owner moved it to Trash.";
         assert_eq!(handoff.reason.as_deref(), Some(why));
     }
     stands_down(
         b.store.done(&a.ctx(), &ids[0], "Done.").map(|_| 0),
-        "Your claim on TST-1 ended less than a minute ago: the owner put it in the trash. Nobody has it now. If \
+        "Your claim on TST-1 ended less than a minute ago: the owner moved it to Trash. The issue \
+         is unclaimed. If \
          you're still working on it, claim it again first.",
     );
 
@@ -611,7 +639,7 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     assert_eq!(undone.had, []);
     assert_eq!(
         undone.message,
-        "TST-1 is in the trash again. TST-2 is in the trash again. TST-3 is in the trash again. \
+        "TST-1 is in Trash again. TST-2 is in Trash again. TST-3 is in Trash again. \
          The claim of agent-c on TST-1 ended."
     );
     assert_eq!(trashed(&b).len(), 3);
@@ -641,7 +669,7 @@ fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
     assert_eq!(held::<()>(Err(e)).1[0].crew, "agent-b");
     trash(&b, TrashKind::Issue, &id);
     let lines = b.store.history(None, None, 9).unwrap();
-    let why = Some("The issue went into the trash".to_owned());
+    let why = Some("The issue moved to Trash".to_owned());
     assert!(lines.iter().any(|line| line.after == why), "{lines:?}");
 
     b.clock.advance(3 * MINUTE);
@@ -689,7 +717,7 @@ fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
                 assert_eq!(code, StandDownCode::ClaimEnded, "{call}");
                 assert_eq!(
                     message,
-                    "Your claim on TST-1 ended 3 minutes ago: the owner put it in the trash. Stop \
+                    "Your claim on TST-1 ended 3 minutes ago: the owner moved it to Trash. Stop \
                      working on it.",
                     "{call}"
                 );
@@ -699,7 +727,7 @@ fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
         }
     }
     let e = b.store.comment(&z.ctx(), &id, "Hm.").unwrap_err();
-    assert_eq!(e.to_string(), "TST-1 is in the trash.");
+    assert_eq!(e.to_string(), "TST-1 is in Trash.");
 }
 
 /// Both at once: the issue goes, and so does who had it.
@@ -833,7 +861,7 @@ fn a_project_takes_what_is_in_it_along() {
     let (words, who) = held::<()>(Err(e));
     assert_eq!(
         words,
-        "The project \"Look and feel\" can't go to the trash now: agent-a has TST-1, agent-c \
+        "The project \"Look and feel\" can't be moved to Trash right now: agent-a has TST-1, agent-c \
          has TST-2. Wait until they are done, or end their claims first. Nothing was changed."
     );
     let before = b
@@ -885,13 +913,12 @@ fn a_project_takes_what_is_in_it_along() {
     let alone = |id: &str| invalid(b.store.put_back(&owner_ctx(), TrashKind::Issue, id));
     assert_eq!(
         alone(&ids[0]),
-        "TST-1 went to the trash with the project \"Look and feel\". Put that back, and all of \
-         it comes back."
+        "TST-1 moved to Trash with the project \"Look and feel\". Restore that item to restore \
+         everything that went with it."
     );
     assert_eq!(
         alone(&before_it),
-        "The project \"Look and feel\" is in the trash, so TST-5 can't come back alone. Put that \
-         back first."
+        "The project \"Look and feel\" is in Trash. Restore it before restoring TST-5."
     );
     put_back(&b, TrashKind::Project, project);
     assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
@@ -941,10 +968,7 @@ fn a_team_takes_everything_in_it_along() {
         (teams, now.projects.len(), now.labels.len()),
         (vec!["TST"], 0, 0)
     );
-    assert_eq!(
-        not_found(b.store.view_issue(&theirs)),
-        "OTH-1 is in the trash."
-    );
+    assert_eq!(not_found(b.store.view_issue(&theirs)), "OTH-1 is in Trash.");
     assert_eq!(trashed(&b)[0].holds, holds);
     // Whoever is limited to it can work nowhere, and that isn't the same as everywhere.
     let member = |name: &str| {
@@ -972,10 +996,7 @@ fn a_team_takes_everything_in_it_along() {
     b.store.undo(&owner_ctx(), chosen[0], None).unwrap();
 
     let refused = invalid(b.store.put_back(&owner_ctx(), TrashKind::Team, "TST"));
-    assert_eq!(
-        refused,
-        "The team TST isn't in the trash, so nothing changed."
-    );
+    assert_eq!(refused, "The team TST isn't in Trash, so nothing changed.");
     put_back(&b, TrashKind::Team, "OTH");
     assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
 }
@@ -1009,7 +1030,7 @@ fn nothing_loses_a_label_because_something_came_back() {
     let went = newest_that_goes_back(&b);
     allow_one(true, json!(false));
     let expected = "TST-1 has more than one label of the group \"Size\", and by now that allows \
-                    only one, so nothing was put back. Let the group allow more than one first.";
+                    only one, so nothing was restored. Let the group allow more than one first.";
     assert_eq!(refused(TrashKind::Issue, &ids[0]), expected);
     // Taking that back is the same.
     let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, Some("yes")));
@@ -1039,8 +1060,8 @@ fn nothing_loses_a_label_because_something_came_back() {
     };
     let expected = |who: &str| {
         format!(
-            "{who} of the group \"Size\" by now, and that allows only one, so nothing was put \
-             back. Let the group allow more than one first, or take the other label off."
+            "{who} of the group \"Size\" by now, and that allows only one, so nothing was \
+             restored. Let the group allow more than one first, or take the other label off."
         )
     };
     let who = [
@@ -1065,8 +1086,8 @@ fn nothing_loses_a_label_because_something_came_back() {
     put_on(&ids[1], "size › big");
     assert_eq!(
         refused(TrashKind::Label, &big),
-        "There is another label \"Size › Big\" by now, so this one can't come back. Give that \
-         one another name first, or put it into the trash."
+        "Another label now uses the name \"Size › Big\". To restore this label, rename the other \
+         one or move it to Trash first."
     );
 }
 
@@ -1149,8 +1170,7 @@ fn only_the_owner_uses_the_trash() {
     let id = b.issue("An issue");
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let own = b.store.comment(&a.ctx(), &id, "Hm.").unwrap().to_string();
-    let words = "Only the owner uses the trash. Leave a comment if something should go there or \
-                 come back.";
+    let words = "Only the owner can use Trash. Leave a comment to request removal or restoration.";
     let looks = Ctx {
         actor: Actor::ReadOnly,
         ..owner_ctx()
@@ -1216,17 +1236,17 @@ fn what_makes_no_sense_is_refused() {
     );
     assert_eq!(
         back(TrashKind::Issue, &id),
-        "TST-1 isn't in the trash, so nothing changed."
+        "TST-1 isn't in Trash, so nothing changed."
     );
     trash(&b, TrashKind::Issue, &id);
-    assert_eq!(put(TrashKind::Issue, &id), "TST-1 is in the trash already.");
+    assert_eq!(put(TrashKind::Issue, &id), "TST-1 is already in Trash.");
     empty(&b, &[(TrashKind::Issue, &id)]);
     for says in [put(TrashKind::Issue, &id), back(TrashKind::Issue, &id)] {
-        assert_eq!(says, "TST-1 was removed for good.");
+        assert_eq!(says, "TST-1 was permanently removed.");
     }
     assert_eq!(
         not_found(b.store.view_issue(&id)),
-        "TST-1 was removed for good."
+        "TST-1 was permanently removed."
     );
 }
 
@@ -1354,8 +1374,8 @@ fn a_retired_crew_member_signs_nobody_on() {
     };
     assert_eq!(
         invalid(b.store.add_crew(&owner_ctx(), again).map(|(id, _)| id)),
-        "The name \"Agent-A\" is already used by \"agent-a\", who is retired. Capital letters \
-         don't make a name different."
+        "The name \"Agent-A\" is already used by \"agent-a\", who is retired. Names are \
+         case-insensitive."
     );
     // Nobody can remove it for good.
     let e = b.store.empty_trash(
@@ -1371,7 +1391,7 @@ fn a_retired_crew_member_signs_nobody_on() {
         b.store
             .trash(&owner_ctx(), TrashKind::Crew, &a.id.to_string())
     };
-    assert_eq!(invalid(put(&b)), "\"agent-a\" is retired already.");
+    assert_eq!(invalid(put(&b)), "\"agent-a\" is already retired.");
     put_back(&b, TrashKind::Crew, a.id);
     // With a new key, because the old one can be anywhere by now.
     assert_eq!(b.store.crew_for_key(&a.key).unwrap(), None);
@@ -1516,10 +1536,7 @@ fn only_what_was_listed_is_emptied() {
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.empty_trash(ctx, &shown(&b.store, &wrong))
     });
-    assert_eq!(
-        e.to_string(),
-        "TST-3 isn't in the trash, so nothing changed."
-    );
+    assert_eq!(e.to_string(), "TST-3 isn't in Trash, so nothing changed.");
 
     empty(
         &b,
@@ -1559,15 +1576,15 @@ fn what_would_go_along_has_to_be_chosen_too() {
     };
     assert_eq!(
         try_it(&[(TrashKind::Issue, &id)]),
-        "Nothing was removed, because something else would go along that wasn't chosen: comment \
-         number 1 on TST-1. It is in the trash too. Choose it as well, or put it back first."
+        "Nothing was removed. You didn’t select everything that would be removed: comment \
+         number 1 on TST-1. It is also in Trash. Select it too or restore it first."
     );
     assert_eq!(
         invalid(
             b.store
                 .put_back(&owner_ctx(), TrashKind::Comment, &comment.to_string())
         ),
-        "TST-1 is in the trash, so comment number 1 can't come back alone. Put that back first."
+        "TST-1 is in Trash. Restore it before restoring comment number 1."
     );
     empty(
         &b,
@@ -1612,7 +1629,8 @@ fn what_would_go_along_has_to_be_chosen_too() {
     trash(&b, TrashKind::Project, project);
     assert_eq!(
         try_it(&[(TrashKind::Issue, &along)]),
-        "TST-3 went to the trash with the project \"Win\". Choose that one, and all of it goes."
+        "TST-3 moved to Trash with the project \"Win\". Select the project to permanently remove \
+         it and everything that went with it."
     );
     assert!(
         try_it(&[(TrashKind::Project, &project), (TrashKind::View, &view)])
@@ -1949,7 +1967,7 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
-        ("snoozed", "whose"),
+        ("snoozed", "whose until"),
         ("reactions", "author"),
         ("own_fields", "kind"),
         ("issue_fields", "author"),
@@ -1977,6 +1995,15 @@ fn every_column_with_a_text_is_thought_of() {
             "end_reason ended_by kind quiet_run quiet_program session_id",
         ),
         ("comments", "author kind"),
+        ("messages", "author"),
+        ("room_names", "who no_more"),
+        ("room_seen", "who"),
+        ("canvases", "created_by"),
+        // A drawing's history can't be edited. The draw below puts the word in it.
+        ("canvas_changes", "say things touched"),
+        ("notes", "author for_who pin_kind state"),
+        ("note_seen", "who"),
+        ("note_replies", "author"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of
         // the events that it is about, and who is told. It goes with its issue.
         ("inbox", "events kind whose"),
@@ -2072,6 +2099,7 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(stays.is_subset(&found));
 
     // One of everything, in one team.
+    template(&b, WORD);
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];
@@ -2086,6 +2114,28 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    b.store
+        .say(
+            &owner_ctx(),
+            &nonlinear_core::Say {
+                room: nonlinear_core::RoomId::Project(project),
+                text: WORD.into(),
+                names: vec![],
+                answers: None,
+                files: vec![],
+            },
+        )
+        .unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
+    b.store
+        .answer_note(&owner_ctx(), note, WORD, false, None)
+        .unwrap();
+    let picture = b.store.save_blob(&owner_ctx(), &b"picture"[..]).unwrap().0;
+    let drawing = json!({"canvas":canvas,"seen":0,"say":WORD,
+        "steps":[{"whole":{"id":"pic","type":"image","fileId":picture}}]});
+    b.store
+        .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
+        .unwrap();
     // And a chat, with a file and an answer that failed.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
@@ -2097,6 +2147,10 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // And what makes the window the owner's own.
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
     let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
@@ -2178,6 +2232,9 @@ fn every_column_with_a_text_is_thought_of() {
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
+    trash(&b, TrashKind::Look, look);
+    trash(&b, TrashKind::Font, font);
+    empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {
@@ -2261,7 +2318,7 @@ fn the_history_still_says_who_did_what_when() {
                 .undo(&owner_ctx(), new.event, Some("yes"))
                 .unwrap_err();
             let words = e.to_string();
-            assert!(words.contains("can't be taken back"), "{words}");
+            assert!(words.contains("can't be undone"), "{words}");
         }
     }
     // The other one only knows the ID, and that still means nothing else.
@@ -2492,7 +2549,7 @@ fn numbers_are_never_used_again() {
     empty(&b, &[(TrashKind::Team, &"OTH")]);
     assert_eq!(
         invalid(b.store.add_team(&owner_ctx(), "OTH", "Again")),
-        "The prefix \"OTH\" is already used by a team, which was removed for good."
+        "The prefix \"OTH\" is already used by a team, which was permanently removed."
     );
 }
 

@@ -46,13 +46,13 @@ const BEFORE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(100);
 
 /// What it means for the program if nobody can sign on now.
-const STARTS_ANYWAY: &str = "The program starts all the same, on its usual sign-in. If this agent \
-    has an account with a folder of its own, this run isn't on it.";
+const STARTS_ANYWAY: &str = "The program still starts with its usual sign-in. This run won't use a \
+                             separate account folder, even if the agent has one.";
 
 /// What the help says about all this.
 pub(crate) fn help() -> String {
     let mut text = String::from(
-        "Put -- before the program, so that its options stay its own.\n\n\
+        "Put -- before the program to pass its options through unchanged.\n\n\
          While it runs, Nonlinear knows that you are at work. When it ends, what you have\n\
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
          If Nonlinear can't answer or save the sign-on, the program starts with a warning.\n\
@@ -64,13 +64,13 @@ pub(crate) fn help() -> String {
          It runs on the account that the owner has chosen for you. If that has a folder of its\n\
          own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME, and no token of your\n\
          shell that would go before the sign-in in there.\n\n\
-         Start the agent first, and let it claim. What is claimed by hand before the start\n\
-         can pass for somebody else's work in this folder, and then nothing is started.\n\n\
-         A script that starts an agent again when it crashes: inside the script, start the\n\
-         agent with `non run -- PROGRAM`, and not the script itself. Otherwise the crash\n\
-         isn't noticed, and the next one is told that the last one is still at work.\n\n\
-         The program gets the terminal, or else nothing on standard input. With --stdin it\n\
-         gets what comes there.\n\n\
+         Start the agent before claiming work. A manual claim can look like another\n\
+         agent’s work in this folder and prevent the program from starting.\n\n\
+         If a script restarts an agent after a crash, use `non run -- PROGRAM` inside\n\
+         the script to start the agent. Wrapping the script hides the crash, so the\n\
+         next agent is told the previous one is still working.\n\n\
+         The program reads from the terminal if available. Otherwise it gets no input.\n\
+         Use --stdin to forward standard input.\n\n\
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
          126 it can't be run, 2 you are retired or already at work in another run,\n\
          1 anything else.\n\n\
@@ -93,8 +93,8 @@ pub(crate) fn help() -> String {
         text.push_str(&format!("  For {whose}:\n    {name}\n"));
     }
     text.push_str(
-        "Every other variable stays. Those that are called like a key are named once, without\n\
-         what is in them. A key in the program's own settings isn't touched.\n\n\
+        "All other variables stay. For names that suggest a key, only the name is\n\
+         shown, once. Keys in the program's own settings are unchanged.\n\n\
          Example:\n  non run -- claude -p \"Take the next issue\"",
     );
     text
@@ -365,7 +365,7 @@ impl Run<'_> {
             && env::var_os("ANTHROPIC_CONFIG_DIR").as_deref() != Some(NO_PROFILES.as_ref())
         {
             self.say(
-                "Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
+                "Claude Code can't see saved Anthropic profiles. To use a profile, add --keep-env \
                  ANTHROPIC_CONFIG_DIR before --. Each request can cost money.",
             );
         }
@@ -558,9 +558,8 @@ fn sign_on(
     *runs_on = shaped(&answer.ok);
     let Some(account) = runs_on.as_ref() else {
         return Err(Trouble::Stop(
-            "Nonlinear answered in a way that this `non` doesn't know, so it can't \
-             tell which account this agent runs on. Both have to be from the same \
-             version.\nNothing was started."
+            "This version of `non` couldn't read Nonlinear's response or determine the agent's \
+             account. Nothing started. Use matching versions of `non` and Nonlinear."
                 .to_owned()
                 .into(),
         ));

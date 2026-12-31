@@ -105,7 +105,7 @@ test('VoteOver treats an accepted Leave it open as the owner’s doing, and Ask 
   const view = () => <VoteOver result={few} estimates={estimates} crew={crew} onTake={() => Promise.resolve()} onLeave={onLeave} onAskAgain={onAskAgain} />
 
   draw(view())
-  press('Ask again')
+  press('Vote again')
   draw(view())
   expect(onAskAgain).toHaveBeenCalledOnce()
   expect(isOwn?.()).toBe(false)

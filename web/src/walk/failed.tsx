@@ -30,11 +30,11 @@ export function Failed({ step, kind, children }: FailedProps) {
         <dl>
           {more !== '' && (
             <>
-              <dt>What came back</dt>
+              <dt>Response</dt>
               <dd><Say explain>{more}</Say></dd>
             </>
           )}
-          <dt>What it probably is</dt>
+          <dt>Likely cause</dt>
           <dd><Say explain>{probably}</Say></dd>
           <dt data-loud>Try this first</dt>
           <dd data-loud><Say>{tryFirst}</Say></dd>
@@ -63,7 +63,7 @@ interface TheirsProps {
 
 /** What a company sent back, word for word, in the frame that all outside text has. */
 export function Theirs({ company, text, onCopy }: TheirsProps) {
-  const what = company === null ? 'What came back, word for word' : `What ${company} said, word for word`
+  const what = company === null ? 'Exact response' : `What ${company} said, word for word`
   return (
     <Goes key={text} returnTo={headHere}>
       <section className="walk-theirs" aria-label={what}>

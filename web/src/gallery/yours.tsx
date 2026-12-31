@@ -45,7 +45,7 @@ import './yours.css'
 // `window.yours`, which is there for the tests.
 
 const from = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 
 declare global {
   interface Window {
@@ -461,7 +461,8 @@ function Looks() {
     lookLands: () => { keeping.lands?.() },
     refuseLook: (says: string) => { setKeeping({ refused: says }) },
     adding: (is: boolean) => { setAdding(is) },
-    look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
+    // The server can come back on the very next call. It must already have the other window's look.
+    look: (to: Partial<WholeLook>) => { flushSync(() => { setLook((now) => ({ ...now, ...to })) }) },
     fail: () => { setSaving('failed') },
     nameLook: (id: number, name: string) => { setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one))) },
     dropLook: (id: number) => { setSaved((now) => now.filter((one) => one.id !== id)) },
@@ -521,7 +522,7 @@ function Looks() {
                 const name = files[0]?.name.replace(/(-\w+)?\.\w+$/, '') ?? ''
                 setOwn((now) => [...now, { id, name, files: files.map((_, i) => ({ sha: `${String(id)}-${String(i)}`, weight: [400, 400], italic: false })) }])
               })
-              .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'It is called a font, but there is none in it. It may be damaged. Try to get it again.' }))) })
+              .catch(() => { setRefused(files.map(({ name: file }) => ({ file, why: 'This font file may be damaged. Download it again and retry.' }))) })
           }}
           fontRefused={refused}
           isAddingFont={isAdding}

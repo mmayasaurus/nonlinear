@@ -51,7 +51,7 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
     })
   }
   const putBack = () => {
-    toast({ text: isOne ? 'It is back where it was' : 'They are back where they were', icon: 'undo' })
+    toast({ text: 'Restored to original location', icon: 'undo' })
   }
   const problem = back.problem ?? leave.problem
   return (
@@ -61,7 +61,7 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
         acts={
           <>
             <Button look="text" off={off} isPending={back.isSending || isDone} onPress={() => { does('back', onPutBack, putBack) }}>
-              {isOne ? 'Put it back' : 'Put them back'}
+              {'Restore'}
             </Button>
             <Quietly>
               <Button
@@ -75,7 +75,7 @@ export function LeftOutStrip({ leftOut, face, onPutBack, onLeave, returnTo, off 
                       note: 'What you wrote is still in the versions.',
                       icon: 'check',
                       action: {
-                        name: isOne ? 'Put it back' : 'Put them back',
+                        name: 'Restore',
                         icon: 'undo',
                         onPress: () => {
                           onPutBack().then(putBack, (why: unknown) => {
@@ -114,7 +114,7 @@ function Gone({ isOutside, writtenAt, text }: { isOutside: boolean; writtenAt: n
   return (
     <section className="docs-left-out" aria-label="What you wrote, and was taken out">
       <p>
-        {isOutside ? <>You wrote this here <Ago at={writtenAt} />. It isn’t in the file any more.</> : 'You wrote this. It isn’t on the page any more.'}
+        {isOutside ? <>You wrote this here <Ago at={writtenAt} />. It isn’t in the file any more.</> : 'Your text is no longer on the page.'}
       </p>
       <Markdown text={text} />
     </section>

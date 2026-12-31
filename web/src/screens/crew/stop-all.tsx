@@ -98,7 +98,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
           <span><Icon name="pause" size={19} color="mut" /></span>
           <div>
             <strong>Nothing new starts</strong>
-            <p>No agent starts and none can claim an issue, until you say so.</p>
+            <p>Agents can’t start or claim issues until you resume work.</p>
           </div>
         </li>
         <li>
@@ -136,7 +136,7 @@ export function StoppedBar({ stopped, onLetGoOn, onSeeOpen, off }: StoppedBarPro
             <StopMark size={14} />
             <p>
               <strong>{`You stopped everything ${said}.`}</strong><br />
-              No agent starts and none can claim an issue, until you say so. This also holds when the Mac starts again.
+              Agents can’t start or claim issues until you resume work, even after your Mac restarts.
             </p>
           </>
         )}
@@ -144,7 +144,7 @@ export function StoppedBar({ stopped, onLetGoOn, onSeeOpen, off }: StoppedBarPro
       {stopped && (
         <BarDoes>
           {onSeeOpen && <Button onPress={onSeeOpen}>See what was open</Button>}
-          <Button look="primary" icon="start" off={off} onPress={onLetGoOn}>Let them go on…</Button>
+          <Button look="primary" icon="start" off={off} onPress={onLetGoOn}>Resume work…</Button>
         </BarDoes>
       )}
     </div>

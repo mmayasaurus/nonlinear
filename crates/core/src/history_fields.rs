@@ -64,7 +64,7 @@ pub(crate) fn field_words(
         Field::Project => match value.as_i64() {
             Some(id) => one(
                 conn,
-                "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+                "SELECT iif(emptied_at IS NULL, name, 'a project that was permanently removed')
                  FROM projects WHERE id = ?1",
                 id,
             )?,
@@ -112,7 +112,7 @@ fn who_checks_words(conn: &Connection, line: &Value) -> Result<Option<String>, C
     let project = match line["project"].as_i64() {
         Some(id) => one(
             conn,
-            "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+            "SELECT iif(emptied_at IS NULL, name, 'a project that was permanently removed')
              FROM projects WHERE id = ?1",
             id,
         )?,

@@ -87,7 +87,7 @@ function OneDay({ label, value, today: given, isLater, none, onPick }: OneDayPro
   return (
     <div className="day-pick">
       <Autocomplete inputValue={typing.text ?? ''} onInputChange={typing.write}>
-        <TextField className="day-line" aria-label="Type a day" autoFocus {...wrongIf(typing.isOdd, wrong)}>
+        <TextField className="day-line" aria-label="Enter a date" autoFocus {...wrongIf(typing.isOdd, wrong)}>
           <Icon name="calendar" size={16} />
           <Line typing={typing} month={month} words="“Friday”, “Jan 3” or “in 2 weeks”" onTake={onPick} />
         </TextField>
@@ -95,7 +95,7 @@ function OneDay({ label, value, today: given, isLater, none, onPick }: OneDayPro
         <div role="status">
           {typing.isOdd &&
             (isTooEarly(read(typing.said)) ? (
-              <Odd key={typing.asked} id={wrong} what="That isn’t after today.">It can come back tomorrow at the earliest.</Odd>
+              <Odd key={typing.asked} id={wrong} what="Choose a date after today.">Tomorrow is the earliest return date.</Odd>
             ) : (
               <Odd key={typing.asked} id={wrong} />
             ))}
@@ -246,7 +246,7 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, onChange, onEn
   const field = (which: End) => {
     const { isOdd, asked, said, text, write } = typings[which]
     const isTooEarly = which === 'to' && readEnd(said) !== undefined
-    const what = isTooEarly ? 'That’s before it begins.' : 'That isn’t a day.'
+    const what = isTooEarly ? 'That’s before the start date.' : 'Enter a valid date.'
     return (
       <Autocomplete
         inputValue={text ?? plainly(which === 'from' ? from : to, today)}
@@ -262,7 +262,7 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, onChange, onEn
             ref={inputs[which]}
             typing={typings[which]}
             month={month}
-            words="Type a day"
+            words="Enter a date"
             onTake={pick}
             onFocus={() => {
               leaveFor(which)
@@ -323,7 +323,7 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, onChange, onEn
           return (
             <Foot
               takes
-              note={end !== 'from' || to === null ? undefined : isWhole ? `The end moves to ${plainly(endAfter(looked), today)}.` : `The end on ${plainly(to, today)} goes away.`}
+              note={end !== 'from' || to === null ? undefined : isWhole ? `The end moves to ${plainly(endAfter(looked), today)}.` : `This clears the end date of ${plainly(to, today)}.`}
             >
               {`${end === 'from' ? 'From' : 'To'}: ${alone(looked, today)}`}
             </Foot>
@@ -589,7 +589,7 @@ function wrongIf(isOdd: boolean, id: string) {
 /** What is typed can't be taken, and why. */
 function Odd({
   id,
-  what = 'That isn’t a day.',
+  what = 'Enter a valid date.',
   children = 'Try “Friday”, “Jan 3” or “in 2 weeks”.',
 }: {
   id: string

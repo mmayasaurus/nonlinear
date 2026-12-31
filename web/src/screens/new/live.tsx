@@ -1,4 +1,4 @@
-import { useCallback, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -12,7 +12,9 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useFields } from '../yours/live-fields.tsx'
 import { NewFields } from '../yours/new-fields.tsx'
-import { isEmpty, type DraftLine } from './draft.ts'
+import { useTemplates } from '../templates/live.tsx'
+import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
+import { intoTeam, isEmpty, withTemplate, type DraftLine, type IssueDraft } from './draft.ts'
 import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
 import { isIssue, isLeftOut, keptThings } from './kept-things.ts'
@@ -46,6 +48,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const isBuilt = useIsBuilt()
 
   /** From the page of an issue: what is written belongs to it. */
+  const [template] = useWords('template')
   const [parent, setParent] = useWords('parent')
   const parentNow = useCalledNow(parent)
   const parentRow = useRow(parentNow)
@@ -93,10 +96,45 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const { open: id, creating, unsure, unclear } = now
   const { drafts, states } = useDrafts(aboutNew(id))
   const [lines, setLines] = useState<{ id: string; its: ReturnType<typeof draftIn>['doneMeans'] }>({ id, its: [] })
-  const draft = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
-  // By these names the keyboard stays in its line while the texts come and go.
-  if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
+  const saved = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
+  if (lines.id !== id || lines.its !== saved.doneMeans) setLines({ id, its: saved.doneMeans })
 
+  const templates = useTemplates(saved.team).answer
+  const applied = useRef<ReturnType<typeof withTemplate>>(undefined)
+  const [switched, setSwitched] = useState<string>()
+  // Show the default without writing a draft. Only an edit or filing accepts it.
+  const untouched = saved.template === undefined && !saved.list && isEmpty(saved)
+    && Object.keys(drafts).every((key) => key === 'picks' && switched === id)
+  const first = untouched && template !== 'choose' && creating !== id
+    ? templates?.find(({ shape }) => shape.default_for === 'owner' || shape.default_for === 'both')
+    : undefined
+  const preview = first && withTemplate(saved, first, basics)
+  const draft = preview?.after ?? saved
+  const accept = () => {
+    if (preview) {
+      applied.current = preview
+      setLines({ id, its: draft.doneMeans })
+      its.change(draft, saved)
+    }
+  }
+  const apply = (one: IssueTemplate) => {
+    const next = withTemplate(saved, one, basics, applied.current)
+    applied.current = next
+    setLines({ id, its: next.after.doneMeans })
+    its.change(next.after, saved)
+  }
+
+  const change = (next: IssueDraft, had: IssueDraft) => {
+    if (untouched && next.team !== had.team) {
+      setSwitched(id)
+      its.change(intoTeam(saved, next.team, basics), saved)
+      return
+    }
+    setSwitched(undefined)
+    if (preview) applied.current = preview
+    setLines({ id: next.id, its: next.doneMeans })
+    its.change(next, preview ? saved : had)
+  }
   const { fields } = useFields(draft.team)
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
@@ -128,8 +166,8 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
   const waits = Object.keys(unsure).length > 0
   const off = notNow
-    ?? (basics.teams.length === 0 ? 'Not before there is a team' : undefined)
-    ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Not before the file is here' : undefined)
+    ?? (basics.teams.length === 0 ? 'Add a team first' : undefined)
+    ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Wait for the file to arrive' : undefined)
     ?? (waits ? 'Not before Nonlinear has answered about the one that you sent' : undefined)
   const readList = useCallback(async (team: string, text: string): Promise<ReadListAnswer> => {
     const lines = await store.call({ window: { read_list: { team, text } } })
@@ -156,12 +194,13 @@ export function LiveNewIssue({ close }: ScreenProps) {
     <NewIssue
       isOpen={isOpen}
       onClose={shut}
-      own={<NewFields fields={fields} draft={draft} change={(next) => { its.change({ ...draft, fields: next }, draft) }} />}
+      own={<NewFields fields={fields} draft={draft} change={(next) => { change({ ...draft, fields: next }, draft) }} />}
+      beginWithTemplate={template === 'choose'}
+      previewingTemplate={preview !== undefined}
+      templates={templates}
+      onTemplate={apply}
       draft={draft}
-      onChange={(next, had) => {
-        setLines({ id: next.id, its: next.doneMeans })
-        its.change(next, had)
-      }}
+      onChange={change}
       basics={basics}
       kept={stateOf(Object.values(states))}
       drafts={kept}
@@ -182,7 +221,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       filed={now.filed}
       another={now.another}
       onAnother={its.setAnother}
-      onCreate={() => { its.create(isFor && found.length > 0) }}
+      onCreate={() => { accept(); its.create(isFor && found.length > 0) }}
       onReadList={readList}
       onConvertToList={its.convertToList}
       onWriteOne={() => {
@@ -195,7 +234,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       creating={creating}
       refused={now.refused[id]}
       unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}
-      onAttach={(files) => { its.attach(id, files) }}
+      onAttach={(files) => { accept(); its.attach(id, files) }}
       coming={<GoingFiles going={coming} {...{ onStop, onAgain, onTakeAway }} off={notNow} />}
       off={off}
     />

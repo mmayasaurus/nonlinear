@@ -249,14 +249,14 @@ impl Boxes {
                 .iter()
                 .any(|d| d.most.is_some_and(|n| !n.is_finite() || n <= 0.0))
         {
-            return Err(No::Misfit("Give a positive pace or leave it open."));
+            return Err(No::Misfit("Set a positive pace or leave it unspecified."));
         }
         if as_it_is.kind == PlaceKind::Room {
             let mut seen = HashMap::new();
             for door in &as_it_is.doors {
                 let rule = (&door.person, door.most);
                 if seen.insert(&door.hash, rule).is_some_and(|old| old != rule) {
-                    return Err(No::Misfit("Use one person and one pace for each door."));
+                    return Err(No::Misfit("Specify one person and one pace per door."));
                 }
             }
         }
@@ -267,11 +267,11 @@ impl Boxes {
                     || m.n > nonlinear_wire::carry::NUMBER_MOST
             })
         }) {
-            return Err(No::Misfit("Give the door a valid starting mark."));
+            return Err(No::Misfit("Set a valid starting mark for the door."));
         }
         if as_it_is.app_at.as_deref().is_some_and(|at| !is_origin(at)) {
             return Err(No::Misfit(
-                "app_at isn't an address such as https://app.example.",
+                "Use a valid address for app_at, such as https://app.example.",
             ));
         }
         if let Some(place) = self.places.get_mut(&name) {
@@ -279,10 +279,10 @@ impl Boxes {
                 return Err(No::Nobody);
             }
             if place.closed.is_some() {
-                return Err(No::Misfit("This place was closed. Open another one."));
+                return Err(No::Misfit("This place is closed. Open another one."));
             }
             if place.now.kind != as_it_is.kind {
-                return Err(No::Misfit("Open another place for a different kind."));
+                return Err(No::Misfit("Open another place to use a different kind."));
             }
             self.lines
                 .retain(|_, line| line.still_fits(&name, &place.now, &as_it_is));
@@ -332,7 +332,9 @@ impl Boxes {
             if !last.head().is_some_and(|h| {
                 h.mailbox == name.as_str() && matches!(h.way, Way::ToPhone | Way::ToAll)
             }) {
-                return Err(No::Misfit("The last frame doesn't belong to this place."));
+                return Err(No::Misfit(
+                    "Invalid last frame. Check the place and direction.",
+                ));
             }
         }
         let Some(place) = self.places.get_mut(name) else {
@@ -347,7 +349,7 @@ impl Boxes {
         if let Some(last) = &last
             && last.head().map(|h| h.way) != logs::direction(place.now.kind)
         {
-            return Err(No::Misfit("The last frame goes the wrong way."));
+            return Err(No::Misfit("The last frame has the wrong direction."));
         }
         let home = self.homes.get_mut(home).ok_or(No::Nobody)?;
         let stored = home.stored - place.bytes() + last.as_ref().map_or(0, Frame::len);
@@ -375,7 +377,9 @@ impl Boxes {
             return Err(No::Nobody);
         }
         let head = frame.head().filter(|_| fits(&frame, name, Way::ToMac));
-        let head = head.ok_or(No::Misfit("That isn't a frame to the home for this place."))?;
+        let head = head.ok_or(No::Misfit(
+            "Expected a frame addressed to the home for this place.",
+        ))?;
         if place.mail.has_had(Mark::from(&head)) {
             return Ok(Taken::Before);
         }
@@ -471,7 +475,7 @@ impl Boxes {
             .flatten()
             .any(|n| n == 0 || n > nonlinear_wire::carry::NUMBER_MOST)
             {
-                return Err(No::Misfit("Give positive limits or leave them open."));
+                return Err(No::Misfit("Set positive limits or leave them unspecified."));
             }
             owner.live.limits = limits;
         }

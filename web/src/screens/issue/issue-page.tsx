@@ -142,6 +142,7 @@ function OneIssue(props: IssuePageProps) {
                   <Words>{issue.title}</Words>
                 </span>
               )}
+              {props.tabs}
               <span className="issue-head-more">
                 {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
                 <AllOff value={undefined}>{props.ask}</AllOff>
@@ -155,6 +156,7 @@ function OneIssue(props: IssuePageProps) {
                     onSnooze={snooze.open}
                     off={off}
                     onMoveTeam={props.onMoveTeam}
+                    onSaveTemplate={props.onSaveTemplate}
                     onCopyMarkdown={props.onCopyMarkdown}
                     onCopyBranch={props.onCopyBranch}
                     asksTrash={issue.claim !== null}
@@ -229,7 +231,7 @@ function OneIssue(props: IssuePageProps) {
                       text={issue.description}
                       outside={issue.outside}
                       writing={writing}
-                      none="Say what it is about"
+                      none="Add a description"
                       foot={<Attach onAttach={attach} />}
                       onSave={(from, now, then) => {
                         onEdit({ field: 'description', from, to: now }, then)
@@ -237,6 +239,7 @@ function OneIssue(props: IssuePageProps) {
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {waitsForYou && <LastWords issue={issue} />}
+                    {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
                     <Ties {...ties} />
                     <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />

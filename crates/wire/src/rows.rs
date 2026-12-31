@@ -165,6 +165,8 @@ pub enum MadeNow {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
+    Canvases,
+    Notes,
     /// With their statuses.
     Teams,
     Projects,
@@ -194,12 +196,18 @@ pub enum Part {
     Fields,
     /// Which issues the owner has snoozed.
     Snooze,
+    Rooms,
     /// Which pages were open lately, in `lately.json`.
     Lately,
+    /// The looks that were saved, and the owner's own fonts. The look that is on is one of
+    /// `Prefs`.
+    Looks,
 }
 
 impl Part {
-    pub const ALL: [Part; 18] = [
+    pub const ALL: [Part; 22] = [
+        Part::Canvases,
+        Part::Notes,
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -217,7 +225,9 @@ impl Part {
         Part::Views,
         Part::Fields,
         Part::Snooze,
+        Part::Rooms,
         Part::Lately,
+        Part::Looks,
     ];
 }
 
@@ -387,10 +397,10 @@ impl WhoChecks {
     /// What the page calls it.
     pub fn called(self) -> &'static str {
         match self {
-            WhoChecks::OtherKind => "Another kind of model",
+            WhoChecks::OtherKind => "Different model if available",
             WhoChecks::AnyOther => "Any other agent",
             WhoChecks::Owner => "Only me",
-            WhoChecks::Nobody => "Nobody",
+            WhoChecks::Nobody => "No review",
         }
     }
 }
@@ -460,6 +470,10 @@ pub struct ProjectView {
     pub orchestrator: Option<String>,
     /// What that crew member is called in this project only.
     pub shown_name: Option<String>,
+    // Other teams that share the project, by prefix.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub partner_teams: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,6 +510,16 @@ pub struct CrewView {
     /// `ClaimView::last_heard` goes on without an event. So ask again before somebody is
     /// offered an issue.
     pub on_shift: bool,
+}
+
+/// Cases where the event kind alone doesn't tell History which explanation to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum UndoReason {
+    CameAlong,
+    Removed,
+    CheckInTrash,
 }
 
 /// One event, as a person reads it. When `more_text` is set, the list shortened one or
@@ -542,6 +566,8 @@ pub struct HistoryLine {
     /// Why the history offers no Undo, or `null` if it does. Just after filing,
     /// the owner can still undo from the filing confirmation.
     pub why_not: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_reason: Option<UndoReason>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more_text: bool,
     // Only HistoryTexts needs the title or name beside the two versions.

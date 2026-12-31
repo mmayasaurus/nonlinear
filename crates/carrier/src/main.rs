@@ -47,7 +47,7 @@ fn run() -> Result<(), String> {
         limits.allowance = value
             .to_str()
             .and_then(|s| serde_json::from_str(s).ok())
-            .ok_or("Give CARRIER_ALLOWANCE a JSON list as in the answer to about.")?;
+            .ok_or("Set CARRIER_ALLOWANCE to a JSON list that matches the about response.")?;
     }
     settings.requests_a_day = limit("CARRIER_REQUESTS_A_DAY", settings.requests_a_day)?;
     settings.quiet = limit("CARRIER_QUIET", settings.quiet.map(|d| d.as_secs()))?
@@ -69,11 +69,11 @@ fn run() -> Result<(), String> {
     settings.stranger_bytes = limit("CARRIER_STRANGER_BYTES", settings.stranger_bytes)?;
     settings.queue = limit("CARRIER_QUEUE", Some(settings.queue as u64))?
         .and_then(|n| usize::try_from(n).ok())
-        .ok_or("Give CARRIER_QUEUE a size. A slow reader needs a bounded queue.")?;
+        .ok_or("Set CARRIER_QUEUE to limit the queue size for slow readers.")?;
     settings.check()?;
     if let Some(folder) = env::var_os("CARRIER_APP") {
         let files = AppFiles::read(Path::new(&folder)).map_err(|error| {
-            format!("The phone's app in CARRIER_APP can't be read. Details: {error}")
+            format!("Can't read the phone app specified by CARRIER_APP. Details: {error}")
         })?;
         settings.app = Some(files);
     }
@@ -88,7 +88,8 @@ fn run() -> Result<(), String> {
     runtime.block_on(async {
         let busy = |error| {
             format!(
-                "The carrier can't use port {port}. Set CARRIER_PORT to another. Details: {error}"
+                "The carrier can't use port {port}. Set CARRIER_PORT to a different port. Details: \
+                 {error}"
             )
         };
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
@@ -96,7 +97,7 @@ fn run() -> Result<(), String> {
             .map_err(busy)?;
         let at = listener.local_addr().map_err(busy)?;
         say(&format!(
-            "The carrier is listening on {at}. It keeps everything in memory only."
+            "The carrier is listening on {at}. It stores all data in memory only."
         ));
         let ended = serve(listener, settings, std::future::pending()).await;
         ended.map_err(|error| format!("The carrier stopped. Details: {error}"))
@@ -104,19 +105,17 @@ fn run() -> Result<(), String> {
 }
 
 fn homes() -> Result<Vec<KeyHash>, String> {
-    let file = env::var_os("CARRIER_HOMES").ok_or(
-        "Set CARRIER_HOMES to a file with the fingerprints of the homes that may use this \
-         carrier, one a line.",
-    )?;
+    let file = env::var_os("CARRIER_HOMES")
+        .ok_or("Set CARRIER_HOMES to a file listing authorized home fingerprints, one per line.")?;
     let text = fs::read_to_string(&file)
         .map_err(|error| format!("The file in CARRIER_HOMES can't be read. Details: {error}"))?;
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
     let homes: Vec<KeyHash> = lines
         .map(|line| KeyHash::try_from(line.to_owned()))
         .collect::<Result<_, _>>()
-        .map_err(|why| format!("A line in CARRIER_HOMES can't be right: {why}."))?;
+        .map_err(|why| format!("Invalid entry in CARRIER_HOMES. {why}."))?;
     if homes.is_empty() {
-        return Err("There is no fingerprint in the file in CARRIER_HOMES.".into());
+        return Err("The file specified by CARRIER_HOMES contains no fingerprints.".into());
     }
     Ok(homes)
 }
