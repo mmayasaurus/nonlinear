@@ -148,11 +148,17 @@ export function Rules(props: RulesProps) {
   const box = useRef<HTMLDivElement>(null)
   const add = useRef<HTMLButtonElement>(null)
   const [returnFrom] = useState(live?.returnFrom)
-  useLayoutEffect(() => {
+  // The list draws its lines only in the next picture. And if it gets the focus from outside, its
+  // first line takes it, unless another line has it already.
+  useEffect(() => {
     if (returnFrom === undefined) return
-    const place = box.current?.querySelector<HTMLElement>(`[data-rule="${String(returnFrom)}"] [data-runs]`)
-    const target = place ?? box.current?.querySelector<HTMLElement>(`[data-rule="${String(returnFrom)}"] .rule-name`) ?? add.current
-    target?.focus()
+    const picture = requestAnimationFrame(() => {
+      const line = box.current?.querySelector<HTMLElement>(`[data-rule="${String(returnFrom)}"]`)
+      const row = line?.closest<HTMLElement>('[role="row"]')
+      row?.focus()
+      ;(line?.querySelector<HTMLElement>('[data-runs]') ?? row ?? add.current)?.focus()
+    })
+    return () => { cancelAnimationFrame(picture) }
   }, [returnFrom])
   const rules = order === null ? given : given.toSorted((a, b) => place(order, a.id) - place(order, b.id))
   const named = rules.map(({ id }) => String(id)).join('\n')

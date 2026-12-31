@@ -520,7 +520,7 @@ test('a rule for what comes from outside can’t set a status, an owner or a pro
   await answered(page)
   await nameOf(page).fill('From outside')
   const then = dialog(page).getByRole('group', { name: 'Then', exact: true })
-  const cant = then.getByRole('button', { name: /^(Status|Project|Owner)$/ })
+  const cant = then.getByRole('button', { name: /^(Status|Team|Project|Owner|Type)$/ })
   const add = async (part: string) => {
     await dialog(page).getByRole('group', { name: part, exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
     await answered(page)
