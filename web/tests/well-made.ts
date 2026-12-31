@@ -111,7 +111,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
       // Where a color is picked, a press anywhere on the area or the strip counts, not only on the handle.
       const target = one.closest('label, .slider-thumb, .table-resizer, .looks-area, .looks-hue') ?? one
       // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
-      if (target.closest('[aria-hidden=true], [hidden], [inert], .unseen:not(:focus-within)') || !target.checkVisibility({ visibilityProperty: true })) continue
+      // React Aria puts one more "Dismiss" into a dialog that only VoiceOver finds.
+      if (target.closest('[aria-hidden=true], [hidden], [inert], .unseen:not(:focus-within), [aria-label=Dismiss][tabindex="-1"]') || !target.checkVisibility({ visibilityProperty: true })) continue
       target.scrollIntoView({ block: 'center' })
       const { x, y, width, height } = target.getBoundingClientRect()
       seen++
