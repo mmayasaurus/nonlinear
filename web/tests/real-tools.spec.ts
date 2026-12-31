@@ -16,7 +16,8 @@ for (const { name, ...how } of looks) {
     const config = join(home, '.codex/config.toml')
     const server = '[mcp_servers.memo]\ncommand = "notes-list"\n'
     writeFileSync(config, server)
-    const page = await openWindow({ path: '/crew/tools', ...how })
+    // The reload below ends the wait for changes.
+    const page = await openWindow({ path: '/crew/tools', ...how, causes: [/^failed: \/v1\/(changes|call)$/] })
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
     await button('Show accounts for notes').press('Enter')
     const details = page.locator('.tools-open')
