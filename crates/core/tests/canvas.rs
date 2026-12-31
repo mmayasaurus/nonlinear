@@ -195,6 +195,16 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
     assert_eq!(view(None).things[0].body["x"], 60);
     s.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!(view(None).things[0].body["x"], 100);
+
+    b.pass(1000);
+    let since = s.now();
+    s.draw(&a.ctx(), drawing(id, view(None).canvas.change, moved(110)))
+        .unwrap();
+    s.canvas_undo(&a.ctx(), id, None, None).unwrap();
+    let preview = s.undo_since(&owner_ctx(), a.id, since, None, None).unwrap();
+    s.undo_since(&owner_ctx(), a.id, since, None, Some((&preview.shown, &[])))
+        .unwrap();
+    assert_eq!(view(None).things[0].body["x"], 100);
 }
 
 #[test]

@@ -3413,6 +3413,31 @@ fn a_claim_keeps_the_parent_until_the_work_ends() {
 }
 
 #[test]
+fn adding_or_restoring_a_team_requires_new_permission_for_folders() {
+    let b = Bench::empty();
+    let s = &b.store;
+    s.import(&owner_ctx(), with_project()).unwrap();
+    let project = s.view_issue(ID).unwrap().project;
+    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let grant = |folder| {
+        s.add_docs_folder(&owner_ctx(), folder, project, true, false)
+            .unwrap()
+    };
+    let current = || s.docs_folders(&owner_ctx()).unwrap().remove(0);
+    grant(&folder);
+    let notices = s.open_asks().unwrap().len();
+    s.import(&owner_ctx(), shared()).unwrap();
+    assert!(!current().agents);
+    assert_eq!(s.open_asks().unwrap().len(), notices + 1);
+    trash(&b, TrashKind::Team, "TST");
+    grant(&current());
+    let at = common::newest_event(&b);
+    common::bin::put_back(&b, TrashKind::Team, "TST");
+    assert!(!current().agents);
+    s.undo(&owner_ctx(), at + 1, None).unwrap();
+}
+
+#[test]
 fn each_project_team_counts_once() {
     let b = Bench::empty();
     let s = &b.store;
