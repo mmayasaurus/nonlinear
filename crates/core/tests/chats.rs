@@ -3087,8 +3087,8 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     ];
     let all: Vec<String> = events.iter().map(|of| format!("'{of}.trash'")).collect();
     assert_eq!(kinds_of(&index), all);
-    // Everything that can be in the trash by itself is among them.
-    assert_eq!(all.len(), TrashKind::ALL.len() - 1);
+    // Everything that can be in the trash by itself is among them. Rules have an index of their own.
+    assert_eq!(all.len(), TrashKind::ALL.len() - 2);
     let plan = common::plan(
         &b,
         &format!(
