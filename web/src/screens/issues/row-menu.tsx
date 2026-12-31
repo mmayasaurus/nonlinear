@@ -167,7 +167,7 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
     >
       <MenuSection title={title}>
         {single && onOpen && <MenuItem icon="todo" right={<Keys press={capsFor('open')} silent />} onAction={() => { onOpen(id) }}>Open</MenuItem>}
-        {single && onPreview && <MenuItem icon="text" right={<Keys press={capsFor('look')} silent />} onAction={() => { onPreview(id) }}>Preview issue</MenuItem>}
+        {single && onPreview && <MenuItem icon="window" right={<Keys press={capsFor('look')} silent />} onAction={() => { onPreview(id) }}>Preview issue</MenuItem>}
         {rowChanges(rows, known, 'menu').map(({ what, name, icon, caps }) => (
           <ChangeMenu key={what} {...hung} rows={rows} what={what} submenu={{ name, icon, ...(line && caps && { caps }) }} />
         ))}
