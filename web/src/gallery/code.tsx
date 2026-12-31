@@ -127,7 +127,7 @@ export function CodeScreens() {
                 sign: (id) => <LineSign note={first} isOpen={id === opened} onOpen={() => { openNote(id === opened ? null : id) }} />,
                 open: opened === 4 && file.path === texts['text']?.path ? { note: 4, thread: <NoteThread {...{ people }} note={first} where={whereOf(first)} answer="" onWrite={nothing} onAnswer={nothing} onSettle={nothing} onTrash={nothing} onClose={() => { openNote(null) }} about={<Became note={first} now={claimed.split('\n')[31] ?? ''} />} isSending={false} off={undefined} /> } : null,
                 lost: isListed && <LostNotes notes={notes.filter(({ found }) => found === 'lost')} open={opened} onOpen={openNote} />, act: 'Add note', onMark: mark, off: undefined, boxes,
-                writing: spot && { spot, form: <Writing {...{ spot, people }} text={words} onWrite={write} to="agent-a" askable={[{ name: 'agent-a', says: 'On shift. Will read your note at the next step.' }]} onTo={nothing} onSend={() => { mark(null) }} onCancel={() => { mark(null) }} isSending={false} problem={undefined} off={undefined} /> },
+                writing: spot && { spot, form: <Writing {...{ spot, people }} text={words} onWrite={write} to="agent-a" askable={[{ name: 'agent-a', says: 'On shift. Gets your note at the next step.' }]} onTo={nothing} onSend={() => { mark(null) }} onCancel={() => { mark(null) }} isSending={false} problem={undefined} off={undefined} /> },
               }} />
             }} />
         )}

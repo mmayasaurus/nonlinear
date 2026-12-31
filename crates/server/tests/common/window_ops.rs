@@ -86,6 +86,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
         WindowOp::Favorites,
+        WindowOp::HouseRules,
+        WindowOp::HouseRuleVersions { id: 1 },
+        WindowOp::RulesOf {
+            crew: 1,
+            project: None,
+        },
         WindowOp::SavedViews,
         WindowOp::AutomationRuns { team: "TST".into() },
         WindowOp::TryAutomation(automation(word)),

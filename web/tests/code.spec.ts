@@ -112,7 +112,7 @@ test('a note on lines reaches the agent, stays at its lines, and is answered the
   save(lines.filter((_, i) => i !== 9 && i !== 10))
   await page.getByRole('button', { name: '1 note', exact: true }).click()
   const list = page.getByRole('complementary', { name: 'Notes' })
-  await expect(list.getByText('Lines are gone')).toBeVisible()
+  await expect(list.getByText('Lines not found')).toBeVisible()
   await expect(list.getByText('let line_10 = store.take(10);')).toBeVisible()
   await expectNoBarriers(page)
   // Its heading names other lines once those are gone.

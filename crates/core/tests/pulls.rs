@@ -4329,7 +4329,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let one = pull(7, &id, 1);
     look(&b, slice::from_ref(&one));
     let brief = || b.store.brief(&agent.ctx(), &id, None).unwrap();
-    assert!(brief().contains("Not known yet"), "{}", brief());
+    assert!(brief().contains("Merge status unknown"), "{}", brief());
     use nonlinear_wire::{CheckResult, PullCheck, PullDetails, PullVerdict};
     let mut facts = nonlinear_core::PullFacts {
         details: PullDetails {
@@ -4376,7 +4376,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let mut pushed = one.clone();
     pushed.commit = "another".into();
     look(&b, slice::from_ref(&pushed));
-    assert!(!brief().contains("Clean, ready to merge"));
+    assert!(!brief().contains("Ready to merge"));
     see(&pushed, &facts);
     assert_eq!(verdict(), PullVerdict::Waiting);
     b.clock.advance(46_000);
@@ -4439,7 +4439,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
         .notice_for(agent.id)
         .unwrap()
         .expect("the earlier clean verdict expired");
-    assert!(old.line.contains("Not known now"));
+    assert!(old.line.contains("Current status unknown"));
     b.store.told(agent.id, &old).unwrap();
     assert!(b.store.notice_for(agent.id).unwrap().is_none());
     see(&pushed, &facts);
@@ -4450,6 +4450,6 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
             .unwrap()
             .unwrap()
             .line
-            .contains("Clean, ready to merge")
+            .contains("Ready to merge")
     );
 }

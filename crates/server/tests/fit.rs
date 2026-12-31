@@ -1240,7 +1240,7 @@ async fn a_note_on_lines_reaches_whoever_has_the_issue_and_stays_at_its_lines() 
     ask(&other, json!({"claim": {"id": code.id}})).await.ok();
     let news = ask(&other, json!({"wait": {"canvas": null, "after": null}})).await;
     assert!(
-        news.notice().unwrap_or_default().contains("New note"),
+        news.notice().unwrap_or_default().contains("New code note"),
         "{:?}",
         news.notice()
     );

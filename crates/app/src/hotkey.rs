@@ -35,9 +35,9 @@ thread_local! {
     static SHORTCUTS: RefCell<Shortcuts> = RefCell::default();
 }
 
-const FAILED: &str = "Your Mac couldn’t set the Quick Add shortcut. Choose another shortcut in Preferences under General.";
-const TAKEN: &str =
-    "The Quick Add shortcut is in use. Choose another shortcut in Preferences under General.";
+const FAILED: &str =
+    "Your Mac couldn’t set the Quick Add shortcut. Choose another in Preferences → General.";
+const TAKEN: &str = "The Quick Add shortcut is in use. Choose another in Preferences → General.";
 
 pub fn start(open: impl Fn() + 'static) -> Result<(), String> {
     if !mac::listen_for_shortcuts() {

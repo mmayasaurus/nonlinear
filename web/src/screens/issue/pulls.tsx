@@ -18,14 +18,14 @@ const marks = {
 
 const results = { passed: 'clean', failed: 'blocked', running: 'waiting', unknown: 'unknown' } as const
 const checkLabels = { passed: 'Passed', failed: 'Failed', running: 'Running', unknown: 'Unknown' }
-const labels = { clean: 'Clean', blocked: 'Not ready', waiting: 'Waiting', unknown: 'Not known yet' }
+const labels = { clean: 'Ready', blocked: 'Not ready', waiting: 'Waiting', unknown: 'Status unknown' }
 
 // An open window can outlive the last answer it got from the server.
 function useStanding({ status, state }: PullMark) {
   const stale = useClock((now) => status && (status.valid_until < status.looked_at || now > status.valid_until || now < status.looked_at - 10_000)
     ? lasting(status.looked_at, now) : '')
   const verdict = stale ? 'unknown' : status?.verdict ?? (state === 'draft' ? 'blocked' : 'unknown')
-  const label = stale === 'unknown' ? 'Not known now' : stale ? `Not known for ${stale}` : state === 'draft' && !status ? 'Draft' : labels[verdict]
+  const label = stale === 'unknown' ? 'Current status unknown' : stale ? `Last checked ${stale} ago` : state === 'draft' && !status ? 'Draft' : labels[verdict]
   return { verdict, label, stale }
 }
 
@@ -82,8 +82,8 @@ export function PullPanel({ pull }: { pull: PullView }) {
       <div className="pull-report">
         <div className="pull-result">
           <Icon {...marks[verdict]} size={20} />
-          <strong>{verdict === 'clean' ? 'Clean, ready to merge' : label}</strong>
-          {status && <span>Checked <Ago at={status.looked_at} short /></span>}
+          <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
+          {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
         </div>
         {!stale && status?.reasons.map((reason) => <p className="pull-reason" key={reason}><Icon {...marks[verdict]} size={16} />{reason}</p>)}
         {details && details.threads.length > 0 && (
@@ -106,7 +106,7 @@ export function PullPanel({ pull }: { pull: PullView }) {
       {status && details && details.checks.length > 0 && (
         <div className="pull-checks">
           <header>
-            <strong>{stale ? 'Last known results' : 'What was checked'}</strong>
+            <strong>{stale ? 'Last known results' : 'Checks'}</strong>
             {!stale && <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>}
           </header>
           <ul>

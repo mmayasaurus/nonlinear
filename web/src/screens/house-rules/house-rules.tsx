@@ -139,7 +139,7 @@ export function HouseRulesPage(props: HouseRulesProps) {
               <h2>For some agents</h2>
               <Picker
                 label="For some agents"
-                none="Choose an agent, model or project"
+                none="Choose an agent, model, project or team"
                 icon="crew"
                 caret
                 choices={choices}
@@ -150,7 +150,7 @@ export function HouseRulesPage(props: HouseRulesProps) {
                 nothing="Nothing found."
                 width={396}
               />
-              {rules.length > every.length && <span className="house-nearest">If two contradict each other, the more specific one counts.</span>}
+              {rules.length > every.length && <span className="house-nearest">If rules conflict, the more specific rule takes priority.</span>}
             </div>
             {target ? (
               <div className="house-card">
@@ -163,13 +163,13 @@ export function HouseRulesPage(props: HouseRulesProps) {
                 {(alsoHears ?? getsHref) !== undefined && (
                   <p className="house-also">
                     <span>{alsoHears}</span>
-                    {getsHref !== undefined && <Leads href={getsHref} className="house-gets">What <Words>{target.name}</Words> really gets</Leads>}
+                    {getsHref !== undefined && <Leads href={getsHref} className="house-gets">What <Words>{target.name}</Words> gets</Leads>}
                   </p>
                 )}
               </div>
             ) : (
               <div className="house-card house-none">
-                {rules.length > every.length ? 'Choose an agent, model, project or team to see its rules.' : 'Rules for one agent, one model or one project appear here once you add them.'}
+                {rules.length > every.length ? 'Choose an agent, model, project or team to see its rules.' : 'Rules for specific agents, types, models, projects or teams appear here.'}
               </div>
             )}
           </section>
@@ -204,7 +204,7 @@ const HowKept = () => (
   <span className="house-how">
     How rules reach agents
     <About what="How rules reach agents">
-      Agents get a rule when they start and again in the brief of each issue. If you change it while they work, they get the new words with their next command. Agents mostly follow rules, but not always.
+      Agents get rules when they start and in each issue brief. If you change a rule while an agent works, it gets the update with its next command. Agents usually follow rules, but there’s no guarantee.
     </About>
   </span>
 )
@@ -347,7 +347,7 @@ function Rule({ rule, under, choices, open, onOpen, onVersions, known, off, ...o
         <span className="house-first"><Words>{first}</Words></span>
         {about.length > 0 && <small id={more}>{about.map((one, at) => <Fragment key={at}>{at > 0 && ' · '}{one}</Fragment>)}</small>}
       </MayBeOff>
-      <span className="house-kept"><Icon name="comment" size={15} /> Always in mind</span>
+      <span className="house-kept"><Icon name="comment" size={15} /> {rule.on ? 'On' : 'Off'}</span>
       <Menu label={`More about this rule: ${first}`} width={210} button={<IconButton icon="more" label={`More about this rule: ${first}`} iconSize={18} />}>
         <MenuItem icon="write" off={offToWrite(off)} onAction={() => { onOpen({ id: rule.id }) }}>{draft ? 'Resume draft' : 'Edit'}</MenuItem>
         <MenuItem icon="undo" onAction={onVersions}>Earlier versions…</MenuItem>
@@ -372,7 +372,7 @@ function Versions({ rule, useVersions, onClose, returnTo, off, known, ...of }: H
     onClose()
   }
   return (
-    <Dialog title="Earlier versions" sub="Going back adds a new version, so you don’t lose anything." isOpen onClose={close} returnTo={returnTo} close="Close" width={600}>
+    <Dialog title="Earlier versions" sub="Restoring the text adds a version and keeps all earlier versions." isOpen onClose={close} returnTo={returnTo} close="Close" width={600}>
       <div className="house-versions">
         <Refused what="Not saved.">{sending.refused ?? problem}</Refused>
         {versions === undefined ? problem === undefined && <p role="status">Loading versions…</p> : (
@@ -388,7 +388,7 @@ function Versions({ rule, useVersions, onClose, returnTo, off, known, ...of }: H
                       size="small" off={off} isPending={sending.isSaving} onPressStart={begins}
                       onPress={() => { if (isStill()) save(now.rule, { ...now.rule, words: one.rule.words }, true, onClose) }}
                     >
-                      Use these words
+                      Restore text
                     </Button>
                   )}
                 </div>

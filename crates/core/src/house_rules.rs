@@ -190,7 +190,7 @@ impl WhoGets {
             .prepare_cached("SELECT family FROM crew WHERE id = ?1")?
             .query_row([crew], |r| r.get(0))
             .optional()?
-            .ok_or_else(|| CoreError::NotFound("That agent isn’t in your crew.".into()))?;
+            .ok_or_else(|| CoreError::NotFound("That agent isn’t in your Crew.".into()))?;
         let model = if session.is_some() {
             // An agent at work may have another model than the last time.
             conn.prepare_cached(
@@ -292,8 +292,8 @@ fn in_words(conn: &Connection, whom: &RuleFor) -> Result<String, CoreError> {
 // ---- What is said ----
 
 // Statements and no orders: that is what the makers of hooks ask for.
-const BEFORE: &str = "The owner’s rules for you, in the owner’s own words. They apply to all your \
-                      work here. If two contradict each other, the later one counts.";
+const BEFORE: &str = "These rules are in the owner’s own words and apply to all your work here. \
+                      If rules conflict, the rule listed last takes priority.";
 
 fn one(rule: &RuleTold) -> String {
     let words = quoted("", &rule.words);
@@ -390,7 +390,7 @@ pub(crate) fn unheard(
             }
             None if heard.is_empty() => said.push(text),
             None => said.push(format!(
-                "This rule of the owner’s applies to you now. {text}"
+                "This rule from the owner now applies to you. {text}"
             )),
         }
         rules.push((rule.id, *version));
@@ -415,7 +415,7 @@ pub(crate) fn unheard(
         if out > 0 {
             let which = nonlinear_wire::counted(out, "rule");
             lines.push(format!(
-                "Too long to show here: {which} from the owner. Run `non rules` to read everything."
+                "Not enough space here for {which} from the owner. Run `non rules` to read all the rules."
             ));
         }
     }
@@ -539,7 +539,7 @@ fn can_be_for(conn: &Connection, whom: &RuleFor) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Invalid(
-        "One of your choices under “For” isn’t available anymore. Choose again.".into(),
+        "A choice under “For” is no longer available. Choose again.".into(),
     ))
 }
 

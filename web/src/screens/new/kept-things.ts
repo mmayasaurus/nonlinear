@@ -226,7 +226,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   /** "The goal of Wool". */
   const ofField = isField ? nameOfChange({ edit: [{ what, changes: [{ field: name as Field, from: null, to: null }] }] }, known) : undefined
   if ('issue' in what) {
-    if (name.startsWith('code note')) return { title: `A note on the code of ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
+    if (name.startsWith('code note')) return { title: `Code note on ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     const matched = ofIssue.find(([one]) => one.test(name))
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true
     return {

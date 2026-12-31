@@ -65,7 +65,7 @@ test('a rule for one agent stands under it, and the page says what that agent ge
   await page.getByRole('textbox', { name: 'What should be different?' }).fill('Slow down at dates')
   await page.getByRole('button', { name: 'Add rule' }).click()
   await expect(page.getByRole('list', { name: /^Rules for agent-a/ })).toContainText('Slow down at dates')
-  await page.getByRole('link', { name: /really gets$/ }).click()
+  await page.getByRole('link', { name: 'What agent-a gets' }).click()
   const { text } = await (await nonlinear.asAgent('agent-a')).call('rules')
   await expect(page.getByRole('region', { name: 'Word for word' }).locator('.house-exact')).toHaveText(text)
   expect((await (await nonlinear.asAgent('agent-b')).call('rules')).text).toBe('')

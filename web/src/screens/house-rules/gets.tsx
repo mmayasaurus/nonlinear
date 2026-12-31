@@ -46,12 +46,12 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
   const rules = told?.rules.length ?? 0
   return (
     <CrewScreen page="rules" isLoading={!told && problem === undefined} action={saved}>
-      <Scroller label={`What ${name} really gets`} className="house">
+      <Scroller label={`What ${name} gets`} className="house">
         <div className="house-inside house-gets-page">
           <div className="house-way">
             <Leads href={hrefOf(`crew-${String(crew)}`)} className="house-back">Rules · <Words>{name}</Words></Leads>
             <Icon name="chevron" size={13} color="mut" />
-            <h2>What <Words>{name}</Words> really gets</h2>
+            <h2>What <Words>{name}</Words> gets</h2>
           </div>
           <div className="house-pick">
             <Picker
@@ -60,9 +60,9 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
               value={`crew-${String(crew)}`} onChange={(key) => { onCrew(Number(key.slice(5))) }}
             />
             <Picker
-              label="Working on" none="Its current issues" caret width={300} search="Find a project"
+              label="Working on" none="Current issues" caret width={300} search="Find a project"
               choices={[
-                { id: 'now', name: 'Its current issues', icon: 'board' },
+                { id: 'now', name: 'Current issues', icon: 'board' },
                 ...known.projects.map(({ id }) => ({ id: `project-${String(id)}`, ...namedOf(`project-${String(id)}`, known) })),
               ]}
               value={project === null ? 'now' : `project-${String(project)}`}
@@ -74,7 +74,7 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
           {problem !== undefined && <p role="alert">{problem}</p>}
           {told?.last_model !== undefined && (
             <p>
-              In its last conversation <Words>{name}</Words> used <Words>{told.last_model}</Words>, so rules for that model count here. That can change when it starts again.
+              In its last conversation, <Words>{name}</Words> used <Words>{told.last_model}</Words>. This preview uses that model’s rules. The agent may use a different model next time.
             </p>
           )}
           {told && (told.text === '' ? (
@@ -82,9 +82,9 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
           ) : (
             <>
               <p className="house-sum">
-                <strong>{countOf(rules)}, about {count.toLocaleString('en-US')} words.</strong> Sent when this agent starts, and again in the brief of each issue.
-                {(count >= LONG || rules >= MANY) && ' Agents follow long texts less closely. Consider removing or shortening some.'}
-                {told.not_at_start > 0 && ` ${countOf(told.not_at_start)} ${told.not_at_start === 1 ? 'is' : 'are'} too long to send at the start. The agent is told to read the full text with “non rules”.`}
+                <strong>{countOf(rules)}, about {count.toLocaleString('en-US')} {count === 1 ? 'word' : 'words'}.</strong> Agents get rules when they start and in each issue brief.
+                {(count >= LONG || rules >= MANY) && ' Agents follow long instructions less closely. Try shortening or removing some rules.'}
+                {told.not_at_start > 0 && ` ${countOf(told.not_at_start)} ${told.not_at_start === 1 ? 'doesn’t' : 'don’t'} fit at startup. Nonlinear tells the agent to run “non rules” to read them all.`}
               </p>
               <ul className="house-card house-pieces" aria-label="Rules that apply">
                 {pieces.map(({ key, rules: its }) => {
@@ -113,7 +113,7 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
           ))}
           <p className="house-besides">
             <Icon name="folder" size={15} />
-            <span>The brief of an issue also has its project’s “How to work here”. The agent’s program also reads files in the repository, such as AGENTS.md.</span>
+            <span>Each issue brief also includes the project’s “How to work here”. The agent’s program reads repository files such as AGENTS.md too.</span>
           </p>
         </div>
       </Scroller>

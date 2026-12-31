@@ -94,7 +94,7 @@ export function IssuesBlock({ text, onText }: IssuesBlockProps) {
         {onText && <FilterBar {...filtering} found={count} of={open.length} />}
       </AllOff>
       {unknown.map((line, i) => (
-        <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code>{line}</code></p>
+        <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code><Words>{line}</Words></code></p>
       ))}
       {rows.map((row) => <Row key={row.id} row={row} known={known} />)}
       {count === 0 && <p className="page-issues-says">No matching open issues.</p>}

@@ -81,8 +81,8 @@ export function QuickAdd(props: QuickAddProps) {
           <div className="quick-added">
             <StatusMark kind="done" size={30} silent />
             <p>
-              <strong>{added.id} is added</strong>
-              <span><Words>{added.title}</Words>{/[.!?…]$/.test(added.title) ? '' : '.'}{!added.hasOwner && ' Unclaimed.'}</span>
+              <strong>Created {added.id}</strong>
+              <span><Words>{added.title}</Words>{/[.!?…]$/.test(added.title) ? '' : '.'}{!added.hasOwner && ' Unassigned.'}</span>
             </p>
           </div>
         )}
@@ -224,7 +224,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           words.current?.focus()
         }}
       >
-        <Picks draft={draft} set={set} onInto={changeTo} basics={basics} back={back} off={isCreating ? 'It is being added' : undefined} />
+        <Picks draft={draft} set={set} onInto={changeTo} basics={basics} back={back} off={isCreating ? 'Creating issue…' : undefined} />
       </div>
       <p role="status" className="unseen">{found.length > 0 ? `Possible matches (${String(found.length)})` : ''}</p>
       {found.length > 0 && (
@@ -262,7 +262,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
       {refused === undefined && (
         <div className="quick-does">
           {isCreating ? (
-            <span role="status">{waiting ?? 'It is being added'}</span>
+            <span role="status">{waiting ?? 'Creating issue…'}</span>
           ) : mark ? (
             <>
               <Does keys={['Enter']}>Open {mark.id}</Does>
@@ -272,7 +272,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
             <>
               {isInWords && <Does keys={['Enter']}>Create issue</Does>}
               <Does keys={capsFor('send')}>Create and open</Does>
-              {isInWords && found.length > 0 && <Does keys={['↓']}>Open a matching issue</Does>}
+              {isInWords && found.length > 0 && <Does keys={['↓']}>Select a match</Does>}
             </>
           ) : null}
           {hasWords ? (
@@ -280,7 +280,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           ) : (
             <>
               <Does keys={['Esc']}>Close</Does>
-              {keys && <Does keys={keys} isLast>Opens and closes it</Does>}
+              {keys && <Does keys={keys} isLast>Toggle Quick Add</Does>}
             </>
           )}
         </div>
