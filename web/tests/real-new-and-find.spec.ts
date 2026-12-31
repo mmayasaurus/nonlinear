@@ -996,7 +996,7 @@ test.describe('the command menu', () => {
       }
       await page.keyboard.press('Meta+k')
       await menu(page).getByRole('searchbox').fill('Send with')
-      await pick(page, /Send with/)
+      await pick(page, /^Send with/)
       await expect(sendWith).toBeFocused()
       expect(at(page).pathname).toBe('/preferences')
     }
