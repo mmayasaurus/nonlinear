@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Comp
 import { createPortal } from 'react-dom'
 import { useOverlayPosition } from 'react-aria/useOverlayPosition'
 import { capsFor, isKeyFor } from '../../keys.ts'
+import { Button } from '../../parts/button.tsx'
 import { PAUSE, useGoesAway, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -173,6 +174,7 @@ export function standsAt(its: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
 
 interface PanelProps extends Omit<LookedAt, 'onSay'> {
   looks: Looks
+  onOpen?: ((id: string) => void) | undefined
   /** From `useLooking`, as all of `panel`. */
   words: RefObject<HTMLDivElement | null>
   /** The row with the focus, from `useLines`. */
@@ -193,7 +195,7 @@ interface PanelProps extends Omit<LookedAt, 'onSay'> {
 export const OVER = '.pop, .veil, .guide, .guide-shade, [role=dialog], [role=alertdialog]'
 
 /** The panel with the look. It never takes the focus by itself. */
-export function LookPanel({ looks: Inside, words, line, around, isCard = false, onGo, onClose, isShut, returnTo, ...its }: PanelProps) {
+export function LookPanel({ looks: Inside, words, line, around, isCard = false, onGo, onClose, onOpen, isShut, returnTo, ...its }: PanelProps) {
   const { id } = its.row
   // Somebody can be reading in it when it goes. Then the row gets the keys back, or the next one.
   const box: RefObject<HTMLElement | null> = useGoesAway<HTMLElement>(returnTo, () => isShut() || (box.current !== null && wasPressedIn(box.current)))
@@ -299,12 +301,12 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
       <div ref={words} className="look-words" data-more={isMore || undefined} role="group" aria-label={`All about ${id}`} tabIndex={0}>
         <Inside {...its} />
       </div>
-      <p className="look-foot">
-        <span><Keys press={capsFor('open')} /> opens</span>
+      <div className="look-foot">
+        {onOpen && <Button size="small" look="text" keys={capsFor('open').join(' ')} onPress={() => { onClose(); onOpen(id) }}>Open issue</Button>}
         <span><Keys press={[...capsFor('up'), ...capsFor('down')]} /> another</span>
         {scrolls && <span><Keys press={['Tab']} /> reads on</span>}
-        <span><Keys press={capsFor('back')} /> closes</span>
-      </p>
+        <Button size="small" look="quiet" keys={capsFor('back').join(' ')} onPress={() => { returnTo()?.focus(); onClose() }}>Close</Button>
+      </div>
     </section>,
     document.body,
   )

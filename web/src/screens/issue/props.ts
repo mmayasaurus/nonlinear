@@ -162,6 +162,7 @@ export interface CrewNow extends Pick<CrewView, 'name' | 'portrait'> {
 /** Where everything leads: pages of the window. */
 export interface To {
   room?: string
+  reply?: (comment: number) => void
   issue: (id: string) => string
   /** Without a version it is the newest. */
   file: (id: number, version: number | null) => string
@@ -188,9 +189,9 @@ export type MeansChange =
   | { do: 'untick'; id: number }
 
 /** How this issue belongs to the other one, in the window's own words. */
-export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'duplicate_of' | 'related'
+export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'child' | 'duplicate_of' | 'related'
 
-export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'>
+export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'> & Partial<Pick<IssueRow, 'parent'>>
 
 /** Which detail picker a keyboard shortcut opens on an issue’s page (`S`, `P`, `L`, `A`). */
 export type OpenFact = 'status' | 'priority' | 'labels' | 'owners'
@@ -218,6 +219,7 @@ export interface StatusTimes {
 
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
+  onBack?: (() => void) | undefined
   tabs?: ReactNode
   issue: IssueView
   /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */

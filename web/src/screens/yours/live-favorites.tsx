@@ -98,7 +98,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     }
     if (!target && older.isLoading && latelyIds([item.href], store.calledNow).issues.length) return loading
     if (!target || !icon) return unavailable
-    const page = { ...item, href: target.address, name: target.words }
+    const page = { ...item, href: target.address, name: target.note ? `${target.words} · ${target.note}` : target.words }
     if (typeof icon === 'string') return { ...page, kind: 'view', icon }
     return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
   })

@@ -1283,6 +1283,22 @@ const inBetween: [string, (now: Pasted) => Promise<AtTheEnd>, number, number, 'a
   }, 2, 2, 'already'],
 ]
 
+test('a second Add confirms only the lines that were refused', async () => {
+  const { server, id, first, lines, made, press, answered } = await pasted()
+  server.change('TST-1', { title: 'Alpha' })
+  first.its.change({ ...first.its.draft(id), listTicks: ticksToSaved(lines, [true, false]) })
+  press(first)
+  await answered(first)
+  expect(first.its.now().refused[id]).toMatch(/choose Add again/)
+  server.change('TST-1', { title: 'Beta' })
+  first.its.change({ ...first.its.draft(id), listTicks: ticksToSaved(lines, [false, true]) })
+  expect(first.its.now().refused[id]).toBeUndefined()
+  press(first)
+  await answered(first)
+  expect(made).toEqual([])
+  expect(first.its.now().refused[id]).toMatch(/choose Add again/)
+})
+
 test.each(inBetween)('a pasted list is added once: %s', async (_name, happens, made, there, says) => {
   const now = await pasted()
   const last = await happens(now)

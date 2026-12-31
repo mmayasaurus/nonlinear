@@ -412,6 +412,9 @@
     &[data-stuck] {
       border-color: var(--stuck);
     }
+    &[data-snoozed] {
+      border-style: dashed;
+    }
     &[data-allows-dragging] {
       cursor: grab;
     }
@@ -475,6 +478,21 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px 12px;
+  }
+  .issue-card-snooze {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+
+    .snooze-until {
+      width: auto;
+      flex: 1 1 110px;
+      min-width: 0;
+    }
   }
   .issue-card-flags {
     display: flex;

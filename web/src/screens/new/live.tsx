@@ -108,10 +108,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const templates = useTemplates(saved.team).answer
   const applied = useRef<ReturnType<typeof withTemplate>>(undefined)
   const [switched, setSwitched] = useState<string>()
+  const [blank, setBlank] = useState<string>()
   // Show the default without writing a draft. Only an edit or filing accepts it.
   const untouched = saved.template === undefined && !saved.list && isEmpty(saved)
     && Object.keys(drafts).every((key) => key === 'picks' && switched === id)
-  const first = untouched && template !== 'choose' && creating !== id
+  const first = untouched && blank !== id && template !== 'choose' && creating !== id
     ? templates?.find(({ shape }) => shape.default_for === 'owner' || shape.default_for === 'both')
     : undefined
   const preview = first && withTemplate(saved, first, basics)
@@ -151,7 +152,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     () => [...new Set([...teamRows.map(({ area }) => area), draft.area ?? null])].filter((one): one is string => one !== null).sort(),
     [teamRows, draft.area],
   )
-  const more = (
+  const more = (newArea: () => void) => (
     <>
       <SubMenu
         icon="shape"
@@ -179,7 +180,6 @@ export function LiveNewIssue({ close }: ScreenProps) {
         label="Area"
         right={draft.area ?? undefined}
         {...(areas.length > 8 && { search: 'Find an area' })}
-        foot={areas.length === 0 ? 'No issues on this team have an area yet.' : undefined}
       >
         <MenuSection
           label="Area"
@@ -195,6 +195,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
             </MenuItem>
           ))}
         </MenuSection>
+        <MenuItem icon="plus" onAction={newArea}>New area…</MenuItem>
       </SubMenu>
     </>
   )
@@ -261,6 +262,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       own={<NewFields fields={fields} draft={draft} change={(next) => { change({ ...draft, fields: next }, draft) }} />}
       beginWithTemplate={template === 'choose'}
       previewingTemplate={preview !== undefined}
+      onBlank={() => { setBlank(id) }}
       templates={templates}
       onTemplate={apply}
       draft={draft}

@@ -24,6 +24,8 @@ import type { Op } from '../../wire/Op.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { IssueCanvases } from '../canvas/live.tsx'
 import { roomHref } from '../rooms/live.tsx'
+import { saidKey } from '../rooms/words.ts'
+import { roomExtras } from '../rooms/write.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -36,7 +38,7 @@ import { useKeptHistory } from '../history/reader.ts'
 import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
-import { useChoice, useGo } from '../shell/router.tsx'
+import { useAddress, useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
@@ -210,6 +212,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { owner_name: owner, crew: everybody, teams, copy } = useBasics()
   const off = useNotNow()
   const go = useGo()
+  const { step } = useAddress()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
   const saveTemplate = useSaveTemplate()
@@ -339,6 +342,19 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const at = { issue: id }
   const to: To = {
     room: roomHref({ issue: id }),
+    ...(isBuilt('/rooms') && {
+      reply: (comment: number) => {
+        const target = saidKey({ comment })
+        const current = store.drafts(id).drafts
+        // A room and its issue share a composer. Never turn a waiting message into a reply.
+        if (current['room reply']?.text !== target) {
+          if (current.comment?.text || Object.keys(roomExtras).some((key) => current[key]?.text)) {
+            toast({ text: 'You have a draft in this room.', note: 'Finish it before you reply.' })
+          } else writing.write('room reply', target)
+        }
+        go.to(roomHref({ issue: id }, { comment }))
+      },
+    }),
     issue: (other) => addressOf('/issue/:issue', { issue: other }),
     file: (file, version) => addressOf('/issue/:issue/file/:file', { issue: id, file }) + (version === null ? '' : `?version=${String(version)}`),
     project: issue.project === null ? null : addressOf('/project/:project/:page?', { project: issue.project }),
@@ -380,6 +396,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     <div className="issue-screen" onClickCapture={openFile}>
       <PagesAround value={pageOf}>
       <IssuePage
+        onBack={(step ?? 0) > 0 ? go.back : undefined}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
         filePicture={(file) => filePictureUrl(String(file.id))}
@@ -491,6 +508,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onSearch={setTyped}
         onTie={(kind, other) => {
           if (kind === 'parent') parentOf(id, issue.parent, other)
+          else if (kind === 'child') parentOf(other, null, id)
           else changeTie(tie(id, kind, other, 'relate'))
         }}
         onUntie={({ kind, issue: other }: Link) => {

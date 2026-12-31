@@ -1,5 +1,6 @@
 import { flagKind } from '../../icons/marks.tsx'
-import { statusSeen } from '../../store/ops.ts'
+import { rebase, statusSeen } from '../../store/ops.ts'
+import { plain, replacedBy } from '../../store/shown.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -16,6 +17,22 @@ import type { Known } from './view.ts'
 const edit = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit => ({
   what: { issue: row.id }, changes: [{ field, from, to }],
 })
+
+/** Make the edits from the rows that still need changing, but expect the values that the
+    menu opened with, or that the cards had when picked up. A new selection doesn't go along. */
+export function fromSeen(edits: Edit[], seen: readonly IssueRow[]): Edit[] {
+  const before = new Map(seen.map((row) => [row.id, row]))
+  return edits.flatMap(({ what, changes }) => {
+    const row = 'issue' in what && before.get(what.issue)
+    if (!row) return []
+    return [{ what, changes: changes.map((change) => {
+      const { field } = change
+      if (field === 'status' || field === 'milestone') return rebase(change, row[field] ?? null)
+      if (Object.hasOwn(plain, field)) return rebase(change, row[plain[field as keyof typeof plain]] ?? null)
+      return change
+    }) }]
+  })
+}
 
 /** Each issue gets the status of its own team that has this kind and name. One whose team has
     no such status stays as it is. */
@@ -54,23 +71,17 @@ export function onAndOff<T>(before: readonly T[], after: readonly T[]) {
   return { add: after.filter((one) => !before.includes(one)), remove: before.filter((one) => !after.includes(one)) }
 }
 
-/** The labels that can't stay beside a newly picked one. */
-function replacedBy(label: number, labels: readonly LabelView[]) {
-  const { group = null, pick_one = false } = labels.find(({ id }) => id === label) ?? {}
-  return pick_one && group !== null ? labels.filter((one) => one.group === group && one.id !== label).map(({ id }) => id) : []
-}
-
 /** A label as an issue names it: with its group, if it is in one. Two groups can have a label of
     the same name. */
 export { labelName as labelInFull } from '../../icons/marks.tsx'
 
 /** A picker gives menu order, so put the new choices on last. A draft already has them
     in the order they were picked. In either case the last one of a pick-one group stays. */
-export function pickedLabels(labels: readonly LabelView[], picked: readonly number[], before: readonly number[] = []) {
+export function pickedLabels(labels: readonly LabelView[], picked: readonly number[], before: readonly number[] = [], team?: string) {
   let kept = before.filter((id) => picked.includes(id))
   for (const id of picked) {
     if (before.includes(id)) continue
-    const others = replacedBy(id, labels)
+    const others = replacedBy(id, labels, team)
     kept = kept.filter((one) => !others.includes(one))
     kept.push(id)
   }
@@ -79,9 +90,9 @@ export function pickedLabels(labels: readonly LabelView[], picked: readonly numb
 
 /** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
 export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known): Edit[] {
-  const others = replacedBy(label, labels)
   return rows.flatMap((row) => {
     if (row.labels.includes(label) === isOn) return []
+    const others = isOn ? replacedBy(label, labels, row.team) : []
     const remove = isOn ? row.labels.filter((id) => others.includes(id)) : [label]
     // Even an empty list says what was seen. With null the core would take off a label
     // that somebody else put in the group meanwhile.

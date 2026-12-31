@@ -44,6 +44,7 @@ export function ProjectPick({ team, known, value, onPick, off, onOpenChange }: O
   return (
     <Picker
       label="Project"
+      search="Find a project"
       none="Project"
       icon="folder"
       off={off}

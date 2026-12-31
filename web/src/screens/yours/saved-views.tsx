@@ -126,6 +126,12 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
           choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
         <Button onPress={copy}>Copy issues as Markdown</Button>
+        {saved && dirty && !blocked && (
+          <Button isDisabled={sending.isSaving} onPress={() => {
+            reload(saved)
+            close()
+          }}>Back to how it was</Button>
+        )}
         {blocked && <p>{blocked}</p>}
         <Refused what="View not saved." isKept>{sending.refused}</Refused>
       </Dialog>

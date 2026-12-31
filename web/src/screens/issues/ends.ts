@@ -1,4 +1,4 @@
-import { statusSeen } from '../../store/ops.ts'
+import { statusNumber, statusSeen } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { finishes } from './flags.ts'
@@ -25,7 +25,11 @@ export function confirmed(edits: readonly Edit[], ends: readonly Ending[]): Edit
   return edits.map((edit) => {
     const row = 'issue' in edit.what && shown.get(edit.what.issue)
     if (!row) return edit
-    const changes = edit.changes.map((one) => one.field === 'status' ? { ...one, from: statusSeen(row.status, row.claim) } : one)
+    // The question confirms the claim alone. Keep the status from before it opened.
+    const changes = edit.changes.map((one) => {
+      const status = statusNumber(one.from)
+      return one.field === 'status' && typeof status === 'number' ? { ...one, from: statusSeen(status, row.claim) } : one
+    })
     return { ...edit, changes }
   })
 }

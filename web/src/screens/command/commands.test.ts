@@ -120,6 +120,9 @@ test('what begins with the typed words stands first, whatever it is', () => {
   const found = [row('TST-21', 'Bring issues over'), row('TST-7', 'Change the way that claims end')]
   expect(words(arrange(all(), found, 'change the')).slice(0, 5)).toEqual(['TST-7', 'Change status', 'Change priority', 'Change project', 'Change owner'])
   expect(words(arrange(all(), found, 'tst-2'))).toEqual(['TST-21', 'TST-7'])
+  const places = anywhereAmong({ makes: [], places: [{ name: 'Cloth', address: '/project/1', icon: 'folder', onlyTyped: true }] }, vi.fn(), null)
+  expect(words(arrange(places, [], ''))).not.toContain('Cloth')
+  expect(words(arrange(stillTrue(places, places), [], 'clot'))).toEqual(['Cloth'])
   // Without anything typed there are no issues, and the order is as it was given.
   expect(arrange(all(), found, '').map(({ title }) => title)).toEqual(['TST-14, Two agents can’t claim the same issue', 'Anywhere', 'Go to'])
   // What to do if it isn't there stands last, also if it begins with the same word.

@@ -21,6 +21,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { useToday } from '../brain/today.ts'
 import { useAsked } from '../issues/claim-question.tsx'
+import { AreaAsk } from '../issues/area.tsx'
 import type { IssueYours } from '../yours/of-issue.ts'
 import { OwnFields } from '../yours/own-fields.tsx'
 import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
@@ -54,6 +55,7 @@ interface FactsProps {
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
 const NONE = ' none'
+const NEW_AREA = ' new area'
 const levels = { checks: 'Checks', agent: 'Another agent', owner: 'You' } as const
 const agentNote = {
   nobody: 'No one reviews this work. “Done” means only that an agent marked it complete.',
@@ -67,8 +69,7 @@ const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[leve
 /** The lines of the column stay in sight while a value is chosen: its choices hang beside it. */
 const BESIDE = 'left top'
 
-/** What the issue is set to. A press on a value opens the choices. Something that isn't one
-    of them can't be typed. */
+/** What the issue is set to. A press on a value opens the choices. */
 export function Facts({ issue, choices, people, spent, statusTimes, to, writing, onEdit, snoozed, yours, planned, openFact, onOpenFact }: FactsProps) {
   const { statuses, labels, projects } = choices
   const today = useToday()
@@ -80,7 +81,10 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
   const ask = useAsked()
   const list = useRef<HTMLDivElement>(null)
   const statusAt = useRef<HTMLDivElement>(null)
-  const isOff = use(AllOff) !== undefined
+  const areaAt = useRef<HTMLDivElement>(null)
+  const [addingArea, setAddingArea] = useState<{ from: string | null }>()
+  const off = use(AllOff)
+  const isOff = off !== undefined
   const [ownOpen, setOwnOpen] = useState<OpenFact | null>(null)
   const open = onOpenFact ? (openFact ?? null) : ownOpen
   const setOpen = onOpenFact ?? setOwnOpen
@@ -125,20 +129,27 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
     const value = issue[field]
     const known = value === null || all.includes(value) ? all : [value, ...all]
     return (
-      <Fact name={label} place={field} writing={writing} outside={issue.outside && value !== null}>
+      <Fact name={label} place={field} writing={writing} outside={issue.outside && value !== null} {...(field === 'area' && { at: areaAt })}>
         <Picker
           label={label}
           look="plain"
           none="None"
           side={BESIDE}
           {...(known.length > 8 && { search: 'Find one' })}
-          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name: field === 'type' ? typeName(name) : name }))]}
+          choices={[
+            { id: NONE, name: 'None' },
+            ...known.map((name) => ({ id: name, name: field === 'type' ? typeName(name) : name })),
+            ...(field === 'area' && !issue.outside ? [{ id: NEW_AREA, name: 'New area…', icon: 'plus' as const }] : []),
+          ]}
           value={value}
           onOpenChange={seen[field].onOpenChange}
           onChange={(now) => {
-            edit(field, value, seen[field].from, now === NONE ? null : now)
+            if (field === 'area' && now === NEW_AREA) setAddingArea({ from: seen.area.from })
+            else edit(field, value, seen[field].from, now === NONE ? null : now)
           }}
         />
+        {field === 'area' && addingArea && <AreaAsk anchor={areaAt} returnTo={() => areaAt.current?.querySelector('button') ?? null}
+          off={off} onChoose={(area) => { edit('area', value, addingArea.from, area) }} onClose={() => { setAddingArea(undefined) }} />}
       </Fact>
     )
   }
@@ -224,7 +235,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
           value={own}
           onChange={(now) => {
             // What was shown goes along: a label of the same group that came meanwhile is asked about.
-            onEdit({ field: 'labels', from: { add: own, remove: [] }, to: onAndOff(own, pickedLabels(labels, now, own)) }, nothing)
+            onEdit({ field: 'labels', from: { add: own, remove: [] }, to: onAndOff(own, pickedLabels(labels, now, own, issue.team)) }, nothing)
           }}
           foot={
             to.labels !== null && (
@@ -248,6 +259,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
       <Fact name="Project" place="project" writing={writing}>
         <Picker
           label="Project"
+          search="Find a project"
           look="plain"
           none="None"
           choices={[

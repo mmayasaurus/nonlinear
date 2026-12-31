@@ -236,7 +236,7 @@ function groupsBy(
   if (isOwn(by)) return (row) => {
     const [value] = ownValues(row, by)
     const name = value === undefined ? 'No value' : ownName(known, by, value)
-    return { id: `${by} ${String(value)}`, of: { by: 'own', name }, rank: [value ?? LAST] }
+    return { id: value === undefined ? by : `${by} ${String(value)}`, of: { by: 'own', name }, rank: [value ?? LAST] }
   }
   /** Its name says where it stands, and those without one are at the end. */
   const place = (of: GroupOf, value: string | number | null, name: string | null = null): Place => ({

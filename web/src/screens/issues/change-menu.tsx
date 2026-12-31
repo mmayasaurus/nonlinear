@@ -7,7 +7,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useAsSeen } from '../issue/as-seen.ts'
 import { useAsked } from './claim-question.tsx'
 import { choicesFor, cycleChoices, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
-import { toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { fromSeen, toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
 import { isOfTeam } from './of-team.ts'
@@ -47,7 +47,7 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
   const teams = new Set(rows.map(({ team }) => team))
   const change = useAsked()
   const send = (edits: Edit[]) => {
-    change(edits, 'button' in hung ? hung.asksOn : hung.anchor)
+    change(fromSeen(edits, seen.from), 'button' in hung ? hung.asksOn : hung.anchor)
   }
   const label = rows.length === 1 ? `${names[what]} of ${rows[0]?.id ?? ''}` : `${names[what]} of ${String(rows.length)} issues`
   const menu = (choices: number, children: ReactElement) => (
@@ -87,9 +87,7 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
           label={label}
           value={value}
           onChange={(to) => {
-            // Keep the dates the picker opened with, but never edit a row that left the selection.
-            const selected = new Set(rows.map(({ id }) => id))
-            send(seen.from.filter(({ id }) => selected.has(id)).map((row) => ({
+            send(rows.map((row) => ({
               what: { issue: row.id }, changes: [{ field: what, from: row[what], to }],
             })))
           }}
