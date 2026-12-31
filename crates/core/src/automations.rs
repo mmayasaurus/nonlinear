@@ -122,7 +122,7 @@ fn save(
     }
     if (!matches!(to.when, When::Clock(_)) && to.then.is_empty())
         || to.only_if.iter().any(|c| c.any.is_empty())
-        || !has_fields(tx.conn, team, &to)?
+        || !has_fields(tx.conn, team, &to, from)?
     {
         return Err(CoreError::Invalid(
             "Choose an action and finish each condition.".into(),
@@ -219,10 +219,17 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
 }
 
 // A missing field must never satisfy a negative condition or a check for an empty value.
-fn has_fields(conn: &Connection, team: i64, rule: &Automation) -> Result<bool, CoreError> {
+fn has_fields(
+    conn: &Connection,
+    team: i64,
+    rule: &Automation,
+    from: Option<&Automation>,
+) -> Result<bool, CoreError> {
     let mut ids = rule
         .only_if
         .iter()
+        // Saving can keep a filter until its field is restored. Running still needs the field.
+        .filter(|c| !from.is_some_and(|old| old.only_if.contains(c)))
         .filter_map(|c| match c.by {
             RuleBy::Own(id) => Some(id),
             _ => None,
@@ -564,7 +571,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                     let number = team_id(tx.conn, &team)?;
                     let mut rules = Vec::new();
                     for rule in list(tx.conn, number)? {
-                        if rule.on && has_fields(tx.conn, number, &rule)? {
+                        if rule.on && has_fields(tx.conn, number, &rule, None)? {
                             rules.push(rule);
                         }
                     }
@@ -987,7 +994,7 @@ impl Store {
         let since = crate::days::last_days(30, now, &jiff::tz::TimeZone::system()).unwrap_or(now);
         self.read(|conn| {
             let team = team_id(conn, &rule.team)?;
-            if !has_fields(conn, team, rule)? {
+            if !has_fields(conn, team, rule, None)? {
                 return Err(CoreError::Invalid(
                     "A custom field is unavailable. Review the conditions.".into(),
                 ));

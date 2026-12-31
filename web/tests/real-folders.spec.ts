@@ -16,7 +16,7 @@ test('showing a protected file lasts only for that view in that window', async (
   await page.getByRole('button', { name: 'Add this folder' }).click()
   const file = page.getByRole('button', { name: 'Show file anyway: keys.env' })
   await file.click()
-  const show = page.getByRole('button', { name: 'Show it anyway' })
+  const show = page.getByRole('button', { name: 'Show file anyway', exact: true })
   await expect(show).toBeVisible()
   await expect(page.locator('body')).not.toContainText(words)
   await expect(page.getByRole('button', { name: 'New note' })).toHaveCount(0)
@@ -26,7 +26,7 @@ test('showing a protected file lasts only for that view in that window', async (
 
   const { pathname, search } = new URL(page.url())
   const other = await openWindow({ path: pathname + search })
-  await expect(other.getByRole('button', { name: 'Show it anyway' })).toBeVisible()
+  await expect(other.getByRole('button', { name: 'Show file anyway', exact: true })).toBeVisible()
   await expect(other.locator('body')).not.toContainText(words)
   await page.getByRole('button', { name: 'Close file' }).click()
   await file.click()

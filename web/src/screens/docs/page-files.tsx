@@ -37,7 +37,7 @@ async function atTheEnd(store: Store, page: number, { id, name, isPicture }: Lan
     await store.send({ write_page: { page, text, from, start: null, section: null, append: true, take_out: false, beside: false, cuts: false } }).answer
   } catch {
     // What was refused is said by the window. The file is on the page either way.
-    toast({ text: `“${name}” is attached but doesn’t appear on the page yet.`, note: `To show it, write [${words}](/file/${String(id)}) on the page.`, wrong: true, stays: true })
+    toast({ text: `“${name}” is attached but doesn’t appear on the page yet.`, note: `To show it, write ${isPicture ? '!' : ''}[${words}](/file/${String(id)}) on the page.`, wrong: true, stays: true })
   }
 }
 

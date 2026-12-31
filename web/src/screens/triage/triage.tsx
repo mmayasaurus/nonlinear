@@ -192,7 +192,9 @@ export function Triage(props: TriageProps) {
   const head = {
     title: 'Triage',
     ...(count > 0 && { sub: count === 1 ? '1 issue needs your approval before an agent can start.' : `${String(count)} issues need your approval before agents can start.` }),
-    ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{several ? `Triage rules for ${its.team.name}` : 'Rules'}</Button> }),
+    ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{its.rulesHref.endsWith('/automations')
+      ? several ? `Automations for ${its.team.name}` : 'Automations'
+      : several ? `Triage rules for ${its.team.name}` : 'Rules'}</Button> }),
   }
   if (here.length === 0) {
     return (
