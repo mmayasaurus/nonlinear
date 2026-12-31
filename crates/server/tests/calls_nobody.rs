@@ -333,7 +333,7 @@ fn stand_ins_catch_gh_and_ai_programs_when_asked() {
             .stand_ins
             .seen()
             .iter()
-            .any(|line| line.starts_with("gh ") && line.contains("repos/example/one/pulls"))
+            .any(|line| line.starts_with("gh ") && line.contains("graphql"))
         {
             break;
         }

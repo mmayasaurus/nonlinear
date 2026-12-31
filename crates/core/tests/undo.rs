@@ -401,7 +401,7 @@ const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
     proof.add pull.change pull.new pull.verdict repo.name room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
-    session.run_end session.start session.take_over session.watch status.add team.add tokens.count pull.verdict update.draft update.publish
+    session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle

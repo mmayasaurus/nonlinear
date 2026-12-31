@@ -705,6 +705,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "template",
             "automation",
             "house_rule",
+            "milestone",
             "fact",
             "crew",
             "team",
