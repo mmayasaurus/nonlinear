@@ -18,6 +18,10 @@ export const isFact = ({ kind }: Pick<Hit, 'kind'>) => kind === 'decision' || ki
 /** Where a hit is: a comment on the page of its issue, a fact in the shared brain of its project.
     Nothing if no screen that is there shows it. */
 export function leadsTo({ kind, id, file, project }: Pick<Hit, 'kind' | 'id' | 'file' | 'project'>, isBuilt: (address: string) => boolean): string | undefined {
+  if (kind === 'folder_note' && isBuilt('/docs')) {
+    const slash = id.indexOf('/')
+    return folderHref(Number(id.slice(0, slash)), id.slice(slash + 1))
+  }
   if (kind === 'page' && isBuilt('/docs')) return pageHref({ project, id: Number(id) })
   if (kind === 'file' && file !== null && isBuilt(FILE)) return addressOf(FILE, { issue: id, file })
   if (kind === 'issue' || kind === 'comment' || kind === 'file') return isBuilt(ISSUE) ? addressOf(ISSUE, { issue: id }) : undefined
@@ -31,3 +35,6 @@ const commentPlaces: Record<string, string | undefined> = { resolution: 'Resolut
     it already. */
 export const placeOfHit = ({ kind, place }: Pick<Hit, 'kind' | 'place'>) =>
   kind === 'issue' ? issuePlaces[place] : kind === 'comment' ? commentPlaces[place] : undefined
+
+export const folderHref = (id: number, path = '') =>
+  `/docs?folder=${String(id)}${path ? `&path=${encodeURIComponent(path)}` : ''}`

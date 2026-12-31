@@ -213,6 +213,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::View => ["view", "saved_views", "view"],
         TrashKind::OwnField => ["own_field", "own_fields", "field"],
         TrashKind::Message => ["message", "messages", "message"],
+        TrashKind::DocsFolder => ["docs_folder", "docs_folders", "folder"],
         TrashKind::Page => ["page", "pages", "page"],
         TrashKind::Canvas => ["canvas", "canvases", "canvas"],
         TrashKind::Note => ["note", "notes", "note"],
@@ -288,7 +289,9 @@ impl Binned {
             TrashKind::Message => {
                 "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
             }
-            TrashKind::Page => "name, NULL, project_id, NULL, NULL, emptied_at",
+            TrashKind::DocsFolder | TrashKind::Page => {
+                "name, NULL, project_id, NULL, NULL, emptied_at"
+            }
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
@@ -323,6 +326,7 @@ impl Binned {
                     TrashKind::View => format!("the view “{name}”"),
                     TrashKind::OwnField => format!("the field “{name}”"),
                     TrashKind::Message => format!("message m{id}"),
+                    TrashKind::DocsFolder => format!("folder number {id}"),
                     TrashKind::Page => format!("page number {id}"),
                     TrashKind::Note => format!("note {id}"),
                     TrashKind::Canvas => format!("canvas {id}"),
@@ -667,6 +671,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::View
         | TrashKind::OwnField
         | TrashKind::Message
+        | TrashKind::DocsFolder
         | TrashKind::Page
         | TrashKind::Canvas
         | TrashKind::Note
@@ -692,6 +697,12 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
         TrashKind::Message => "message.trash",
+        TrashKind::DocsFolder => {
+            // Restoring the connection must never restore an old grant to agents.
+            tx.conn
+                .execute("UPDATE docs_folders SET agents=0 WHERE id=?1", [one.id])?;
+            "docs_folder.trash"
+        }
         TrashKind::Page => "page.trash",
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
@@ -778,6 +789,10 @@ pub(crate) fn take_out(
         TrashKind::View => "view.put_back",
         TrashKind::OwnField => "own_field.put_back",
         TrashKind::Message => "message.put_back",
+        TrashKind::DocsFolder => {
+            crate::docs_folders::can_restore(conn, one.id)?;
+            "docs_folder.put_back"
+        }
         TrashKind::Page => "page.put_back",
         TrashKind::Canvas => "canvas.put_back",
         TrashKind::Note => "note.put_back",

@@ -739,6 +739,7 @@ impl Show {
             },
         );
         let label = match hit.kind.as_str() {
+            "folder_note" => "Note in a shared folder".into(),
             "page" => format!("Page {id}, last edited by {by}"),
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),

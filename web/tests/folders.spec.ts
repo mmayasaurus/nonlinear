@@ -59,11 +59,10 @@ for (const { name, size, ...look } of looks) {
 test.describe('adding a folder', () => {
   const answer = (page: Page, name: string) => page.getByRole('radio', { name: new RegExp(`^${name}`) })
 
-  test('“no” is chosen for both questions, and is what is sent', async ({ page }) => {
+  test('agents start with no access and files stay read-only', async ({ page }) => {
     await open(page, { add: '' })
-    await expect(answer(page, 'Read only')).toBeChecked()
     await expect(answer(page, 'No')).toBeChecked()
-    await expect(answer(page, 'Agents can read and write')).toBeDisabled()
+    await expect(answer(page, 'Read and write')).toHaveCount(0)
     await meanwhile(page, 'holds')
     await button(page, 'Add this folder').focus()
     await page.keyboard.press('Enter')
@@ -72,19 +71,12 @@ test.describe('adding a folder', () => {
     await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"no","agents_see_keys":false,"project":null,"hidden":false}}'])
   })
 
-  test('agents see files that may hold passwords only with a switch of its own', async ({ page }) => {
+  test('sharing a folder never shares password files', async ({ page }) => {
     await open(page, { add: '' })
-    const keys = page.getByRole('switch', { name: 'Include files that may contain passwords' })
-    await expect(keys).toHaveCount(0)
-    await answer(page, 'Read and write').press('Space')
-    await answer(page, 'Agents can read and write').press('Space')
-    await expect(keys).not.toBeChecked()
-    // Whoever takes back that Nonlinear may write takes it back for agents, too.
-    await answer(page, 'Read only').press('Space')
-    await expect(page.getByRole('radio', { name: 'Agents can read Agents send what they read to their AI provider.', exact: true })).toBeChecked()
-    await keys.press('Space')
+    await answer(page, 'Agents can read').press('Space')
+    await expect(page.getByRole('switch', { name: 'Include files that may contain passwords' })).toHaveCount(0)
     await button(page, 'Add this folder').click()
-    await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"read","agents_see_keys":true,"project":null,"hidden":false}}'])
+    await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"read","agents_see_keys":false,"project":null,"hidden":false}}'])
   })
 
   test('what most people never need is folded', async ({ page }) => {
@@ -100,12 +92,9 @@ test.describe('adding a folder', () => {
 
   test('another folder begins with “no” again', async ({ page }) => {
     await open(page, { add: '' })
-    await answer(page, 'Read and write').press('Space')
-    await answer(page, 'Agents can read and write').press('Space')
-    await page.getByRole('switch', { name: 'Include files that may contain passwords' }).press('Space')
+    await answer(page, 'Agents can read').press('Space')
     await button(page, 'Choose another…').press('Enter')
     await expect(page.getByRole('heading', { name: 'Diary' })).toBeVisible()
-    await expect(answer(page, 'Read only')).toBeChecked()
     await expect(answer(page, 'No')).toBeChecked()
     await expect(button(page, 'Choose another…')).toBeFocused()
     await page.getByRole('radio', { name: 'Agents can read Agents send what they read to their AI provider.', exact: true }).press('Space')
@@ -115,10 +104,10 @@ test.describe('adding a folder', () => {
 
   test('a no keeps the answers, and says why', async ({ page }) => {
     await open(page, { add: '', fails: '' })
-    await answer(page, 'Read and write').press('Space')
+    await answer(page, 'Agents can read').press('Space')
     await button(page, 'Add this folder').click()
-    await expect(page.getByRole('alert')).toContainText('The folder wasn’t added.')
-    await expect(answer(page, 'Read and write')).toBeChecked()
+    await expect(page.getByRole('alert')).toContainText('Couldn’t save the folder settings.')
+    await expect(answer(page, 'Agents can read')).toBeChecked()
   })
 })
 
@@ -1653,7 +1642,7 @@ for (const [what, look, first] of [
 
 test('the disk is away: all can be read, nothing can be changed, and "Check again" says how it is', async ({ page }) => {
   await open(page, { away: '' })
-  await expect(page.locator('.folder-column .docs-strip')).toContainText(/The disk “Blue disk” isn’t here\. You see the notes as they were on \w+ \d+\./)
+  await expect(page.locator('.folder-column .docs-strip')).toContainText('Can’t reach “Blue disk”. Unavailable since')
   await enter(page, 'New note')
   await expect(page.getByRole('tooltip')).toHaveText('Not while the disk “Blue disk” isn’t here')
   await expect(button(page, 'Show in Finder')).toHaveCount(0)

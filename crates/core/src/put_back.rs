@@ -415,6 +415,9 @@ pub(crate) struct Settled {
 ///   `op = "after_going_back"`, the owner's notice is raised, a `"note"` line is written into
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
+    // An old backup can predate a decision to stop sharing.
+    tx.conn
+        .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The backup may predate a removal or a lower spending limit.
     tx.conn.execute(
         "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",
@@ -641,8 +644,9 @@ pub(crate) struct Again {
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
-const REMOVABLE: [TrashKind; 17] = [
+const REMOVABLE: [TrashKind; 18] = [
     TrashKind::Page,
+    TrashKind::DocsFolder,
     TrashKind::Issue,
     TrashKind::Comment,
     TrashKind::File,

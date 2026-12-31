@@ -630,6 +630,119 @@ pub(crate) async fn answer(
             .await
         }
 
+        WindowOp::ShowDocsItem { id, path, open_in } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("show docs item")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| crate::docs_folders::item(app, &ctx, id, path, open_in),
+                move |desk, (root, path, file)| {
+                    desk.show_docs_item(&root, &path, &file, open_in)
+                        .map(|()| Value::Null)
+                },
+            )
+            .await
+        }
+        WindowOp::PickDocsFolder => {
+            if app.is_only_looked_at() {
+                return Err(crate::docs_folders::missing());
+            }
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("pick docs folder")?;
+            let picked = ask(&app, window, turn, nothing_first, |desk, ()| {
+                Ok(json!(desk.pick_folder("Choose a folder to add to Docs")))
+            })
+            .await?;
+            let Some(path) = picked.as_str().map(PathBuf::from) else {
+                return Ok(Value::Null);
+            };
+            blocking(move || crate::docs_folders::picked(&app, &path)).await?
+        }
+        WindowOp::AddDocsFolder {
+            project,
+            agents,
+            hidden,
+            ..
+        }
+        | WindowOp::ChangeDocsFolder {
+            project,
+            agents,
+            hidden,
+            ..
+        } => {
+            let by = ctx.clone();
+            let folder = at_the_store(app.clone(), move |app| {
+                crate::docs_folders::choice(app, &by, op)
+            })
+            .await?;
+            if folder.increases_access(project, agents, hidden) {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("share docs folder")?;
+                let scope = if let Some(id) = project {
+                    let by = ctx.clone();
+                    let name = at_the_store(app.clone(), move |app| {
+                        app.store
+                            .projects(&by)?
+                            .into_iter()
+                            .find(|p| p.id == id)
+                            .map(|p| p.name)
+                            .ok_or_else(crate::docs_folders::missing)
+                    })
+                    .await?;
+                    format!("Agents with access to “{name}”")
+                } else {
+                    "All agents".into()
+                };
+                let extra = if hidden {
+                    " This includes hidden files."
+                } else {
+                    ""
+                };
+                let words = format!(
+                    "Allow access to this folder? {scope} will be able to read it.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
+                    folder.path
+                );
+                if ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&words, "Allow access")))
+                })
+                .await?
+                    != json!(true)
+                {
+                    return Err(Refusal::invalid(
+                        "Access wasn’t granted. Choose No or confirm access on your Mac.",
+                    ));
+                }
+            }
+            blocking(move || {
+                app.in_place()?;
+                let id = app
+                    .store
+                    .add_docs_folder(&ctx, &folder, project, agents, hidden)?;
+                if folder.id == 0 {
+                    let mut picked = app
+                        .docs_pick
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if picked
+                        .as_ref()
+                        .is_some_and(|(_, current)| current == &folder)
+                    {
+                        *picked = None
+                    }
+                }
+                Ok(json!(id))
+            })
+            .await?
+        }
+        WindowOp::ReadDocsFolder { .. } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::docs_folders::for_window(&app, &ctx, op)
+            })
+            .await?
+        }
         WindowOp::ExportPages { page } => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("export pages")?;

@@ -408,7 +408,7 @@ pub(super) fn save(
 }
 
 /// The titles that a text links to.
-pub(super) fn linked_names(text: &str) -> Vec<&str> {
+pub fn linked_names(text: &str) -> Vec<&str> {
     let mut names = Vec::new();
     for rest in text.split("[[").skip(1) {
         let Some((name, _)) = rest.split_once("]]") else {

@@ -84,8 +84,18 @@ export interface FoldersProps extends FileHooks, PageChanges {
 const NEW = 'New note'
 
 /** A folder of the Mac in Docs: what lies in it at the left, and at the right what is open. */
-export function Folders(props: FoldersProps) {
-  const { folder: given, open, entry: its, isAtChanges, onOpen, seen: all, changes, docsHref, settingsHref, changesHref, hrefOf, onNewNote, onAddFolder, onShowInFinder, useFound, off } = props
+type ReadProps = Pick<FoldersProps, 'folder' | 'open' | 'entry' | 'onOpen' | 'seen' | 'onLook' | 'docsHref' | 'settingsHref' | 'hrefOf' | 'onAddFolder' | 'onLookAgain' | 'off' | 'useFound'> & {
+  read: ReactNode
+  onMore?: (() => void) | undefined
+  onUnfold: (paths: ReadonlySet<string>) => void
+  onShowInFinder?: (path: string) => Promise<void>
+  onOpenIn?: (() => void) | undefined
+}
+
+export function Folders(props: FoldersProps | ReadProps) {
+  const live = 'read' in props
+  const isAtChanges = !live && props.isAtChanges
+  const { folder: given, open, entry: its, onOpen, seen: all, docsHref, settingsHref, hrefOf, onAddFolder, onShowInFinder, useFound, off } = props
   const folder = useMemo(() => plainEntry(given), [given])
   const seen = useMemo(() => Object.fromEntries(Object.entries(all).map(([path, some]) => [path, some.map(plainEntry)])), [all])
   const entry = useMemo(() => (its ? plainEntry(its) : its), [its])
@@ -130,9 +140,9 @@ export function Folders(props: FoldersProps) {
       })
     })
   }
-  const notUnfolded = unfolded === null || unfolded === open ? undefined : refused[unfolded]
+  const notUnfolded = unfolded === null || unfolded === open || !Object.hasOwn(refused, unfolded) ? undefined : refused[unfolded]
   // What is open, and all around it: the list is unfolded down to there.
-  const needed = JSON.stringify(['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => all[path] === undefined))
+  const needed = JSON.stringify(['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => !Object.hasOwn(all, path)))
   const lookInto = useEffectEvent(look)
   useEffect(() => {
     if (off === undefined) for (const path of JSON.parse(needed) as string[]) lookInto(path)
@@ -172,7 +182,7 @@ export function Folders(props: FoldersProps) {
   ]
   const isAtRoot = open === '' && !isAtChanges
   const showInFinder = () => {
-    onShowInFinder(isAtChanges ? '' : open).catch((why: unknown) => {
+    onShowInFinder?.(isAtChanges ? '' : open).catch((why: unknown) => {
       toast({ text: 'The Finder didn’t show it', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
     })
   }
@@ -180,8 +190,9 @@ export function Folders(props: FoldersProps) {
     <div ref={box} className="screen">
       <div className="screen-inside">
         <FolderHead steps={steps}>
-          {isFolder && !isAtChanges && <Button size="snug" href={changesHref}>{CHANGED}</Button>}
-          {!folder.away && <ShowInFinder onPress={showInFinder} />}
+          {!live && isFolder && !isAtChanges && <Button size="snug" href={props.changesHref}>{CHANGED}</Button>}
+          {live && props.onOpenIn && <Button size="snug" onPress={props.onOpenIn}>Open in…</Button>}
+          {!folder.away && onShowInFinder && <ShowInFinder onPress={showInFinder} />}
           <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
             <MenuItem icon="display" href={settingsHref}>Folder settings</MenuItem>
           </Menu>
@@ -197,6 +208,7 @@ export function Folders(props: FoldersProps) {
             <FolderTree
               name={folder.name}
               seen={seen}
+              onUnfold={live ? props.onUnfold : undefined}
               onLook={(path) => {
                 setUnfolded(path)
                 look(path)
@@ -210,16 +222,19 @@ export function Folders(props: FoldersProps) {
               isOwn={(path) => own.current.has(path)}
             />
             <div className="docs-list-foot">
+              {live && isAtRoot && !words.trim() && props.onMore && (
+                <span className="folder-list-away"><Button again onPress={props.onMore}>Show more</Button></span>
+              )}
               {notUnfolded !== undefined && <Refused what={`“${plainName(unfolded?.split('/').at(-1) ?? '')}” wasn’t looked into.`}>{notUnfolded}</Refused>}
               {making.problem !== undefined && <Refused what="There is no new note.">{making.problem}</Refused>}
-              <Button
+              {!live && <Button
                 icon="plus"
                 off={textOff}
                 isPending={making.isSending}
                 onPress={() => {
                   const from = open
                   send('new', async () => {
-                    const made = await onNewNote(isFolder ? open : folderOf(open), NEW)
+                    const made = await props.onNewNote(isFolder ? open : folderOf(open), NEW)
                     // Whoever went somewhere else meanwhile stays there.
                     if (now.current !== from) return
                     setFresh(made)
@@ -228,14 +243,14 @@ export function Folders(props: FoldersProps) {
                 }}
               >
                 {NEW}
-              </Button>
+              </Button>}
               {adding.problem !== undefined && <Refused what="No folder was added.">{adding.problem}</Refused>}
               <Button icon="folder" off={off} isPending={adding.isSending} onPress={() => { send('add', onAddFolder) }}>Add a folder…</Button>
             </div>
           </section>
           <div className="docs-open folder-open" tabIndex={-1} data-behind={isAtRoot || undefined}>
-            {isAtChanges ? (
-              <WayBack changes={changes} onPutBack={props.onPutFilesBack} onLookAt={props.onLookAt} off={textOff} />
+            {live ? props.read : isAtChanges ? (
+              <WayBack changes={props.changes} onPutBack={props.onPutFilesBack} onLookAt={props.onLookAt} off={textOff} />
             ) : (
               <Opened
                 key={isFolder ? 'folder' : (entry?.path ?? open)}

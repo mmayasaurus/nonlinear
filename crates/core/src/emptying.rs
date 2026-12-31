@@ -723,6 +723,10 @@ impl Going {
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
             ),
             (
+                TrashKind::DocsFolder,
+                "SELECT id FROM docs_folders WHERE project_id IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
                 TrashKind::Page,
                 "WITH RECURSIVE gone(id) AS (SELECT value FROM json_each(:pages)
                     UNION SELECT id FROM pages WHERE project_id IN (SELECT value FROM json_each(:projects))
@@ -1205,6 +1209,11 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_changes WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
+    (
+        TrashKind::DocsFolder,
+        "UPDATE docs_folders SET path='',name='',device=0,inode=0,agents=0,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
     (
         TrashKind::Page,
         "UPDATE pages SET name='',checked_until=NULL,checked_how=NULL,wrong_words=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
@@ -2245,6 +2254,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::OwnField,
         TrashKind::Message,
         TrashKind::Page,
+        TrashKind::DocsFolder,
         TrashKind::Canvas,
         TrashKind::Note,
         // Those of a chat have its number and no word. They go like the others, so that

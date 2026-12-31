@@ -39,6 +39,7 @@ mod cut_off;
 mod days;
 mod disk;
 mod disk_look;
+pub mod docs_folders;
 mod duplicates;
 mod edit;
 mod edit_events;
@@ -151,7 +152,7 @@ pub use backup_known::{
 };
 pub use backup_let_go::{BackupFolder, LetGo};
 pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
-pub use pages::PageForExport;
+pub use pages::{PageForExport, linked_names};
 // Hooks for tests only.
 #[cfg(feature = "testing")]
 pub use backup_let_go::{LetGoStep, Meddle};

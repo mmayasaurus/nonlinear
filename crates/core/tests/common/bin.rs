@@ -11,6 +11,14 @@ use nonlinear_core::{
 };
 use rusqlite::Connection;
 
+pub fn pick_docs_folder(
+    b: &Bench,
+) -> (tempfile::TempDir, nonlinear_core::docs_folders::DocsFolder) {
+    let dir = tempfile::Builder::new().prefix("test-").tempdir().unwrap();
+    let folder = b.store.pick_docs_folder(dir.path(), None).unwrap();
+    (dir, folder)
+}
+
 pub fn annotated(b: &Bench, issue: &str) -> (i64, i64) {
     let canvas = b
         .store

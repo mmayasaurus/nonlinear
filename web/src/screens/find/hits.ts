@@ -23,7 +23,7 @@ export const hitChoices: readonly { id: HitChoice; name: string }[] = [
 ]
 
 const groupOf = ({ kind }: Hit): HitGroup =>
-  kind === 'issue' ? 'issues' : kind === 'comment' ? 'comments' : kind === 'file' ? 'files' : kind === 'page' ? 'pages' : 'brain'
+  kind === 'issue' ? 'issues' : kind === 'comment' ? 'comments' : kind === 'file' ? 'files' : kind === 'page' || kind === 'folder_note' ? 'pages' : 'brain'
 
 export function countOf(hits: readonly SearchHit[], choice: HitChoice): number {
   return choice === 'all' ? hits.length : hits.filter((one) => groupOf(one) === choice).length

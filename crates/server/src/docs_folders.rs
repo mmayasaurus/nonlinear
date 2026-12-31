@@ -1,0 +1,577 @@
+//! The Mac chooses the root. Nothing from a caller is ever joined to an absolute path.
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::sync::PoisonError;
+use std::time::{Duration, Instant};
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use nonlinear_core::{
+    Ctx, ask_disk,
+    code::{Fenced, holds_passwords, inside},
+    docs_folders::DocsFolder,
+    linked_names, new_key,
+};
+use nonlinear_wire::{
+    DocsChoice, DocsEntry, DocsKind, DocsPlace, DocsRead, Hit, WindowOp, name_key,
+};
+use rustix::fs::{AtFlags, Dir, FileType, statat};
+use serde_json::{Value, json};
+
+use crate::{App, kinds, refusal::Refusal};
+
+const PAGE: usize = 200;
+const TEXT: u64 = 1024 * 1024;
+const MEDIA: u64 = 16 * TEXT;
+
+pub(crate) fn missing() -> Refusal {
+    Refusal::invalid("Folder or file not found. Check the name and try again.")
+}
+
+fn places(app: &App, ctx: &Ctx) -> Result<Vec<DocsFolder>, Refusal> {
+    if app.is_practice() || app.is_only_looked_at() {
+        return Ok(vec![]);
+    }
+    Ok(app.store.docs_folders(ctx)?)
+}
+
+pub(crate) fn list(app: &App, ctx: &Ctx, window: bool) -> Result<Value, Refusal> {
+    Ok(json!(
+        places(app, ctx)?
+            .into_iter()
+            .filter(|f| window || f.agents)
+            .map(|f| DocsPlace {
+                id: f.id,
+                name: f.name,
+                project: f.project,
+                agents: f.agents,
+                hidden: f.hidden,
+                path: window.then_some(f.path)
+            })
+            .collect::<Vec<_>>()
+    ))
+}
+
+pub(crate) fn picked(app: &App, path: &Path) -> Result<Value, Refusal> {
+    let folder = app
+        .store
+        .pick_docs_folder(path, app.settings.watching.user.as_deref())?;
+    let pick = new_key("pick_")?;
+    let choice = DocsChoice {
+        pick: pick.clone(),
+        name: folder.name.clone(),
+        path: folder.path.clone(),
+    };
+    *app.docs_pick.lock().unwrap_or_else(PoisonError::into_inner) = Some((pick, folder));
+    Ok(json!(choice))
+}
+
+pub(crate) fn choice(app: &App, ctx: &Ctx, op: WindowOp) -> Result<DocsFolder, Refusal> {
+    match op {
+        WindowOp::AddDocsFolder { pick, .. } => app
+            .docs_pick
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|(key, _)| *key == pick)
+            .map(|(_, f)| f.clone())
+            .ok_or_else(|| Refusal::invalid("Choose the folder again in the Mac window.")),
+        WindowOp::ChangeDocsFolder { id, .. } => places(app, ctx)?
+            .into_iter()
+            .find(|f| f.id == id)
+            .ok_or_else(missing),
+        _ => Err(missing()),
+    }
+}
+
+pub(crate) fn for_window(app: &App, ctx: &Ctx, op: WindowOp) -> Result<Value, Refusal> {
+    let WindowOp::ReadDocsFolder {
+        id,
+        path,
+        words,
+        offset,
+        reveal,
+        known,
+    } = op
+    else {
+        return Err(missing());
+    };
+    let folder = places(app, ctx)?
+        .into_iter()
+        .find(|f| f.id == id)
+        .ok_or_else(missing)?;
+    read(
+        app,
+        ctx,
+        folder,
+        Look {
+            path,
+            words,
+            offset,
+            window: true,
+            reveal,
+            known,
+        },
+    )
+}
+
+pub(crate) fn item(
+    app: &App,
+    ctx: &Ctx,
+    id: i64,
+    path: String,
+    open_in: bool,
+) -> Result<(Fenced, String, std::fs::File), Refusal> {
+    let folder = places(app, ctx)?
+        .into_iter()
+        .find(|f| f.id == id)
+        .ok_or_else(missing)?;
+    if !folder.hidden && path.split('/').any(|p| p.starts_with('.')) {
+        return Err(missing());
+    }
+    let here = folder.clone();
+    let item = ask_disk(Path::new(&folder.path), move || {
+        let root = here.open().map_err(|_| missing())?;
+        let file = if !open_in && let Ok(dir) = root.directory(&path) {
+            dir
+        } else {
+            let mut file = root.file(&path).map_err(|_| missing())?;
+            if open_in {
+                if holds_passwords(&path, &[]) {
+                    return Err(missing());
+                }
+                let mut head = Vec::new();
+                (&mut file)
+                    .take(kinds::START as u64)
+                    .read_to_end(&mut head)
+                    .map_err(|_| missing())?;
+                if holds_passwords(&path, &head) {
+                    return Err(missing());
+                }
+            }
+            file
+        };
+        Ok::<_, Refusal>((root, path, file))
+    })
+    .ok_or_else(missing)??;
+    if !places(app, ctx)?.contains(&folder) {
+        return Err(missing());
+    }
+    Ok(item)
+}
+
+pub(crate) fn for_agent(
+    app: &App,
+    ctx: &Ctx,
+    name: &str,
+    path: String,
+    offset: u32,
+) -> Result<Value, Refusal> {
+    let key = name_key(name);
+    let folder = places(app, ctx)?
+        .into_iter()
+        .find(|f| f.agents && name_key(&f.name) == key)
+        .ok_or_else(missing)?;
+    read(
+        app,
+        ctx,
+        folder,
+        Look {
+            path,
+            words: String::new(),
+            offset,
+            window: false,
+            reveal: false,
+            known: None,
+        },
+    )
+}
+
+struct Look {
+    path: String,
+    words: String,
+    offset: u32,
+    window: bool,
+    reveal: bool,
+    known: Option<String>,
+}
+
+fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, Refusal> {
+    let here = folder.clone();
+    let window = look.window;
+    let answer =
+        ask_disk(Path::new(&folder.path), move || look.at(&here)).unwrap_or(Ok(DocsRead::Away))?;
+    // Permission may have been withdrawn while the disk was answering.
+    if !places(app, ctx)?.contains(&folder)
+        || (!window && matches!(answer, DocsRead::Protected | DocsRead::Away))
+    {
+        return Err(missing());
+    }
+    Ok(json!(answer))
+}
+
+fn kind(path: &str) -> DocsKind {
+    if holds_passwords(path, &[]) {
+        return DocsKind::Keys;
+    }
+    match path
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("md" | "markdown") => DocsKind::Note,
+        Some("csv" | "tsv") => DocsKind::Table,
+        _ => match kinds::could_open_as(path) {
+            Some("png" | "jpg" | "gif" | "webp" | "heic" | "tif" | "tiff" | "bmp") => {
+                DocsKind::Picture
+            }
+            None | Some("txt" | "text" | "log") => DocsKind::Text,
+            _ => DocsKind::Other,
+        },
+    }
+}
+
+// Never follow a link, even for the date in a listing. Only inspect files on the page requested.
+fn entries(
+    root: &Fenced,
+    parent: &str,
+    hidden: bool,
+    mut visit: impl FnMut(DocsEntry) -> bool,
+) -> Result<(), Refusal> {
+    let dir = root.directory(parent).map_err(|_| missing())?;
+    let device = dir.metadata().map_err(|_| missing())?.dev();
+    let names = Dir::read_from(&dir).map_err(|_| missing())?;
+    for child in names {
+        let child = child.map_err(|_| missing())?;
+        let file = child.file_name();
+        let Ok(name) = file.to_str() else { continue };
+        if (!hidden && name.starts_with('.')) || !inside(name) {
+            continue;
+        }
+        let Ok(info) = statat(&dir, file, AtFlags::SYMLINK_NOFOLLOW) else {
+            continue;
+        };
+        let on_disk = i128::from(info.st_dev) as u64;
+        if on_disk != device {
+            continue;
+        }
+        let path = if parent.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{parent}/{name}")
+        };
+        let kind = match FileType::from_raw_mode(info.st_mode) {
+            FileType::Directory if !name.starts_with('.') => DocsKind::Folder,
+            FileType::RegularFile if info.st_nlink == 1 => kind(&path),
+            _ => continue,
+        };
+        let name = if kind == DocsKind::Note {
+            name.rsplit_once('.').map_or(name, |(s, _)| s)
+        } else {
+            name
+        };
+        let at = info
+            .st_mtime
+            .saturating_mul(1000)
+            .saturating_add(i64::from(info.st_mtime_nsec as u32) / 1_000_000);
+        if !visit(DocsEntry {
+            name: name.into(),
+            path,
+            kind,
+            at,
+            count: None,
+        }) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn walk(root: &Fenced, hidden: bool, mut visit: impl FnMut(DocsEntry) -> bool) {
+    let mut todo = vec![String::new()];
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut left = 50_000;
+    while let Some(parent) = todo.pop() {
+        let mut stop = false;
+        let _ = entries(root, &parent, hidden, |entry| {
+            if entry.kind == DocsKind::Folder && entry.path.len() < 4096 {
+                todo.push(entry.path.clone());
+            }
+            left -= 1;
+            stop = !visit(entry) || left == 0 || Instant::now() >= until;
+            !stop
+        });
+        if stop {
+            break;
+        }
+    }
+}
+
+fn can_read(root: &Fenced, path: &str) -> bool {
+    if holds_passwords(path, &[]) {
+        return false;
+    }
+    let mut bytes = Vec::new();
+    root.file(path)
+        .and_then(|file| file.take(4096).read_to_end(&mut bytes))
+        .is_ok()
+        && !holds_passwords(path, &bytes)
+}
+
+impl Look {
+    fn at(&self, folder: &DocsFolder) -> Result<DocsRead, Refusal> {
+        let path = self.path.as_str();
+        if !path.is_empty()
+            && (!inside(path) || (!folder.hidden && path.split('/').any(|p| p.starts_with('.'))))
+        {
+            return Err(missing());
+        }
+        let Ok(root) = folder.open() else {
+            return Ok(DocsRead::Away);
+        };
+        if !self.words.is_empty() || root.directory(path).is_ok() {
+            let mut entries_here = Vec::new();
+            let mut skip = self.offset;
+            let words = name_key(&self.words);
+            let mut visit = |entry: DocsEntry| {
+                if (!words.is_empty() && !name_key(&entry.name).contains(&words))
+                    || (!self.window
+                        && entry.kind != DocsKind::Folder
+                        && !can_read(&root, &entry.path))
+                {
+                    return true;
+                }
+                if skip > 0 {
+                    skip -= 1;
+                    return true;
+                }
+                entries_here.push(entry);
+                entries_here.len() <= PAGE
+            };
+            if words.is_empty() {
+                entries(&root, path, folder.hidden, visit)?
+            } else {
+                walk(&root, folder.hidden, &mut visit)
+            }
+            let next = (entries_here.len() > PAGE).then(|| self.offset.saturating_add(PAGE as u32));
+            entries_here.truncate(PAGE);
+            entries_here.sort_by_cached_key(|e| (e.kind != DocsKind::Folder, name_key(&e.name)));
+            return Ok(DocsRead::Listing {
+                entries: entries_here,
+                next,
+            });
+        }
+        let file = root.file(path).map_err(|_| missing())?;
+        let meta = file.metadata().map_err(|_| missing())?;
+        let stamp = format!(
+            "{}:{}:{}:{}:{}:{}",
+            meta.ino(),
+            meta.len(),
+            meta.mtime(),
+            meta.mtime_nsec(),
+            meta.ctime(),
+            meta.ctime_nsec()
+        );
+        if self.known.as_ref() == Some(&stamp) && self.window {
+            return Ok(DocsRead::Unchanged);
+        }
+        let mut kind = kind(path);
+        if kind == DocsKind::Keys && !self.reveal {
+            return Ok(DocsRead::Protected);
+        }
+        let is_media = matches!(kind, DocsKind::Picture | DocsKind::Other);
+        let limit = if is_media && self.window { MEDIA } else { TEXT };
+        let mut bytes = Vec::new();
+        file.take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| missing())?;
+        if holds_passwords(path, &bytes) {
+            if !self.reveal {
+                return Ok(DocsRead::Protected);
+            }
+            kind = DocsKind::Keys;
+        } else if self.reveal {
+            return Err(missing());
+        }
+        if bytes.len() as u64 > limit {
+            return Err(Refusal::too_large(
+                "This file is too large to preview. Choose a smaller file.",
+            ));
+        }
+        let mut links = Vec::new();
+        let (text, media) = if is_media
+            && kind != DocsKind::Keys
+            && self.window
+            && kinds::opens_as(path, &bytes).is_some()
+        {
+            (None, Some(STANDARD.encode(&bytes)))
+        } else {
+            let text = String::from_utf8(bytes)
+                .ok()
+                .filter(|s| !s.contains('\0'))
+                .ok_or_else(|| {
+                    Refusal::invalid("This file can’t be shown as text. Choose a UTF-8 file.")
+                })?;
+            if kind == DocsKind::Note && self.window && text.contains("[[") {
+                links = targets(&root, path, &text, folder.hidden);
+            }
+            (Some(text), None)
+        };
+        Ok(DocsRead::File {
+            kind,
+            text,
+            media,
+            stamp,
+            links,
+        })
+    }
+}
+
+// Resolve from actual names. No word from a note ever becomes a path to open.
+fn targets(root: &Fenced, path: &str, text: &str, hidden: bool) -> Vec<(String, String)> {
+    let mut notes = Vec::new();
+    walk(root, hidden, |entry| {
+        if entry.kind == DocsKind::Note {
+            notes.push(entry.path)
+        }
+        true
+    });
+    let mut names = linked_names(text);
+    names.sort_unstable();
+    names.dedup();
+    let mut best = std::collections::HashMap::new();
+    notes.sort();
+    for file in notes {
+        let stem = file.rsplit_once('.').map_or(file.as_str(), |(s, _)| s);
+        let common = file
+            .split('/')
+            .zip(path.split('/'))
+            .take_while(|(a, b)| a == b)
+            .count();
+        let distance = file.split('/').count() + path.split('/').count() - 2 * common;
+        for name in [
+            stem,
+            stem.rsplit('/').next().unwrap_or(stem),
+            &file,
+            file.rsplit('/').next().unwrap_or(&file),
+        ] {
+            let slot = best
+                .entry(name_key(name))
+                .or_insert((usize::MAX, String::new()));
+            if distance < slot.0 {
+                *slot = (distance, file.clone())
+            }
+        }
+    }
+    names
+        .into_iter()
+        .take(512)
+        .filter_map(|s| Some((s.into(), best.get(&name_key(s))?.1.clone())))
+        .collect()
+}
+
+pub(crate) fn search(
+    app: &App,
+    ctx: &Ctx,
+    words: &str,
+    limit: usize,
+    hits: &mut Vec<Hit>,
+) -> Result<(), Refusal> {
+    if words.trim().is_empty() {
+        return Ok(());
+    }
+    let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
+    let mut found = Vec::new();
+    let until = Instant::now() + Duration::from_secs(2);
+    for folder in places(app, ctx)? {
+        if Instant::now() >= until || found.len() >= PAGE {
+            break;
+        }
+        let here = folder.clone();
+        let terms = terms.clone();
+        let add = ask_disk(Path::new(&folder.path), move || {
+            let mut matches = Vec::new();
+            if let Ok(root) = here.open() {
+                walk(&root, here.hidden, |e| {
+                    if Instant::now() >= until {
+                        return false;
+                    }
+                    if e.kind != DocsKind::Note {
+                        return true;
+                    }
+                    let mut bytes = Vec::new();
+                    let Ok(file) = root.file(&e.path) else {
+                        return true;
+                    };
+                    if file.take(TEXT + 1).read_to_end(&mut bytes).is_err()
+                        || holds_passwords(&e.path, &bytes)
+                    {
+                        return true;
+                    }
+                    if bytes.len() as u64 > TEXT || bytes.contains(&0) {
+                        return true;
+                    }
+                    let Ok(text) = std::str::from_utf8(&bytes) else {
+                        return true;
+                    };
+                    let title = name_key(&e.name);
+                    let body = name_key(text);
+                    if terms
+                        .iter()
+                        .all(|term| title.contains(term) || body.contains(term))
+                    {
+                        matches.push(Hit {
+                            kind: "folder_note".into(),
+                            place: "folder_note".into(),
+                            id: format!("{}/{}", here.id, e.path),
+                            title: e.name,
+                            at: e.at,
+                            project: here.project,
+                            snippet: format!("{}/{}", here.name, e.path),
+                            by_person: false,
+                            outside: true,
+                            authors: vec![],
+                            by: String::new(),
+                            reported: false,
+                            comment: None,
+                            file: None,
+                            versions: None,
+                        });
+                    }
+                    matches.len() < PAGE
+                });
+            }
+            matches
+        });
+        if let Some(add) = add
+            && places(app, ctx)?.contains(&folder)
+        {
+            found.extend(add)
+        }
+    }
+    if !found.is_empty() {
+        // Keep an exact issue ID first, and keep the order of results from the store.
+        let title = name_key(words);
+        found.sort_by_cached_key(|h| (name_key(&h.title) != title, std::cmp::Reverse(h.at)));
+        let mut others = std::mem::take(hits).into_iter().peekable();
+        if others
+            .peek()
+            .is_some_and(|hit| hit.id.eq_ignore_ascii_case(words.trim()))
+        {
+            hits.extend(others.next());
+        }
+        for note in found {
+            hits.push(note);
+            hits.extend(others.next());
+        }
+        hits.extend(others);
+        if limit != 0 {
+            hits.truncate(limit)
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "docs_folders_tests.rs"]
+mod tests;

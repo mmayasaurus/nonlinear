@@ -221,6 +221,7 @@ pub struct App {
     /// The owner's own models.
     pub(crate) own: Arc<Own>,
     /// What the owner chose for them in the Mac's own window.
+    pub(crate) docs_pick: Mutex<Option<(String, nonlinear_core::docs_folders::DocsFolder)>>,
     pub(crate) picks: crate::talk::own_calls::Picks,
     /// Where requests come from, while that is looked up.
     pub(crate) looking_up: LookingUp,
@@ -329,6 +330,7 @@ impl App {
             key_turns: Default::default(),
             hosts: Default::default(),
             own: Arc::new(Own::new(engines)),
+            docs_pick: Mutex::default(),
             picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
             lately: crate::lately::Lately::default(),

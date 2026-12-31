@@ -36,6 +36,7 @@ pub enum TrashKind {
     /// A message outside an issue. Issue rooms use Comment.
     Message,
     Page,
+    DocsFolder,
     /// A look that was saved under a name.
     Look,
     /// A font of the owner's own, with its files.
@@ -43,7 +44,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 19] = [
+    pub const ALL: [TrashKind; 20] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -61,6 +62,7 @@ impl TrashKind {
         TrashKind::Chat,
         TrashKind::Message,
         TrashKind::Page,
+        TrashKind::DocsFolder,
         TrashKind::Look,
         TrashKind::Font,
     ];

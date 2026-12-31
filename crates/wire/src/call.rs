@@ -457,6 +457,13 @@ pub enum Op {
     },
     Owner(OwnerOp),
     Window(WindowOp),
+    /// Folders shared with this caller. Never includes a path on the Mac.
+    Folders,
+    Folder {
+        name: String,
+        path: String,
+        offset: u32,
+    },
     Pages {
         project: Option<i64>,
         words: String,

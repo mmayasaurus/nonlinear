@@ -224,9 +224,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
-        "page.new" | "page.version" | "page.change" | "page.check" | "page.wrong"
-        | "page.settle" => (&[Part::Pages], Others::None),
-        "page.trash" | "page.put_back" => (&[Part::Pages, Part::Trash], Others::None),
+        "docs_folder.add" | "docs_folder.change" | "page.new" | "page.version" | "page.change"
+        | "page.check" | "page.wrong" | "page.settle" => (&[Part::Pages], Others::None),
+        "docs_folder.trash" | "docs_folder.put_back" | "page.trash" | "page.put_back" => {
+            (&[Part::Pages, Part::Trash], Others::None)
+        }
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"

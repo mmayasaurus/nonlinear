@@ -82,12 +82,12 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^You can['’]t undo (?:creating|adding)\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'learn', 'new_page', 'resolve', 'save_look',
+    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'learn', 'new_page', 'resolve', 'save_look',
   ])
 })
 
 test('“Move it to Trash instead” is said only where this window can do that', () => {
-  const kinds = { new_page: 'page', canvas_new: 'canvas', add_note: 'note', comment: 'comment', decide_from: 'fact', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
+  const kinds = { add_docs_folder: 'docs_folder', new_page: 'page', canvas_new: 'canvas', add_note: 'note', comment: 'comment', decide_from: 'fact', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
   const screens = join(import.meta.dirname, '..')
   const sources = readdirSync(screens, { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path)).map((path) => readFileSync(join(screens, path), 'utf8'))
   const can = (kind: string) => sources.some((source) => new RegExp(String.raw`(?:\btrash: \[|\bwhat=\{)\{ kind: '${kind}'`).test(source))

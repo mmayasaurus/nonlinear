@@ -1101,6 +1101,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (Op::Folders, true),
+        (
+            Op::Folder {
+                name: "absent".into(),
+                path: String::new(),
+                offset: 0,
+            },
+            true,
+        ),
         (
             Op::Pages {
                 project: None,
@@ -1226,7 +1235,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
-            (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
+            (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
             (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
@@ -3577,7 +3586,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::SaveCompanyKey { .. }
+            WindowOp::ShowDocsItem { .. }
+            | WindowOp::AddDocsFolder { .. }
+            | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::ReadDocsFolder { .. }
+            | WindowOp::SaveCompanyKey { .. }
             | WindowOp::AskCompanyKey { .. }
             | WindowOp::ForgetCompanyKey { .. }
             | WindowOp::AllKeysLimit { .. }
@@ -3667,6 +3680,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::MoveCrew { .. }
         | WindowOp::AskAboutFolders { .. }
         | WindowOp::AnswerNameFolder { .. }
+        | WindowOp::AddDocsFolder { .. }
+        | WindowOp::ChangeDocsFolder { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SaveCompanyKey { .. }
         | WindowOp::AskCompanyKey { .. }
@@ -3734,6 +3749,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CompanyKeys
         | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
+        | WindowOp::PickDocsFolder
+        | WindowOp::ShowDocsItem { .. }
+        | WindowOp::ReadDocsFolder { .. }
         | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
@@ -4003,7 +4021,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
-            WindowOp::NonLink | WindowOp::KeyModels { .. } => 400,
+            WindowOp::NonLink | WindowOp::KeyModels { .. } | WindowOp::PickDocsFolder | WindowOp::ShowDocsItem {..} | WindowOp::ReadDocsFolder { .. } => 400,
             WindowOp::RunningText { .. } => 404,
             WindowOp::CanvasSince { .. }
             | WindowOp::BeforeJoin { .. }

@@ -80,6 +80,7 @@ pub struct CodeRoot(PathBuf);
 pub struct Fenced {
     path: PathBuf,
     dir: File,
+    repository: bool,
 }
 
 const READ: OFlags = OFlags::RDONLY
@@ -101,13 +102,41 @@ impl CodeRoot {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let dir = File::from(open(&path, READ | OFlags::DIRECTORY, Mode::empty())?);
-        let root = Fenced { path, dir };
+        let root = Fenced {
+            path,
+            dir,
+            repository: true,
+        };
         root.check()?;
         Ok(root)
     }
 }
 
 impl Fenced {
+    pub(crate) fn docs(path: &Path, identity: (u64, u64)) -> io::Result<Self> {
+        let flags = READ | OFlags::DIRECTORY;
+        let mut dir = File::from(open("/", flags, Mode::empty())?);
+        for name in path
+            .strip_prefix("/")
+            .map_err(|_| io::ErrorKind::PermissionDenied)?
+        {
+            if name == ".." {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            dir = File::from(openat(dir, name, flags, Mode::empty())?);
+        }
+        if crate::home::number(&dir.metadata()?) != identity {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let root = Self {
+            path: path.into(),
+            dir,
+            repository: false,
+        };
+        root.check()?;
+        Ok(root)
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -119,7 +148,7 @@ impl Fenced {
         if (then.dev(), then.ino()) != (now.dev(), now.ino())
             || self.path.canonicalize()? != self.path
             // A linked worktree must also be named by the repository it points to.
-            || nonlinear_wire::repository_at(&self.path).is_none()
+            || (self.repository && nonlinear_wire::repository_at(&self.path).is_none())
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
@@ -136,21 +165,51 @@ impl Fenced {
     /// Open each name from the directory we already hold. A link put in
     /// after the list was drawn cannot take the next read elsewhere.
     pub fn file(&self, path: &str) -> io::Result<File> {
+        self.below(path, false)
+    }
+
+    pub fn directory(&self, path: &str) -> io::Result<File> {
+        if path.is_empty() {
+            self.check()?;
+            return Ok(File::from(openat(
+                &self.dir,
+                ".",
+                READ | OFlags::DIRECTORY,
+                Mode::empty(),
+            )?));
+        }
+        self.below(path, true)
+    }
+
+    fn below(&self, path: &str, directory: bool) -> io::Result<File> {
         if !inside(path) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let mut dir = self.dir.try_clone()?;
         let mut names = path.split('/').peekable();
         while let Some(name) = names.next() {
-            let flags = if names.peek().is_some() {
+            let flags = if directory || names.peek().is_some() {
+                if !self.repository && name.starts_with('.') {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
                 READ | OFlags::DIRECTORY
             } else {
                 READ
             };
+            #[cfg(target_os = "macos")]
+            if !self.repository {
+                // Opening a cloud placeholder can start a download.
+                let stat = rustix::fs::statat(&dir, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
+                if stat.st_flags & 0x4000_0000 != 0 {
+                    return Err(io::ErrorKind::NotFound.into());
+                }
+            }
             dir = File::from(openat(dir, name, flags, Mode::empty())?);
         }
         let info = dir.metadata()?;
-        if !info.is_file() || info.nlink() != 1 {
+        if (!directory && (!info.is_file() || info.nlink() != 1))
+            || (!self.repository && info.dev() != self.dir.metadata()?.dev())
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         #[cfg(target_os = "macos")]
@@ -161,7 +220,14 @@ impl Fenced {
             let real = rustix::fs::getpath(&dir)?;
             let real = Path::new(std::ffi::OsStr::from_bytes(real.as_bytes()));
             let real = real.strip_prefix(&self.path).ok().and_then(Path::to_str);
-            if !real.is_some_and(|real| inside(real) && name_key(real) == name_key(path)) {
+            if !real.is_some_and(|real| {
+                inside(real)
+                    && if self.repository {
+                        name_key(real) == name_key(path)
+                    } else {
+                        real.nfc().eq(path.nfc())
+                    }
+            }) {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
         }
@@ -206,9 +272,18 @@ pub fn holds_passwords(path: &str, bytes: &[u8]) -> bool {
             .any(|prefix| s.starts_with(prefix))
         || (s.starts_with("SERVICE-ACCOUNT") && s.ends_with(".JSON"))
         || s.contains(".TFSTATE")
-        || [".PEM", ".KEY", ".P12", ".PFX", ".JKS", ".KEYSTORE", ".KDBX"]
-            .iter()
-            .any(|end| s.ends_with(end))
+        || [
+            ".ENV",
+            ".PEM",
+            ".KEY",
+            ".P12",
+            ".PFX",
+            ".JKS",
+            ".KEYSTORE",
+            ".KDBX",
+        ]
+        .iter()
+        .any(|end| s.ends_with(end))
         || bytes[..bytes.len().min(4096)]
             .windows(b"PRIVATE KEY-----".len())
             .any(|w| w == b"PRIVATE KEY-----")

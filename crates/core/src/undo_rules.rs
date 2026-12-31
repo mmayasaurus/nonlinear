@@ -228,6 +228,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("list_room", Err(SETTING)),
     ("learn", Err(NEW)),
     ("decide_from", Err(NEW)),
+    ("add_docs_folder", Err(NEW)),
+    (
+        "change_docs_folder",
+        Err("Open folder settings to change access again."),
+    ),
     ("new_page", Err(NEW)),
     (
         "write_page",
@@ -385,10 +390,10 @@ pub(crate) fn way(kind: &str) -> Way {
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "page.trash" | "message.trash" | "view.trash" | "own_field.trash" | "font.trash"
-        | "look.trash" | "canvas.trash" | "note.trash" | "link.trash" | "attachment.trash"
-        | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire" | "issue.trash"
-        | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        "docs_folder.trash" | "page.trash" | "message.trash" | "view.trash" | "own_field.trash"
+        | "font.trash" | "look.trash" | "canvas.trash" | "note.trash" | "link.trash"
+        | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
+        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
         "font.put_back"
         | "look.put_back"
         | "canvas.put_back"
@@ -399,6 +404,7 @@ pub(crate) fn way(kind: &str) -> Way {
         | "view.put_back"
         | "own_field.put_back"
         | "message.put_back"
+        | "docs_folder.put_back"
         | "page.put_back"
         | "chat.put_back"
         | "comment.put_back"

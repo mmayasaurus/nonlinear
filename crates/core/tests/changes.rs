@@ -1788,7 +1788,35 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
+    let (_dir, picked) = common::bin::pick_docs_folder(b);
+    let name = picked.name.as_str();
+    says(
+        &|| {
+            done(
+                b.store
+                    .add_docs_folder(&owner(), &picked, None, false, false)
+                    .unwrap(),
+            )
+        },
+        &[("owner", "docs_folder.add", "", name)],
+    );
+    let folder = b.store.docs_folders(&owner()).unwrap().remove(0);
+    says(
+        &|| {
+            done(
+                b.store
+                    .add_docs_folder(&owner(), &folder, None, false, true)
+                    .unwrap(),
+            )
+        },
+        &[("owner", "docs_folder.change", "", name)],
+    );
     for (kind, name, called) in [
+        (
+            TrashKind::DocsFolder,
+            ["docs_folder.trash", "docs_folder.put_back"],
+            name,
+        ),
         (TrashKind::Look, ["look.trash", "look.put_back"], "Ours"),
         (TrashKind::Font, ["font.trash", "font.put_back"], "Round"),
     ] {

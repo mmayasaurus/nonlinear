@@ -15,6 +15,7 @@ import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { usePageNames } from './page-links.tsx'
 import { ALL_DOCS } from './docs-table.tsx'
+import { DocsFolders } from '../folders/live.tsx'
 import { Docs } from './home.tsx'
 import type { DocsView, OldVersions, OpenPage, ProjectFile } from './made-of.ts'
 import { Pages, type PagesProps } from './pages.tsx'
@@ -94,10 +95,11 @@ export function LiveDocs() {
   const newFromHome = fresh === undefined ? undefined : { id: fresh, seen: () => { setFresh(undefined) } }
   if (chosen) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
   if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
-  return <Docs {...docs} pages={docs.pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
+  const pages = docs.pages
+  return <DocsFolders>{(folders) => <Docs {...docs} folders={folders} pages={pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
     setFresh(id)
     go.to(hrefOf({ id, project: null }))
-  })} />
+  })} />}</DocsFolders>
 }
 
 export function ProjectPages({ project, newFromHome }: { project: number | null } & Pick<PagesProps, 'newFromHome'>) {

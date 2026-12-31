@@ -154,6 +154,32 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::IssuePageLinks { id: "TST-1".into() },
         WindowOp::ProjectFiles { project: None },
+        WindowOp::PickDocsFolder,
+        WindowOp::ShowDocsItem {
+            id: 1,
+            path: word.into(),
+            open_in: true,
+        },
+        WindowOp::AddDocsFolder {
+            pick: word.into(),
+            project: None,
+            agents: false,
+            hidden: false,
+        },
+        WindowOp::ChangeDocsFolder {
+            id: 1,
+            project: None,
+            agents: false,
+            hidden: false,
+        },
+        WindowOp::ReadDocsFolder {
+            id: 1,
+            path: word.into(),
+            words: String::new(),
+            offset: 0,
+            known: None,
+            reveal: true,
+        },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,

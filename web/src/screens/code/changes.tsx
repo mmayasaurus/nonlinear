@@ -431,7 +431,7 @@ function Cell({ line, side, color, writer, marked = false, onGutterDown, onClick
 // thousands of tiny tokens. Keep the rest as plain text, and let typing interrupt the work.
 const tokens = /(\/\/.*|\/\*.*?\*\/)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?)|\b(pub|fn|let|mut|if|else|match|return|enum|struct|impl|use|for|in|assert|const|export|function|import|from|async|await|as|class|type|interface|var|switch|case|break|while|try|catch|throw|new|func|def|self|true|false|null)\b|\b(?:[A-Z]\w*|\d[\d_]*)\b/g
 
-const Source = memo(function Source({ text, color }: { text: string; color: boolean }) {
+export const Source = memo(function Source({ text, color }: { text: string; color: boolean }) {
   const ready = useDeferredValue(color ? text : '', '')
   if (!color || ready !== text) return <Words>{text}</Words>
   const pieces: ReactNode[] = []

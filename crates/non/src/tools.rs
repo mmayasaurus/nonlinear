@@ -249,6 +249,7 @@ impl Tool {
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
+                        | ("folder", "name" | "path" | "offset")
                         | ("pages", "words" | "project")
                         | ("page", "page" | "section" | "version")
                         | ("write_page", "text")

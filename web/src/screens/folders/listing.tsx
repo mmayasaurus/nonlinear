@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { Day, useClock, When } from '../../parts/ago.tsx'
+import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -31,11 +31,12 @@ interface ListingProps {
   onLookAgain: () => Promise<void>
   /** Why it wasn't looked into, if that is so. */
   problem: string | undefined
+  onMore?: (() => void) | undefined
   onLook: () => void
 }
 
 /** What is in a folder, with what it is and when it was changed. */
-export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook }: ListingProps) {
+export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook, onMore }: ListingProps) {
   const [most, setMost] = useState(FIRST)
   const lines = useNextLine()
   const all = useRef<HTMLDivElement>(null)
@@ -97,13 +98,14 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
             returnTo={() => all.current?.querySelector<HTMLElement>(`tbody > tr:nth-child(${String(most + 1)})`)}
           />
         )}
+        {rest <= 0 && onMore && <div className="folder-more"><Button again onPress={onMore}>Show more</Button></div>}
         <p className="folder-note">
           {folder.away
-            ? 'You can read them, but not change them. It goes on by itself when the disk is back.'
+            ? 'This list will refresh when the folder is available again.'
             : entries?.some(({ kind }) => kind === 'keys') === true && (
               folder.agents !== 'no' && folder.agents_see_keys
                 ? 'At first, only the name of a file that may hold passwords is shown. You let agents see it.'
-                : 'At first, you’ll see only the names of files that might contain passwords. Agents can’t see those files at all unless you allow access.'
+                : 'At first, you’ll see only the names of files that might contain passwords. Agents can’t see those files.'
             )}
         </p>
       </div>
@@ -148,7 +150,7 @@ export function IsAway({ away: { disk, seen_at: seenAt }, onLookAgain }: { away:
         lead={<span className="docs-strip-icon"><Icon name="folder" size={20} /></span>}
         acts={<Button look="text" isPending={isSending} onPress={() => { send('look', onLookAgain) }}>Check again</Button>}
       >
-        <strong><Words>{`The disk “${disk}” isn’t here.`}</Words></strong> You see the notes as they were on <Day on={dayAt(seenAt)} form="plain" />.
+        <strong><Words>{`Can’t reach “${disk}”.`}</Words></strong> Unavailable since <When at={seenAt} form="line" />. Nonlinear will keep checking.
       </Strip>
       {problem !== undefined && <Refused what="It isn’t here yet.">{problem}</Refused>}
     </div>
