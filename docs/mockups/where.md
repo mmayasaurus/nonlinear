@@ -423,6 +423,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
 | `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or switch off each part above and below the field. |
 | `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this conversation | not built | `/chats` | Six are on. Notion is off only here. Sentry needs a new sign-in. |
+| `ChatToolsMore`, `ChatToolsMany` | The same with many, closed and with one group opened | not built | `/chats` | Three of each group at first. An opened list scrolls inside the window. |
 | `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in one conversation | not built | `/chats` | Opens only when the owner presses it, in the app’s pane. The time left stays in sight. |
 | `ChatGoAheadAll` | Go ahead always for all conversations | not built | `/chats` | This conversation keeps its own choice and still asks about risky steps. |
 | `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |

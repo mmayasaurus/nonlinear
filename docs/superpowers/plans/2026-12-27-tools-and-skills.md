@@ -732,10 +732,11 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 3. **What it costs is said.** Each tool's description takes room in the conversation, whether it is used or not. The list says how much, where the program tells us, and sorts by it on a press. Switching in the middle of a chat counts from the next message on, and that one answer can use more of the plan, because the company has to read the conversation anew. One sentence says that, once.
 4. **By each program's own way,** never by changing the owner's files: Codex takes a list of plug-ins that are off for one conversation (`disabledPluginIds` at `thread/settings/update` and `turn/start`, `codex-rs/app-server/README.md`). Claude Code reads `enabledPlugins` from settings that can be given for one run (`code.claude.com/docs/en/settings-reference`). *A trial says for each program: tools one by one, skills one by one, and whether it counts at once or from the next start.* What can't be switched for one chat says "The same in all chats of this account" and has no switch.
 5. **A chat that only talks** begins with all of them off, as before.
+6. **When there are many** *(the owner, on 2026-12-31: "it only shows that many by default but if there are more, there's a "see more" button and if there are like a lot does it scroll?")*: each group shows its first three and then "Show 15 more". First come those that need a hand, then those changed here, then those used in this chat, then the others by name. Once a group is opened the list scrolls inside the window; its head and the sentence at its foot stay where they are, and the window is never higher than the conversation. With more than twelve in all, "Find a tool or skill" stands at the top. It looks through all of them, also those that aren't shown. "Show 15 more" stays open for this chat until it is closed again. A tool that brings many commands (one server can bring forty) is one line, and the commands stand behind it.
 
 Tests: `the_nearest_choice_counts`; `off_in_a_chat_changes_no_file_of_the_owner`; `the_line_counts_what_the_program_really_got`; `what_cant_be_switched_has_no_switch`; `a_tool_that_needs_a_hand_shows_at_every_width`.
 
-Drawings: `ChatTools`, `ToolsWhere`.
+Drawings: `ChatTools`, `ChatToolsMore`, `ChatToolsMany`, `ToolsWhere`.
 
 ### Task 13: Attack it, prove it, and ask
 **Files:** Create: `docs/notes/tools-results.md`, a failing test for each finding

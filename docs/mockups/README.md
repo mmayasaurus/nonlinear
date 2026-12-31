@@ -720,7 +720,7 @@ These drawings use the window tabs of `TabsEverything`. The choices in `ChatGoAh
 | --- | --- |
 | Tools and skills, Task 18b, suggestions and search across lists | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` |
 | Task 18b, one sign-in for a database and three steps for a plug-in | `ToolStoreOpen`, `ToolStoreSteps` |
-| Task 12b, what this conversation uses | `ChatTools`, `ChatToolsDark` |
+| Task 12b, what this conversation uses | `ChatTools`, `ChatToolsDark`, `ChatToolsMore`, `ChatToolsMany` |
 | Task 12b, the default and exceptions | `ToolsWhere` |
 
 Find more takes the place of the suggestions and Registry search in `ToolsUpdated`. The listings are examples. In the smallest window the list scrolls between the filters and the Registry switch. In `ToolsWhere`, Notion is on for Claims and status. Merino’s chat about NON-14 turns it off just there. That’s the one change in `ChatTools`.

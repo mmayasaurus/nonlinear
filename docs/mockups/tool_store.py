@@ -182,6 +182,15 @@ GROUPS = [
                 ("Commit messages", "Less than 1%", 0)]),
     ("Plug-ins", [("Security review", "2%", 0)]),
 ]
+# The same chat of somebody who has many. The first three of a group are those that need a hand, were changed or were used.
+MANY = [
+    ("Tools", 18, [("Sentry", "2%", 1), (NOTION, "0%", 0), ("GitHub", "4%", 3), ("Playwright", "3%", 2),
+                   ("Calendar", "1%", 0), ("Figma", "3%", 0), ("Linear", "2%", 0), ("Mail", "1%", 0), ("Postgres", "2%", 0)]),
+    ("Skills", 26, [("Write a test first", "1%", 1), ("Commit messages", "Less than 1%", 0),
+                    ("Plan a change", "1%", 0), ("Review a pull request", "1%", 0)]),
+    ("Plug-ins", 2, [("Security review", "2%", 0), ("Slides", "1%", 0)]),
+]
+AT_FIRST = 3
 OFF_HERE = {NOTION}
 SIGNED_OUT = "Sentry"
 
@@ -203,9 +212,11 @@ def in_chat(name, room, uses):
     )
 
 
-def ChatTools(mode="Light"):
+def ChatTools(mode="Light", many=""):
+    """`many`: "" for a few, "closed" for each group's first three, "open" once a group was opened."""
     p = Page()
-    count = sum(name not in OFF_HERE for _, items in GROUPS for name, *_ in items)
+    count = (sum(n for _, n, _ in MANY) - len(OFF_HERE) if many else
+             sum(name not in OFF_HERE for _, items in GROUPS for name, *_ in items))
     label = f"{count} tools, {len(OFF_HERE)} changed"
     trigger = chat.quiet_button(
         f'{label} · {SIGNED_OUT} needs a sign-in',
@@ -215,20 +226,32 @@ def ChatTools(mode="Light"):
     foot = swap(chat.work_line(dots=True), full, trigger + '<span aria-hidden="true">·</span>' + full)
     box = chat.field(p, foot, chat.running(p))
     groups = ""
-    for heading, items in GROUPS:
+    for heading, n, items in MANY if many else [(heading, len(items), items) for heading, items in GROUPS]:
+        opened = many == "open" and heading == "Tools"
+        shown = items if opened else items[:AT_FIRST]
+        more = "" if opened or n <= len(shown) else (
+            f'<button aria-expanded="false" style="{LINK}; {SMALL}; display: block; padding: 3px 13px 7px">Show {n - len(shown)} more</button>')
         groups += (
             f'<h3 style="margin: 0; padding: 5px 13px; {SMALL}; background: var(--well); '
-            f'border-block: 1px solid var(--line)">{heading}</h3>'
+            f'border-block: 1px solid var(--line)">{heading}{f' <span style="{MUT}; font-weight: 400">{n}</span>' if many else ""}</h3>'
             f'<ul aria-label="{heading}" style="{UL}; padding: 3px 0">' +
-            "".join(in_chat(*row) for row in items) + '</ul>')
+            "".join(in_chat(*row) for row in shown) + f'</ul>{more}')
+    find = ""
+    if many:
+        find = (f'<label style="display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 13px 9px; padding: 0 10px; '
+                f'border: 1px solid var(--line); border-radius: 7px; {MUT}">{p.ic("search", 15)}Find a tool or skill</label>')
+        bar = ('<span aria-hidden="true" style="position: absolute; top: 4px; right: 3px; width: 5px; height: 150px; '
+               'border-radius: 3px; background: var(--mut); opacity: .55"></span>') if many == "open" else ""
+        groups = (f'<div tabindex="0" role="region" aria-label="All tools, skills and plug-ins" '
+                  f'style="position: relative; max-height: 520px; overflow: hidden">{groups}{bar}</div>')
     panel = (
         f'<section role="dialog" id="chat-tools" aria-label="Tools in this chat" '
         f'style="{POP}; padding: 0; position: absolute; bottom: 53px; right: 10%; width: 438px; z-index: 3">'
         f'<div style="display: flex; align-items: center; gap: 10px; padding: 7px 13px">'
         f'<button style="{LINK}">Turn all off here</button>'
-        f'<button aria-pressed="true" style="{QUIET}; {SMALL}; gap: 5px; margin-left: auto">'
-        f'Sort by room{DOWN(p, 12)}</button>'
-        f'{tool(p, "close", "Close")}</div>{groups}'
+        f'<button aria-haspopup="menu" style="{QUIET}; {SMALL}; gap: 5px; margin-left: auto">'
+        f'{"In use first" if many else "Sort by room"}{DOWN(p, 12)}</button>'
+        f'{tool(p, "close", "Close")}</div>{find}{groups}'
         f'<p style="margin: 0; padding: 10px 13px 12px; border-top: 1px solid var(--line); {SMALL}; '
         f'{MUT}; line-height: 1.45">Changes start with your next message and may use more of your plan '
         f'for that answer because Claude has to read the chat again.</p></section>'
@@ -279,7 +302,9 @@ store31 = [
     [("ToolStoreOpen", "Set up a database tool", ToolStoreOpen, False),
      ("ToolStoreSteps", "Set up a plug-in in three steps", ToolStoreSteps, False)],
     [("ChatTools", "Tools in this chat", ChatTools, False),
-     ("ChatToolsDark", "Tools in this chat, dark", lambda: ChatTools("Dark"), False)],
+     ("ChatToolsDark", "Tools in this chat, dark", lambda: ChatTools("Dark"), False),
+     ("ChatToolsMore", "Many tools in this chat", lambda: ChatTools(many="closed"), False),
+     ("ChatToolsMany", "Many tools in this chat, one group opened", lambda: ChatTools(many="open"), False)],
     [("ToolsWhere", "Where a tool is on", ToolsWhere, False)],
 ]
 store31 = [[(name, caption, newest(draw), small) for name, caption, draw, small in row] for row in store31]
