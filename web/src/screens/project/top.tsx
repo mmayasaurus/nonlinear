@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react'
-import { Icon } from '../../icons/icon.tsx'
-import { Portrait } from '../../icons/portraits.tsx'
+import { AgentPortrait } from '../../parts/agent-portrait.tsx'
 import { Button } from '../../parts/button.tsx'
-import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { ProjectMenu } from './menu.tsx'
 import '../panes/panes.css'
 import './project.css'
 
@@ -21,6 +19,8 @@ export interface ProjectScreenProps {
   pagesHref?: string | undefined
   canvasesHref?: string | undefined
   settingsHref?: string | undefined
+  rulesHref?: string | undefined
+  onCopy?: (() => void) | undefined
   /** Asks first. */
   onTrash?: (() => void) | undefined
   /** Who works in it now. Who leads it comes first. */
@@ -47,7 +47,8 @@ export function ProjectScreen(props: ProjectScreenProps) {
     ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
     ...(pagesHref === undefined ? [] : [{ id: 'pages', name: 'Pages', href: pagesHref } as const]),
   ] as const
-  const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
+  const { rulesHref, onCopy } = props
+  const hasMenu = rulesHref !== undefined || settingsHref !== undefined || onTrash !== undefined || onCopy !== undefined
   return (
     <div className="screen project-screen">
       <div className="screen-inside">
@@ -56,26 +57,11 @@ export function ProjectScreen(props: ProjectScreenProps) {
           tabs={tabs}
           page={tab}
           title={!hasMenu ? project.name : (
-            <Menu
-              label={project.name}
-              side="bottom start"
-              width={250}
-              button={
-                <Button look="plain">
-                  <span><Words>{project.name}</Words></span>
-                  <span className="project-caret"><Icon name="chevron" size={13} color="mut" /></span>
-                </Button>
-              }
-            >
-              {settingsHref !== undefined && <MenuItem icon="display" href={settingsHref}>Project settings</MenuItem>}
-              {brainHref !== undefined && <MenuItem icon="brain" href={brainHref}>Shared brain</MenuItem>}
-              {onTrash && <MenuRule />}
-              {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash…</MenuItem>}
-            </Menu>
+            <ProjectMenu {...{ project, settingsHref, rulesHref, onCopy, onTrash, off }} />
           )}
         >
           <span className="project-faces">
-            {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
+            {crew.slice(0, 5).map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={24} />)}
           </span>
           {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>)}
           {extra}
