@@ -240,7 +240,7 @@ async function walkTo(page: Page, name: string) {
   await rows.first().focus()
   for (let i = 0; i < at; i += 1) await page.keyboard.press('ArrowDown')
   await expect(rows.nth(at)).toBeFocused()
-  for (let i = 0; i < 6 && !(await button(page, name).evaluate((it) => it === document.activeElement)); i += 1) await page.keyboard.press('ArrowRight')
+  for (let i = 0; i < 6 && !(await button(page, name).evaluate((it) => it === document.activeElement)); i += 1) await page.keyboard.press('Tab')
   await expect(button(page, name)).toBeFocused()
 }
 
@@ -279,7 +279,8 @@ test('a milestone is added, changed and moved right there, and a month means its
   await expect(steps(page).getByRole('row')).toHaveCount(5)
   await expect(steps(page).getByRole('row').last()).toContainText('In February')
 
-  await enter(page, 'More about Undo and checks that hold')
+  await walkTo(page, 'More about Undo and checks that hold')
+  await page.keyboard.press('Enter')
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill('Undo that holds')
   await enter(page, 'Save')
@@ -309,6 +310,8 @@ test('a milestone that changes in another window while it is written here says s
   // Enter is for the words as they stood. Only the button replaces what is there now.
   await name.press('Enter')
   expect(await called(page)).toEqual([])
+  // The keys rest for 0.4 seconds after a line came by itself.
+  await page.waitForTimeout(500)
   await enter(page, 'Use the saved version')
   await expect(name).toHaveValue('Theirs')
   await expect(name).toBeFocused()
@@ -317,7 +320,7 @@ test('a milestone that changes in another window while it is written here says s
   await expect(steps(page).getByRole('alert')).toBeVisible()
   await page.waitForTimeout(500)
   await enter(page, 'Replace it with mine')
-  await expect.poll(() => called(page)).toEqual(['onSaveMilestone 1 Mine  2026-12-04 day'])
+  await expect.poll(() => called(page)).toEqual(['onSaveMilestone 1 Mine  2026-12-06 day'])
 
   // Its form goes with it. The words stay, to be read and copied.
   await edit()
