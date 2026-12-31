@@ -1602,7 +1602,7 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await expect(page.locator('[data-cell="1:0"]')).toHaveText('Music')
     }, (page) => page.getByRole('gridcell').filter({ has: page.locator('[data-cell="1:1"]') })],
     ['what is beside a note that goes', { open: IDEAS, about: '' }, async (page) => {
-      await page.getByRole('complementary').getByRole('switch').focus()
+      await page.getByRole('complementary').getByRole('button').first().focus()
       await meanwhile(page, 'open-goes')
     }, (page) => page.locator('.folder-list :focus')],
     ['“Add this folder”, with its page', { add: '' }, async (page) => {

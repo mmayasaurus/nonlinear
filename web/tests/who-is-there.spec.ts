@@ -235,7 +235,7 @@ test.describe('pausing', () => {
     const time = page.getByRole('textbox', { name: 'Time' })
     await expect(time).toBeFocused()
     await expect(button(page, 'Pause')).toBeDisabled()
-    for (const [text, says] of [['six', 'That isn’t a time. Try “6:30 PM” or “18:30”.'], ['1 pm', 'That is over already. Choose a later time.']] as const) {
+    for (const [text, says] of [['six', 'Enter a valid time. Try “6:30 PM” or “18:30”.'], ['1 pm', 'That is over already. Choose a later time.']] as const) {
       await time.fill(text)
       await expect(dialog(page)).toContainText(says)
       await expect(button(page, 'Pause')).toBeDisabled()
@@ -243,7 +243,7 @@ test.describe('pausing', () => {
     // In the middle of a time nobody is told that it is wrong.
     await time.fill('6')
     await expect(dialog(page)).toContainText('Such as 6:30 PM, or 18:30.')
-    await expect(dialog(page)).not.toContainText('That isn’t a time. Try “6:30 PM” or “18:30”.')
+    await expect(dialog(page)).not.toContainText('Enter a valid time. Try “6:30 PM” or “18:30”.')
     await expect(button(page, 'Pause')).toBeDisabled()
     await time.fill('19:30')
     await expect(button(page, 'Pause until 7:30 PM')).toBeEnabled()
