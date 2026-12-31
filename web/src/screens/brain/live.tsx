@@ -4,11 +4,13 @@ import type { Store } from '../../store/store.ts'
 import type { BrainPage } from '../../wire/BrainPage.ts'
 import type { FactView } from '../../wire/FactView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { useMarkResult } from '../find/passage.ts'
 import { Problem } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { rulesPageOf } from '../house-rules/live.tsx'
+import { useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Brain, factOf } from './brain.tsx'
@@ -113,6 +115,8 @@ function Inside({ project }: { project: ProjectView }) {
   })
   const { lines: all } = useFacts(isMissing ? null : undefined)
   const everywhere = useMemo(() => all && new Set(all.map(({ id }) => id)), [all])
+  const [fact] = useWords('fact')
+  useMarkResult(shown && /^\d+$/.test(fact) ? `.brain li[data-key="${fact}"]` : undefined)
   if (!shown) return <Problem>{problem}</Problem>
   return (
     <Brain

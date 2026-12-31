@@ -144,18 +144,20 @@ pub(crate) enum Share {
     Handoff,
     Decision,
     Fact,
+    Page,
     Related,
     Nearby,
     Said,
 }
 
-const SHARES: [Share; 9] = [
+const SHARES: [Share; 10] = [
     Share::Rule,
     Share::Reported,
     Share::Agreement,
     Share::Handoff,
     Share::Decision,
     Share::Fact,
+    Share::Page,
     Share::Related,
     Share::Nearby,
     Share::Said,
@@ -211,7 +213,19 @@ impl Store {
     /// and by whom is noted on the line, both in one step and outside of the history, as
     /// signs of life are.
     pub fn brief(&self, ctx: &Ctx, id: &str, part: Option<&str>) -> Result<String, CoreError> {
-        let (brief, held) = self.brief_with_its_lines(ctx, id, part)?;
+        self.brief_with_meaning(ctx, id, part, None)
+    }
+
+    /// The model runs before the read transaction. If the issue changed in
+    /// the meantime, use just the words of the title that is there now.
+    pub fn brief_with_meaning(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        part: Option<&str>,
+        meaning: Option<(&str, &crate::find::Meaning)>,
+    ) -> Result<String, CoreError> {
+        let (brief, held) = self.brief_with_its_lines(ctx, id, part, meaning)?;
         if let Actor::Crew(crew) = ctx.actor
             && !held.is_empty()
         {
@@ -240,7 +254,7 @@ impl Store {
         id: &str,
         part: Option<&str>,
     ) -> Result<String, CoreError> {
-        Ok(self.brief_with_its_lines(ctx, id, part)?.0)
+        Ok(self.brief_with_its_lines(ctx, id, part, None)?.0)
     }
 
     /// A brief, and the numbers of the lines of the shared brain that are in it. What was
@@ -250,6 +264,7 @@ impl Store {
         ctx: &Ctx,
         id: &str,
         part: Option<&str>,
+        meaning: Option<(&str, &crate::find::Meaning)>,
     ) -> Result<(String, Vec<i64>), CoreError> {
         at_most_if_any(
             NAME,
@@ -270,7 +285,10 @@ impl Store {
                 crate::named_in::For::Brief,
             )?;
             let gap = self.limits().gap;
-            let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
+            let meaning =
+                meaning.and_then(|(title, answer)| (title == view.title).then_some(answer));
+            let parts =
+                brief_parts::parts(conn, ctx, self.now(), gap, (&issue, &view), part, meaning)?;
             let (text, held) = if let Some(name) = part {
                 let Some(one) = parts.iter().find(|part| part.name == name) else {
                     let names: Vec<&str> = parts.iter().map(|part| part.name).collect();

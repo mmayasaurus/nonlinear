@@ -29,6 +29,7 @@ import { About, useAboutFocus } from './about-page.tsx'
 import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
+import { markResult, passageOf } from '../find/passage.ts'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
 import type { Access, OpenPage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
@@ -151,6 +152,16 @@ export function Article(props: ArticleProps) {
     ),
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
+  const found = useMemo(() => page.found && passageOf(page.text, page.found), [page.found, page.text])
+  if (found && canMark) {
+    inText.push({ key: 'search', line: found.line, now: null, show: <Here key={found.line} /> })
+  }
+  useEffect(() => {
+    if (!found || !isAsText || text.value !== page.text) return
+    const field = box.current?.querySelector<HTMLTextAreaElement>('.page-plain textarea')
+    field?.focus()
+    field?.setSelectionRange(found.start, found.end)
+  }, [found, isAsText, text.value, page.text, box])
   /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
   const isRefused = text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
@@ -326,6 +337,7 @@ export function Article(props: ArticleProps) {
                 ))}
               </dl>
             )}
+            {(found === null || (found && text.value !== page.text)) && <p role="status">This page has changed since the search.</p>}
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
             <div ref={around}>
@@ -578,4 +590,15 @@ function More({ page, inside, places, onDuplicate, onInside, onExport, onTrash, 
       </Ask>
     </span>
   )
+}
+
+/** Both the editor and the reader put this slot before the paragraph. */
+function Here() {
+  const mark = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    let block = mark.current?.closest('.markdown-slot')?.nextElementSibling
+    while (block?.matches('.markdown-slot')) block = block.nextElementSibling
+    return markResult(block)
+  }, [])
+  return <span ref={mark} className="unseen">Search result</span>
 }

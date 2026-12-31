@@ -55,7 +55,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, found, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -67,7 +67,12 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
   const last = said.at(-1)
-  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const first = said[0]?.id
+  const box = useFollowing(first, last?.id, said.findLast(({ by }) => by === 'owner')?.id, found && said.find(({ id }) => id === found)?.id)
+  const older = useEffectEvent(does.onOlder)
+  useEffect(() => {
+    if (found && first && first > found && page.more && !saving.older?.isSaving && saving.older?.refused === undefined) older()
+  }, [found, first, page.more, saving.older?.isSaving, saving.older?.refused])
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -245,6 +250,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
               <Said
                 key={one.id}
                 one={one}
+                found={one.id === found}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === last}

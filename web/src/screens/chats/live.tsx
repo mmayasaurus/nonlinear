@@ -34,7 +34,7 @@ import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/l
 import { fileLine } from '../new/kept.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
@@ -481,6 +481,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 // ---------------------------------------------------------------- One live chat
 
 interface LiveChatProps {
+  found?: number | undefined
   isLoading: boolean
   chat: number
   fallback?: ChatRow | undefined
@@ -508,7 +509,7 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+function LiveChat({ chat, found, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -771,6 +772,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
 
   return (
     <Chat
+      found={found}
       isLoading={isLoading}
       textOnly={'account' in page.chat.place}
       sidebar={sidebar}
@@ -860,6 +862,16 @@ export function ChatsScreen() {
   const starting = useSend()
   const opening = useSend()
   const many = useRef<ManyChatsRef>(null)
+  const [chosen] = useWords('chat')
+  const [said] = useWords('said')
+  const opened = useRef('')
+  useEffect(() => {
+    if (!chosen || !many.current || !list.chats.some(({ id }) => String(id) === chosen)) return
+    const key = `${chosen}.${said}`
+    if (opened.current === key) return
+    opened.current = key
+    many.current.open(Number(chosen))
+  }, [chosen, said, list])
 
   useEffect(() => {
     const read = () => many.current?.commands()
@@ -925,6 +937,7 @@ export function ChatsScreen() {
           isLoading={isLoading}
           key={chat}
           chat={chat}
+          found={chosen === String(chat) && /^\d+$/.test(said) ? Number(said) : undefined}
           fallback={pendingNew.rows[chat]}
           models={models}
           accounts={accounts}

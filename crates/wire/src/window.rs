@@ -764,6 +764,8 @@ pub enum WindowOp {
         since: crate::Ms,
         before: Option<i64>,
     },
+    Finding,
+    ChangeFinding(crate::FindingAction),
 }
 
 /// All the page may see of a saved key. Both names are outside text.

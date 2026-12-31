@@ -1118,3 +1118,64 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     });
     assert_eq!(played.args()[..2], ["--second", file.to_str().unwrap()]);
 }
+
+#[test]
+fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
+    let b = bench();
+    let name = "local/embeddinggemma-2";
+    let id = b.add(name, 2);
+    let page =
+        b.s.store
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: "Returns".into(),
+                    text: "Give the money back.".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    let set = |key: &str, value: Value| {
+        b.s.asks(&json!({"set_pref":{"key":format!("finding.{key}"),"value":value}}))
+            .ok()
+    };
+    let search = |how: &str| {
+        b.s.window(&json!({"find":{
+            "words":"refund", "how":how, "limit":10, "expand":false
+        }}))
+        .ok()
+    };
+    set("engine", json!(id));
+    set("when", json!("manual"));
+    set("wait_ms", json!(5000));
+    assert_eq!(search("best")["hits"], json!([]));
+    assert!(b.played.asked().is_empty());
+    let response = json!({"model":name, "data":[{"index":0,"embedding":vec![0.5;768]}]});
+    b.played.set("answer", &format!("200\n{response}"));
+    set("meaning", json!(true));
+    b.s.asks(&json!({"change_finding":"read_new"})).ok();
+    common::open::until_it_answers("the page to be read", || {
+        let state = b.s.asks(&json!("finding")).ok();
+        assert!(state["trouble"].is_null(), "{}", state["trouble"]);
+        state["progress"]["done"] == 1
+    });
+    let asked = b.played.asked();
+    assert_eq!(
+        asked[0]["body"]["input"],
+        json!(["task: search result | query: test"])
+    );
+    assert!(
+        asked[1]["body"]["input"][0]
+            .as_str()
+            .unwrap()
+            .contains("Give the money back.")
+    );
+    assert_eq!(search("words")["hits"], json!([]));
+    assert_eq!(asked, b.played.asked());
+    let found = search("best");
+    assert_eq!(found["hits"][0]["at"]["id"], page, "{found}");
+    assert_eq!(found["hits"][0]["why"], "meaning");
+    set("meaning", json!(false));
+    assert_eq!(search("best")["hits"], json!([]));
+    assert_eq!(b.played.asked().len(), asked.len() + 1);
+}

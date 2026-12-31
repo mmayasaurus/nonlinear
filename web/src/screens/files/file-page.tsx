@@ -8,6 +8,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import type { FindPlace } from '../../wire/FindPlace.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { FileContent, Proves } from '../usage-and-files.ts'
 import { fileKind, MOST_TO_PLAY, opensOnMac, plainSize } from './kinds.ts'
@@ -18,6 +19,7 @@ import './files.css'
 const Pdf = lazy(() => import('./pdf.tsx'))
 
 export interface FilePageProps {
+  found?: FindPlace
   issue: { id: string; href: string }
   project: { name: string; href: string } | null
   file: FileView
@@ -76,7 +78,7 @@ export function FilePage(props: FilePageProps) {
   )
 }
 
-function Version({ file, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
+function Version({ file, found, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
   const { name, versions } = file
   const [known, setKnown] = useState('')
   const [failure, setFailure] = useState<Why>()
@@ -94,7 +96,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
   const view = () => {
     if (content.state === 'fetching') return <FetchingView got={content.got} size={bytes ?? 0} />
     if (content.state === 'refused') return <InsteadView {...instead} why="refused" said={content.why} />
-    if (isText) return <TextView text={content.text} name={name} />
+    if (isText) return <TextView text={content.text} name={name} found={found} />
     if ((kind === 'film' || kind === 'sound') && (bytes ?? 0) > MOST_TO_PLAY) return <InsteadView {...instead} why="big" />
     if (failure) return <InsteadView {...instead} why={failure} />
     if (content.state === 'here' && kind === 'picture') return <PictureView {...shown} blob={content.blob} isReal={size === 'real'} />

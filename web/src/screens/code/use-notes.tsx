@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { isOnCode, type CodeNote } from '../../parts/notes/said.ts'
@@ -13,6 +13,7 @@ import type { NoteView } from '../../wire/NoteView.ts'
 import { useSendingTold } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useKept } from '../shell/around.ts'
+import { useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { LostAmongAll } from '../waiting/lost.tsx'
 import { OpenThread, type Marked, type NotesHere } from './changes.tsx'
@@ -74,7 +75,7 @@ function useNotesOf(id: string, look: CodeLook | undefined) {
 export function useCodeNotes({ id, issue, folder, look, goTo }: {
   id: string
   issue: Pick<IssueView, 'claim' | 'team'> | undefined
-  folder: CodeFolder
+  folder: CodeFolder | undefined
   look: CodeLook | undefined
   /** Opens a file, in another work folder too. */
   goTo: (path: string, folder: string) => void
@@ -120,13 +121,27 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   const placeText = drafting.drafts[PLACE]?.text
   const place = useMemo(() => readPlace(placeText), [placeText])
   const holder = issue?.claim?.kind === 'work' ? issue.claim.crew : undefined
-  const to = [drafting.drafts[TO]?.text, holder, ...folder.crew].find((name) => askable.some((one) => one.name === name)) ?? null
+  const to = [drafting.drafts[TO]?.text, holder, ...(folder?.crew ?? [])].find((name) => askable.some((one) => one.name === name)) ?? null
 
   const show = (note: CodeNote) => {
     pause(true)
     openIt(note.id)
     goTo(note.pin.lines.path, note.pin.lines.folder)
   }
+  const [chosen] = useWords('note')
+  const arrived = useRef('')
+  const reveal = useEffectEvent((note: CodeNote) => { show(note) })
+  useEffect(() => {
+    if (!chosen || chosen === arrived.current) return
+    const note = notes.find((one) => String(one.id) === chosen)
+    if (!note) return
+    // Wait until the file view has registered its scroll targets.
+    const frame = requestAnimationFrame(() => {
+      arrived.current = chosen
+      reveal(note)
+    })
+    return () => { cancelAnimationFrame(frame) }
+  }, [chosen, notes])
   const close = () => { setOpen(null) }
   const placeAt = (note: number, at: CodeSpot) => {
     send(`note ${String(note)}`, { no: `Note ${String(note)} wasn’t moved.`, isSeen: () => isShown(note), isKept: true }, () => say({ owner: { place_note: { note, at } } }), () => { setPlacing((now) => (now === note ? null : now)) })
@@ -169,9 +184,9 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   )
   const opened = notes.find((note) => note.id === open)
 
-  const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null && noteOnFile(place, folder.n, change)
+  const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null && folder !== undefined && noteOnFile(place, folder.n, change)
   const resume = () => {
-    if (!place) return
+    if (!place || !folder) return
     write()
     const file = look?.files.find((change) => noteOnFile(place, folder.n, change))
     goTo(file?.path ?? place.path, place.folder)
@@ -218,6 +233,7 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
       boxes,
       act: placing === null ? 'Add note' : `Move note ${String(placing)} here`,
       onMark: (marked) => {
+        if (!folder) return
         const at = { folder: folder.n, path: change.path, ...marked }
         if (placing !== null) {
           placeAt(placing, { issue: id, ...at })
@@ -234,6 +250,8 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   const openNotes = notes.filter(({ state }) => state !== 'settled')
   return {
     forFile,
+    missing: chosen && !isLoading && !notes.some((one) => String(one.id) === chosen)
+      ? problem ?? 'That note is no longer here.' : undefined,
     count: openNotes.length,
     countIn: (change: CodeChange) => openNotes.filter(({ pin: { lines } }) => isFile(lines.path, change)).length,
     isListed,

@@ -25,6 +25,8 @@ export interface Command {
   off?: string | undefined
   /** Smaller, below the words. */
   note?: string | undefined
+  /** An issue in the ranked results keeps its flag and who has it. */
+  row?: IssueRow | undefined
   /** Quiet note at the right of the line, such as a guide summary. */
   right?: string | undefined
   /** It changes something at once, with no choice and no question after it. Typing never
@@ -353,10 +355,10 @@ export function arrange(
   typed: string,
   more: readonly Command[] = [],
   guide: readonly Command[] = [],
-  pages: readonly Command[] = [],
+  matches: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
-  const shown: readonly CommandGroup[] = words === '' ? groups : [...groups.filter(({ onlyEmpty }) => !onlyEmpty), { title: 'Pages', commands: pages }]
+  const shown = words === '' ? groups : groups.filter(({ onlyEmpty }) => !onlyEmpty)
   const replaced =
     words === ''
       ? new Set(shown.flatMap(({ commands }) => commands.flatMap(({ replaces }) => (replaces === undefined ? [] : [replaces]))))
@@ -377,6 +379,8 @@ export function arrange(
     { title: 'Begins with what you typed', isQuiet: true as const, lines: first },
     ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
     { title: 'Issues', lines: rest(found) },
+    // Already matched and ordered by the server, including words outside the title.
+    { title: 'Search results', lines: matches.map((command): Line => ({ id: command.id, command })) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
     { title: 'From the guide', isGuide: true as const, lines: guide.map((command): Line => ({ id: command.id, command })) },
   ].filter(({ lines }) => lines.length > 0)

@@ -107,12 +107,21 @@ fn kind(bytes: &[u8]) -> Option<&'static str> {
 
 /// `resolver`: gives the addresses that are connected to, and nothing else is.
 fn agent(resolver: impl Resolver, https_only: bool) -> Agent {
+    with_timeout(resolver, https_only, Duration::from_secs(20))
+}
+
+/// Only for the fixed, fingerprinted files in Finding.
+pub(crate) fn download_agent() -> Agent {
+    with_timeout(OnlyPublic, true, Duration::from_secs(1800))
+}
+
+fn with_timeout(resolver: impl Resolver, https_only: bool, timeout: Duration) -> Agent {
     let config = Agent::config_builder()
         .proxy(None)
         .https_only(https_only)
         .max_redirects(3)
         .user_agent("Mozilla/5.0")
-        .timeout_global(Some(Duration::from_secs(20)))
+        .timeout_global(Some(timeout))
         .tls_config(
             TlsConfig::builder()
                 .provider(TlsProvider::NativeTls)

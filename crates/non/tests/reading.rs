@@ -326,8 +326,11 @@ fn what_was_only_reported_says_so_wherever_it_shows() {
     assert!(view.contains(answer), "{view}");
     let found = a.does(&["search", "striped"]);
     let expected = ", as \"agent-b\" reported it. The owner hasn't confirmed it. It begins:";
-    assert!(found.starts_with("Decision "), "{found}");
-    assert!(found.lines().next().unwrap().ends_with(expected), "{found}");
+    assert!(found.contains("1. Decision "), "{found}");
+    assert!(
+        found.lines().any(|line| line.ends_with(expected)),
+        "{found}"
+    );
 }
 
 #[test]

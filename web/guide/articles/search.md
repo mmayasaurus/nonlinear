@@ -3,18 +3,19 @@ title: Search
 chapter: Shortcuts and search
 screens: [/search]
 does: [find-anything, write-an-issue]
-related: [command-menu, filter-issues, start-here]
+related: [command-menu, finding, filter-issues]
 words: [find, lookup, query, comments, brain]
-files: [web/src/screens/find/live.tsx, web/src/screens/find/search.tsx, web/src/screens/find/hits.ts, web/src/screens/find/leads.ts]
+files: [web/src/screens/find/live.tsx, web/src/screens/find/search.tsx, web/src/screens/find/hits.ts, web/src/screens/find/leads.ts, web/src/screens/find/preview.tsx]
 gallery: [new]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-31 e4364e1540
 tried: not yet
 ---
-This screen searches across your issues, comments, attached file names, and shared brain entries from every team. Open it from anywhere with `key:search` or the magnifying glass beside the team name.
+Press `key:search` to look across issues, comments, pages, decisions, facts, chats, files and notes on code. Search works by words from the start. For a match in different words, see `screen:/preferences/finding`.
 
 ## Good to know
 
-- Results are grouped into **Issues**, **Comments**, **Files**, and **Shared brain**, and you can narrow them with the buttons under the search box.
-- Search shows up to 200 matches. Add another word if there are more.
-- Search does not look inside the contents of attached files or inside `screen:/trash`.
-- Press `key:back` to return to the screen you came from.
+- Each result says why it fits. Move through the list with the arrow keys to preview a passage. Press Enter to open it.
+- Choose a type under the search box to narrow the list. After the first 200 matches, press `button:Show more results` to keep looking.
+- Search looks inside text attachments and, in the Mac app, PDFs with readable text. A file can still match by name if its text can’t be read.
+- Chats are private and searched by words. Nothing in `screen:/trash` appears here.
+- When nothing fits, you may still see a close match by words. Articles **From the guide** come last.

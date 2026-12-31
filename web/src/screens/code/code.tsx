@@ -87,7 +87,7 @@ export interface CodeTabProps {
   /** The button that hands the folder to another app. */
   openIn: ReactNode
   /** The notes on the code, for those pages that show them. `aside` takes the place of the list of files. */
-  notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { aside?: ReactNode; loose?: ReactNode; lost?: ReactNode } | undefined
+  notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { missing?: string | undefined; aside?: ReactNode; loose?: ReactNode; lost?: ReactNode } | undefined
   /** Draws the open file, below what stands at its top. */
   open: (file: CodeChange, details: Details) => ReactNode
 }
@@ -213,6 +213,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
             {openIn}
           </div>}
           <div className="pane-lost">{notes?.lost}</div>
+          {notes?.missing && <p role="status"><Words>{notes.missing}</Words></p>}
           {waits && <WhileHere className="scode-mark-bar" returnTo={readingIn}><small>{waits.says}</small><Button size="snug" onPress={waits.does}>{waits.act}</Button></WhileHere>}
           {problem !== undefined && look && <p className="code-message" role={statusRole}>{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
           {problem !== undefined && !look && <Empty icon="folder" title="Can’t show this folder">{problem}</Empty>}

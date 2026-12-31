@@ -345,7 +345,9 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     // No item in the trash can own these, whatever the stored value looks like.
     if about == "initiative-0"
         || ["welcome", "add-team"].contains(&about)
-        || (about == "owner" && matches!(without_copy_number(field), "name" | "waits_for_me"))
+        || (about == "owner"
+            && (matches!(without_copy_number(field), "name" | "waits_for_me")
+                || field.starts_with("finding.")))
     {
         return Ok(Absent);
     }

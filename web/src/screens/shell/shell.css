@@ -1,6 +1,13 @@
 /* The window around every screen, as the drawings have it: docs/mockups/kit.py, `sidebar`,
    `main` and `pagehead`, and `bar` in rest.py. */
 @layer screens {
+  [data-found-passage] {
+    background: var(--soft);
+    box-shadow: inset 3px 0 var(--acc);
+    --ko: var(--soft);
+    scroll-margin-block: 20px;
+  }
+
   .window {
     display: flex;
     flex-direction: column;

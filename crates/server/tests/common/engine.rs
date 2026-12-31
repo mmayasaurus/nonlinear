@@ -214,9 +214,9 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
     }
     let has_it = !played.has("forms") || played.read("forms").lines().any(|one| one == path);
     let form = Form::ALL.into_iter().find(|form| form.path() == path);
-    let Some(form) = form.filter(|_| has_it) else {
+    if !has_it || form.is_none() && path != "/v1/embeddings" {
         return error(StatusCode::NOT_FOUND, "no such page");
-    };
+    }
     let body = request.into_body().collect().await.unwrap().to_bytes();
     let body: Value = serde_json::from_slice(&body).unwrap();
     let line = json!({ "path": path, "body": body });
@@ -236,6 +236,9 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
         let status = StatusCode::from_u16(status.parse().unwrap()).unwrap();
         return (status, body.to_owned()).into_response();
     }
+    let Some(form) = form else {
+        return error(StatusCode::NOT_FOUND, "no such model");
+    };
     streamed(events(form, &["Here is ", "an answer."]), played.clone())
 }
 

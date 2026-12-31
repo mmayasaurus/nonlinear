@@ -41,7 +41,7 @@ pub(super) fn readers(c: &Connection, page: i64, now: i64) -> Result<Vec<PageRea
 }
 
 /// The first words of a page that are no title, without the signs around them.
-fn first_sentence(text: &str) -> String {
+pub(crate) fn first_sentence(text: &str) -> String {
     let mut in_code = false;
     for line in text.lines() {
         let line = line.trim();
@@ -61,7 +61,16 @@ fn first_sentence(text: &str) -> String {
             None => words,
         };
         let plain: String = words.replace(['*', '_', '`', '[', ']'], "");
-        let end = plain.find(". ").map_or(plain.len(), |at| at + 1);
+        let end = plain
+            .char_indices()
+            .find_map(|(at, c)| {
+                let end = at + c.len_utf8();
+                (matches!(c, '。' | '！' | '？')
+                    || matches!(c, '.' | '!' | '?')
+                        && plain[end..].starts_with(char::is_whitespace))
+                .then_some(end)
+            })
+            .unwrap_or(plain.len());
         let short: String = plain[..end].chars().take(200).collect();
         if !short.trim().is_empty() {
             return short.trim().to_owned();
@@ -151,6 +160,23 @@ fn text_links(c: &Connection, column: &'static str, id: i64, text: &str) -> rusq
     Ok(())
 }
 
+/// The original link still points at the same page after a rename. Callers
+/// that show a page to an agent must check that the agent can see it now.
+pub(crate) fn linked_pages(
+    c: &Connection,
+    issue: i64,
+) -> Result<Vec<(Option<i64>, String, i64)>, CoreError> {
+    let mut q = c.prepare_cached(
+        "SELECT l.comment_id,l.name,l.to_page FROM text_page_links l
+         WHERE l.issue_id=?1 AND l.to_page IS NOT NULL
+         UNION ALL SELECT l.comment_id,l.name,l.to_page FROM comments c
+         JOIN text_page_links l ON l.comment_id=c.id
+         WHERE c.issue_id=?1 AND l.to_page IS NOT NULL AND c.trashed_at IS NULL",
+    )?;
+    let rows = q.query_map([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 impl Store {
     /// The issues that link to a page by its title, in the description or in a comment. The newest
     /// first.
@@ -208,15 +234,7 @@ impl Store {
         only_the_owner(ctx)?;
         self.read(|c| {
             let issue = crate::issues::find_issue(c, id)?.id;
-            let mut q = c.prepare_cached(
-                "SELECT l.comment_id,l.name,l.to_page FROM text_page_links l
-                 WHERE l.issue_id=?1 AND l.to_page IS NOT NULL
-                 UNION ALL SELECT l.comment_id,l.name,l.to_page FROM comments c
-                 JOIN text_page_links l ON l.comment_id=c.id
-                 WHERE c.issue_id=?1 AND l.to_page IS NOT NULL AND c.trashed_at IS NULL",
-            )?;
-            let rows = q.query_map([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            Ok(rows.collect::<Result<_, _>>()?)
+            linked_pages(c, issue)
         })
     }
 

@@ -227,6 +227,7 @@ pub struct App {
     pub(crate) looking_up: LookingUp,
     /// Which pages the owner opened lately, in `lately.json`.
     pub(crate) lately: crate::lately::Lately,
+    pub(crate) finder: crate::find::Finder,
 }
 
 /// What the log and the notice need to know about a request.
@@ -334,6 +335,7 @@ impl App {
             picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
             lately: crate::lately::Lately::default(),
+            finder: crate::find::Finder::default(),
         })
     }
 

@@ -551,6 +551,18 @@ pub enum Op {
         until: Option<crate::Ms>,
         resume: bool,
     },
+    /// Answers Finds. Zero takes every result, no number uses the owner's choice.
+    Find {
+        words: String,
+        limit: Option<usize>,
+        how: crate::How,
+        #[serde(default)]
+        expand: bool,
+    },
+    Map {
+        name: Option<String>,
+        all: bool,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers

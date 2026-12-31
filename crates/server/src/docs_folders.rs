@@ -553,8 +553,23 @@ pub(crate) fn search(
     limit: usize,
     hits: &mut Vec<Hit>,
 ) -> Result<(), Refusal> {
+    let exact = hits
+        .first()
+        .is_some_and(|hit| hit.id.eq_ignore_ascii_case(words.trim()));
+    let files = matching(app, ctx, window, words)?;
+    merge(hits, files, exact, limit);
+    Ok(())
+}
+
+/// A folder is live. Recheck it even if a slow disk finished after it was closed.
+pub(crate) fn matching(
+    app: &App,
+    ctx: &Ctx,
+    window: bool,
+    words: &str,
+) -> Result<Vec<Hit>, Refusal> {
     if words.trim().is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
     let mut found = Vec::new();
@@ -562,6 +577,10 @@ pub(crate) fn search(
     for folder in places(app, ctx)?.into_iter().filter(|f| window || f.agents) {
         if Instant::now() >= until || found.len() >= PAGE {
             break;
+        }
+        let key = format!("finding.folder.{}", folder.id);
+        if app.store.pref(&key)? == Some(Value::Bool(false)) {
+            continue;
         }
         let here = folder.clone();
         let terms = terms.clone();
@@ -621,31 +640,36 @@ pub(crate) fn search(
         });
         if let Some(add) = add
             && places(app, ctx)?.contains(&folder)
+            && app.store.pref(&key)? != Some(Value::Bool(false))
         {
             found.extend(add)
         }
     }
-    if !found.is_empty() {
-        // Keep an exact issue ID first, and keep the order of results from the store.
-        let title = name_key(words);
-        found.sort_by_cached_key(|h| (name_key(&h.title) != title, std::cmp::Reverse(h.at)));
-        let mut others = std::mem::take(hits).into_iter().peekable();
-        if others
-            .peek()
-            .is_some_and(|hit| hit.id.eq_ignore_ascii_case(words.trim()))
-        {
-            hits.extend(others.next());
-        }
-        for note in found {
-            hits.push(note);
-            hits.extend(others.next());
-        }
-        hits.extend(others);
-        if limit != 0 {
-            hits.truncate(limit)
-        }
+    let title = name_key(words);
+    found.sort_by_cached_key(|h| (name_key(&h.title) != title, std::cmp::Reverse(h.at)));
+    Ok(found)
+}
+
+/// Preserve both orders and keep an exact issue ID first, for both generations of non.
+pub(crate) fn merge<T>(hits: &mut Vec<T>, files: Vec<T>, exact: bool, limit: usize) -> usize {
+    if files.is_empty() {
+        return 0;
     }
-    Ok(())
+    let mut others = std::mem::take(hits).into_iter();
+    if exact {
+        hits.extend(others.next());
+    }
+    for note in files {
+        hits.push(note);
+        hits.extend(others.next());
+    }
+    hits.extend(others);
+    if limit == 0 {
+        return 0;
+    }
+    let more = hits.len().saturating_sub(limit);
+    hits.truncate(limit);
+    more
 }
 
 #[cfg(test)]

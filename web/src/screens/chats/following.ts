@@ -34,7 +34,7 @@ function readsAt(box: HTMLElement, inside: Element): Reads {
 
     `first` and `last`: the messages at the ends. `sent`: the newest one of the owner's. Whoever has
     just written something is at the end again. */
-export function useFollowing(first: number | undefined, lastId: number | undefined, sent: number | undefined) {
+export function useFollowing(first: number | undefined, lastId: number | undefined, sent: number | undefined, found?: number) {
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
   /** Where it was scrolled to last, by a hand or from here, and how high all of it was then. */
@@ -103,12 +103,20 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     }
   }, [])
 
-  const was = useRef({ first, lastId })
+  const was = useRef<{ first: number | undefined; lastId: number | undefined; found?: number | undefined }>({ first, lastId })
   useLayoutEffect(() => {
     const at = box.current
     const before = was.current
-    was.current = { first, lastId }
+    was.current = { first, lastId, found }
     if (!at) return
+    if (found !== undefined && found !== before.found) {
+      const one = at.querySelector('[data-found-passage]')
+      if (one) {
+        isAtEnd.current = false
+        one.scrollIntoView({ block: 'center' })
+        return
+      }
+    }
     if (sent !== undefined && (before.lastId === undefined || sent > before.lastId)) {
       isAtEnd.current = true
       goTo(at, at.scrollHeight)
@@ -116,6 +124,6 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
       look(at)
       if (!isAtEnd.current) goTo(at, at.scrollTop + at.scrollHeight - last.current.height)
     }
-  }, [first, lastId, sent])
+  }, [first, lastId, sent, found])
   return box
 }

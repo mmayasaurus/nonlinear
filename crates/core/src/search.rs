@@ -127,7 +127,7 @@ pub(crate) fn add_file(conn: &Connection, file: i64, name: &str) -> Result<(), C
 }
 
 /// The words inside the words of a name, where one of them is several written as one.
-fn written_as_one(name: &str) -> String {
+pub(crate) fn written_as_one(name: &str) -> String {
     let inside = words(name)
         .into_iter()
         // A mark on a letter isn't the end of a word, and would pass for one.
@@ -425,44 +425,8 @@ impl Store {
             }
             for (at, row) in found {
                 let hit = &mut hits[at];
-                if hit.kind == "decision" {
-                    let parts = conn
-                        .prepare_cached(
-                            "SELECT a.question, a.crew_id, b.text, b.source, a.choices
-                         FROM asks a JOIN brain b ON b.id = a.decision_id
-                         WHERE b.id = ?1 AND a.crew_id IS NOT NULL AND a.answer IS NOT NULL",
-                        )?
-                        .query_row([row / TABLES], |r| {
-                            Ok((
-                                r.get::<_, String>(0)?,
-                                r.get::<_, i64>(1)?,
-                                r.get::<_, String>(2)?,
-                                r.get::<_, Option<String>>(3)?,
-                                r.get::<_, String>(4)?,
-                            ))
-                        })
-                        .optional()?;
-                    if let Some((question, asker, text, source, choices)) = parts {
-                        let choices: Vec<String> = serde_json::from_str(&choices)?;
-                        let end = crate::asks::question_end(&question, &choices);
-                        let by = format!("crew:{asker}");
-                        if let Some(answer) = text.strip_suffix(&end) {
-                            // A pasted copy needn't have the blank line before it.
-                            let answer = answer.replace(end.trim_start_matches('\n'), "\n\n");
-                            let answer = visible(&fact_body(&answer, source.as_deref()));
-                            let (excerpt, asked) =
-                                crate::snippets::decision(&answer, &visible(&end), &typed)?;
-                            hit.snippet = excerpt;
-                            if asked {
-                                hit.authors = vec![by];
-                            }
-                            continue;
-                        }
-                        // The owner edited the quotation too. We can't tell where it starts.
-                        if !hit.authors.contains(&by) {
-                            hit.authors.push(by);
-                        }
-                    }
+                if hit.kind == "decision" && decision_excerpt(conn, row / TABLES, hit, &typed, None)? {
+                    continue;
                 }
                 hit.snippet = snippet(conn, row, &typed)?;
                 if hit.kind == "issue" {
@@ -479,6 +443,59 @@ impl Store {
             Ok(hits)
         })
     }
+}
+
+/// An answer may contain a quotation of the question. Only attribute the answer
+/// to its writer. Return whether the two could be separated for the excerpt.
+pub(crate) fn decision_excerpt(
+    conn: &Connection,
+    id: i64,
+    hit: &mut Hit,
+    typed: &[String],
+    original: Option<&str>,
+) -> Result<bool, CoreError> {
+    let parts = conn
+        .prepare_cached(
+            "SELECT a.question, a.crew_id, b.text, b.source, a.choices
+             FROM asks a JOIN brain b ON b.id = a.decision_id
+             WHERE b.id = ?1 AND a.crew_id IS NOT NULL AND a.answer IS NOT NULL",
+        )?
+        .query_row([id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })
+        .optional()?;
+    if let Some((question, asker, text, source, choices)) = parts {
+        // A later read may be looking at a different decision. Never replace
+        // an excerpt with words that weren't in the reader's search.
+        if original.is_some_and(|body| body != fact_body(&text, source.as_deref())) {
+            return Ok(false);
+        }
+        let choices: Vec<String> = serde_json::from_str(&choices)?;
+        let end = crate::asks::question_end(&question, &choices);
+        let by = format!("crew:{asker}");
+        if let Some(answer) = text.strip_suffix(&end) {
+            // A pasted copy needn't have the blank line before it.
+            let answer = answer.replace(end.trim_start_matches('\n'), "\n\n");
+            let answer = visible(&fact_body(&answer, source.as_deref()));
+            let (excerpt, asked) = crate::snippets::decision(&answer, &visible(&end), typed)?;
+            hit.snippet = excerpt;
+            if asked {
+                hit.authors = vec![by];
+            }
+            return Ok(true);
+        }
+        // The owner edited the quotation too. We can't tell where it starts.
+        if !hit.authors.contains(&by) {
+            hit.authors.push(by);
+        }
+    }
+    Ok(false)
 }
 
 /// The issue that the whole text names, if there is one that isn't in the trash.
@@ -536,10 +553,13 @@ fn in_the_issue(found: [f64; 3]) -> String {
 /// Everybody who wrote some of what the snippet of an issue shows. It is a piece of the
 /// issue's texts, one after the other, and may begin in one and end in the next.
 fn who_wrote(conn: &Connection, issue: i64, hit: &Hit) -> Result<Vec<String>, CoreError> {
-    let writings = writings(conn, issue)?;
+    Ok(authors_of(writings(conn, issue)?, hit))
+}
+
+pub(crate) fn authors_of(writings: Vec<(String, String)>, hit: &Hit) -> Vec<String> {
     let filed_by = vec![hit.by.clone()];
     if writings.iter().all(|(_, by)| *by == hit.by) {
-        return Ok(filed_by);
+        return filed_by;
     }
     let mut all = String::new();
     let mut parts = Vec::new();
@@ -570,11 +590,11 @@ fn who_wrote(conn: &Connection, issue: i64, hit: &Hit) -> Result<Vec<String>, Co
         }
     }
     // What stands nowhere there is from the title.
-    Ok(if authors.is_empty() {
+    if authors.is_empty() {
         filed_by
     } else {
         authors
-    })
+    }
 }
 
 pub(crate) fn one_line(text: &str) -> String {
@@ -582,7 +602,7 @@ pub(crate) fn one_line(text: &str) -> String {
 }
 
 /// The first line of a fact that says something, cut to fit.
-fn title_of(text: &str) -> String {
+pub(crate) fn title_of(text: &str) -> String {
     let first = text
         .split(breaks_line)
         .map(str::trim)

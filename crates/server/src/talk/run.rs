@@ -265,7 +265,7 @@ fn in_the_way(all: &BTreeMap<i64, Arc<Run>>, model: i64, at_once: usize) -> Vec<
 }
 
 /// A number that no other program has at this moment.
-fn a_free_number() -> Result<u16, String> {
+pub(crate) fn a_free_number() -> Result<u16, String> {
     let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).and_then(|one| one.local_addr());
     free.map(|at| at.port())
         .map_err(|_| "This Mac has no free number for another program. Try again.".into())
@@ -729,14 +729,14 @@ fn waiting(program: &Path) -> Command {
 }
 
 /// The socket folder, process number and beginning, one per line.
-struct Note {
+pub(crate) struct Note {
     path: PathBuf,
     file: File,
 }
 
 impl Note {
     /// Gives back the same open file once more, as the program's standard input.
-    fn begin(dir: &Path, model: i64, folder: &Path) -> io::Result<(Note, File)> {
+    pub(crate) fn begin(dir: &Path, model: i64, folder: &Path) -> io::Result<(Note, File)> {
         if let Err(error) = DirBuilder::new().mode(0o700).create(dir)
             && (error.kind() != ErrorKind::AlreadyExists || !dir.symlink_metadata()?.is_dir())
         {
@@ -757,10 +757,14 @@ impl Note {
         Ok((Note { path, file }, input))
     }
 
-    fn has(&self, program: &mut Asked) -> io::Result<()> {
+    pub(crate) fn record(&self, program: &Asked) -> io::Result<()> {
         let process = Process::find(program.program.id()).ok_or(ErrorKind::NotFound)?;
         writeln!(&self.file, "{}\n{}", process.pid, process.began)?;
-        self.file.sync_data()?;
+        self.file.sync_data()
+    }
+
+    fn has(&self, program: &mut Asked) -> io::Result<()> {
+        self.record(program)?;
         let mut pipe = program.program.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
         pipe.write_all(b"go\n")
     }

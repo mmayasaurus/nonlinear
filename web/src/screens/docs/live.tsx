@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Segments } from '../../parts/segments.tsx'
 import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, usePref, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
 import type { PageAction } from '../../wire/PageAction.ts'
 import type { PageView } from '../../wire/PageView.ts'
+import { readPlace } from '../find/passage.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
@@ -34,6 +35,8 @@ const HOME = 'home'
 const pageNumber = /^[1-9]\d{0,15}$/
 
 function usePage(page: number, needsAbout: boolean): OpenPage {
+  const [found] = useWords('found')
+  const at = useMemo(() => readPlace(found), [found])
   const { answer, isGone, problem } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
@@ -56,6 +59,7 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
     problem: answer ? noVersions : problem,
     page: answer ? {
       ...answer.line, text: answer.text, checked_at: answer.checked_at,
+      ...(at?.id === page && { found: at.version === answer.version ? at : null }),
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
       here: answer.readers.map(({ name, issue }) => ({ name, doing: issue === null ? null : `Reading for ${issue}` })),
       needs_work: wrong && { text: wrong.words, at: wrong.at }, changed: null, left_out: null,
@@ -134,7 +138,9 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const [folded, onFold] = useKept<string[]>('docs.folded', [])
   // In the address: a page that is opened from the map is left again with Back.
   const [shows, onShows] = useChoice('shows', 'pages', ['pages', 'map'])
-  const isMap = project !== null && shows === 'map' && !isVersionsOpen
+  const [finding] = usePref<boolean>('finding.enabled', true)
+  const [map] = usePref<boolean>('finding.map', true)
+  const isMap = finding && map && project !== null && shows === 'map' && !isVersionsOpen
   const { answer: more, problem: unknown } = useAnswer(isMap ? { window: { pages_map: { project } } } : { pages: { project, words: '' } }, { ...follows, anyIssue: isMap })
   if (!docs.pages) return docs.waiting
   const its = docs.projects.find(({ id }) => id === project)
@@ -205,7 +211,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       }}
     />
   )
-  if (project === null || pages.length === 0 || isVersionsOpen) return list
+  if (!finding || !map || project === null || pages.length === 0 || isVersionsOpen) return list
   const ways = <Segments label="Page layout" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
   return (
     <div className="docs-ways">

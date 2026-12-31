@@ -502,6 +502,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Finding,
+        WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
     ]);
     ops
 }

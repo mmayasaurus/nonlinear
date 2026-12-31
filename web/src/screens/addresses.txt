@@ -25,6 +25,7 @@
 /new
 /preferences
 /preferences/backups
+/preferences/finding
 /preferences/general
 /preferences/look
 /preferences/practice

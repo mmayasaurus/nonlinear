@@ -506,6 +506,9 @@ fn only_these_files_start_programs() {
             "crates/non/src/follow.rs",
             // The program that somebody asks `non run` to start.
             "crates/non/src/run.rs",
+            // The checked search archive, its local server and the PDF reader
+            // through sandbox-exec, plus sysctl and pmset before a background batch.
+            "crates/server/src/find/engine.rs",
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             // The owner's login shell says whether it finds `non`.
@@ -581,7 +584,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("crew.rs", "asked_elsewhere session_for"),
         ("hooks.rs", "note_hook_sign"),
         // When a brief last held a line of the shared brain.
-        ("brief.rs", "brief"),
+        ("brief.rs", "brief_with_meaning"),
         // The last full version a shift read is the base for its next edit.
         ("pages/tree.rs", "page_section"),
         (

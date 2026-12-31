@@ -287,6 +287,8 @@ impl Tool {
                             "label" | "desc" | "done_means" | "template" | "title"
                         )
                         | ("stuck", "clear")
+                        | ("search", "words" | "words_only")
+                        | ("map", "all")
                 )
             {
                 schema["description"] = json!(input.says);
@@ -450,6 +452,8 @@ impl Input {
             .and_then(|usual| usual.to_str());
         Input {
             name: match &option {
+                // Search already takes the query in `words`.
+                Some(option) if option == "words" => arg.get_id().to_string(),
                 Some(option) => option.replace('-', "_"),
                 None => arg.get_id().to_string(),
             },

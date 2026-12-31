@@ -12,9 +12,10 @@ use jiff::tz::TimeZone;
 
 use crate::time::Times;
 use crate::{
-    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, ProjectLine, ProjectPlan, by_an_agent,
-    lines_by_agents, name_key, number_of, quoted_by, quoted_choice, quoted_from,
+    AskView, AttachmentView, BRANCH_NAME, Checked, ClaimView, CommentView, FILES, FileView,
+    FindHit, FindWhy, GoneFile, Handoff, Hit, IssueView, LET_GO, MapLine, Ms, NextItem, NextKind,
+    PageLine, PageMap, ProjectLine, ProjectPlan, by_an_agent, lines_by_agents, name_key, number_of,
+    quoted_by, quoted_choice, quoted_from,
 };
 
 /// How many comments and answers `view` shows.
@@ -102,6 +103,45 @@ fn in_units(bytes: u64, round_down: bool) -> String {
         format!("{whole} {name}")
     } else {
         format!("{whole}.{tenth} {name}")
+    }
+}
+
+impl FindWhy {
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Self::Words => "The same words.",
+            Self::SomeWords => "Some of the words.",
+            Self::Meaning => "Means nearly the same.",
+            Self::Both => "The same words and nearly the same meaning.",
+        }
+    }
+}
+
+impl PageLine {
+    /// Resolve a title only within the reader's own list.
+    pub fn named<'a>(
+        title: &str,
+        pages: impl Iterator<Item = &'a Self>,
+    ) -> Result<i64, &'static str> {
+        let key = name_key(title);
+        let mut matching = pages.filter(|p| name_key(&p.name) == key);
+        let page = matching
+            .next()
+            .ok_or("Page not found. Run non pages and use the page number.")?;
+        if matching.next().is_some() {
+            return Err("Several pages have that title. Run non pages and use the page number.");
+        }
+        Ok(page.id)
+    }
+}
+
+impl PageMap {
+    pub fn rest(omitted: u32) -> String {
+        match omitted {
+            0 => String::new(),
+            1 => "1 more page. Run non map --all to see it.".into(),
+            n => format!("{n} more pages. Run non map --all to see them."),
+        }
     }
 }
 
@@ -886,11 +926,83 @@ impl Show {
 
     // ---- Search ----
 
-    pub fn hits(&self, hits: &[Hit]) -> String {
-        apart(hits.iter().map(|hit| self.hit(hit)).collect())
+    pub fn checked(&self, state: &Checked) -> String {
+        match state {
+            Checked::No => "Not checked yet.".into(),
+            Checked::Until(None) => "Checked.".into(),
+            Checked::Until(Some(day)) => format!("Checked until {day}."),
+            Checked::Due(day) => format!("Due for review since {day}."),
+            Checked::ChangedSince { by } => {
+                format!("Changed since the last check by {}.", self.who(by))
+            }
+            Checked::Wrong { words, by, .. } => format!(
+                "Needs review, reported by {}.\n{}",
+                self.who(by),
+                quoted_by(words, false, self.another(by)),
+            ),
+        }
     }
 
-    fn hit(&self, hit: &Hit) -> String {
+    /// The same text is measured by the store and printed by the command.
+    pub fn map_line(&self, line: &MapLine) -> String {
+        let page = &line.page;
+        let id = page.id;
+        let state = match &page.checked {
+            Checked::Wrong { .. } => "Needs review.".into(),
+            other => self.checked(other),
+        };
+        let links = match line.links {
+            1 => "1 page links here.".into(),
+            n => format!("{n} pages link here."),
+        };
+        let more = match line.more {
+            0 => String::new(),
+            n => format!(" {n} more inside. See non map {id}."),
+        };
+        let indent = "  ".repeat(line.depth as usize);
+        let begins = if line.begins.is_empty() {
+            "(no text yet)"
+        } else {
+            &line.begins
+        };
+        let words = format!("{} | {begins}", page.name);
+        let words = quoted_by(&words, line.outside, self.another(&page.writer));
+        format!("{indent}Page {id}. {state} {links}{more}\n{words}")
+    }
+
+    pub fn page_map(&self, map: &PageMap) -> String {
+        if map.lines.is_empty() && map.omitted == 0 {
+            return "There are no pages to show.".into();
+        }
+        let mut lines: Vec<_> = map.lines.iter().map(|line| self.map_line(line)).collect();
+        if map.omitted > 0 {
+            lines.push(PageMap::rest(map.omitted));
+        }
+        lines.join("\n")
+    }
+
+    pub fn find_hit(&self, found: &FindHit) -> String {
+        let mut lines = vec![self.hit(&found.hit, Some(found))];
+        if !found.heading.is_empty() {
+            let label = if found.hit.kind == "file" {
+                "File"
+            } else {
+                "Under"
+            };
+            lines.push(field(label, &found.heading.join(" / "), found.hit.outside));
+        }
+        lines.push(found.why.sentence().into());
+        if let Some(checked) = &found.checked {
+            lines.push(self.checked(checked));
+        }
+        lines.join("\n")
+    }
+
+    pub fn hits(&self, hits: &[Hit]) -> String {
+        apart(hits.iter().map(|hit| self.hit(hit, None)).collect())
+    }
+
+    fn hit(&self, hit: &Hit, found: Option<&FindHit>) -> String {
         let (id, by) = (
             &hit.id,
             if hit.by_person {
@@ -901,13 +1013,22 @@ impl Show {
         );
         let label = match hit.kind.as_str() {
             "folder_note" => "Note in a shared folder".into(),
+            "code_note" => {
+                let number = found.map(|f| format!(" {}", f.at.id)).unwrap_or_default();
+                format!("Note{number} on code for {id}, by {by}. The issue is called")
+            }
+            "chat" => format!("Chat {id}, by {by}"),
             "page" => format!("Page {id}, last edited by {by}"),
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
             "file" => {
                 let number = hit.file.map(|number| format!(" number {number}"));
                 let number = number.unwrap_or_default();
-                format!("File{number} on {id}, added by {by}. The issue is called")
+                if hit.place == "page_file" {
+                    format!("File{number} on page {id}, added by {by}. The page is called")
+                } else {
+                    format!("File{number} on {id}, added by {by}. The issue is called")
+                }
             }
             "decision" if hit.reported => format!(
                 "Decision {id}, as {by} reported it. The owner hasn't confirmed it. It begins"
@@ -919,16 +1040,18 @@ impl Show {
         // Of an issue, a comment and a file that is only the issue's title. A fact begins
         // there.
         let is_file = hit.kind == "file";
-        let is_title = is_file || matches!(hit.kind.as_str(), "issue" | "comment");
+        let is_title = is_file || matches!(hit.kind.as_str(), "issue" | "comment" | "code_note");
         let by = if is_title { "owner" } else { &hit.by };
         let mut lines = self.said(&label, &hit.title, hit.outside, by);
         let question = hit.kind == "decision" && hit.authors.iter().any(|author| author != &hit.by);
         if !hit.snippet.trim().is_empty() && (is_file || question || hit.snippet != hit.title) {
             let another = hit.authors.iter().find_map(|by| self.another(by));
             // The name of a file has no author's mark anywhere.
-            let by = another
-                .filter(|_| (is_title && !is_file) || hit.kind == "decision")
-                .unwrap_or("owner");
+            let by = another.filter(|_| !is_file).unwrap_or("owner");
+            if is_file && found.is_some_and(|f| !f.heading.is_empty()) {
+                let text = quoted_from(&hit.snippet, hit.outside);
+                return format!("{lines}\n{}\n{text}", crate::FROM_A_FILE);
+            }
             let label = if is_file {
                 "The file is called"
             } else if question && hit.authors.len() == 1 {

@@ -14,6 +14,7 @@ vi.mock('react', async (original) => ({
   useEffect: (start: EffectCallback) => { effects.push(start) },
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }))
+vi.mock('../shell/router.tsx', () => ({ useWords: () => [''] }))
 vi.mock('../shell/around.ts', () => ({ useIsBuilt: () => () => false }))
 vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => ({}) }))
 vi.mock('./brain.tsx', () => ({ Brain: ({ lines }: BrainProps) => String(lines.length) }))

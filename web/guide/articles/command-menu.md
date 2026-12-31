@@ -4,7 +4,7 @@ chapter: Shortcuts and search
 words: [palette, commands, quick switcher, jump, shortcuts, keyboard]
 files: [web/src/screens/command/live.tsx, web/src/screens/command/command-menu.tsx, web/src/screens/command/commands.tsx, web/src/screens/command/about.ts, web/src/screens/command/lately.ts]
 gallery: [new]
-checked: 2026-12-30 2bca44ef07
+checked: 2026-12-31 e4364e1540
 tried: not yet
 ---
 The command menu lets you run actions, switch screens, or jump straight to an issue from the keyboard anywhere in Nonlinear. Open it with `key:command` (even while typing in a field) and close it with `key:back`.
@@ -16,8 +16,8 @@ The command menu lets you run actions, switch screens, or jump straight to an is
 - **Switch view** opens another [view](guide:issues) of this team or project.
 - **Anywhere:** `button:New issue`, adding a team or project, `button:Search everything`, `button:Undo last change` (showing the exact change it will take back), and `button:Open guide for this screen`.
 - **Go to:** every screen you can jump to directly, including `screen:/history` and `screen:/drafts`, which do not appear in the sidebar.
-- **Issues:** start typing to match up to 30 open or recently finished issues by number or title.
-- **Not there?:** below the issues while typing, jump to `screen:/search` with your words or start a new issue titled with them.
+- **Search results** shows matches from `screen:/search` as you type. You can open a matching passage directly.
+- Under **Not there?**, jump to `screen:/search` with your words or start a new issue titled with them.
 - **From the guide:** last of all while typing, up to four articles of this guide.
 
 ## Navigating safely

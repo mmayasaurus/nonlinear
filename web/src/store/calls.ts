@@ -1,3 +1,5 @@
+import type { PageMap } from '../wire/PageMap.ts'
+import type { FindingState } from '../wire/FindingState.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
@@ -48,6 +50,7 @@ import type { Fit } from '../wire/Fit.ts'
 import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
+import type { Finds } from '../wire/Finds.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { InSettings } from '../wire/InSettings.ts'
@@ -130,6 +133,7 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
   ask_pause: number[]
+  map: PageMap
   wait: CanvasNews
   canvas: CanvasView
   canvas_list: CanvasRow[]
@@ -191,6 +195,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   links: WebLink[]
   file: AttachedFile
   search: Hit[]
+  find: Finds
   brief: string
   claim: ClaimReply
   unclaim: null
@@ -396,6 +401,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   page_named_in: PageNamedIn[]
   page_file: PageFile
   pages_map: PageOnMap[]
+  finding: FindingState
+  change_finding: null
   issues_lines: string
   far_picture: string
   text_page_links: [string, number][]
@@ -484,6 +491,7 @@ export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
   ask_pause: 'once',
+  map: 'looks',
   wait: 'looks',
   canvas: 'looks',
   canvas_list: 'looks',
@@ -542,6 +550,7 @@ const kinds = {
   links: 'looks',
   file: 'looks',
   search: 'looks',
+  find: 'looks',
   brief: 'looks',
   claim: 'changes',
   unclaim: 'changes',
@@ -747,6 +756,8 @@ const windowKinds = {
   page_named_in: 'looks',
   page_file: 'looks',
   pages_map: 'looks',
+  finding: 'looks',
+  change_finding: 'once',
   issues_lines: 'looks',
   far_picture: 'once',
   text_page_links: 'looks',
@@ -904,7 +915,7 @@ function readsCode(op: Op): boolean {
 }
 
 export function asksOthers(op: Op): boolean {
-  return readsCode(op) || callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
+  return readsCode(op) || callName(op) === 'ask_pause' || callName(op) === 'find' || askOthers.has(chatName(op) ?? callName(op))
 }
 
 /** Its answer can take minutes, and the server is at work on it all that time. */

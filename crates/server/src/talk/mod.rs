@@ -14,7 +14,7 @@ pub(crate) mod keyed;
 pub mod line;
 pub(crate) mod own;
 pub(crate) mod own_calls;
-mod reach;
+pub(crate) mod reach;
 pub(crate) mod run;
 mod splash;
 mod splash_options;

@@ -423,18 +423,30 @@ Example:
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
-    /// Search issues, comments, filenames, notes, decisions and facts
+    /// Search issues, comments, pages, files, notes, decisions and facts
     #[command(
         visible_alias = "find",
         after_help = "Example:\n  non search microphone permission"
     )]
     Search {
-        /// All search terms must match
+        /// Ask in your own words
         #[arg(value_name = "WORD", required = true)]
         words: Vec<String>,
+        /// Search by words only
+        #[arg(long = "words")]
+        words_only: bool,
         /// 0 for all results
-        #[arg(long, value_name = "NUMBER", default_value_t = 20)]
-        limit: usize,
+        #[arg(long, value_name = "NUMBER")]
+        limit: Option<usize>,
+    },
+    /// Show the page tree with the first sentence of each page
+    #[command(after_help = "Example:\n  non map \"Return policy\"")]
+    Map {
+        /// Start at this page title or number
+        name: Option<String>,
+        /// Show the whole tree
+        #[arg(long)]
+        all: bool,
     },
     /// Everything needed to start on an issue, in about a page
     #[command(after_help = "Example:\n  non brief ABC-12 --part handoff")]

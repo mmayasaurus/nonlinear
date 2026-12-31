@@ -176,6 +176,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
+  if (about === 'owner' && name.startsWith('finding.')) return { title: 'Finding settings', words, at: { screen: '/preferences/:page?', parts: { page: 'finding' } } }
   if (about === 'crew' && name.startsWith(KEY_FORM)) {
     const { customName, address } = keptIn(words) ?? {}
     return {

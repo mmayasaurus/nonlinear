@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
@@ -8,6 +9,7 @@ import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useKept } from '../shell/around.ts'
+import { useWords } from '../shell/router.tsx'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
@@ -20,6 +22,7 @@ export function useCodeFolders(id: string) {
 }
 
 export default function Code({ id }: { id: string }) {
+  const [note] = useWords('note')
   const key = JSON.stringify([useWhichData(), useSameIssue(id)])
   const { answer: folders, problem } = useCodeFolders(id)
   const answer = useLast(folders, key)
@@ -27,10 +30,23 @@ export default function Code({ id }: { id: string }) {
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
   if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-  if (!folder) return <NoFolder issue={id} />
+  if (!folder) return note ? <NoteWithoutFolder id={id} /> : <NoFolder issue={id} />
   return (
     <Work key={key} {...{ id, folder, against }}
       folders={answer} onFolder={choose} onAgainst={compare} />
+  )
+}
+
+// A work folder can go away while the discussion on its code stays.
+function NoteWithoutFolder({ id }: { id: string }) {
+  const { issue } = useIssue(id)
+  const notes = useCodeNotes({ id, issue, folder: undefined, look: undefined, goTo: () => undefined })
+  return (
+    <>
+      {notes.loose}
+      {notes.missing && <p role="status"><Words>{notes.missing}</Words></p>}
+      <NoFolder issue={id} />
+    </>
   )
 }
 

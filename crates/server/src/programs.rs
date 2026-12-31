@@ -712,6 +712,32 @@ fn ask_until(
     patience: Duration,
     stop: &AtomicBool,
     input: Stdio,
+    answered: impl FnMut(&mut Child, &[u8]) -> Result<bool, NoAnswer>,
+) -> Result<Said, NoAnswer> {
+    ask_up_to(command, patience, stop, input, MOST, answered)
+}
+
+/// A document reader has a whole attachment on standard input. Never use
+/// the larger allowance for answers about the owner's programs.
+pub(crate) fn read_document(command: Command, file: std::fs::File) -> Option<String> {
+    let said = ask_up_to(
+        command,
+        Duration::from_secs(2),
+        &AtomicBool::new(false),
+        Stdio::from(file),
+        nonlinear_wire::MAX_TEXT,
+        |_, _| Ok(false),
+    )
+    .ok()?;
+    (said.code == Some(0) && !said.out.trim().is_empty()).then_some(said.out)
+}
+
+fn ask_up_to(
+    command: Command,
+    patience: Duration,
+    stop: &AtomicBool,
+    input: Stdio,
+    most: usize,
     mut answered: impl FnMut(&mut Child, &[u8]) -> Result<bool, NoAnswer>,
 ) -> Result<Said, NoAnswer> {
     let over = |until: Instant| Instant::now() >= until || stop.load(Ordering::SeqCst);
@@ -731,7 +757,7 @@ fn ask_until(
         }
         // Check the last words too. A short-lived program can finish before
         // the first look, and a long answer may still say that it used a model.
-        let more = out.hear() | err.hear();
+        let more = out.hear(most) | err.hear(MOST);
         let changed = heard != Some(out.text.len());
         if changed {
             if answered(&mut asked.program, &out.text)? {
@@ -797,14 +823,14 @@ impl<R: Read + AsFd> Heard<R> {
     }
 
     /// Takes what there is, and says whether more can come.
-    fn hear(&mut self) -> bool {
+    fn hear(&mut self, most: usize) -> bool {
         let before = self.text.len();
         let mut piece = [0; 4096];
         while let Some(from) = &mut self.from {
             match from.read(&mut piece) {
                 Ok(count @ 1..) => {
                     self.text.extend_from_slice(&piece[..count]);
-                    self.is_too_long |= self.text.len() > MOST;
+                    self.is_too_long |= self.text.len() > most;
                     if self.text.len() - before >= MOST {
                         return true;
                     }

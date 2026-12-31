@@ -96,6 +96,8 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  /** A message to bring into view when arriving from Search. */
+  found?: number | undefined
   isLoading?: boolean | undefined
   textOnly?: boolean
   /** The chat with what has come since in it: see `withNews`. */

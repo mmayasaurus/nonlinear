@@ -15,6 +15,7 @@ import { ReplyBill } from '../keys/chat-spend.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
+  found?: boolean
   one: ChatSaid
   /** The model of the chat, if the message doesn't name its own. */
   model: string
@@ -26,11 +27,11 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ one, found, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   if (by === 'note') {
     return (
-      <li className="said-note">
+      <li className="said-note" data-found-passage={found || undefined}>
         <Words>{words}</Words>
       </li>
     )
@@ -38,7 +39,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
   if (by === 'owner') {
     const parsed = parseCodeQuotes(words)
     return (
-      <li className="said-owner">
+      <li className="said-owner" data-found-passage={found || undefined}>
         <span className="unseen">You:</span>
         <div className="said-ground">
           {one.files.map((file) => <Along key={file.id} file={file} src={pictureOf?.(file)} />)}
@@ -51,7 +52,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
   }
   const name = one.model ?? model
   return (
-    <li className="said-model" aria-busy={state === 'coming' || undefined}>
+    <li className="said-model" data-found-passage={found || undefined} aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       <Answer text={words} isComing={state === 'coming'} />
       {state !== 'coming' && words !== '' && <Copy text={words} />}

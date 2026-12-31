@@ -11,8 +11,10 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { chatCommandsNow } from '../chats/live.tsx'
 import { copyLater } from '../copying.ts'
 import { plainName } from '../files/kinds.ts'
-import { useLook, useSettled } from '../find/look.ts'
-import { leadsTo, pageHref, searchFor } from '../find/leads.ts'
+import { useFind, useLook, useSettled, stillReading, WhileReading } from '../find/look.ts'
+import { FactInFull } from '../find/fact.tsx'
+import { keyOf, kindOf, leads, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
+import { isFact, leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
@@ -85,12 +87,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const recentFolders = isOpen && isBuilt('/docs') && typeof basics.copy !== 'object' && lately?.addresses.some((address) => /[?&]folder=/.test(address))
   const folders = useLook(recentFolders ? 'folders' : undefined, { parts: ['pages', 'trash', 'projects'] })
   const [typed, setTyped] = useState('')
+  const [fact, setFact] = useState<SearchHit>()
   const words = typed.trim()
   const recentDocs = isOpen && isBuilt('/docs') && lately?.addresses.some((address) => /[?&]doc=/.test(address))
-  const documents = useLook(isOpen && isBuilt('/docs') && (recentDocs || words !== '') ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages'] })
+  const documents = useLook(recentDocs ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages'] })
   const docs = documents?.answer
   const settled = useSettled(words)
-  const notes = useLook(isOpen && isBuilt('/docs') && settled && settled === words ? { search: { words, limit: MOST } } : undefined, { parts: ['pages'] })?.answer
+  const results = useFind(isOpen && !isSettingUp && settled === words && reach.length > 0 ? words : '', MOST)?.answer
   const needed = isOpen ? [...new Set([...ids, ...recentIssues])] : here === undefined ? [] : [here]
   const older = needed.filter((id) => store.row(id) === undefined)
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
@@ -238,22 +241,32 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   }, [isSettingUp, isOpen, lately, offered, basics, store, asked, fileAnswers, pageAnswers, folders, off, go, reach, docs])
 
   const isChosen = about !== undefined && ('selected' in about || about.inList === true)
-  const pages = docs?.filter(({ name }) => hasWords(name, words)).slice(0, MOST).map((page): Command => ({
-    id: `page ${String(page.id)}`,
-    icon: 'docs',
-    words: page.name,
-    note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs',
-    onDo: () => { go.to(pageHref(page)) },
-  }))
-  for (const hit of notes ?? []) {
-    if (hit.kind !== 'folder_note' || !pages || pages.length >= MOST) continue
+  const matches = results?.hits.flatMap((match): Command[] => {
+    const hit = withPlace(match)
     const href = leadsTo(hit, isBuilt)
-    if (href) pages.push({ id: hit.id, icon: 'docs', words: hit.title, note: hit.snippet, onDo: () => { go.to(href) } })
-  }
+    if (!href && !isFact(hit)) return []
+    const row = hit.kind === 'issue' ? rowOf(hit.id) : undefined
+    const why = [kindOf(hit.kind), !row && hit.outside && 'From outside', reasons[match.why]].filter(Boolean).join(' · ')
+    return [{
+      id: `result ${keyOf(match)}`,
+      words: titleOf(hit),
+      row,
+      icon: row ? <StatusMark kind={row.status_kind} size={17} /> : leads[hit.kind] ?? 'brain',
+      note: hit.snippet && !['title', 'id'].includes(hit.place) ? `“${hit.snippet}”` : undefined,
+      right: why,
+      onDo: () => {
+        if (href) go.to(href)
+        else setFact(hit)
+      },
+    }]
+  })
   const canOpen = !isSettingUp && isBuilt('/issue/:issue')
-  const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
+  // Keep instant title matches while the search is on its way, including while offline.
+  const issues = useMemo(() => (isOpen && canOpen && !results ? findIn(all, typed) : []), [isOpen, canOpen, results, all, typed])
   return (
     <>
+      {stillReading(results) && <WhileReading words={words} limit={MOST} expand={false} answer={results} />}
+      {fact && <FactInFull hit={fact} onClose={() => { setFact(undefined) }} />}
       {pausing && <LivePause onClose={() => { setPausing(false) }} />}
       <CommandMenu
         isOpen={isOpen}
@@ -282,7 +295,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues, pages: isSettingUp ? undefined : pages }}
+        found={{ words: typed, issues, matches, byWordsOnly: results?.by_words_only }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

@@ -7,6 +7,7 @@ import { LiveBackups } from '../backups/live.tsx'
 import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
 import { LiveShortcut } from '../quick/shortcut.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
+import { Finding } from './finding.tsx'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
 import { AskTheMac, failed, useMac } from './mac-notices.tsx'
@@ -17,6 +18,7 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
+  if (page === 'finding') return <Finding />
   if (page === 'practice') return <LivePractice />
   return page === 'look' ? <Appearance /> : page === 'backups' ? <LiveBackups /> : <General />
 }

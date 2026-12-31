@@ -16,13 +16,42 @@ pub struct Passage {
 
 /// The trial put the name and headings before the words of every passage.
 pub fn for_numbers(name: &str, passage: &Passage) -> String {
+    format!("{}{}", prefix(name, passage), passage.text)
+}
+
+/// The trial's smaller model inputs, each with the same title. Search
+/// continues to point to the original, uncut passage.
+pub(super) fn model_inputs(name: &str, passage: &Passage) -> Vec<String> {
+    let head = prefix(name, passage);
+    let mut parts = Vec::new();
+    let text = &passage.text;
+    let limit = if text
+        .chars()
+        .any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}'))
+    {
+        200
+    } else {
+        240
+    };
+    let mut start = 0;
+    split_words(text, limit, |end| {
+        if end > start {
+            parts.push(format!("{head}{}", &text[start..end]));
+        }
+        start = end;
+    });
+    parts.push(format!("{head}{}", &text[start..]));
+    parts
+}
+
+fn prefix(name: &str, passage: &Passage) -> String {
     let title = std::iter::once(name)
         .chain(passage.heading.iter().map(AsRef::as_ref))
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
     let title = if title.is_empty() { "none" } else { &title };
-    format!("title: {title} | text: {}", passage.text)
+    format!("title: {title} | text: ")
 }
 
 struct Heading {
@@ -119,6 +148,21 @@ pub fn passages(
     text: &str,
     words: usize,
 ) -> Vec<Passage> {
+    if kind != Kind::Issue && text.trim().is_empty() {
+        return Vec::new();
+    }
+    including_names(kind, id, version, name, text, words)
+}
+
+/// Search also needs a place for the name of a blank page or a file.
+pub(super) fn including_names(
+    kind: Kind,
+    id: i64,
+    version: i64,
+    name: &str,
+    text: &str,
+    words: usize,
+) -> Vec<Passage> {
     if u32::try_from(text.len()).is_err() {
         return Vec::new();
     }
@@ -135,7 +179,7 @@ pub fn passages(
     let name_print = Sha256::digest(name);
     let mut titles: Arc<[Arc<str>]> = Arc::default();
     let mut finish = |to: usize, heads: &[Heading], titles: &Arc<[Arc<str>]>| {
-        if to == from && !(kind == Kind::Issue && text.is_empty() && !name.is_empty()) {
+        if to == from && !(text.is_empty() && !name.is_empty()) {
             return;
         }
         // Each part has a fixed-size print. A long heading is read only once,
