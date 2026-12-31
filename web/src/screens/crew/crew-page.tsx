@@ -316,11 +316,6 @@ function Member({ selected, moving, onSelect, member: { crew, last_heard, work }
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
   return (
     <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selected || undefined}>
-      {selected !== undefined && (
-        <span className="crew-select">
-          <Tick hideLabel label={`Select ${crew.name}`} isSelected={selected} isDisabled={moving ?? false} onChange={onSelect} />
-        </span>
-      )}
       <Leads href={href} className="crew-line crew-columns" current={isChosen}>
         <span className="crew-who">
           <Portrait name={crew.name} face={crew.portrait} size={38} silent />
@@ -346,6 +341,11 @@ function Member({ selected, moving, onSelect, member: { crew, last_heard, work }
           {last_heard === null ? 'Not yet' : crew.on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
         </span>
       </Leads>
+      {selected !== undefined && (
+        <span className="crew-select" data-key={`select ${String(crew.id)}`}>
+          <Tick hideLabel label={`Select ${crew.name}`} isSelected={selected} isDisabled={moving ?? false} onChange={onSelect} />
+        </span>
+      )}
       <span className="crew-more">{menu}</span>
     </li>
   )

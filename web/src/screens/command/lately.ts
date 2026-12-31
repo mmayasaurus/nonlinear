@@ -424,8 +424,9 @@ export function useLatelyFiles(files: readonly LatelyFile[]): ReadonlyMap<number
   const key = JSON.stringify(files)
   useEffect(() => {
     const items = JSON.parse(key) as LatelyFile[]
-    const stops = items.map(({ id, issue }) =>
-      store.watch({ file: { id, version: null } }, { issues: [issue], parts: ['trash'] }),
+    const stops = items.map(({ id }) =>
+      // The name stays the same. Lately drops trashed files before we need to ask again.
+      store.watch({ file: { id, version: null } }, { parts: [] }),
     )
     return () => {
       for (const stop of stops) stop()

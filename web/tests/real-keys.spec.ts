@@ -83,7 +83,9 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
   await dialog.getByRole('radiogroup', { name: 'Company' }).getByRole('radio').last().press('Space')
   await dialog.getByRole('textbox', { name: 'Base URL' }).fill('http://127.0.0.1:9000/v1')
   await dialog.getByRole('radiogroup', { name: 'Authentication' }).getByRole('radio', { name: 'No key needed' }).press('Space')
-  await dialog.getByRole('switch', { name: 'I know the price per million tokens' }).click()
+  const price = dialog.getByRole('switch', { name: 'I know the price per million tokens' })
+  await price.press('Space')
+  await expect(price).toBeChecked()
   await dialog.getByRole('textbox', { name: 'Input ($ per 1M tokens)' }).fill('10')
   await dialog.getByRole('textbox', { name: 'Output ($ per 1M tokens)' }).fill('10')
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Local metered service')
@@ -113,6 +115,8 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
 
   // Second message is refused or halted by the daily spending limit.
   await chatField(page).fill('Second question past the limit')
+  // Send took the place of Stop under the pointer.
+  await page.mouse.move(0, 0)
   await button(page, 'Send').click()
   await expect(page.getByText(/exceed your daily limit|reached its spending limit/)).toBeVisible()
 

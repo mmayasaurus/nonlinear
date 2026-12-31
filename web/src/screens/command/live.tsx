@@ -68,9 +68,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
     [lately, store],
   )
+  // Until the first ⌘K nobody needs the names, and a file may be on its way to the trash.
+  const [wasOpen, setWasOpen] = useState(isOpen)
+  if (isOpen && !wasOpen) setWasOpen(true)
   const latelyFiles = useMemo(
-    () => (lately ? latelyFileIds(lately.addresses, store.calledNow) : []),
-    [lately, store],
+    () => (lately && wasOpen ? latelyFileIds(lately.addresses, store.calledNow) : []),
+    [lately, wasOpen, store],
   )
   const fileAnswers = useLatelyFiles(latelyFiles)
   const needed = [...new Set([...(isOpen || here === undefined ? ids : [here]), ...latelyIds])]

@@ -1194,23 +1194,27 @@ test.describe('AI accounts', () => {
     const antigravity = line(page, 'Antigravity')
     await button(page, 'Sign in… Antigravity').click()
     await expect(antigravity).toContainText('Google’s own sign-in is open in Terminal')
-    // It never says with what somebody is signed in.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000))
+    // The first unknown answer leaves the Terminal notice open.
     says(0)
     const sent = sentBy(page)
+    const first = page.waitForResponse((response) => response.url().endsWith('/v1/call') &&
+      callName((response.request().postDataJSON() as Call).op) === 'accounts')
+    await page.clock.fastForward(10_000)
+    await first
+    await rested(page)
+    expect(sent.count('accounts')).toBe(1)
+    await expect(antigravity).toContainText('Google’s own sign-in is open in Terminal')
+    // The second one closes it and stops the clock from asking again.
     await page.clock.fastForward(10_000)
     await expect(antigravity).toContainText('Not known')
-    // Once can be a slow Mac. The second time in a row it counts.
-    const once = sent.count('accounts')
-    expect(once).toBeGreaterThan(0)
-    await page.clock.fastForward(10_000)
-    await expect.poll(() => sent.count('accounts')).toBeGreaterThan(once)
-    await rested(page)
-    const asked = sent.count('accounts')
+    await expect(button(page, 'Sign in… Antigravity')).toBeVisible()
+    expect(sent.count('accounts')).toBe(2)
     for (let i = 0; i < 3; i++) {
       await page.clock.fastForward(10_000)
       await rested(page)
     }
-    expect(sent.count('accounts')).toBe(asked)
+    expect(sent.count('accounts')).toBe(2)
   })
 
   test('one answer that nobody understands doesn’t end an open sign-in', async ({ nonlinear, openWindow }) => {
