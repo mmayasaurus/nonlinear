@@ -376,6 +376,9 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Claim, repository, pull request and the observation that was delivered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pulls: Vec<(i64, i64, u32, Ms)>,
     /// A note and the last reply heard, or zero for the original note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<(i64, i64)>,

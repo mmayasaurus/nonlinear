@@ -9,6 +9,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Tick } from '../../parts/tick.tsx'
+import type { GitHubAllowance } from '../../wire/GitHubAllowance.ts'
 import type { GitHubNow } from '../../wire/GitHubNow.ts'
 import type { RepoChoice } from '../../wire/RepoChoice.ts'
 import type { RepoNow } from '../../wire/RepoNow.ts'
@@ -87,6 +88,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
         {gh === 'off' && <SettingsLine name="GitHub isn’t asked here" state="This copy of Nonlinear asks GitHub nothing." />}
         {typeof gh === 'object' && 'away' in gh && <SettingsLine name="GitHub isn’t responding" tone="prog" state={<>Not since <When at={gh.away.since} form="at" />. It is tried again by itself.</>} />}
         {typeof gh === 'object' && 'waits' in gh && <SettingsLine name="GitHub paused requests" tone="prog" state={<>It answers again <When at={gh.waits.until} form="at" />. Nothing is lost.</>} />}
+        {now.allowance && <Allowance budget={now.allowance} />}
         {team.repos.map((name) => (
           <Repo
             key={name}
@@ -189,5 +191,22 @@ function Choosing({ team, choices, problem, onChoosing, onRepos, off }: TeamGitH
         )}
       </div>
     </Dialog>
+  )
+}
+
+function Allowance({ budget }: { budget: GitHubAllowance }) {
+  const { used_here, remaining, limit, share, reset_at } = budget
+  const others = Math.max(0, limit - remaining - used_here)
+  const points = (n: number) => n.toLocaleString('en-US')
+  return (
+    <SettingsLine name="GitHub’s hourly allowance" state={<>Resets <When at={reset_at} form="at" /></>}>
+      <span className="github-allowance" aria-hidden="true">
+        <span style={{ flex: used_here }} />
+        <span style={{ flex: others }} />
+        <span style={{ flex: remaining }} />
+      </span>
+      Nonlinear used {points(used_here)} of its {points(share)} points. Other tools used {points(others)}.
+      {' '}{points(remaining)} of {points(limit)} points left.
+    </SettingsLine>
   )
 }

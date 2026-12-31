@@ -16,6 +16,7 @@ import { useBelowToasts } from '../../parts/toast.tsx'
 import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
+import { PullPanel } from './pulls.tsx'
 import type { PullView } from '../../wire/PullView.ts'
 import { DropFiles, mayAttach } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
@@ -240,6 +241,7 @@ function OneIssue(props: IssuePageProps) {
                       }}
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
+                    {issue.pulls.map((pull) => <PullPanel key={pull.url} pull={pull} />)}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />

@@ -26,7 +26,7 @@ import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
 import { useIsStarting } from '../welcome/how-far.ts'
 import { Around, type AroundAScreen, type ScreenKeys } from './around.ts'
-import { AwayBar, CopyBar } from './bars.tsx'
+import { AwayBar, CopyBar, GitHubBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
@@ -140,6 +140,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   let shown = isOver ? whereTo(built, basics, under.path, home, start) : here
   if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home, start)
   const shownPath = below.path
+  const linkedTeam = basics.teams.find((one) => one.repos.length > 0)
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
   // An issue that goes to another team has another address then, and its screen goes on.
   const shownName = useNameOf(shown, shownPath)
@@ -518,6 +519,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
             actions={typeof copy === 'object' ? ('backup' in copy ? <BackupActions /> : <PracticeActions />) : undefined}
           />
           <AwayBar standing={standing} onTryNow={store.tryNow} />
+          {linkedTeam && standing.is === 'here' && !shownPath.endsWith('/settings/github') && (
+            <GitHubBar href={addressOf('/team/:team/settings/:page?', { team: linkedTeam.prefix, page: 'github' })} />
+          )}
           <div className="window-body">
             {!isAlone &&
               (isSettings ? (

@@ -805,7 +805,7 @@ fn words(
             (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
             (None, None) => status,
         }),
-        "pull.change" | "pull.new" => about_a_pull(conn, side)?,
+        "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),

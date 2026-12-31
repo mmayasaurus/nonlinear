@@ -224,6 +224,7 @@ const deeds: Record<string, string> = {
   'folder.name': 'decided whether to use an agent name from a folder',
   'folders.ask': 'changed whether you are asked about new folders',
   'draft.set': 'changed a draft',
+  'pull.verdict': 'checked whether a pull request can merge',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
   'repo.name': 'detected a repository rename',
