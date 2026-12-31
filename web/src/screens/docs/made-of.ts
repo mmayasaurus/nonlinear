@@ -172,6 +172,8 @@ export interface OldVersions {
   /** The newest first. That one is the page as it is now. */
   versions: readonly PageVersion[] | undefined
   compare: PageCompare | undefined
+  /** The saved text the owner saw beside the older version. */
+  from?: string | undefined
   problem?: string | undefined
 }
 
@@ -199,7 +201,7 @@ export interface PageChanges {
   /** What the agents of the project can do with the page from now on. */
   onAccess: (page: number, access: Access) => Promise<void>
   /** Makes a new version that is like this old one. */
-  onPutBack: (page: number, version: number) => Promise<void>
+  onPutBack: (page: number, version: number, from: string | undefined) => Promise<void>
   /** With all pages inside it. */
   onTrash: (page: number) => Promise<void>
 }

@@ -69,19 +69,26 @@ function Shown({ text, onText }: IssuesBlockProps) {
   const today = useClock(dayAt)
   /** “Is not” was chosen, and nothing yet that it is about. The text has no line for that. */
   const [begun, begin] = useState<Filter>([])
+  // A second choice can come before the first one's lines have come back.
+  const [pending, setPending] = useState<{ text: string; choice: Choice }>()
+  if (pending && pending.text !== text) setPending(undefined)
   if (!answer) return <div className="page-issues"><p role="status" className="page-issues-says">{problem ?? 'Loading issues…'}</p></div>
   const { rows, more, unknown } = answer
-  const now: Choice = { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
+  const now: Choice = pending?.text === text ? pending.choice : { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
   const known: Known = { teams, projects, labels, crew }
   const change = (to: Partial<Choice>) => {
     if (off !== undefined) return
     const request = ++latest.current
     const { team, view, filter } = { ...now, ...to }
-    begin(filter.filter(({ any }) => any.length === 0))
+    setPending({ text, choice: { team, view, filter } })
     store.call({ window: { issues_lines: { text, team, view, filter: filter.map((one) => ({ ...one, any: [...one.any] })) } } }).then((lines) => {
-      if (request === latest.current) onText?.(lines)
+      if (request !== latest.current) return
+      setPending(undefined)
+      begin(filter.filter(({ any }) => any.length === 0))
+      onText?.(lines)
     }, (why: unknown) => {
       if (request !== latest.current) return
+      setPending(undefined)
       toast({ text: 'The list wasn’t changed.', note: why instanceof Error ? why.message : String(why), wrong: true })
     })
   }

@@ -4,6 +4,7 @@ import { lift, setBlockType, toggleMark, wrapIn } from '@milkdown/kit/prose/comm
 import type { Node, ResolvedPos } from '@milkdown/kit/prose/model'
 import { liftListItem, sinkListItem, wrapInList } from '@milkdown/kit/prose/schema-list'
 import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
+import { fileIn } from './files.tsx'
 import { FOLD, signOf } from './markdown.ts'
 
 /** What a block can be. */
@@ -83,9 +84,25 @@ const tidy = (checked: boolean | null): Command => ({ tr, doc, selection: { from
   return tr.docChanged
 }
 
+/** A code block can hold only text. Changing the type would silently drop pictures and file
+    addresses, even outside the chosen words of the paragraph. */
+export function codeOff({ doc, selection }: EditorState): string | undefined {
+  let reason: string | undefined
+  doc.nodesBetween(selection.from, selection.to, (node) => {
+    if (reason) return false
+    if (!node.isTextblock) return true
+    if (node.children.some((one) => one.type.name === 'image' || one.marks.some((mark) => mark.type.name === 'link' && fileIn(String(mark.attrs['href']))))) {
+      reason = 'Move pictures and file links out of the block first.'
+    }
+    return false
+  })
+  return reason
+}
+
 /** Makes the block with the cursor another one. A table stays a table. */
 export const turnInto = (kind: Kind): Command => (state, dispatch) => {
   if (isInTable(state) || kindOf(state) === kind || !state.selection.$from.parent.isTextblock) return false
+  if (kind === 'code' && codeOff(state)) return false
   const { nodes } = state.schema
   const need = (name: string) => {
     const type = nodes[name]
@@ -194,11 +211,12 @@ export const moveBy = (by: -1 | 1): Command => (state, dispatch) => {
     const isChosen = chosen !== undefined && depth > $from.depth
     const node = isChosen ? chosen : $from.node(depth)
     const holder = $from.node(depth - 1)
+    if (node.type.name === 'table_header_row') return false
     if (!['list_item', 'table_row'].includes(node.type.name) && holder.type.name !== 'doc') continue
     const other = holder.maybeChild($from.index(depth - 1) + by)
     // From the edge of a list, what is around it moves.
-    if (!other && depth > 1) continue
-    if (!other || other.type.name === 'table_header_row' || other.type.name === 'frontmatter' || ['frontmatter', 'table_header_row'].includes(node.type.name)) return false
+    if (!other && node.type.name === 'list_item') continue
+    if (!other || other.type.name === 'table_header_row' || other.type.name === 'frontmatter' || node.type.name === 'frontmatter') return false
     const from = isChosen ? $from.pos : $from.before(depth)
     const to = by < 0 ? from - other.nodeSize : from + other.nodeSize
     const tr = state.tr.delete(from, from + node.nodeSize).insert(to, node)
