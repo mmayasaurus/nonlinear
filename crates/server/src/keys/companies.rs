@@ -272,7 +272,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "openai",
         name: "OpenAI",
-        billing_url: Some(page(
+        billing_url: Some(apart(
             "https://platform.openai.com/settings/organization/billing/overview\n",
         )),
         keys_url: Some(apart("https://platform.openai.com/api-keys\n")),
