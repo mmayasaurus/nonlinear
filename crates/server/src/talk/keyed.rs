@@ -173,7 +173,7 @@ impl Request {
         }
         let rates = count::rates(&app.store, id, row, settings, name)?;
         let input_guess = (body.to_string().len() as u64).div_ceil(4);
-        let hold = app
+        let (hold, room) = app
             .store
             .hold(&Hold {
                 key: id,
@@ -188,6 +188,20 @@ impl Request {
         let mut count = Count::default();
         let mut sent = false;
         let result = (|| {
+            let field = row.reply_field(form);
+            let mut capped = false;
+            if let Some(room) = room
+                && let Some(tokens) = rates.reply_tokens(row, name, input_guess, room.left)
+            {
+                if tokens < 16 {
+                    return Err(room.exceeded().to_string());
+                }
+                let most = tokens.min(128_000);
+                if body[field].as_u64().is_none_or(|old| most < old) {
+                    body[field] = json!(most);
+                    capped = tokens == most;
+                }
+            }
             let mut attempt = 0;
             let mut waited = Duration::ZERO;
             loop {
@@ -215,17 +229,29 @@ impl Request {
                 let mut response =
                     service.request(&self.turn.agent, path, Some((&bytes, &mut sent)), false)?;
                 if response.status().is_success() {
-                    return self.listen(&service, form, response, &mut count);
+                    return self.listen(&service, form, response, &mut count, |count, longest| {
+                        let room = room?;
+                        let reached = (longest && capped)
+                            || count
+                                .spent(form, row, name, &rates, input_guess)
+                                .is_some_and(|spent| spent >= room.left);
+                        reached.then_some(room.stopped)
+                    });
                 }
                 let status = response.status().as_u16();
                 if status == 400
-                    && settings.service.is_some()
-                    && body.get("stream_options").is_some()
+                    && form != Form::Messages
+                    && let Some(fields) = body.as_object_mut()
                 {
-                    if let Some(fields) = body.as_object_mut() {
-                        fields.remove("stream_options");
+                    let removed = room.is_some() && fields.remove(field).is_some();
+                    // One at a time: without the options nobody says what the reply cost.
+                    let options = !removed
+                        && settings.service.is_some()
+                        && fields.remove("stream_options").is_some();
+                    if removed || options {
+                        capped = false;
+                        continue;
                     }
-                    continue;
                 }
                 let busy = status == 429
                     || (matches!(status, 402 | 403)
@@ -278,6 +304,7 @@ impl Request {
         form: Form,
         mut reply: Response<Body>,
         count: &mut Count,
+        stop: impl Fn(&Count, bool) -> Option<&'static str>,
     ) -> Result<Heard, String> {
         let mut reader = form.reader();
         let mut end = None;
@@ -291,6 +318,7 @@ impl Request {
             for piece in pieces {
                 match piece {
                     Piece::Words(words) if end.is_none() => {
+                        count.bytes += words.len();
                         pending.push_str(&words);
                         if !key.is_empty() {
                             pending = pending.replace(key, "[redacted]");
@@ -307,7 +335,6 @@ impl Request {
                             take += 1;
                         }
                         if take > 0 {
-                            count.bytes += take;
                             let words = pending.drain(..take).collect();
                             if !self.said.answer.send(Heard::Words(words)) {
                                 return Err(http::BROKEN.into());
@@ -330,24 +357,47 @@ impl Request {
             .is_some_and(|s| s.starts_with("application/json"))
         {
             let value = http::read_json(&mut reply)?;
-            count.hear(form, &value["usage"]);
             hear(whole(form, &value), count)?;
+            if count.hear(form, &value["usage"]) {
+                count.bytes = 0;
+            }
         } else {
             let mut input = reply.body_mut().as_reader();
             let mut buffer = [0; 8192];
-            while !reader.is_over() {
+            'stream: while !reader.is_over() {
                 let Ok(n) = input.read(&mut buffer) else {
                     break;
                 };
                 if n == 0 {
                     break;
                 }
-                let pieces = reader.read_with_usage(&buffer[..n], |usage| count.hear(form, usage));
-                hear(pieces, count)?;
+                // Several events can arrive together. Check each before taking the next.
+                for line in buffer[..n].split_inclusive(|&byte| byte == b'\n') {
+                    let mut counted = false;
+                    let pieces = reader.read_with_usage(line, |usage| {
+                        counted |= count.hear(form, usage);
+                    });
+                    if pieces.is_empty() && !counted {
+                        continue;
+                    }
+                    hear(pieces, count)?;
+                    if counted {
+                        count.bytes = 0;
+                    }
+                    if stop(count, false).is_some() {
+                        break 'stream;
+                    }
+                }
             }
         }
         if !pending.is_empty() {
             self.said.answer.send(Heard::Words(pending));
+        }
+        // One that came to its end is whole, even if it cost a little more than was left.
+        if end != Some(End::Whole)
+            && let Some(why) = stop(count, end == Some(End::Longest))
+        {
+            return Ok(Heard::Stopped(why));
         }
         match end {
             Some(End::Whole) => Ok(Heard::TurnEnded),
@@ -406,6 +456,9 @@ fn whole(form: Form, value: &Value) -> Vec<Piece> {
     pieces.push(Piece::End(match termination.as_str() {
         Some("stop" | "end_turn" | "stop_sequence" | "completed") => End::Whole,
         Some("max_tokens" | "length") => End::Longest,
+        Some("incomplete") if value["incomplete_details"]["reason"] == "max_output_tokens" => {
+            End::Longest
+        }
         _ => End::Broken(None),
     }));
     pieces
