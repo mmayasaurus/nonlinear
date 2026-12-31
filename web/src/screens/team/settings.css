@@ -290,6 +290,19 @@
     flex-direction: column;
     gap: 18px;
   }
+  .team-new-like {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .team-new-like-pick {
+    max-width: 300px;
+  }
+  .team-new-like-note {
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
   .team-begins {
     display: inline-block;
     padding: 5px 11px;

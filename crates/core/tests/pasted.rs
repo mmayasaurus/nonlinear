@@ -351,23 +351,46 @@ fn a_later_part_is_not_taken_back_with_the_list() {
 }
 
 #[test]
-fn the_answer_keeps_only_numbers_when_the_trash_is_emptied() {
-    use nonlinear_core::TrashKind;
+fn the_number_of_a_list_is_used_once_and_still_names_its_issues() {
+    use nonlinear_core::{MadeNow, TrashKind};
     let b = Bench::quick();
     let ctx = owner_ctx();
-    let make = || {
-        b.store.create_many(
-            &ctx,
-            vec![new_issue("One"), new_issue("Two")],
-            vec![None; 2],
-            false,
-        )
+    let list = |titles: &[&str]| {
+        let issues: Vec<_> = titles.iter().map(|title| new_issue(title)).collect();
+        let under = vec![None; issues.len()];
+        b.store.create_many(&ctx, issues, under, false)
     };
+    // Among others, of which nothing was made.
+    let numbers = [ctx.request_id.unwrap(), uuid::Uuid::nil()];
+    let made = || -> Vec<(String, MadeNow)> {
+        let made = b.store.made_by(&numbers).unwrap();
+        made.into_iter().map(|one| (one.id, one.now)).collect()
+    };
+    // A no uses nothing up.
+    assert!(list(&["One", "One"]).is_err());
+    assert_eq!(made(), []);
+    let make = || list(&["One", "Two"]);
     let ids = make().unwrap();
     let other = b.issue("Another");
     common::bin::trash(&b, TrashKind::Issue, &other);
     common::bin::empty(&b, &[(TrashKind::Issue, &other)]);
     assert_eq!(make().unwrap(), ids);
+
+    // Another choice of lines under the same number is refused, before and after the answer
+    // is forgotten.
+    assert!(matches!(list(&["One"]), Err(CoreError::Invalid(_))));
+    let step = b.store.made_by(&numbers).unwrap()[1].event;
+    undo(&b, step).unwrap();
+    assert!(made().iter().all(|(_, now)| *now == MadeNow::InTrash));
+    common::bin::put_back(&b, TrashKind::Issue, &ids[1]);
+    common::bin::empty(&b, &[(TrashKind::Issue, &ids[0])]);
+    b.clock.advance(8 * 24 * 60 * 60_000);
+    b.store.forget_old_replies().unwrap();
+    for titles in [&["One", "Two"][..], &["One"]] {
+        assert!(matches!(list(titles), Err(CoreError::AlreadyDone(_))));
+    }
+    let now = [MadeNow::Removed, MadeNow::There];
+    assert_eq!(made(), ids.into_iter().zip(now).collect::<Vec<_>>());
 }
 
 #[test]

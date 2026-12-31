@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::{ClaimView, Ms, PullMark, RetiredView};
 
@@ -119,6 +120,29 @@ pub struct RowsPage {
     pub gone: Vec<String>,
     /// The last event that is in here.
     pub at: i64,
+}
+
+/// One of the issues that a request of the owner's made, whatever became of it since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MadeIssue {
+    /// What it is called today.
+    pub id: String,
+    pub request: Uuid,
+    /// The number of the event that `OwnerOp::Undo` takes. All of one request go back together.
+    pub event: i64,
+    pub now: MadeNow,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MadeNow {
+    There,
+    /// By itself or with its team.
+    InTrash,
+    /// Removed from the trash for good.
+    Removed,
 }
 
 /// Something that isn't an issue and changes as a whole.

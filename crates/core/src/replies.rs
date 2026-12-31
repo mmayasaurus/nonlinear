@@ -4,8 +4,9 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::sizes::at_once;
 use crate::store::SYSTEM;
-use crate::{Actor, CoreError, Ctx, Ms, Store};
+use crate::{Actor, CoreError, Ctx, MadeIssue, MadeNow, Ms, Store};
 
 /// How long the answer itself is kept. The request number stays for good.
 const KEPT: Ms = 7 * 24 * 60 * 60_000;
@@ -57,6 +58,43 @@ impl Store {
                 params![id.to_string(), actor, op],
                 |r| r.get(0),
             )?)
+        })
+    }
+
+    /// The issues that these requests of the owner's filed, and what has become of each, all at
+    /// one moment. It goes by the history, so it still knows after an answer was forgotten.
+    pub fn made_by(&self, requests: &[Uuid]) -> Result<Vec<MadeIssue>, CoreError> {
+        at_once(requests.len(), "requests")?;
+        let requests = serde_json::to_string(requests)?;
+        self.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT teams.prefix || '-' || issues.number, coalesce(events.step, events.id),
+                     issues.trashed_at IS NOT NULL OR teams.trashed_at IS NOT NULL,
+                     issues.emptied_at IS NOT NULL, events.request_id
+                 FROM events JOIN issues ON issues.id = events.issue_id
+                     JOIN teams ON teams.id = issues.team_id
+                 WHERE events.request_id IN (SELECT value FROM json_each(?1))
+                     AND events.actor = ?2 AND events.kind = 'issue.create'
+                 ORDER BY events.id",
+            )?;
+            let mut rows = statement.query(params![requests, Actor::Owner.author()?])?;
+            let mut made = Vec::new();
+            while let Some(row) = rows.next()? {
+                made.push(MadeIssue {
+                    id: row.get(0)?,
+                    event: row.get(1)?,
+                    now: match (row.get(2)?, row.get(3)?) {
+                        (_, true) => MadeNow::Removed,
+                        (true, false) => MadeNow::InTrash,
+                        (false, false) => MadeNow::There,
+                    },
+                    // Kept as text, and only ever written from a `Uuid`.
+                    request: row.get::<_, String>(4)?.parse().map_err(|_| {
+                        CoreError::Internal("The history has a request without a number.".into())
+                    })?,
+                });
+            }
+            Ok(made)
         })
     }
 

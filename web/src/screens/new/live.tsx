@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -14,13 +14,15 @@ import { isEmpty, type DraftLine } from './draft.ts'
 import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
 import { isIssue, isLeftOut, keptThings } from './kept-things.ts'
-import { NewIssue } from './new-issue.tsx'
+import { NewIssue, type ReadListAnswer } from './new-issue.tsx'
 
 export function useNewIssues(): NewIssues {
   return newIssuesOf(useStore())
 }
 
 const none: readonly IssueRow[] = []
+/** Maximum IDs accepted per `rows.these` request (`AT_ONCE` in `crates/core/src/sizes.rs`). */
+const ROWS_AT_ONCE = 1_000
 /** Name under which a sub-issue parent's team and project are kept on the history entry across a reload. */
 const PARENT_PLACE = 'parentPlace'
 
@@ -109,7 +111,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     const of = draftIn(one, textsIn(Object.fromEntries(its.map((part) => [part.name, part]))), now.begins)
     if (isEmpty(of)) return []
     return [{
-      id: one, savedAt: at, title: of.title, begins: of.description.trim().slice(0, 60), refused: now.refused[one], isUnclear: one in unclear,
+      id: one, savedAt: at, title: of.title || (of.list !== undefined ? 'A list of new issues' : ''), begins: of.description.trim().slice(0, 60), refused: now.refused[one], isUnclear: one in unclear,
       project: basics.projects.find((project) => project.id === of.project)?.name,
     }]
   })
@@ -126,6 +128,27 @@ export function LiveNewIssue({ close }: ScreenProps) {
     ?? (basics.teams.length === 0 ? 'Not before there is a team' : undefined)
     ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Not before the file is here' : undefined)
     ?? (waits ? 'Not before Nonlinear has answered about the one that you sent' : undefined)
+  const readList = useCallback(async (team: string, text: string): Promise<ReadListAnswer> => {
+    const lines = await store.call({ window: { read_list: { team, text } } })
+    const titles: Record<string, string> = {}
+    if (lines.length < 2) return { lines, titles }
+    const missing: string[] = []
+    for (const id of new Set(lines.flatMap(({ duplicates }) => duplicates))) {
+      const title = store.row(id)?.title
+      if (title !== undefined) titles[id] = title
+      else missing.push(id)
+    }
+    for (let i = 0; i < missing.length; i += ROWS_AT_ONCE) {
+      try {
+        const { rows } = await store.call({ window: { rows: { these: missing.slice(i, i + ROWS_AT_ONCE) } } })
+        for (const row of rows) titles[row.id] = row.title
+      } catch {
+        // Keep titles from batches that succeeded; missing ones fall back to their ID.
+      }
+    }
+    return { lines, titles }
+  }, [store])
+
   return (
     <NewIssue
       isOpen={isOpen}
@@ -156,6 +179,15 @@ export function LiveNewIssue({ close }: ScreenProps) {
       another={now.another}
       onAnother={its.setAnother}
       onCreate={() => { its.create(isFor && found.length > 0) }}
+      onReadList={readList}
+      onConvertToList={its.convertToList}
+      onWriteOne={() => {
+        its.writeOne(id).catch(() => {
+          // The store says what isn't saved.
+        })
+      }}
+      onCreateMany={(_draft, { issues, under, anyway, anew }) => { its.createMany(issues, under, anyway, anew) }}
+      added={now.added[id]}
       creating={creating}
       refused={now.refused[id]}
       unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}

@@ -129,7 +129,7 @@ test('a step or cycle that goes gives the focus to Status, also from an open lis
       await expect(page.getByRole('listbox')).toBeVisible()
     }
     await others(page, { [fact]: undefined })
-    await expect(page.locator('[data-fact=status] button')).toBeFocused()
+    await expect(page.locator('[data-fact=status] .picker-button')).toBeFocused()
   }
 })
 

@@ -251,6 +251,172 @@
     font-weight: 500;
   }
 
+  /* Pasted list of issues: the list scrolls, and so does what counts for every line of it, so that
+     head, foot and what is said about the list stay in sight. All of it scrolls if even that is
+     too much for the window. */
+  .new-issue-body-list {
+    display: flex;
+    flex-direction: column;
+    padding-top: 10px;
+  }
+
+  .new-issue-list-box {
+    flex: 1 1 auto;
+    --rows: 0;
+    /* A third of the window, or all of a short list: no line is lower than 34 pixels. */
+    min-height: min(33.4vh, var(--rows) * 34px);
+    max-height: min(420px, 46vh);
+    overflow: auto;
+    margin: 0 -8px;
+    padding: 2px 0;
+  }
+
+  .new-issue-list {
+    outline: none;
+  }
+
+  .new-issue-list-row {
+    border-radius: 8px;
+    cursor: default;
+    outline: none;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .new-issue-list-inside {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 8px;
+  }
+
+  .new-issue-list-tick {
+    flex: none;
+    display: flex;
+    padding-top: 2px;
+  }
+
+  .new-issue-list-words {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .new-issue-list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    line-height: 1.4;
+  }
+
+  .new-issue-list-title {
+    font-weight: 600;
+  }
+
+  .new-issue-list-done {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .new-issue-list-text {
+    margin-top: 2px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+  }
+
+  .new-issue-list-dup {
+    margin-top: 3px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+
+    .button-text {
+      display: inline;
+      height: auto;
+      padding: 0;
+      font-size: inherit;
+      line-height: inherit;
+      text-align: left;
+      white-space: normal;
+      vertical-align: baseline;
+    }
+  }
+
+  .new-issue-list-state {
+    padding: 14px 0;
+    color: var(--mut);
+  }
+
+  .new-issue-list-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 0;
+  }
+
+  .new-issue-list-below {
+    flex: 0 1 auto;
+    /* One row of what can be picked. */
+    min-height: 48px;
+    overflow: auto;
+    /* Room for the ring of the focus. */
+    margin: 0 -8px;
+    padding: 0 8px 3px;
+  }
+
+  .new-issue-list-said {
+    flex: none;
+  }
+
+  .new-issue-list-added {
+    margin-top: 10px;
+    padding: 9px 13px 11px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
+  }
+
+  .new-issue-list-extra {
+    margin-top: 10px;
+  }
+
+  .new-issue-list-shared {
+    margin-top: 3px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .new-issue-list-foot {
+    gap: 8px;
+    padding: 11px 16px 11px 20px;
+  }
+
+  .new-issue-list-note {
+    flex: 1 1 180px;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
   .drafts {
     padding: 6px;
 

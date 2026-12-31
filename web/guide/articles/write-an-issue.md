@@ -2,8 +2,8 @@
 title: Write an issue so an agent can take it
 chapter: Issues and the board
 words: [create, file, new, done means, agent, brief]
-files: [web/src/screens/new/live.tsx, web/src/screens/new/new-issue.tsx, web/src/screens/new/draft.ts]
-gallery: [new]
+files: [web/src/screens/new/live.tsx, web/src/screens/new/new-issue.tsx, web/src/screens/new/draft.ts, web/src/screens/new/several.ts]
+gallery: [new, new-list]
 checked: 2026-12-30 2d388c0f10
 tried: not yet
 ---
@@ -23,3 +23,4 @@ A clear title and a few **Done means** lines give an agent everything it needs t
 - Turn on `button:Create another` before filing if you are writing several issues in a row. The next form keeps your team, project, and priority and shows `button:Open it` for the one you filed.
 - Right after filing, a message at the bottom offers `button:Undo`. That puts the new issue into `screen:/trash` as long as nothing else has happened to it.
 - To file a sub-issue under an existing issue, open that issue and press `button:Add a sub-issue` instead.
+- To add several issues at once from a list, paste it into an empty title or description, untick any lines you do not want, and press `button:Add` or `key:send`.

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Does } from '../keys.ts'
 import { Button } from '../parts/button.tsx'
-import { LinksProvider } from '../parts/link.tsx'
+import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem } from '../parts/menu.tsx'
 import { hasWords } from '../parts/plain.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -10,7 +10,8 @@ import { anywhere, onIssue, onSeveral, type LastChange } from '../screens/comman
 import { titleOf, type SearchHit } from '../screens/find/hits.ts'
 import { Search } from '../screens/find/search.tsx'
 import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens/new/draft.ts'
-import { NewIssue } from '../screens/new/new-issue.tsx'
+import { NewIssue, type ReadListAnswer } from '../screens/new/new-issue.tsx'
+import { countedIssues } from '../screens/new/several.ts'
 import { Shortcuts } from '../screens/shortcuts/shortcuts.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
 import { useLook } from '../theme/look.ts'
@@ -261,6 +262,7 @@ export function NewAndFind() {
     <Part name="Screens: new, find and keys">
       <Row name="Screens">
         <Button onPress={openNew}>Write a new issue</Button>
+        <TextLink href="/gallery.html?only=new-list">Pasted list</TextLink>
         <Button
           onPress={() => {
             setOpen('command')
@@ -334,6 +336,27 @@ export function NewAndFind() {
         another={another}
         onAnother={setAnother}
         onCreate={create}
+        onReadList={(_team, body): Promise<ReadListAnswer> => {
+          const parsed = body.split(/\r?\n/).map((raw) => raw.trim()).filter(Boolean)
+          if (parsed.length < 2) return Promise.resolve({ lines: [] })
+          const lines = parsed.map((raw) => {
+            const ticked = /^[-*]\s*\[[xX]\]\s+/.test(raw)
+            const clean = raw.replace(/^[-*•]\s*(?:\[[ xX]\]\s+)?/, '')
+            const hit = rows.find((row) => row.title.toLowerCase() === clean.toLowerCase())
+            return { line: { title: clean, text: '', under: null, ticked }, duplicates: hit ? [hit.id] : [] }
+          })
+          const titles = Object.fromEntries(rows.map((row) => [row.id, row.title]))
+          return Promise.resolve({ lines, titles })
+        }}
+        onCreateMany={(draft, { issues }) => {
+          setSent(JSON.stringify({ issues }))
+          drafts.filed(draft.id)
+          close()
+          toast({
+            text: `${countedIssues(issues.length)} added`,
+            action: { name: 'Undo', icon: 'undo', onPress: () => { toast({ text: 'Undone.' }) } },
+          })
+        }}
         creating={creating}
         onAttach={(chosen) => {
           const { files } = drafts.draft

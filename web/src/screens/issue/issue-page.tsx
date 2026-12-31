@@ -250,7 +250,7 @@ function OneIssue(props: IssuePageProps) {
                       for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
                     }}
                   >
-                    <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
+                    <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
                   </ClaimQuestion>
                 </aside>
               </div>

@@ -3,7 +3,7 @@ title: Add a team
 chapter: Issues and the board
 words: [new team, create team, prefix, issue code, workspace]
 files: [web/src/screens/team/live.tsx, web/src/screens/team/new.tsx, web/src/screens/shell/sidebar.tsx, web/src/screens/welcome/prefix.ts]
-gallery: []
+gallery: [TeamNew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
@@ -21,4 +21,5 @@ A team separates projects, statuses, labels, proof rules, and GitHub links that 
 - Nonlinear opens the new team’s board (`screen:/team/:team/issues`) as soon as it is created.
 - The prefix cannot be changed later because issues, `word:branch|branches`, and `word:pull request|pull requests` carry those letters in their names.
 - Closing the dialog with `button:Cancel` or `key:back` saves your typed name and prefix as a draft in `screen:/drafts`.
-- Adding a team cannot be undone with `key:undo`. To remove a team, [put it in the trash](guide:change-a-team) from `screen:/team/:team/settings/general`.
+- When you already have another team, pick it under **Like**. The new team gets its statuses, labels and proof rules, and who checks each type of work. Its projects, repositories, people and rights don’t come along.
+- Adding a team from scratch cannot be undone with `key:undo`, while a team started with **Like** can be taken back right after adding it. To remove any team later, [put it in the trash](guide:change-a-team) from `screen:/team/:team/settings/general`.

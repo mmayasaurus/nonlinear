@@ -47,6 +47,8 @@ const stays: Record<string, (sent: string | null) => Saving> = {
 }
 type How = 'yes' | 'saving' | 'only_here' | 'refused'
 const first = from.get('of') ?? from.get('show') ?? 'page'
+const timesParam = from.get('times')
+const LONG_STATUS = 'Waiting_on_a_very_long_status_name_without_any_spaces_at_all_anywhere_in_it'
 const mode = from.get('mode')
 const look: Look = { theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font }
 
@@ -118,7 +120,8 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours, planni
   const [ops, setOps] = useState<Readonly<Record<Place, Op>>>({})
   const [calls, setCalls] = useState<unknown[]>([])
   const [typed, setTyped] = useState('')
-  const [off, setOff] = useState<string | undefined>(from.get('off') === null ? undefined : AWAY)
+  const [off, setOff] = useState<string | undefined>(from.get('off') === null && timesParam !== 'away' ? undefined : AWAY)
+  const [timesOpen, setTimesOpen] = useState(timesParam !== null)
   const how = useRef<How>(Object.hasOwn(stays, from.get('save') ?? '') ? (from.get('save') as How) : 'yes')
   /** What is on its way, by its place: what it does once the server takes it. */
   const waiting = useRef(new Map<Place, () => void>())
@@ -241,15 +244,49 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours, planni
       })
     },
   }
+  const isLongStatus = timesParam === 'long'
+  const effectiveChoices = isLongStatus
+    ? {
+        ...choices,
+        statuses: choices.statuses.map((status) => (status.id === 3 ? { ...status, name: LONG_STATUS } : status)),
+      }
+    : choices
+  const effectiveIssue = isLongStatus ? { ...issue, status: LONG_STATUS } : issue
+  const currentStatusId = effectiveChoices.statuses.find(({ name }) => name === effectiveIssue.status)?.id ?? 3
+  const defaultEntries: readonly (readonly [number, number])[] = sample.inStatuses ?? [[currentStatusId, 26 * 60 * 60_000]]
+  const statusTimesEntries = timesParam === 'empty'
+    ? [[currentStatusId, 26 * 60 * 60_000] as const]
+    : timesParam === 'loading' || timesParam === 'refused' || timesParam === 'away'
+      ? undefined
+      : defaultEntries
+  const statusTimesProblem = timesParam === 'refused'
+    ? 'Couldn’t read the history of this issue.'
+    : timesParam === 'away'
+      ? 'Nonlinear doesn’t answer.'
+      : undefined
   const props: IssuePageProps = {
     ...(from.has('talk') && talked),
-    issue,
+    issue: effectiveIssue,
     flags,
     history: [...heard, ...sample.history],
-    choices,
+    choices: effectiveChoices,
     crew: from.get('crew') === '0' ? [] : crew,
     owner: 'Owner',
     spent: sample.spent,
+    statusTimes: {
+      entries: timesOpen ? statusTimesEntries : undefined,
+      allStatuses: effectiveChoices.statuses,
+      loading: timesOpen && timesParam === 'loading',
+      problem: timesOpen ? statusTimesProblem : undefined,
+      isOpen: timesOpen,
+      onOpenChange: (next) => {
+        setTimesOpen(next)
+        if (next) note('in_statuses', effectiveIssue.id)
+      },
+      again: () => {
+        note('in_statuses_again', effectiveIssue.id)
+      },
+    },
     to: {
       issue: (id) => `#${id}`,
       file: (id, version) => `#file-${String(id)}-${String(version ?? 'newest')}`,

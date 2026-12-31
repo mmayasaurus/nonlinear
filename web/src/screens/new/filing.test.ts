@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ToastWords } from '../../parts/toast.tsx'
-import type { Carrier } from '../../store/carrier.ts'
+import { Refused, type Carrier } from '../../store/carrier.ts'
 import { fewBasics, Listed, row, type Held } from '../../store/listed.ts'
 import { textOf } from '../../store/ops.ts'
 import { Store, type Patience } from '../../store/store.ts'
+import type { NewIssue } from '../../wire/NewIssue.ts'
 import { readNotes } from '../files/noted.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import type { IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
 import { aboutNew, parts, type Texts } from './kept.ts'
 import { notesIn } from './notes.ts'
+import { resolveTicks, ticksToSaved, toCreateMany } from './several.ts'
 
 /** What is said at the edge of the window, by New issue and about files. */
 const says = vi.hoisted(() => vi.fn<(words: ToastWords) => () => void>(() => () => undefined))
@@ -449,7 +451,7 @@ test('what went into the trash before anybody heard that it is filed stays there
   store.tryNow()
   ;(await waiting(server)).answer()
   await until('the word', () => says.mock.calls.length === 1)
-  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: 'TST-2 is in the trash.', note: expect.stringContaining('still a draft') as string }))
+  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: 'TST-2 is no longer there.', note: expect.stringContaining('still a draft') as string }))
   expect(its.now()).toMatchObject({ open: id, creating: undefined, unsure: {}, unclear: {}, refused: {} })
   expect(its.draft(id).title).toBe('Dye')
   expect([close, tells].map((one) => one.mock.calls)).toEqual([[], []])
@@ -1072,4 +1074,310 @@ test('a choice in a new issue that is saved already is a line of its own in what
   its.change({ ...its.draft(id), priority: 1 })
   await until('it to wait', () => store.unsaved().length === 1)
   expect(store.unsaved().filter(its.isBeside)).toEqual([])
+})
+
+const listItem = (title: string, ticked = false) => ({ line: { title, text: '', under: null, ticked }, duplicates: [] as string[] })
+
+/** A server that adds lists as the real one does, and a window with a pasted list of two lines. */
+async function pasted() {
+  const server = one()
+  const made: string[] = []
+  server.answers['create_many'] = (op) => {
+    const { issues, anyway } = (op as { create_many: { issues: NewIssue[]; anyway: boolean } }).create_many
+    const likely = [...server.rows.values()].filter(({ title }) => issues.some((issue) => issue.title === title))
+    if (!anyway && likely.length > 0) throw new Refused(409, { message: 'It looks like these.', detail: { issues: likely.map(({ id, title }) => ({ id, title })) }, life: null })
+    return issues.map(({ title }) => {
+      const id = `TST-${String(made.length + 2)}`
+      made.push(id)
+      server.change(id, { title })
+      return id
+    })
+  }
+  const lines = [listItem('Alpha'), listItem('Beta')]
+  const windows = async (more: { patience?: Partial<Patience>; notes?: ReturnType<typeof ofOneWindow> } = {}) => {
+    const { carrier, goes } = page(server)
+    const its = await open(carrier, more.patience, more.notes)
+    its.its.shows(its.close)
+    return { ...its, goes }
+  }
+  type Window = Awaited<ReturnType<typeof windows>>
+  const notes = ofOneWindow()
+  const first = await windows({ notes })
+  const id = first.its.now().open
+  first.its.change({ ...first.its.draft(id), description: '- Alpha\n- Beta', list: 'title' })
+  await until('the draft to be kept', () => kept(server, id, 'picks')?.includes('list title') === true && !first.store.hasUnsaved())
+  /** As the page does it: with the ticks of the draft, and `anyway` if it showed likely copies. */
+  const press = (at: Window, how: { ticks?: boolean[]; anew?: boolean } = {}) => {
+    const draft = at.its.draft(id)
+    const { issues, under } = toCreateMany(lines, how.ticks ?? resolveTicks(lines, draft.listTicks), draft, [])
+    const isShown = at !== first && [...server.rows.values()].some(({ title }) => issues.some((issue) => issue.title === title))
+    at.its.createMany(issues, under, isShown || how.anew === true, how.anew)
+  }
+  const answered = (at: Window) => until('the answer', () => at.its.now().creating === undefined && Object.keys(at.its.now().unsure).length === 0)
+  /** It is added, and nobody hears of it: the server has a fault right after. */
+  const pressAndLose = async (ticks?: boolean[]) => {
+    server.byHand.add('create_many')
+    press(first, { ...(ticks && { ticks }) })
+    ;(await waiting(server)).lose({ done: true })
+    ;(await waiting(server)).refuse(500, 'Nonlinear ran into a fault.')
+    server.byHand.delete('create_many')
+    await answered(first)
+  }
+  return { server, made, id, lines, notes, first, windows, press, pressAndLose, answered }
+}
+type Pasted = Awaited<ReturnType<typeof pasted>>
+type AtTheEnd = Pasted['first']
+
+/** What happens, how many issues were made in all, how many are there, and what the last window says. */
+const inBetween: [string, (now: Pasted) => Promise<AtTheEnd>, number, number, 'added' | 'already'][] = [
+  ['the answer is lost, then the same press', async ({ first, press, pressAndLose }) => {
+    await pressAndLose()
+    press(first)
+    return first
+  }, 2, 2, 'already'],
+  ['the answer is lost, then other ticks', async ({ first, press, pressAndLose }) => {
+    await pressAndLose()
+    press(first, { ticks: [true, false] })
+    return first
+  }, 2, 2, 'already'],
+  ['the page is loaded anew before the answer, and the tick wasn’t saved', async ({ server, id, lines, notes, first, windows, press }) => {
+    first.goes()
+    const slow = await windows({ patience: { typing: 60_000 }, notes })
+    server.byHand.add('create_many')
+    slow.its.change({ ...slow.its.draft(id), listTicks: ticksToSaved(lines, [true, false]) })
+    press(slow)
+    const held = await waiting(server)
+    slow.goes()
+    held.answer()
+    server.byHand.delete('create_many')
+    const again = await windows({ notes })
+    expect(resolveTicks(lines, again.its.draft(id).listTicks)).toEqual([true, true])
+    press(again)
+    return again
+  }, 1, 1, 'already'],
+  ['another window adds the same after the answer was lost', async ({ first, windows, press, pressAndLose }) => {
+    await pressAndLose()
+    first.goes()
+    const other = await windows()
+    press(other)
+    return other
+  }, 2, 2, 'already'],
+  ['two windows at once', async ({ first, windows, press }) => {
+    const other = await windows()
+    press(first)
+    press(other)
+    return other
+  }, 2, 2, 'added'],
+  ['two windows at once, with other ticks', async ({ server, first, windows, press }) => {
+    const other = await windows()
+    server.byHand.add('create_many')
+    press(first)
+    press(other, { ticks: [true, false] })
+    await until('both', () => server.held.length === 2)
+    // The answer to the first is still on its way when the second one is refused.
+    server.held.find(({ call }) => (call.op as { create_many: { issues: unknown[] } }).create_many.issues.length === 2)?.lose({ done: true })
+    server.held.find(({ call }) => (call.op as { create_many: { issues: unknown[] } }).create_many.issues.length === 1)?.answer()
+    return other
+  }, 2, 2, 'already'],
+  ['one of two goes into the trash, the page is loaded anew, then Add twice', async ({ server, notes, first, windows, press, pressAndLose, answered }) => {
+    await pressAndLose()
+    server.change('TST-2', null)
+    first.goes()
+    const again = await windows({ notes })
+    press(again)
+    await answered(again)
+    press(again)
+    return again
+  }, 2, 1, 'already'],
+  ['the same, and the owner wants the first line as a new issue', async ({ server, first, press, pressAndLose, answered }) => {
+    await pressAndLose()
+    server.change('TST-2', null)
+    press(first)
+    await answered(first)
+    press(first, { ticks: [true, false], anew: true })
+    return first
+  }, 3, 2, 'added'],
+  ['all go into the trash, then Add', async ({ server, first, press, pressAndLose }) => {
+    await pressAndLose()
+    server.change('TST-2', null)
+    server.change('TST-3', null)
+    press(first)
+    return first
+  }, 4, 2, 'added'],
+  ['it is refused as likely, then added anyway', async ({ server, id, first, press, answered }) => {
+    server.change('TST-1', { title: 'Alpha' })
+    press(first)
+    await answered(first)
+    expect(first.its.now().refused[id]).toMatch(/press the Add button again/)
+    press(first)
+    return first
+  }, 2, 2, 'added'],
+  ['“Save it again” after a no, a day later, then Add', async ({ server, first, windows, press, notes, answered }) => {
+    server.byHand.add('create_many')
+    press(first)
+    ;(await waiting(server)).refuse(500, 'Nonlinear ran into a fault.')
+    await answered(first)
+    server.byHand.delete('create_many')
+    const again = () => {
+      const [one] = first.store.unsaved().filter(({ op }) => typeof op === 'object' && 'create_many' in op)
+      one?.again()
+    }
+    // It wasn't added, and another window has filed the first line since.
+    server.change('TST-1', { title: 'Alpha' })
+    again()
+    await until('the no', () => first.store.unsaved().some(({ state, mayBeDone }) => state === 'refused' && !mayBeDone))
+    server.change('TST-1', null)
+    again()
+    // The page goes before it can put the draft away.
+    first.goes()
+    await until('both', () => server.names().filter((name) => name === 'create_many').length === 3)
+    const other = await windows({ notes })
+    press(other)
+    return other
+  }, 2, 2, 'already'],
+  ['all go into the trash, a second round is only saved, and the first one comes back', async ({ server, id, first, windows, press, pressAndLose, answered }) => {
+    await pressAndLose()
+    const rows = ['TST-2', 'TST-3'].map((one) => server.rows.get(one))
+    for (const one of ['TST-2', 'TST-3']) server.change(one, null)
+    server.byHand.add('create_many')
+    press(first)
+    ;(await waiting(server)).refuse(500, 'Nonlinear ran into a fault.')
+    await answered(first)
+    await until('the round to be kept', () => kept(server, id, 'picks')?.includes('round 1') === true)
+    server.byHand.delete('create_many')
+    first.goes()
+    for (const one of rows) if (one) server.change(one.id, one)
+    const other = await windows()
+    press(other)
+    return other
+  }, 2, 2, 'already'],
+  ['a list with a likely copy is added, the answer is lost, then the same press', async ({ server, windows, press }) => {
+    server.change('TST-1', { title: 'Alpha' })
+    const one = await windows()
+    server.byHand.add('create_many')
+    press(one)
+    ;(await waiting(server)).lose({ done: true })
+    one.goes()
+    server.byHand.delete('create_many')
+    const other = await windows()
+    press(other)
+    return other
+  }, 2, 2, 'already'],
+]
+
+test.each(inBetween)('a pasted list is added once: %s', async (_name, happens, made, there, says) => {
+  const now = await pasted()
+  const last = await happens(now)
+  await now.answered(last)
+  expect({ made: now.made.length, there: now.made.filter((id) => now.server.rows.has(id)).length }).toEqual({ made, there })
+  const { added } = last.its.now()
+  if (says === 'already') {
+    expect(added[now.id]?.made).toHaveLength(made)
+    expect(last.tells).not.toHaveBeenCalled()
+    expect(last.its.draft(now.id).list).toBe('title')
+  } else {
+    expect(last.tells).toHaveBeenCalledOnce()
+    expect(added).toEqual({})
+    await until('the draft to go', () => last.its.now().open !== now.id && kept(now.server, now.id, 'description') === null)
+  }
+})
+
+test('a stale paste conversion never overwrites newer words, and a second window’s title survives list filing', async () => {
+  const server = one()
+  server.answers['create_many'] = () => {
+    server.change('TST-2', {})
+    server.change('TST-3', {})
+    return ['TST-2', 'TST-3']
+  }
+
+  const [here, there] = [await open(server), await open(server)]
+  const { open: id } = here.its.now()
+  const landed = { id, team: 'TST', from: 'title', text: '- Alpha\n- Beta', title: '- Alpha - Beta', description: '' } as const
+  // User pasted into Title, then replaced it (or cleared it or switched teams) before ReadList arrived.
+  here.its.change({ ...here.its.draft(id), title: 'Replaced title' })
+  expect(await here.its.convertToList(landed)).toBe(false)
+  expect(here.its.draft(id)).toMatchObject({ title: 'Replaced title', description: '' })
+  expect(here.its.draft(id).list).toBeUndefined()
+
+  here.its.change({ ...here.its.draft(id), title: '' })
+  expect(await here.its.convertToList(landed)).toBe(false)
+  expect(here.its.draft(id).list).toBeUndefined()
+
+  here.its.change({ ...here.its.draft(id), title: '- Alpha - Beta', team: 'WEB' })
+  expect(await here.its.convertToList(landed)).toBe(false)
+
+  // Valid conversion succeeds, then a second window writes a title while create_many is in flight.
+  expect(await here.its.convertToList({ ...landed, team: 'WEB' })).toBe(true)
+  await until('list draft synced', () => there.its.draft(id).list === 'title')
+
+  server.byHand.add('create_many')
+  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], here.its.draft(id), [])
+  here.its.createMany(issues, under, false)
+  const held = await waiting(server)
+
+  there.its.change({ ...there.its.draft(id), title: 'Independent title from window 2' })
+  await until('title arrived in window 1', () => here.its.draft(id).title === 'Independent title from window 2')
+  held.answer()
+  await until('filing done', () => here.tells.mock.calls.length === 1)
+  expect(here.tells).toHaveBeenCalledWith('2 issues added', [expect.any(Number)], ['TST-2', 'TST-3'], 'What you wrote since then is still a draft.')
+  expect(here.its.draft(id).title).toBe('Independent title from window 2')
+})
+
+test('whatever stops a list on its way from the title into the description or back, its words are there once', async () => {
+  const text = '- Alpha\n- Beta'
+  const title = '- Alpha - Beta'
+  const single = { title, description: '', list: undefined }
+  const many = { title: '', description: text, list: 'title' }
+  for (const way of ['to a list', 'back']) {
+    for (let saves = 0; saves <= 3; saves += 1) {
+      const server = one()
+      const its = await open(server)
+      const { open: id } = its.its.now()
+      const landed = { id, team: 'TST', from: 'title', text, title, description: '' } as const
+      const isSettled = () => !its.store.hasUnsaved() && server.drafts.size === 2
+      its.its.change({ ...its.its.draft(id), title })
+      await until('the title', isSettled)
+      if (way === 'back') {
+        expect(await its.its.convertToList(landed)).toBe(true)
+        await until('the title to go', isSettled)
+      }
+      const { carrier, goes } = page(server)
+      let left = saves
+      const stopped = await open({ ...carrier, call: (call, end) => {
+        if (typeof call.op !== 'object' || !('window' in call.op) || typeof call.op.window !== 'object' || !('set_draft' in call.op.window)) return carrier.call(call, end)
+        if (left === 0) goes()
+        left -= 1
+        return carrier.call(call, end)
+      } })
+      stopped.its.shows(() => undefined)
+      const moving = way === 'back' ? stopped.its.writeOne(id) : stopped.its.convertToList(landed)
+      moving.catch(() => undefined)
+      await until('it to stop', () => left < 0 || (saves === 3 && left === 0))
+      const after = await open(server)
+      const seen = after.its.draft(id)
+      const what = ({ title, description, list }: IssueDraft) => ({ title, description, list })
+      // The second save decides, in either direction.
+      expect(what(seen), `${way}, ${String(saves)} saves`).toEqual((way === 'back') === (saves < 2) ? many : single)
+      // Then the other field is cleared, and nothing changes for whoever reads it.
+      await until('the rest to go', () => !after.store.hasUnsaved() && server.drafts.size === 2)
+      expect(what(after.its.draft(id))).toEqual(what(seen))
+    }
+  }
+})
+
+test('saved list ticks survive reopening in another window and follow a line’s words', async () => {
+  const server = one()
+  const first = await open(server)
+  const { open: id } = first.its.now()
+  const lines = [listItem('Alpha'), listItem('Beta'), listItem('Gamma', true)]
+  const saved = ticksToSaved(lines, [false, true, true])
+  first.its.change({ ...first.its.draft(id), description: '- Alpha\n- Beta\n- [x] Gamma', list: 'title', listTicks: saved })
+  await until('ticks synced', () => kept(server, id, 'picks')?.includes('untick 1 Alpha') === true && !first.store.hasUnsaved())
+
+  const second = await open(server)
+  expect(second.its.now().open).toBe(id)
+  expect(resolveTicks(lines, second.its.draft(id).listTicks)).toEqual([false, true, true])
+  // Adding a new line above or renaming a line moves ticks by words, not by position.
+  expect(resolveTicks([listItem('Added'), ...lines], second.its.draft(id).listTicks)).toEqual([true, false, true, true])
+  expect(resolveTicks([listItem('Alpha edited'), listItem('Beta'), listItem('Gamma', true)], second.its.draft(id).listTicks)).toEqual([true, true, true])
 })

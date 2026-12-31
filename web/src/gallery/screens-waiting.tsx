@@ -21,6 +21,7 @@ import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { TeamGitHub } from '../screens/team/github.tsx'
+import { TeamNew } from '../screens/team/new.tsx'
 import { Proof } from '../screens/team/proof.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
 import { countWaiting } from '../screens/waiting/sort.ts'
@@ -777,6 +778,114 @@ function NewNow() {
 }
 
 const threeTeams: TeamView[] = [...teams, { ...teams[0], id: 2, prefix: 'WEB', name: 'Website' }, { ...teams[0], id: 3, prefix: 'REC', name: 'Recipe book' }] as TeamView[]
+const LONG_TEAM_WORD = 'supercalifragilisticexpialidocious'.repeat(3)
+const teamNewStates = ['default', 'like', 'empty', 'loading', 'refused', 'away', 'long'] as const
+type TeamNewState = (typeof teamNewStates)[number]
+
+/** Gallery screen for "Add a team" (`gallery.html?only=TeamNew&state=...`). */
+function TeamNewNow() {
+  const initialState = teamNewStates.find((one) => one === asked.get('state')) ?? 'default'
+  const [state, setState] = useState<TeamNewState>(initialState)
+  const [isOpen, setOpen] = useState(true)
+  const [made, setMade] = useState<readonly string[]>([])
+  const lastLike = useRef<string | undefined>(undefined)
+  const { store, off } = useMade((op) => {
+    const likeOp = inner(op, 'add_team_like') as { prefix?: string; name?: string; like?: string } | undefined
+    if (likeOp?.name !== undefined) {
+      if (state === 'refused') return 'A team with that prefix is in the trash.'
+      const label = `${likeOp.name} (${likeOp.prefix ?? ''})`
+      lastLike.current = likeOp.like
+      setMade((all) => [...all, label])
+      return undefined
+    }
+    const addOp = inner(op, 'add_team') as { prefix?: string; name?: string } | undefined
+    if (addOp?.name !== undefined) {
+      if (state === 'refused') return 'A team with that prefix is in the trash.'
+      const label = `${addOp.name} (${addOp.prefix ?? ''})`
+      lastLike.current = undefined
+      setMade((all) => [...all, label])
+      return undefined
+    }
+    return undefined
+  })
+  const draft = store.useDrafts('add-team')
+  const seeded = useRef<TeamNewState | null>(null)
+  useLayoutEffect(() => {
+    if (seeded.current === state) return
+    seeded.current = state
+    if (state === 'like' || state === 'refused' || state === 'away') {
+      draft.write('name', 'Mobile app')
+      draft.write('prefix', 'MOB')
+      draft.write('like', 'TST')
+    } else if (state === 'long') {
+      draft.write('name', LONG_TEAM_WORD)
+      draft.write('prefix', 'LONG')
+      draft.write('like', 'LNG')
+    } else if (state === 'loading') {
+      draft.write('name', 'Design')
+      draft.write('prefix', 'DES')
+      draft.write('like', 'TST')
+    } else {
+      draft.throwAway('name')
+      draft.throwAway('prefix')
+      draft.throwAway('like')
+    }
+  }, [state, draft])
+  const available = state === 'empty'
+    ? []
+    : state === 'long'
+      ? [...threeTeams, { ...teams[0], id: 4, prefix: 'LNG', name: LONG_TEAM_WORD } as TeamView]
+      : threeTeams
+  const effectiveOff = state === 'away' ? AWAY : off
+  const useSend = state === 'refused' ? useRefusedSend : store.useSend
+  return (
+    <div className="one-screen-alone">
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+        {teamNewStates.map((one) => (
+          <Button
+            key={one}
+            look={state === one ? 'primary' : 'secondary'}
+            size="small"
+            onPress={() => {
+              setState(one)
+              setOpen(true)
+            }}
+          >
+            {one}
+          </Button>
+        ))}
+      </div>
+      <Button onPress={() => { setOpen(true) }}>Add a team</Button>
+      <ul aria-label="What was made">{made.map((one) => <li key={one}>{one}</li>)}</ul>
+      {isOpen && (
+        <TeamNew
+          key={state}
+          useSend={useSend}
+          useUnsaved={store.useUnsaved}
+          useDrafts={store.useDrafts}
+          teams={available}
+          isMade={state === 'loading'}
+          off={effectiveOff}
+          onMade={(prefix, name) => {
+            setOpen(false)
+            toast({
+              text: `${name} (${prefix}) added.`,
+              ...(lastLike.current !== undefined && { note: 'Statuses, labels and proof rules came along.' }),
+            })
+          }}
+          onClose={() => { setOpen(false) }}
+        />
+      )}
+    </div>
+  )
+}
+
+function useRefusedSend() {
+  const made = use(Made)
+  if (!made) throw new Error('Needs Made context')
+  const base = made.store.useSend()
+  return base.refused === undefined ? { ...base, refused: 'A team with that prefix is in the trash.' } : base
+}
 function SwitchNow() {
   const [team, setTeam] = useState('TST')
   const counts: Record<string, { open: number; waiting: number }> = { TST: { open: 17, waiting: 4 }, WEB: { open: 9, waiting: 1 } }
@@ -911,6 +1020,7 @@ export const screens: Record<string, () => ReactNode> = {
   MyIssues: () => <MineNow />,
   BrainPage: () => <BrainNow />,
   TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
+  TeamNew: () => <TeamNewNow />,
   ProjectNew: () => <NewNow />,
   ProjectSettings: () => <SettingsNow />,
   TeamProof: () => <ProofNow />,

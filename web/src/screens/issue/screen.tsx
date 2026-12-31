@@ -183,6 +183,26 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const more = useSyncExternalStore(store.subscribe, () =>
     expanded ? store.answered(names) as Answered<NamedIn[]> : undefined,
   )
+  const [statusTimesOpen, setStatusTimesOpen] = useState(false)
+  const statusTimesCall = useMemo(() => ({ window: { in_statuses: { id } } }), [id])
+  useEffect(() => {
+    if (!statusTimesOpen) return
+    const existing = store.answered(statusTimesCall)
+    const had = existing.answer !== undefined || existing.problem !== undefined
+    const stop = store.watch(statusTimesCall, { issues: [id], parts: ['teams'] })
+    // `store.watch` reuses a cached answer if no issue edit arrived; ask fresh on reopen so
+    // elapsed time in the current status isn't frozen.
+    if (had) askAgain(store, statusTimesCall)
+    return stop
+  }, [store, statusTimesOpen, statusTimesCall, id])
+  const statusTimesAnswer = useSyncExternalStore(store.subscribe, () =>
+    statusTimesOpen ? (store.answered(statusTimesCall) as Answered<[number, number][]>) : undefined,
+  )
+  const [statusTimesAt, setStatusTimesAt] = useState<{ of: typeof statusTimesAnswer; at: number }>()
+  if (statusTimesAnswer?.answer !== undefined && statusTimesAt?.of !== statusTimesAnswer) {
+    setStatusTimesAt({ of: statusTimesAnswer, at: clockNow() })
+  }
+  const allStatuses = useMemo(() => teams.flatMap(({ statuses }) => statuses), [teams])
   const [lines, setLines] = useKept('history', PAGE)
   // While more of them come, those that are there stay.
   const data = useWhichData()
@@ -283,6 +303,16 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     <div className="issue-screen" onClickCapture={openFile}>
       <IssuePage
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
+        statusTimes={{
+          entries: statusTimesAnswer?.answer,
+          fetchedAt: statusTimesAt && statusTimesAt.of === statusTimesAnswer ? statusTimesAt.at : undefined,
+          allStatuses,
+          loading: statusTimesOpen && !statusTimesAnswer?.answer && statusTimesAnswer?.problem === undefined,
+          problem: statusTimesAnswer?.problem,
+          isOpen: statusTimesOpen,
+          onOpenChange: setStatusTimesOpen,
+          again: () => { askAgain(store, statusTimesCall) },
+        }}
         issue={more?.answer ? { ...issue, named_in: more.answer } : issue}
         moreMentions={more && { problem: more.problem, loading: !more.answer && !more.problem, again: () => { askAgain(store, names) } }}
         onAllMentions={() => { setAllNames(true) }}

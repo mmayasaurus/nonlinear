@@ -125,6 +125,8 @@ export interface Sample {
   flags: Flag[]
   history: HistoryLine[]
   spent: string | null
+  /** Made-up `[status_id, ms]` totals for `WindowOp::InStatuses`. */
+  inStatuses?: readonly (readonly [number, number])[]
 }
 
 const page: Sample = {
@@ -142,6 +144,7 @@ const page: Sample = {
     did(ago(26 * HOUR), 'owner', 'issue.create', null, plain.title),
   ],
   spent: '29 min',
+  inStatuses: [[1, 36 * HOUR], [2, 4 * HOUR], [3, 26 * HOUR]],
 }
 
 const stuck: Sample = {
@@ -166,6 +169,7 @@ const stuck: Sample = {
     did(ago(25 * HOUR), 'owner', 'issue.create', null, 'Bring issues over'),
   ],
   spent: '1 hr',
+  inStatuses: [[1, 12 * HOUR], [2, 3 * HOUR], [3, 25 * HOUR]],
 }
 
 const check: Sample = {
@@ -186,6 +190,7 @@ const check: Sample = {
   flags: ['needs_your_check'],
   history: [did(ago(22 * HOUR), 'agent-a', 'issue.status', 'In progress', 'Needs a check'), did(ago(25 * HOUR), 'agent-a', 'claim.start', null, 'agent-a')],
   spent: '3 hr 5 min',
+  inStatuses: [[2, 2 * HOUR], [3, 18 * HOUR], [4, 4 * HOUR], [5, 22 * HOUR]],
 }
 
 const free: Sample = {
@@ -199,6 +204,7 @@ const free: Sample = {
   flags: ['flagged'],
   history: [did(ago(2 * HOUR), 'owner', 'issue.flag', null, 'Flagged'), did(ago(25 * HOUR), 'owner', 'issue.create', null, 'Claims expire')],
   spent: null,
+  inStatuses: [[2, 25 * HOUR]],
 }
 
 const outside: Sample = {
@@ -212,6 +218,7 @@ const outside: Sample = {
   flags: [],
   history: [did(ago(2 * HOUR), 'somebody', 'issue.title', 'Claim it', 'Claim it from my phone, please', true), did(ago(3 * HOUR), 'somebody', 'issue.create', null, 'Claim it', true)],
   spent: null,
+  inStatuses: [[2, 25 * HOUR]],
 }
 
 const mentions = Array.from({ length: 12 }, (_, index) => ({

@@ -5,8 +5,8 @@ screens: [/new]
 does: [write-an-issue, go-back-to-a-draft]
 related: [drafts, proof, when-it-doesnt-answer]
 words: [create, add, file, task, ticket, form]
-files: [web/src/screens/new/live.tsx, web/src/screens/new/new-issue.tsx, web/src/screens/new/drafts.tsx]
-gallery: [new]
+files: [web/src/screens/new/live.tsx, web/src/screens/new/new-issue.tsx, web/src/screens/new/drafts.tsx, web/src/screens/new/several.ts]
+gallery: [new, new-list]
 checked: 2026-12-30 7046526b4
 tried: not yet
 ---
@@ -17,3 +17,4 @@ This dialog lets you write down a new issue for a team, with a description, **Do
 - Only a title is required. You can leave the rest empty and fill it in later on the issue’s page.
 - As you type a title, Nonlinear checks for similar issues in the same team and lists up to three matches so you do not file the same work twice.
 - Everything you type saves automatically as a draft. Closing the dialog with `key:back` or the cross keeps it, and the drafts button at the top right lets you switch drafts, discard the current one, or open `screen:/drafts`—see [Go back to a saved draft](guide:go-back-to-a-draft).
+- Pasting a list into an empty title or description switches to **New issues**, where you can untick lines, keep indented parts under their parent, and add all ticked lines together with one `button:Undo`. Press `button:Write one instead` to keep the pasted text in a single issue.

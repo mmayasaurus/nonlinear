@@ -122,12 +122,12 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9e/14 | left out | | It is part of "Tools and skills" now. |
 | 9f/1 | begun | #171 | Who can get in, the security log, sharing and people screens are drawn. Reading the plan against the code and the owner's yes to the drawings are missing. |
 | 9h/1 | begun | #72, #171 | Drawings exist for time in status and chats on the phone. Reading the plan against the code and most of the drawings in Groups 1 to 6 are missing. |
-| 9h/3 | begun | #168 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -` and the MCP tool are built. The New issue page flow and turning a description into sub-issues are missing. |
+| 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201 | `issues.status_since`, `WindowOp::InStatuses`, and the list and board display, filter and sort are built. Showing time in each status on an issue, the table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/8 | begun | #201, #222 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The table column, the 9b measure and showing how long beside Stuck are missing. |
 | 9h/10 | finished | #205 | |
-| 9h/11 | begun | #162 | `OwnerOp::AddTeamLike` in the core copies statuses, labels and proof rules. The "Like" choice on Add a team, plus templates and automations, are missing. |
+| 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |
 | 9i/2 | begun | #199 | Keeping work-folder states in the core and server, with the trial note, is built. Wiring into hooks, the chat runner, showing changed files in a chat and the Code screen are missing. |
 | 9i/6 | begun | #203 | Scanning text for about 220 key forms, private keys and passwords is built in the core. The `not_a_key` table, stopping pushes in `non pr`, 6d checks and the repository page are missing. |
 | 9i/10 | begun | #183, #190 | The limit in the core, `non next` and the live Waiting on you page are built. Holding new pieces in the orchestrator driver, Protections (6d) and the setup default (13) are missing. |

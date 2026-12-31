@@ -26,7 +26,7 @@ export interface KeptThing {
 function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
-  if (about === 'add-team' && (name === 'name' || name === 'prefix')) return 'team'
+  if (about === 'add-team') return 'team'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
@@ -118,11 +118,15 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   const all = (names: readonly string[]) => names.map(textOf).filter((text) => text !== '').join('\n')
   const id = idOfNew(about)
   if (id !== undefined) {
-    const { title, description, doneMeans } = draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), begins)
-    return { title: title.trim() || 'A new issue without a title', words: [description.trim(), ...doneMeans.map(({ text }) => text)].filter((text) => text !== '').join('\n'), at: { screen: '/new' } }
+    const { title, description, doneMeans, list } = draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), begins)
+    return {
+      title: title.trim() || (list !== undefined ? 'A list of new issues' : 'A new issue without a title'),
+      words: [description.trim(), ...doneMeans.map(({ text }) => text)].filter((text) => text !== '').join('\n'),
+      at: { screen: '/new' },
+    }
   }
-  if (about === 'add-team' && (name === 'name' || name === 'prefix')) {
-    return { title: 'A new team', words: all(['name', 'prefix']), at: { screen: '/teams/new' } }
+  if (about === 'add-team') {
+    return { title: 'A new team', words: all(['name', 'prefix']) || 'Something that you chose', at: { screen: '/teams/new' } }
   }
   if (first && about === 'crew') {
     if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
