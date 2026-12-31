@@ -20,7 +20,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useSelected } from '../command/selected.ts'
-import { useViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { NoMatches, useViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -135,11 +135,13 @@ export function Calendar(props: CalendarProps) {
   if (!isBegun && hasDates) setIsBegun(true)
   const isNothing = rows.length === 0 && !hasProjectDates
   const isEmpty = isNothing || (!isBegun && !hasDates)
-  const height = Math.floor(useSize(weeksBox, !isEmpty && !isWeek, USUAL).height / (SHOWN / 7))
+  const { groups, matches: inView, inPlace, count, control, note, noHits } = useViewSearch(props)
+  const noResults = rows.length > 0 && inView.length === 0 && (noHits !== null || view.filter.length > 0)
+  const hasDays = !isEmpty && !noResults
+  const height = Math.floor(useSize(weeksBox, hasDays && !isWeek, USUAL).height / (SHOWN / 7))
 
   // ---------- What shows ----------
 
-  const { groups, matches: inView, inPlace, count, control, note } = useViewSearch(props)
   const from = isWeek ? weekShown(at, begins) : monthShown(month, begins)
   const bands = useMemo(() => bandsIn(projects, from, isWeek ? 1 : SHOWN / 7, today), [projects, from, isWeek, today])
   const weeks = useMemo(
@@ -459,7 +461,7 @@ export function Calendar(props: CalendarProps) {
         </div>
         <FilterBar {...filtering} found={count} of={inPlace} />
         {note}
-        {!isEmpty && (
+        {hasDays && (
           <Turner
             name={shownSaid}
             step={zoom}
@@ -481,9 +483,9 @@ export function Calendar(props: CalendarProps) {
               onDragStartCapture={() => { isByPointer.current = true }}
               onDragEndCapture={forget}
             >
-              {isEmpty ? (
+              {!hasDays ? (
                 <div className="issues-empty">
-                  {isNothing ? empty : (
+                  {noResults ? noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} /> : isNothing ? empty : (
                     <NoDates
                       count={loose.length}
                       onShow={() => {
