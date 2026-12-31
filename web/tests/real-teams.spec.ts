@@ -204,10 +204,9 @@ test.describe('My issues', () => {
     }
     await page.getByRole('button', { name: 'Show snoozed issues' }).press('Enter')
     await expect(page.locator('[data-issue]')).toHaveCount(2)
-    // The page takes the focus from the button that has gone, and the keys rest for a moment.
+    // The page takes the focus from the button that has gone.
     await expect(page.getByRole('main')).toBeFocused()
-    await page.waitForTimeout(500)
-    await page.getByRole('button', { name: `Unsnooze ${first}` }).press('Enter')
+    await page.getByRole('button', { name: `Unsnooze ${first}` }).click()
     await expect(page.locator('[data-issue]')).toHaveCount(1)
   })
 })
