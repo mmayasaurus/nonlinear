@@ -557,6 +557,7 @@ test('while nothing has a date the page says so, and hands on who wants to give 
   await expect(page.locator('.timeline-line')).toHaveCount(0)
   await expectNoBarriers(page)
   await page.getByRole('button', { name: 'Set project dates…' }).click()
+  await page.getByRole('menuitem').first().click()
   await expect(message(page)).toContainText('This would ask for a project and its dates')
   await agent(page, { project: 1 }, 'due_on', '2027-01-20')
   await expect(bar(page, 'project 1')).toBeVisible()

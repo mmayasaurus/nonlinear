@@ -111,7 +111,9 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     <>
       {dirty || blocked
         ? <Button ref={trigger} onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
-        : <IconButton ref={trigger} icon="more" label={saved ? 'Edit saved view' : 'Save view'} onPress={() => { setSaving(true) }} />}
+        : saved
+          ? <IconButton ref={trigger} icon="more" label="Edit saved view" onPress={() => { setSaving(true) }} />
+          : <Button ref={trigger} look="text" icon="star" onPress={() => { setSaving(true) }}>Save as a view</Button>}
       <Dialog isOpen={saving} returnTo={() => trigger.current} title={base ? 'Edit saved view' : 'Save view'} onClose={close} actions={
         <>
           {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}

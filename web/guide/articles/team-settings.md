@@ -15,9 +15,9 @@ Open the team menu in the sidebar and choose `button:Team settings`. Here you ca
 ## Good to know
 
 - Turn on [Cycles](guide:cycles) to plan work in weeks and choose what happens to unfinished issues.
-- Turn on [Triage](guide:triage) to review incoming work. Choose [Templates](guide:templates) to set defaults for new issues.
+- Turn on [Triage](guide:triage) to review incoming work. In **General** → **More options**, choose [Templates](guide:templates) to set defaults for new issues.
 
-- Use the tabs at the top to switch between **General**, **Statuses**, **Labels**, **Custom fields**, **Templates**, **Proof**, **GitHub** and **Automations**.
+- Use the tabs at the top to switch between **General**, **Statuses**, **Labels**, **Custom fields**, **Proof**, **GitHub** and **Automations**.
 - In **Automations**, preview what would have matched in the last 30 days. The preview ignores run limits and changes nothing. Choose **Schedule issue** to create issues from a template on a schedule.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
 - Trashing a team sends its own projects, issues, files, labels, and Shared brain entries to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.

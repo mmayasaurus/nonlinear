@@ -15,6 +15,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -66,6 +67,7 @@ export interface TimelineProps extends RowActions, SearchHere {
   kept: string
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   begins?: Begins | undefined
   /** How much time shows at once. Without these two it is forgotten when the screen goes. */
   zoom?: Zoom | undefined
@@ -79,7 +81,7 @@ export interface TimelineProps extends RowActions, SearchHere {
   onShowUndated?: ((isOn: boolean) => void) | undefined
   onOpen: (id: string) => void
   /** Somebody wants to give a project its dates, while nothing here has any. */
-  onDates?: (() => void) | undefined
+  onDates?: ((project: number) => void) | undefined
   /** Instead of the lines, if the place has no project and no issue: an `Empty`. */
   empty: ReactNode
 }
@@ -354,7 +356,7 @@ export function Timeline(props: TimelineProps) {
   const filtering = { view, onView: setView, rows, known, today, showsProject, canSnooze: props.snoozing !== undefined }
   let instead = empty
   if (noResults) instead = noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [], snoozed: 'hide' }) }} />
-  else if (isNone && all.length > 0) instead = <NoBars off={off} onDates={props.onDates} />
+  else if (isNone && all.length > 0) instead = <NoBars projects={projects} off={off} onDates={props.onDates} />
   const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onReveal, onSetDates, returnTo, onMoved: move, onLostHold }
   const railCount = projects.length > 0 ? `${String(projects.length)} ${projects.length === 1 ? 'project' : 'projects'}` : counted(shown.length)
   return (
@@ -378,7 +380,7 @@ export function Timeline(props: TimelineProps) {
             />
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
         {lines.length > 0 && (
           <Turner name={monthsSaid(scale)} step={zoom} onTurn={(by) => { setMiddle(turned(scale.middle, zoom, by)) }} onToday={() => { setMiddle(null) }}>
@@ -471,10 +473,19 @@ export function Timeline(props: TimelineProps) {
 const NOTHING: ReadonlySet<string> = new Set()
 
 /** There are projects or issues, and none has a day. */
-function NoBars({ off, onDates }: { off: string | undefined; onDates: (() => void) | undefined }) {
+function NoBars({ projects, off, onDates }: Pick<TimelineProps, 'projects' | 'off' | 'onDates'>) {
+  const [first] = projects
+  const actions = first && onDates && (projects.length === 1
+    ? <Button off={off} onPress={() => { onDates(first.id) }}>Set project dates…</Button>
+    : <Menu label="Choose a project" width={320} search={projects.length > 8 ? 'Find a project' : undefined}
+        button={<Button off={off}>Set project dates…</Button>}>
+        {projects.map(({ id, name, color }) => (
+          <MenuItem key={id} text={name} icon={<ProjectMark color={color} />} off={off} onAction={() => { onDates(id) }}>{name}</MenuItem>
+        ))}
+      </Menu>)
   return (
     <div className="calendar-none" ref={useGoesAway<HTMLDivElement>()}>
-      <Empty title="No dates yet" icon="timeline" {...(onDates && { actions: <Button off={off} onPress={onDates}>Set project dates…</Button> })}>
+      <Empty title="No dates yet" icon="timeline" actions={actions}>
         Set dates for a project or issue to see it on the timeline.
       </Empty>
     </div>

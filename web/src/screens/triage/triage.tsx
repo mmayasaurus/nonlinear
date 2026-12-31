@@ -35,6 +35,7 @@ import './triage.css'
 export interface TriageProps extends OfTeams {
   /** Those that have Triage, in their order. With several the page has a part for each. */
   teams: readonly TriageTeam[]
+  settingsHref?: string | undefined
   show?: typeof Shown
 }
 
@@ -385,7 +386,12 @@ function TeamHead({ team, count }: { team: TeamView; count: number }) {
 
 /** Nothing waits. At first it asks whether what agents find should wait here, one team after the
     other. */
-function Nothing({ teams, onWait, off }: TriageProps) {
+function Nothing({ teams, onWait, off, settingsHref }: TriageProps) {
+  if (!teams.length && settingsHref) return (
+    <Empty icon="triage" title="Triage is off" actions={<Button href={settingsHref}>Open team settings</Button>}>
+      Turn on Triage in team settings to review issues here.
+    </Empty>
+  )
   const asking = teams.find(({ isAsking }) => isAsking)
   const named = (words: string, { name }: TeamView) => (teams.length > 1 ? `${name}: ${words}` : words)
   if (asking && onWait) {

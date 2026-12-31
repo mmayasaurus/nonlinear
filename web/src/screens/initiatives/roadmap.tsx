@@ -50,16 +50,21 @@ export interface RoadmapProps {
 
 const many = (count: number, what: string) => `${number(count)} ${what}${count === 1 ? '' : 's'}`
 
+export function roadmapCounts(initiatives: readonly Initiative[], projects: readonly PlannedProject[]) {
+  if (!initiatives.length) return null
+  const inOne = new Set(initiatives.flatMap((one) => one.projects))
+  const count = projects.filter((one) => inOne.has(one.project.id) && !isCanceled(one)).length
+  return `${many(initiatives.filter(({ id }) => id !== 0).length, 'initiative')}, ${many(count, 'project')}`
+}
+
 /** The big goals, the smaller ones below them, and the projects that lead there. */
 export function Roadmap({ initiatives, projects, today, folded, onFold, ways, onWay, projectsLink, projectHref, onShow, onNew, onEdit, dates, off }: RoadmapProps) {
   const list = useNextLine()
   const [isNarrow, watch] = useNarrow(SMALL)
   const lines = roadmap(initiatives, projects, folded)
-  const inOne = new Set(initiatives.flatMap((one) => one.projects))
-  const count = projects.filter((one) => inOne.has(one.project.id) && !isCanceled(one)).length
   const make = <WhileHere><Button icon="plus" off={off} onPress={onNew}>New initiative</Button></WhileHere>
   return (
-    <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.filter(({ id }) => id !== 0).length, 'initiative')}, ${many(count, 'project')}`} right={<>{projectsLink}{initiatives.length > 0 && make}</>}>
+    <Screen title="Roadmap" sub={roadmapCounts(initiatives, projects)} right={<>{projectsLink}{initiatives.length > 0 && make}</>}>
       {initiatives.length === 0 ? (
         <WhileHere className="roadmap-empty">
           <Empty title="No initiatives yet" icon="goal" actions={<Button off={off} onPress={onNew}>New initiative</Button>}>

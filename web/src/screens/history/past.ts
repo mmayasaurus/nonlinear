@@ -363,7 +363,7 @@ export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'befo
 /** Texts of several sentences. They stand below their line, and not in it. */
 export function isLong({ what, after, imported }: PastLine): boolean {
   const deed = what.split('.')[1] ?? (imported ? what : '')
-  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
+  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120 || /[\r\n]/.test(after))
 }
 
 const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'

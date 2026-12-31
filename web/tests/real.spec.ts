@@ -70,13 +70,14 @@ test.describe('the list and the board', () => {
 
   test('opening a saved view again keeps its layout and leaves unsaved edits out', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Review the schedule')
-    const [size] = await nonlinear.call({ owner: { save_field: {
-      id: 0, revision: 0, team: 'TST', name: 'Size', kind: 'number', choices: [], position: 1, agents_may_set: false,
-    } } })
     const page = await openWindow({ path: '/team/TST/issues?view=table' })
     await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
     const sizeHeading = (p: Page) => p.getByRole('columnheader', { name: /^Size/ })
-    await expect(row(page, id).locator(`[data-column="own ${String(size)}"]`)).toBeVisible()
+    await button(page, 'Add a field').click()
+    await field(page, 'Field name').fill('Size')
+    await page.getByRole('radio', { name: 'Number' }).click()
+    await button(page, 'Add field').click()
+    await expect(sizeHeading(page)).toBeVisible()
     await button(page, 'Display').click()
     await button(page, 'Show Time in status').click()
     await page.keyboard.press('Escape')
@@ -89,7 +90,7 @@ test.describe('the list and the board', () => {
     await expect(width).toBeHidden()
     await sizeHeading(page).click()
     await button(page, 'Sort low to high').click()
-    await button(page, /^Save view$/).click()
+    await button(page, /^Save as a view$/).click()
     await field(page, 'View name').fill('By date')
     await button(page, /^Save$/).click()
     await expect(page).toHaveURL(/\/view\/\d+/)

@@ -61,6 +61,7 @@ export interface CalendarProps extends RowActions, SearchHere, Omit<RowsLook, 's
   kept: string
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   /** The day that a week begins with. Without it, it is as in the Mac's region. */
   begins?: Begins | undefined
   onBegins?: ((begins: Begins | undefined) => void) | undefined
@@ -526,7 +527,7 @@ export function Calendar(props: CalendarProps) {
             />
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
         {hasDays && (
           <Turner

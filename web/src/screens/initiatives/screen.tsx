@@ -37,7 +37,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveTimeline } from '../timeline/live.tsx'
 import { roadmap } from './arrange.ts'
-import { everyWay, Roadmap } from './roadmap.tsx'
+import { everyWay, Roadmap, roadmapCounts } from './roadmap.tsx'
 import { initiativeWords } from './words.ts'
 
 const projectHref = (project: number) => addressOf('/project/:project/:page?', { project })
@@ -82,7 +82,7 @@ export function LiveRoadmap() {
         if (its) showThere(`project-${String(its.id)}`, { ...usualView, filter: statusesBehind('all', its, teams), finished: 'all', snoozed: 'show' })
         if ('project' in of) go.to(addressOf('/project/:project/:page?', { project: of.project, page: 'issues' }))
         if ('initiative' in of) setShow(of.initiative)
-      }} /> : <Screen title="Roadmap" right={<>{projectsLink}<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button></>}>
+      }} /> : <Screen title="Roadmap" right={<>{projectsLink}<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button></>} sub={roadmapCounts(goals, projects)}>
       <Ways label="Roadmap view" ways={everyWay} way={way} onWay={onWay} />
       <DatesAcross projects={visible} today={today} />
     </Screen>}

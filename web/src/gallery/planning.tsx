@@ -5,7 +5,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { CycleNow } from '../screens/cycles/cycle.tsx'
 import { CycleNext } from '../screens/cycles/next.tsx'
-import { CycleOver } from '../screens/cycles/over.tsx'
+import { CycleOver, type CycleOverProps as OverProps } from '../screens/cycles/over.tsx'
 import { Roadmap } from '../screens/initiatives/roadmap.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
@@ -314,7 +314,6 @@ function OneNext(first: Partial<NextGiven>) {
   )
 }
 
-type OverProps = Parameters<typeof CycleOver>[0]
 type OverGiven = Pick<OverProps, 'today' | 'cycle' | 'past' | 'flow' | 'moved' | 'canceled' | 'reopened'>
 
 function OneOver(first: Partial<OverGiven>) {

@@ -13,7 +13,7 @@ import { toCycle } from '../issues/edits.ts'
 import { PickIssue } from '../map/tie-menus.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { Place } from '../issues/screen.tsx'
-import { Screen } from '../panes/panes.tsx'
+import { Quiet, Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import type { Flow } from '../planning/made-of.ts'
@@ -37,9 +37,11 @@ const issueHref = (issue: string) => addressOf('/issue/:issue', { issue })
 export function Cycles({ team }: ScreenProps) {
   if (!team) return null
   return team.cycles ? <Calendar key={team.prefix} team={team} /> : <Screen title="Cycles">
-    <Empty title="Cycles are off for this team" icon="cycle" actions={<Button href={addressOf('/team/:team/settings/:page?', { team: team.prefix })}>Open team settings</Button>}>
-      Turn on cycles in team settings to start planning.
-    </Empty>
+    <Quiet>
+      <Empty title="Cycles are off for this team" icon="cycle" actions={<Button href={addressOf('/team/:team/settings/:page?', { team: team.prefix })}>Open team settings</Button>}>
+        Turn on cycles in team settings to start planning.
+      </Empty>
+    </Quiet>
   </Screen>
 }
 
@@ -56,14 +58,14 @@ function Calendar({ team }: { team: TeamView }) {
     const current = all.find((one) => one.state === 'running')
     const upcoming = all.find((one) => one.state === 'next')
     const past = all.filter((one) => one.state === 'over').reverse()
-    const cycle = all.find((one) => one.id === requested) ?? current ?? upcoming ?? past[0]
+    const cycle = (choice === 'finished' ? past[0] : all.find((one) => one.id === requested)) ?? current ?? upcoming ?? past[0]
     return {
       all, current, upcoming, past, cycle,
       ids: new Set(cycle && [...cycle.left, ...cycle.done, ...cycle.canceled]),
       left: new Set(cycle?.left), done: new Set(cycle?.done), moved: new Set(cycle?.moved),
       movedOn: new Map(cycle?.moves),
     }
-  }, [answer, requested])
+  }, [answer, choice, requested])
   const rows = useRows(cycle?.state === 'over' ? {} : { team: prefix })
   const go = useGo()
   const off = useNotNow()
@@ -124,8 +126,12 @@ function Calendar({ team }: { team: TeamView }) {
   const chooser = { chooseButton, off, onChoose: () => { choose({ id: cycle.id, state: cycle.state }) } }
   const common = {
     nowHref: path, nextHref: upcoming ? cycleHref(upcoming.id) : undefined,
-    finishedHref: past[0] ? cycleHref(past[0].id) : undefined, today, onShow, onShowIssues, off,
+    finishedHref: past[0] ? cycleHref(past[0].id) : `${path}?cycle=finished`, today, onShow, onShowIssues, off,
   }
+  if (choice === 'finished' && !past.length) return <>
+    {problem && <Problem>{problem}</Problem>}
+    <CycleOver {...common} cycle={null} running={running} next={next} />
+  </>
   const title = `Cycle ${String(cycle.number)}`
   const newIssue = () => {
     filing.begin('', { team: prefix, cycle: cycle.id, project: null, priority: 0, parent: null })

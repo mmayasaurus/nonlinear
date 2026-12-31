@@ -53,7 +53,7 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   const page = await openWindow({ path: '/team/TST/settings', causes: [/^failed: \/v1\/(changes|call)$/] })
   const cycles = page.locator('#sidebar a[href="/team/TST/cycles"]')
   await expect(cycles).toHaveCount(0)
-  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'On', exact: true }).press('Space')
+  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'Cycles', exact: true }).press('Space')
   await expect(cycles).toBeVisible()
   // The link is there before the answer is.
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
@@ -61,6 +61,9 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   if (!current) throw new Error('No current cycle.')
   const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
   await cycles.click()
+  await page.getByRole('link', { name: 'Finished', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'No finished cycles yet' })).toBeVisible()
+  await page.getByRole('link', { name: /Cycle \d+, now/ }).click()
   await expect(page.getByRole('main')).toContainText('Check the dates')
   await page.reload()
   await expect(page.getByRole('main')).toContainText('Check the dates')
@@ -111,8 +114,9 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
 })
 
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/team/TST/settings' })
-  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'On', exact: true })
+  const page = await openWindow({ path: '/triage' })
+  await page.getByRole('link', { name: 'Open team settings' }).click()
+  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'Triage', exact: true })
   await toggle.press('Space')
   await expect(toggle).toBeChecked()
   const queue = page.locator('#sidebar a[href="/triage"]')

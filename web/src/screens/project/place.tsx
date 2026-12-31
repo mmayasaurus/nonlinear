@@ -37,7 +37,7 @@ export function useProjectLinks(project: ProjectView) {
 }
 
 /** A page of a project below its head, which is the same on all of them. */
-export function ProjectPlace({ project, page, action, extra, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; children: ReactNode }) {
+export function ProjectPlace({ project, page, action, extra, isQuiet = false, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; isQuiet?: boolean; children: ReactNode }) {
   const links = useProjectLinks(project)
   const { crew } = useBasics()
   const rows = useRows(project.partner_teams?.length ? {} : { team: project.team })
@@ -51,6 +51,7 @@ export function ProjectPlace({ project, page, action, extra, children }: { proje
     <ProjectScreen
       project={project}
       tab={page}
+      isQuiet={isQuiet}
       issuesHref={addressOf(of, { project: project.id, page: 'issues' })}
       {...links}
       pagesHref={addressOf(of, { project: project.id, page: 'pages' })}
