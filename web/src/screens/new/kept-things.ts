@@ -201,6 +201,9 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
   if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
   if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (/^rule-(new|\d+)$/.test(about)) {
+    return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
+  }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {
     const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
     const message = [textOf(WORDS), ...quotes].filter(Boolean).join('\n')

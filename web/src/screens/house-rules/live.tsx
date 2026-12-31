@@ -1,23 +1,26 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { letGoOfNo } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { HouseRule } from '../../wire/HouseRule.ts'
+import type { Op } from '../../wire/Op.ts'
 import type { RulesTold } from '../../wire/RulesTold.ts'
 import { copyLater } from '../copying.ts'
 import { CrewScreen } from '../crew/head.tsx'
-import { WhatIsSaved, type Saving } from '../preferences/head.tsx'
+import { WhatIsSaved } from '../preferences/head.tsx'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Gets } from './gets.tsx'
-import { HouseRulesPage, type SavesRule } from './house-rules.tsx'
+import { HouseRulesPage, type ActsOnRule, type SavesRule } from './house-rules.tsx'
 import { choicesOf, countOf, EVERY, keyOf, rulesFor, type RulesKnown } from './who.tsx'
 
 // The page "Rules" with what the store has.
 
 const RULES = { window: 'house_rules' } as const
-/** Which rules count also goes by the crew, and by the projects and teams that they name. */
-const byRules = { parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
+/** Which rules count also goes by the crew, by the projects and teams that they name, and by who has
+    which issue. */
+const byRules = { anyIssue: true, parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
 /** The page "Rules" with something chosen, such as `for` and `project-4`. */
 export const rulesPageOf = (choice: string, value: string) => `${addressOf('/crew/:page?', { page: 'rules' })}?${new URLSearchParams({ [choice]: value }).toString()}`
 
@@ -25,8 +28,7 @@ export function LiveHouseRules() {
   const basics = useBasics()
   const { answer, problem } = useAnswer(RULES, byRules)
   const known: RulesKnown = { ...basics, models: answer?.models ?? [] }
-  const saving: Saving = useRulesSaving()
-  const saved = <WhatIsSaved saving={saving} />
+  const saved = <WhatIsSaved {...useRulesSaving()} />
   const agents = useMemo(() => basics.crew.map(({ id }) => String(id)), [basics.crew])
   const [gets, setGets] = useChoice('gets', '', agents)
   const projects = useMemo(() => basics.projects.map(({ id }) => String(id)), [basics.projects])
@@ -57,10 +59,7 @@ function LiveGets({ crew, project, ...of }: { crew: number; project: number | nu
 
 function LivePage({ rules, known, saved }: { rules: readonly HouseRule[]; known: RulesKnown; saved: ReactNode }) {
   const store = useStore()
-  const undoing = useUndoing()
   const off = useNotNow()
-  const switching = useSend(undoing.sent)
-  const trashing = useSend(undoing.sent)
   const keys = useMemo(() => choicesOf(known, rules).map(({ id }) => id), [known, rules])
   const [chosen, choose] = useChoice('for', '', keys)
   const agent = chosen.startsWith('crew-') ? Number(chosen.slice(5)) : undefined
@@ -68,26 +67,35 @@ function LivePage({ rules, known, saved }: { rules: readonly HouseRule[]; known:
   const { answer: told } = useAnswer(agent !== undefined && isThere ? { window: { rules_of: { crew: agent, project: null } } } : undefined, byRules)
   return (
     <HouseRulesPage
-      {...{ rules, known, chosen, saved, off, useDrafts }}
-      useSaving={useSaving}
+      {...{ rules, known, chosen, saved, off, useDrafts, useAllDrafts, useSaving, useActs, useVersions }}
+      write={store.write}
       onChoose={choose}
       alsoHears={agent === undefined ? forEvery(rules) : told && alsoHears(told, chosen)}
       getsHref={isThere ? rulesPageOf('gets', String(agent)) : undefined}
-      onSwitch={(rule, on) => {
-        switching.send({ owner: { save_house_rule: { from: rule, to: { ...rule, on }, not_a_key: true } } }, (answer) => {
-          if (answer) undoing.noted(answer.events, [], on ? 'A rule was turned on.' : 'A rule was turned off.')
-        })
-      }}
-      onTrash={(rule) => {
-        trashing.send({ owner: { trash: [{ kind: 'house_rule', id: String(rule.id) }] } }, (events) => {
-          if (events) undoing.changed('Moved the rule to Trash.', events, [])
-        })
-      }}
-      refused={switching.refused ?? trashing.refused}
-      useVersions={useVersions}
       key={store.whichData()}
     />
   )
+}
+
+/** What the line of a rule sends. */
+function useActs(): ActsOnRule {
+  const undoing = useUndoing()
+  const switching = useSend(undoing.sent)
+  const trashing = useSend(undoing.sent)
+  return {
+    turn: (rule, on) => {
+      switching.send({ owner: { save_house_rule: { from: rule, to: { ...rule, on }, not_a_key: true } } }, (answer) => {
+        if (answer) undoing.noted(answer.events, [], on ? 'A rule was turned on.' : 'A rule was turned off.')
+      })
+    },
+    trash: (rule) => {
+      trashing.send({ owner: { trash: [{ kind: 'house_rule', id: String(rule.id) }] } }, (events) => {
+        if (events) undoing.changed('Moved the rule to Trash.', events, [])
+      })
+    },
+    notTurned: switching.refused,
+    notTrashed: trashing.refused,
+  }
 }
 
 /** Sends a rule. One that seems to have a password in it comes back with a question. */
@@ -104,9 +112,12 @@ function useSaving(): SavesRule {
       then()
     })
   }
-  const letGo = () => { setLooksLike(undefined) }
+  const letGo = () => {
+    setLooksLike(undefined)
+    letGoOfNo(sending)
+  }
   const changed = () => {
-    letGo()
+    setLooksLike(undefined)
     sending.changed()
   }
   return { sending: { ...sending, changed }, save, looksLike, letGo }
@@ -117,10 +128,20 @@ function useVersions(id: number) {
   return { versions: answer, problem }
 }
 
-function useRulesSaving(): Saving {
-  const going = useUnsaved().filter(({ op }) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'save_house_rule' in op.owner)
-  if (going.some(({ needsYou }) => needsYou)) return 'failed'
-  return going.length > 0 ? 'saving' : 'saved'
+const isOfARule = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' &&
+  ('save_house_rule' in op.owner || ('trash' in op.owner && op.owner.trash.some(({ kind }) => kind === 'house_rule')))
+
+/** Whether all that was changed here has arrived, and whether words are waiting. It says as little as
+    the head of Preferences while something else waits: "Everything is saved" wouldn't be true. */
+function useRulesSaving(): ComponentProps<typeof WhatIsSaved> {
+  const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
+  const isWritten = useAllDrafts().some(({ about, from, text }) => /^rule-(new|\d+)$/.test(about) && text.trim() !== '' && text !== from)
+  const its = unsaved.filter(({ op }) => isOfARule(op))
+  const written = isWritten ? { what: 'A rule', wasRefused: false } : undefined
+  if (its.some(({ needsYou }) => needsYou)) return { saving: 'failed' }
+  if (its.some(({ state }) => state !== 'saving')) return { written }
+  if (its.length > 0) return { saving: 'saving' }
+  return { written, saving: unsaved.length > 0 ? undefined : 'saved' }
 }
 
 /** What comes with the rules for a model, a project and all else that is no agent. */

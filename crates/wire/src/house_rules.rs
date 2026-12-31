@@ -14,7 +14,7 @@ pub enum RuleFor {
     Family(String),
     /// A model, by the name that the agent's own program says.
     Model(String),
-    /// Work in this team, by its number.
+    /// Whoever belongs to this team, and work in it. By its number.
     Team(i64),
     /// Work in this project.
     Project(i64),
@@ -89,4 +89,9 @@ pub struct RulesTold {
     /// How many of them are too long to be sent when the agent starts. It hears that they are
     /// there, and reads them with `non rules`.
     pub not_at_start: u32,
+    /// The model that this goes by, if no program at work has said one: the one of the agent's
+    /// last conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub last_model: Option<String>,
 }

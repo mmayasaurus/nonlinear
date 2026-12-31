@@ -62,6 +62,7 @@
 
   .house-begin {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     width: 100%;
@@ -77,11 +78,13 @@
     cursor: text;
 
     > span {
-      flex: 1;
+      flex: 1 1 200px;
       min-width: 0;
     }
     small {
       flex: none;
+      max-width: 100%;
+      overflow-wrap: anywhere;
       padding: 5px 10px;
       border: 1px solid var(--line);
       border-radius: 7px;
@@ -104,6 +107,11 @@
     > .refused {
       margin: 0 15px 10px;
     }
+  }
+  .house-conflict {
+    padding: 0 15px 11px;
+    font-size: 13px;
+    line-height: 1.45;
   }
   .house-words {
     padding: 11px 15px 6px;
@@ -198,10 +206,20 @@
   }
   .house-rule {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     min-height: 40px;
     padding: 0 12px 0 6px;
+
+    > .refused {
+      flex-basis: 100%;
+      padding: 0 10px;
+
+      &:not(:empty) {
+        padding-bottom: 8px;
+      }
+    }
 
     /* Nothing stands beside it. */
     .switch {
@@ -323,6 +341,9 @@
   .house-gets,
   .house-back,
   .house-change {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     border-radius: 4px;
     color: var(--acc);
     font-weight: 600;
@@ -348,11 +369,17 @@
   }
   .house-version {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 6px 12px;
     color: var(--mut);
     font-size: 13px;
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
   }
   .house-said {
     line-height: 1.5;
@@ -433,8 +460,9 @@
       @media (width < 1100px) {
         flex: 1;
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
-        gap: 8px;
+        gap: 2px 8px;
 
         > a {
           margin-left: auto;

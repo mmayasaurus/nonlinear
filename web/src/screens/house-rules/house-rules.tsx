@@ -1,9 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { Fragment, useId, useRef, useState, type ReactNode } from 'react'
 import { Ago } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
-import type { Drafting, Sending } from '../../parts/drafts.ts'
+import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -12,15 +13,17 @@ import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import type { HouseRule } from '../../wire/HouseRule.ts'
 import type { HouseRuleVersion } from '../../wire/HouseRuleVersion.ts'
 import { CrewScreen } from '../crew/head.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { About } from '../said/about.tsx'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { useKept } from '../shell/around.ts'
 import { Composer, countWords, CustomInstructions, WORDS, type ComposerProps } from './composer.tsx'
-import { choicesOf, countOf, EVERY, keyOf, namedOf, rulesFor, whomOf, type RulesKnown } from './who.tsx'
+import { choicesOf, countOf, EVERY, isSameFor, keyOf, namedOf, rulesFor, whomOf, type RulesKnown } from './who.tsx'
 import './house-rules.css'
 
 /** The drafts of a rule: `rule-new` for one that isn't there yet. */
@@ -32,11 +35,30 @@ export interface SavesRule {
   /** `then` once it is saved. If something in it looks like a password, that is said in `looksLike` instead. */
   save: (from: HouseRule | null, to: HouseRule, notAKey: boolean, then: () => void) => void
   looksLike: string | undefined
+  /** Lets go of what was refused, when somebody gives up saving. */
   letGo: () => void
 }
 
-export interface HouseRulesProps extends Pick<FromStore, 'useDrafts'> {
+/** What the line of a rule sends: a sender for each line, so that no line waits for another. */
+export interface ActsOnRule {
+  turn: (rule: HouseRule, on: boolean) => void
+  trash: (rule: HouseRule) => void
+  /** Why it couldn't be turned on or off. */
+  notTurned: string | undefined
+  notTrashed: string | undefined
+}
+
+/** The rule that is being changed. If somebody has chosen others for it: whom it was for then. */
+interface Open {
+  id: number
+  whom?: { from: HouseRule['is_for']; to: readonly string[] }
+}
+
+export interface HouseRulesProps extends Pick<FromStore, 'useDrafts' | 'useAllDrafts'> {
   useSaving: () => SavesRule
+  useActs: () => ActsOnRule
+  /** Writes any draft. Nothing puts it away. */
+  write: (about: string, name: string, text: string | null, from?: string) => void
   rules: readonly HouseRule[]
   known: RulesKnown
   /** Which of "For some agents" shows, or '' for none. */
@@ -45,12 +67,8 @@ export interface HouseRulesProps extends Pick<FromStore, 'useDrafts'> {
   /** Under an agent: what else it hears, in a sentence, and where all of that stands. */
   alsoHears?: string | undefined
   getsHref?: string | undefined
-  onSwitch: (rule: HouseRule, on: boolean) => void
-  onTrash: (rule: HouseRule) => void
   useVersions: (id: number) => { versions: readonly HouseRuleVersion[] | undefined; problem: string | undefined }
   saved: ReactNode
-  /** Why a rule couldn't be turned on or off, or put in the trash. */
-  refused?: string | undefined
   off: string | undefined
 }
 
@@ -58,20 +76,21 @@ const EXAMPLES = ['Explain new words the first time you use them', 'Ask me befor
 
 /** "Rules": what agents have to follow, in the owner's own words. */
 export function HouseRulesPage(props: HouseRulesProps) {
-  const { rules, known, chosen, onChoose, alsoHears, getsHref, saved, off, refused } = props
+  const { rules, known, chosen, onChoose, alsoHears, getsHref, saved, off } = props
   // The words are a draft. Whom they are for is kept beside them.
   const [whom, setWhom] = useKept<readonly string[]>('whom', [EVERY])
   const [isWriting, setWriting] = useState(false)
-  const [open, setOpen] = useState<number>()
+  const [open, setOpen] = useState<Open>()
   const [versionsOf, setVersionsOf] = useState<HouseRule>()
   const box = useRef<HTMLTextAreaElement>(null)
+  const page = useRef<HTMLDivElement>(null)
   const writing = props.useDrafts(draftOf(0))
   const choices = choicesOf(known, rules)
   const every = rulesFor(EVERY, rules)
   const some = chosen === '' ? [] : rulesFor(chosen, rules)
   const target = chosen === '' ? undefined : namedOf(chosen, known)
   const write = (words: string | undefined, to?: readonly string[]) => {
-    if (words !== undefined && !writing.drafts[WORDS]) writing.write(WORDS, words)
+    if (words !== undefined && textOf(writing, WORDS).trim() === '') writing.write(WORDS, words)
     if (to) setWhom(to)
     setWriting(true)
     box.current?.focus()
@@ -81,21 +100,22 @@ export function HouseRulesPage(props: HouseRulesProps) {
       key={rule.id}
       {...props}
       {...{ rule, under, choices }}
-      isOpen={open === rule.id}
-      onOpen={(isOpen) => { setOpen(isOpen ? rule.id : undefined) }}
+      open={open?.id === rule.id ? open : undefined}
+      // An answer that comes late closes only its own rule.
+      onOpen={(to) => { setOpen((now) => to ?? (now?.id === rule.id ? undefined : now)) }}
       onVersions={() => { setVersionsOf(rule) }}
     />
   )
   return (
     <CrewScreen page="rules" action={saved}>
       <Scroller label="Rules" className="house" place="house-rules">
-        <div className="house-inside">
+        <div ref={page} className="house-inside">
           <NewRule {...{ props, choices, whom, setWhom, writing, isWriting, setWriting, box }} />
-          <Refused what="Not saved.">{refused}</Refused>
+          <Lost {...props} />
           <section className="house-part" aria-label="For every agent">
             <div className="house-head">
               <h2>For every agent {every.length > 0 && <small>{every.filter(({ on }) => on).length} on</small>}</h2>
-              {every.length > 0 ? <HowKept /> : <span>Nothing written yet</span>}
+              {every.length > 0 ? <HowKept /> : <span>No rules yet</span>}
             </div>
             {every.length > 0 ? <Lines label="Rules for every agent">{every.map((rule) => line(rule, EVERY))}</Lines> : (
               <div className="house-card">
@@ -156,17 +176,35 @@ export function HouseRulesPage(props: HouseRulesProps) {
         </div>
       </Scroller>
       {versionsOf && (
-        <Versions key={versionsOf.id} {...props} rule={rules.find(({ id }) => id === versionsOf.id) ?? versionsOf} onClose={() => { setVersionsOf(undefined) }} />
+        <Versions
+          key={versionsOf.id} {...props} rule={rules.find(({ id }) => id === versionsOf.id) ?? versionsOf}
+          onClose={() => { setVersionsOf(undefined) }}
+          returnTo={() => page.current?.querySelector<HTMLElement>(`[data-key="${String(versionsOf.id)}"] [aria-haspopup]`)}
+        />
       )}
     </CrewScreen>
   )
 }
 
+/** New words for a rule that isn't there any more. Without this nobody could read them again. */
+function Lost({ rules, useAllDrafts, write }: HouseRulesProps) {
+  const there = new Set(rules.map(({ id }) => draftOf(id)))
+  const drafts = useAllDrafts().filter(({ about, name }) => /^rule-\d+$/.test(about) && name === WORDS && !there.has(about))
+  return (
+    <YouWereWriting
+      drafts={Object.fromEntries(drafts.map(({ about, from, text }) => [about, { from, text }]))}
+      gone={() => 'changes to a rule that is in Trash or was removed'}
+      write={(about, text, from) => { write(about, WORDS, text, from) }}
+      throwAway={(about) => { write(about, WORDS, null) }}
+    />
+  )
+}
+
 const HowKept = () => (
   <span className="house-how">
-    How it is kept
-    <About what="How rules are kept">
-      Always in mind: agents get the rule when they start and in the brief of each issue, and hear about a change while they work. Agents mostly follow what they are told, but nobody can promise it.
+    How rules reach agents
+    <About what="How rules reach agents">
+      Agents get a rule when they start and again in the brief of each issue. If you change it while they work, they get the new words with their next command. Agents mostly follow rules, but not always.
     </About>
   </span>
 )
@@ -191,12 +229,12 @@ function NewRule({ props, choices, whom, setWhom, writing, isWriting, setWriting
   const { known, off } = props
   const { sending, save, looksLike, letGo } = props.useSaving()
   const [isLarge, setLarge] = useState(false)
-  const has = writing.drafts[WORDS] !== undefined
+  const has = textOf(writing, WORDS).trim() !== ''
   const part = useRef<HTMLElement>(null)
   const shared: ComposerProps = {
     label: 'What should be different?', placeholder: 'For example: Ask me before you add a package',
     whom, onWhom: setWhom, choices, known, writing, sending, looksLike, off, save: 'Add rule', fieldRef: box,
-    returnTo: () => part.current?.querySelector<HTMLElement>('.house-begin') ?? null,
+    returnTo: () => part.current?.querySelector<HTMLElement>('.house-begin, .house-composer textarea'),
     onSave: (words, notAKey) => {
       const { text } = writing.drafts[WORDS] ?? { text: words }
       save(null, { id: 0, words, is_for: whom.map(whomOf), on: true }, notAKey, () => {
@@ -216,17 +254,19 @@ function NewRule({ props, choices, whom, setWhom, writing, isWriting, setWriting
     },
   }
   return (
-    <section ref={part} className="house-part" aria-label="What should be different?" data-setting="new-rule">
+    <section ref={part} className="house-part" aria-label="What should be different?">
       <div className="house-head">
         <h2>What should be different?</h2>
         <Button look="text" size="small" off={offToWrite(off)} onPress={() => { setLarge(true) }}>Custom instructions…</Button>
       </div>
-      {isWriting ? <Composer {...shared} onLarger={() => { setLarge(true) }} autoFocus /> : (
-        <MayBeOff className="house-begin" off={offToWrite(off)} onPress={() => { setWriting(true) }}>
-          <span>{has ? 'Continue writing…' : 'For example: Ask me before you add a package'}</span>
-          <small>For: <b>{whom.length === 1 ? namedOf(whom[0] ?? EVERY, known).name : `${String(whom.length)} choices`}</b></small>
-        </MayBeOff>
-      )}
+      <div data-setting="new-rule">
+        {isWriting ? <Composer {...shared} onLarger={() => { setLarge(true) }} autoFocus /> : (
+          <MayBeOff className="house-begin" off={offToWrite(off)} onPress={() => { setWriting(true) }}>
+            <span>{has ? 'Resume draft' : 'For example: Ask me before you add a package'}</span>
+            <small>For: <b>{whom.length === 1 ? <Words>{namedOf(whom[0] ?? EVERY, known).name}</Words> : `${String(whom.length)} choices`}</b></small>
+          </MayBeOff>
+        )}
+      </div>
       <CustomInstructions {...shared} fieldRef={undefined} isOpen={isLarge} />
     </section>
   )
@@ -237,86 +277,119 @@ interface RuleProps extends HouseRulesProps {
   /** Under what it stands here. */
   under: string
   choices: ComposerProps['choices']
-  isOpen: boolean
-  onOpen: (isOpen: boolean) => void
+  /** Only while it is being changed. */
+  open: Open | undefined
+  onOpen: (open: Open | undefined) => void
   onVersions: () => void
 }
 
-function Rule({ rule, under, choices, isOpen, onOpen, onVersions, onSwitch, onTrash, known, off, ...of }: RuleProps) {
+function Rule({ rule, under, choices, open, onOpen, onVersions, known, off, ...of }: RuleProps) {
   const writing = of.useDrafts(draftOf(rule.id))
   const { sending, save, looksLike, letGo } = of.useSaving()
-  const [whom, setWhom] = useState<readonly string[]>()
+  const { turn, trash, notTurned, notTrashed } = of.useActs()
   const line = useRef<HTMLLIElement>(null)
+  const more = useId()
   const first = rule.words.split('\n').find((line) => line.trim() !== '') ?? rule.words
-  const isLong = first !== rule.words
-  const others = rule.is_for.map(keyOf).filter((key) => key !== under).map((key) => namedOf(key, known).name)
-  const has = writing.drafts[WORDS] !== undefined
-  if (isOpen) {
-    const now = whom ?? rule.is_for.map(keyOf)
-    const close = () => {
-      setWhom(undefined)
-      letGo()
-      onOpen(false)
+  const others = rule.is_for.map(keyOf).filter((key) => !isSameFor(key, under)).map((key) => namedOf(key, known).name)
+  const draft = writing.drafts[WORDS]
+  const refused = (
+    <>
+      <Refused what="Not saved.">{notTurned}</Refused>
+      <Refused what="Not moved to Trash.">{notTrashed}</Refused>
+    </>
+  )
+  if (open) {
+    const { whom } = open
+    // Another window can change it meanwhile. What was changed here says what stood there
+    // before, and the server refuses it if that isn't so any more. All else is as it is now.
+    const before: HouseRule = {
+      ...rule,
+      words: draft && draft.text.trim() !== rule.words ? draft.from : rule.words,
+      is_for: whom?.from ?? rule.is_for,
     }
+    const its = JSON.stringify([rule.words, rule.is_for])
+    // Its own words can be here before the answer is.
+    const hasConflict = !sending.isSaving && JSON.stringify([before.words, before.is_for]) !== its
     return (
       <li ref={line} data-key={rule.id} className="house-open">
         <Composer
-          label="Edit rule" from={rule.words} whom={now} onWhom={setWhom} {...{ choices, known, writing, sending, looksLike, off }} save="Save" autoFocus
-          returnTo={() => line.current?.querySelector<HTMLElement>('.house-rule-words') ?? null}
-          onSave={(words, notAKey) => {
-            const { text } = writing.drafts[WORDS] ?? { text: words }
-            save(rule, { ...rule, words, is_for: now.map(whomOf) }, notAKey, () => {
-              writing.putAway(WORDS, text, words)
-              close()
+          label="Edit rule" from={rule.words} whom={whom?.to ?? rule.is_for.map(keyOf)}
+          onWhom={(to) => { onOpen({ id: rule.id, whom: { from: before.is_for, to } }) }}
+          {...{ choices, known, writing, sending, looksLike, off }} conflict={hasConflict ? its : undefined} save="Save" autoFocus
+          returnTo={() => line.current?.querySelector<HTMLElement>('.house-rule-words')}
+          onSave={(words, notAKey, replaces) => {
+            const { text } = draft ?? { text: words }
+            save(replaces ? rule : before, { ...rule, words, is_for: whom ? whom.to.map(whomOf) : rule.is_for }, notAKey, () => {
+              writing.putAway(WORDS, text, words.trim())
+              onOpen(undefined)
             })
           }}
-          onCancel={close}
+          onCancel={() => {
+            letGo()
+            onOpen(undefined)
+          }}
         />
+        {refused}
       </li>
     )
   }
+  const about: ReactNode[] = [
+    draft && 'Unsaved draft',
+    first !== rule.words && `${countWords(rule.words).toLocaleString('en-US')} words`,
+    others.length > 0 && <>Also for <Words>{others.join(', ')}</Words></>,
+  ].filter(Boolean)
   return (
     <li ref={line} data-key={rule.id} className="house-rule" data-off={!rule.on || undefined}>
-      <MayBeOff className="house-rule-words" off={offToWrite(off)} aria-label={`Edit rule: ${first}`} onPress={() => { onOpen(true) }}>
+      <MayBeOff
+        className="house-rule-words" off={offToWrite(off)} aria-label={`Edit rule: ${first}`} {...(about.length > 0 && { 'aria-describedby': more })}
+        onPress={() => { onOpen({ id: rule.id }) }}
+      >
         <span className="house-first"><Words>{first}</Words></span>
-        {(isLong || others.length > 0 || has) && (
-          <small>
-            {[
-              has && 'Unsaved draft',
-              isLong && `${countWords(rule.words).toLocaleString('en-US')} words`,
-              others.length > 0 && `Also for ${others.join(', ')}`,
-            ].filter((one) => one !== false).join(' · ')}
-          </small>
-        )}
+        {about.length > 0 && <small id={more}>{about.map((one, at) => <Fragment key={at}>{at > 0 && ' · '}{one}</Fragment>)}</small>}
       </MayBeOff>
       <span className="house-kept"><Icon name="comment" size={15} /> Always in mind</span>
       <Menu label={`More about this rule: ${first}`} width={210} button={<IconButton icon="more" label={`More about this rule: ${first}`} iconSize={18} />}>
-        <MenuItem icon="write" off={offToWrite(off)} onAction={() => { onOpen(true) }}>{has ? 'Resume draft' : 'Edit'}</MenuItem>
+        <MenuItem icon="write" off={offToWrite(off)} onAction={() => { onOpen({ id: rule.id }) }}>{draft ? 'Resume draft' : 'Edit'}</MenuItem>
         <MenuItem icon="undo" onAction={onVersions}>Earlier versions…</MenuItem>
         <MenuRule />
-        <MenuItem icon="trash" off={off} onAction={() => { onTrash(rule) }}>Move to Trash</MenuItem>
+        <MenuItem icon="trash" off={off} onAction={() => { trash(rule) }}>Move to Trash</MenuItem>
       </Menu>
-      <Switch label={`On: ${first}`} isSelected={rule.on} off={off} onChange={(on) => { onSwitch(rule, on) }}>{''}</Switch>
+      <Switch label={`On: ${first}`} isSelected={rule.on} off={off} onChange={(on) => { turn(rule, on) }}>{''}</Switch>
+      {refused}
     </li>
   )
 }
 
 /** What a rule said before. Going back makes a new version, so nothing is lost by it. */
-function Versions({ rule, useVersions, onClose, off, known, ...of }: HouseRulesProps & { rule: HouseRule; onClose: () => void }) {
+function Versions({ rule, useVersions, onClose, returnTo, off, known, ...of }: HouseRulesProps & { rule: HouseRule; onClose: () => void; returnTo: ReturnTo }) {
   const { versions, problem } = useVersions(rule.id)
-  const { sending, save } = of.useSaving()
+  const { sending, save, letGo } = of.useSaving()
+  // What stands on top is what the owner sees being replaced, also if this window is behind.
+  const now = versions?.[0]
+  const { begins, isStill } = useRestsForNewWords(String(now?.version))
+  const close = () => {
+    letGo()
+    onClose()
+  }
   return (
-    <Dialog title="Earlier versions" sub="Going back adds a new version, so you don’t lose anything." isOpen onClose={onClose} close="Close" width={600}>
+    <Dialog title="Earlier versions" sub="Going back adds a new version, so you don’t lose anything." isOpen onClose={close} returnTo={returnTo} close="Close" width={600}>
       <div className="house-versions">
         <Refused what="Not saved.">{sending.refused ?? problem}</Refused>
         {versions === undefined ? problem === undefined && <p role="status">Loading versions…</p> : (
           <ul>
-            {versions.map((one, at) => (
+            {versions.map((one) => (
               <li key={one.version}>
                 <div className="house-version">
-                  <span><Ago at={one.at} />{at === 0 ? ' · Current' : ''}{one.rule.on ? '' : ' · Off'} · {one.rule.is_for.map((whom) => namedOf(keyOf(whom), known).name).join(', ')}</span>
-                  {at > 0 && one.rule.words !== rule.words && (
-                    <Button size="small" off={off} isPending={sending.isSaving} onPress={() => { save(rule, { ...rule, words: one.rule.words }, true, onClose) }}>Use these words</Button>
+                  <span>
+                    <Ago at={one.at} />{one === now ? ' · Current' : ''}{one.rule.on ? '' : ' · Off'} · <Words>{one.rule.is_for.map((whom) => namedOf(keyOf(whom), known).name).join(', ')}</Words>
+                  </span>
+                  {now && one.rule.words !== now.rule.words && (
+                    <Button
+                      size="small" off={off} isPending={sending.isSaving} onPressStart={begins}
+                      onPress={() => { if (isStill()) save(now.rule, { ...now.rule, words: one.rule.words }, true, onClose) }}
+                    >
+                      Use these words
+                    </Button>
                   )}
                 </div>
                 <p className="house-said"><Words>{one.rule.words}</Words></p>

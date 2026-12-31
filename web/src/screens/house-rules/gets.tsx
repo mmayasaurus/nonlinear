@@ -60,7 +60,7 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
               value={`crew-${String(crew)}`} onChange={(key) => { onCrew(Number(key.slice(5))) }}
             />
             <Picker
-              label="At work on" none="Its current issues" caret width={300} search="Find a project"
+              label="Working on" none="Its current issues" caret width={300} search="Find a project"
               choices={[
                 { id: 'now', name: 'Its current issues', icon: 'board' },
                 ...known.projects.map(({ id }) => ({ id: `project-${String(id)}`, ...namedOf(`project-${String(id)}`, known) })),
@@ -69,9 +69,14 @@ export function Gets({ crew, project, told, problem, known, onCrew, onProject, h
               onChange={(key) => { onProject(key === 'now' ? null : Number(key.slice(8))) }}
             />
             <span className="house-fill" />
-            {told && told.text !== '' && <Button icon="link" onPress={() => { onCopy(told.text) }}>Copy all of it</Button>}
+            {told && told.text !== '' && <Button icon="link" onPress={() => { onCopy(told.text) }}>Copy all</Button>}
           </div>
           {problem !== undefined && <p role="alert">{problem}</p>}
+          {told?.last_model !== undefined && (
+            <p>
+              In its last conversation <Words>{name}</Words> used <Words>{told.last_model}</Words>, so rules for that model count here. That can change when it starts again.
+            </p>
+          )}
           {told && (told.text === '' ? (
             <div className="house-card house-none">None of your rules apply here.</div>
           ) : (
