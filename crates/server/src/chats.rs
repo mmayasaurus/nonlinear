@@ -282,6 +282,7 @@ impl App {
             book.paused = true;
             book.work.clear();
             book.rights = runner::Rights::default();
+            self.live.name(Part::Chats);
             self.talks.ended.notify_all();
             book.cancel_starts();
             for answer in book.answers.values() {
@@ -473,7 +474,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         talks.book().remember(chat, run.place);
     }
     let result = match op {
-        ChatOp::New { model, tuning } => {
+        ChatOp::New {
+            model,
+            tuning,
+            for_work,
+        } => {
             let settings = tuning
                 .as_ref()
                 .map(|change| Tuning::default().changed(change));
@@ -484,8 +489,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 if let Some(new) = new {
                     book.remember(chat, new.place);
                 }
-                book.waiting.push_back((chat, Request::Begin));
-                send_to = Some(chat);
+                if for_work != Some(true) {
+                    book.waiting.push_back((chat, Request::Begin));
+                    send_to = Some(chat);
+                }
             }
             json!(chat)
         }
@@ -1220,24 +1227,26 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 return Err(TalkError::Failed);
             }
             if let Some(work) = &work {
-                let places = app.settings.places.as_ref().ok_or(TalkError::NoProgram)?;
+                let provider = provider.ok_or(TalkError::NoProgram)?;
                 let account = account.as_ref().ok_or(TalkError::SignIn)?;
                 let mut working = run.clone();
                 working.their_id = work.session();
-                return crate::talk::start_work(places, account, &working, &stop, work.clone());
+                provider.start_work(account, &working, &stop, work.clone())
+            } else {
+                match (run.place, provider) {
+                    (ChatPlace::Key { id }, _) => crate::talk::keyed::talk(id, run),
+                    (ChatPlace::Mac { model }, _) => app.own.talk(app, chat, model, run),
+                    (_, Some(provider)) => {
+                        provider.start(chat, &folder, run, account.as_ref(), &stop)
+                    }
+                    (_, None) => Err(TalkError::NoProgram),
+                }
             }
-            match (run.place, provider) {
-                (ChatPlace::Key { id }, _) => crate::talk::keyed::talk(id, run),
-                (ChatPlace::Mac { model }, _) => app.own.talk(app, chat, model, run),
-                (_, Some(provider)) => provider
-                    .start(chat, &folder, run, account.as_ref(), &stop)
-                    .inspect_err(|error| {
-                        if *error == TalkError::NoLength {
-                            talks.look_again();
-                        }
-                    }),
-                (_, None) => Err(TalkError::NoProgram),
-            }
+            .inspect_err(|error| {
+                if *error == TalkError::NoLength {
+                    talks.look_again();
+                }
+            })
         };
         let program = match start(&run) {
             Err(TalkError::Forgotten) if work.is_some() && current(&run) => {
@@ -2084,6 +2093,8 @@ impl Talks {
                 .keys()
                 .chain(book.waiting.iter().map(|(chat, _)| chat))
                 .chain(book.answers.keys())
+                .chain(book.work.keys())
+                .chain(book.starting.keys())
                 .copied()
                 .collect::<std::collections::BTreeSet<_>>()
         };
@@ -2117,6 +2128,7 @@ fn running_chat(app: &Arc<App>) -> i64 {
         &nonlinear_core::testing::owner_ctx(),
         ChatOp::New {
             model: 1,
+            for_work: None,
             tuning: None,
         },
     )

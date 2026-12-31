@@ -6,8 +6,8 @@ mod again;
 mod claude;
 mod codex;
 mod pipe;
+pub use crate::chats::runner::Work;
 pub use accounts::on_accounts;
-pub(crate) use accounts::start_work;
 pub(crate) use codex::NO_LENGTH;
 pub mod engine;
 pub mod forms;
@@ -28,7 +28,7 @@ pub use stand_in::Prepared;
 use std::fmt::Debug;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, TryLockError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 
 use nonlinear_core::{Account, ChatToRun};
 use nonlinear_wire::{ChatFile, ChatState, LimitView, ModelView, SignedIn};
@@ -58,6 +58,16 @@ pub trait TalkWith: Send + Sync + Debug {
     fn models(&self, account: &Account, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
     /// None if the program isn't installed.
     fn sign_in(&self, account: &Account, stop: &AtomicBool) -> Option<SignedIn>;
+    fn start_work(
+        &self,
+        _: &Account,
+        _: &ChatToRun,
+        _: &AtomicBool,
+        _: Arc<Work>,
+    ) -> Result<Box<dyn Talk>, TalkError> {
+        Err(TalkError::NoProgram)
+    }
+
     fn start(
         &self,
         chat: i64,

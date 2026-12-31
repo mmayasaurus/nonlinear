@@ -241,6 +241,9 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
                 assert!(
                     pane.text.contains("echo test\\n\\u{202e}hidden")
                         || pane.text.contains("echo other")
+                        || (pane.text.contains("Tool · Write")
+                            && pane.text.find("file_path").unwrap()
+                                < pane.text.find("content").unwrap())
                         || (pane.text.contains("Tool · Read")
                             && pane.choices == [WorkChoice::Deny, WorkChoice::Once]),
                     "{}",
@@ -272,6 +275,19 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     let chat = begin(&s, &page).await;
     assert!(page_of(&s, &page, chat).await["chat"].get("work").is_none());
     let pane = |project: Option<i64>| chats(json!({"work_pane":{"chat":chat,"project":project}}));
+    // A case-insensitive volume can resolve .git to a directory spelled .GIT.
+    let main = home.path().join("main");
+    fs::create_dir_all(main.join(".GIT")).unwrap();
+    fs::write(main.join(".GIT/HEAD"), "ref: refs/heads/main").unwrap();
+    desk.prepare(Answers {
+        folder: Some(main),
+        ..Answers::default()
+    });
+    s.call(&page, pane(Some(project))).await.refused(400);
+    desk.prepare(Answers {
+        folder: Some(tree.clone()),
+        ..Answers::default()
+    });
     s.call(&page, pane(Some(project))).await.ok();
     assert_eq!(
         page_of(&s, &page, chat).await["chat"]["work"]["folder"],
@@ -306,8 +322,27 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             answer != WorkChoice::Deny,
             "{opened}"
         );
+        let reply = opened["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|line| line["by"] == "model")
+            .unwrap();
+        assert_eq!(
+            reply["words"],
+            if answer == WorkChoice::Deny {
+                "refused"
+            } else {
+                "allowed"
+            }
+        );
         assert!(s.store.chat_to_run(chat).unwrap().their_id.is_none());
     }
+    s.call(&page, say(chat, "write")).await.ok();
+    may_i(&s, &page, chat).await;
+    next.lock().unwrap().push_back(WorkChoice::Deny);
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
     let previous = fs::read_to_string(tree.join("worked")).unwrap();
     s.call(&page, say(chat, "same")).await.ok();
     ended(&s, chat).await;
@@ -376,6 +411,15 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
         .rfind(|line| line["by"] == "model")
         .unwrap();
     assert_eq!(last["words"], "allowed", "{opened}");
+    fs::write(tree.join("example.pem"), "test").unwrap();
+    fs::write(tree.join("example"), "PRIVATE KEY-----").unwrap();
+    for message in ["sensitive", "private"] {
+        s.call(&page, say(chat, message)).await.ok();
+        may_i(&s, &page, chat).await;
+        next.lock().unwrap().push_back(Deny);
+        s.call(&page, pane(None)).await.ok();
+        ended(&s, chat).await;
+    }
     s.call(&page, say(chat, "same")).await.ok();
     may_i(&s, &page, chat).await;
     next.lock().unwrap().push_back(Deny);
@@ -428,6 +472,30 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     );
     s.call(&page, say(chat, "again")).await.ok();
     may_i(&s, &page, chat).await;
+    // A restored chat with only a folder grant has no running program.
+    let restore = |which: &str| json!({"owner":{(which):[{"kind":"chat","id":other.to_string()}]}});
+    for which in ["trash", "put_back"] {
+        s.call(&page, restore(which)).await.ok();
+    }
+    let event = s.one::<i64>("SELECT max(id) FROM events WHERE kind='chat.put_back'");
+    desk.prepare(Answers {
+        folder: Some(tree.clone()),
+        ..Answers::default()
+    });
+    s.call(&page, review(Some(project))).await.ok();
+    assert!(page_of(&s, &page, other).await["chat"]["work"].is_object());
+    s.call(
+        &page,
+        json!({"owner":{"undo":{"event":event,"anyway":null}}}),
+    )
+    .await
+    .ok();
+    s.call(&page, restore("put_back")).await.ok();
+    assert!(
+        page_of(&s, &page, other).await["chat"]
+            .get("work")
+            .is_none()
+    );
     // A change on disk while permission is pending invalidates even a real yes.
     fs::write(tree.join(".mcp.json"), "{ }").unwrap();
     next.lock().unwrap().push_back(Once);
@@ -452,7 +520,9 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             if pane.text.contains("echo test") {
                 Decline
             } else {
-                assert!(pane.text.contains("+example"));
+                for path in ["/example", "/old", "/new"] {
+                    assert!(pane.text.find(path).unwrap() < pane.text.find("+example").unwrap());
+                }
                 Once
             }
         };
@@ -463,13 +533,55 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     }));
     let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), desk.clone());
     let (project, _) = project_folder(&s, &desk, &home);
-    let chat = begin(&s, &page).await;
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    let chat = s
+        .call(
+            &page,
+            chats(json!({"new":{
+                "model":models[0]["id"], "for_work":true, "tuning":{"model_verbosity":"high"}
+            }})),
+        )
+        .await
+        .ok()
+        .as_i64()
+        .unwrap();
+    assert_eq!(page_of(&s, &page, chat).await["chat"]["state"], "quiet");
     let pane = |project: Option<i64>| chats(json!({"work_pane":{"chat":chat,"project":project}}));
     s.call(&page, pane(Some(project))).await.ok();
     assert_eq!(
         page_of(&s, &page, chat).await["chat"]["work"]["mode"],
         Risky.label()
     );
+    // No paid default from either source. The same unsent message can
+    // be retried after a length refusal, even with a new workspace process.
+    let trial = home.path().join("stand-in-case");
+    let again = || chats(json!({"go_on":{"chat":chat}}));
+    for (case, reason) in [
+        ("paid-config", "another service tier"),
+        ("paid-start", "another service tier"),
+        ("missing-sources", "instructions"),
+        ("length", "answer length"),
+    ] {
+        fs::write(&trial, case).unwrap();
+        let op = if case == "paid-config" {
+            say(chat, "command")
+        } else {
+            again()
+        };
+        s.call(&page, op).await.ok();
+        let open = after_start(&s, &page, chat).await;
+        assert!(
+            open["chat"]["state"]["waits"]["problem"]
+                .as_str()
+                .is_some_and(|s| s.contains(reason)),
+            "{open}"
+        );
+        assert_eq!(open["said"][0]["state"], "waits");
+    }
+    s.call(&page, again()).await.ok();
+    may_i(&s, &page, chat).await;
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
     for (message, expected) in [
         ("command", "decline"),
         ("change", "accept"),

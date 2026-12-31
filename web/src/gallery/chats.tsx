@@ -253,7 +253,13 @@ function All({ place }: { place: string }) {
       })
     }
     const does: ChatDoes = {
-      onWork: (project) => { did('work pane', project) },
+      onWork: (project) => {
+        did('work pane', project)
+        change(id, (it) => {
+          const { work, ...chat } = it.page.chat
+          return { ...it, page: { ...it.page, chat: work?.asking ? { ...chat, work: { ...work, asking: false } } : chat } }
+        })
+      },
       onSay: (words, then) => {
         const files = now.files.map(({ name: called, size }, i) => ({ id: 500 + i, name: called, size }))
         did('say', { words, files: files.map((file) => file.name) })

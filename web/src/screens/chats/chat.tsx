@@ -27,7 +27,7 @@ import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
-import { ChatLeaving } from './keeps-focus.tsx'
+import { ChatLeaving, Goes } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
 import { OtherModel, WorkProject } from './pick.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -230,7 +230,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             <MenuItem
               icon="folder"
               off={off ?? (chat.work || model?.can_work ? undefined : 'Unavailable for this model here')}
-              onAction={() => { if (chat.work) review(); else setOpens('work') }}
+              onAction={() => { if (chat.work) review(); else { setProject(null); setOpens('work') } }}
             >
               {chat.work ? 'Project access…' : 'Work in a project…'}
             </MenuItem>
@@ -283,14 +283,18 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
 
       {/* Right above the line to write in, so it is seen wherever one reads. */}
       <div className="chat-nos">
-        {chat.work?.asking && (
-          <div className="chat-ask" role="status">
-            <Icon name="folder" size={16} />
-            <strong>May I?</strong>
-            <span>Waiting for your answer on this Mac.</span>
-            <Button size="snug" onPress={review} off={off} isPending={saving.work_pane?.isSaving ?? false}>Review request…</Button>
-          </div>
-        )}
+        <div role="status">
+          {chat.work?.asking && (
+            <Goes returnTo={field}>
+              <div className="chat-ask">
+                <Icon name="folder" size={16} />
+                <strong>May I?</strong>
+                <span>Waiting for your answer on this Mac.</span>
+                <Button size="snug" onPress={review} off={off} isPending={saving.work_pane?.isSaving ?? false}>Review request…</Button>
+              </div>
+            </Goes>
+          )}
+        </div>
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
@@ -317,7 +321,9 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           foot={
             <>
               {chat.work ? (
-                <div>Works in <Words>{chat.work.folder}</Words> · <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button></div>
+                <Goes returnTo={field}>
+                  <div>Works in <Words>{chat.work.folder}</Words> · <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button></div>
+                </Goes>
               ) : 'key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
               ) : (

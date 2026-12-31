@@ -36,22 +36,31 @@ for line in sys.stdin:
             serviceTiers=[dict(id="fast"),dict(id="ultrafast")])
         reply(data=[dict(model, hidden=True, model="hidden"), model], nextCursor=None)
     elif method == "config/read":
-        reply(config=dict(mcp_servers={"test.one":{}, "two":{}}))
+        trial = home / "stand-in-case"
+        case = trial.read_text() if working and trial.exists() else ""
+        tier = "ultrafast" if case == "paid-config" else None
+        reply(config=dict(mcp_servers={"test.one":{}, "two":{}},service_tier=tier))
     elif method in ("thread/start", "thread/resume"):
         c = p["config"]
         assert c["mcp_servers"] == {"test.one":{"enabled":False},"two":{"enabled":False}}
         assert c["notify"] == [] and c["web_search"] == "disabled"
         if working:
             assert p["approvalPolicy"] == "on-request" and p["sandbox"] == "workspace-write"
+            assert c["service_tier"] == "default"
             assert c["features.shell_tool"] and not c["features.hooks"] and not c["features.plugins"]
             assert c["approvals_reviewer"] == "user" and c["project_doc_max_bytes"] == 0
             assert "experimentalRawEvents" not in p and "dynamicTools" not in p
+            if case == "length" and "model_verbosity" in c:
+                print(json.dumps(dict(id=request["id"],error=dict(param="verbosity",message="unsupported verbosity"))))
+                continue
             folder = p["cwd"]
             assert pathlib.Path(folder).joinpath(".git").is_file()
             thread = p.get("threadId",str(uuid.uuid4()))
             reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", cwd=folder,
                 sandbox=dict(type="workspaceWrite",networkAccess=False,writableRoots=[folder]),
-                approvalPolicy="on-request",approvalsReviewer="user",instructionSources=[])
+                approvalPolicy="on-request",approvalsReviewer="user",
+                serviceTier="ultrafast" if case == "paid-start" else "default",
+                **({} if case == "missing-sources" else dict(instructionSources=[])))
             continue
         assert not c["developer_instructions"]
         assert all(c["features."+x] is False for x in ("hooks","plugins","shell_tool","sleep_tool","unified_exec","apps"))
@@ -63,6 +72,7 @@ for line in sys.stdin:
               approvalPolicy="never", instructionSources=[])
     elif method == "turn/start" and working:
         assert p["threadId"] == thread and p["cwd"] == folder
+        assert p["serviceTier"] == "default" and "serviceTierForTurn" not in p
         policy = p["sandboxPolicy"]
         assert p["approvalPolicy"] == "on-request" and policy["type"] == "workspaceWrite"
         assert policy["writableRoots"] == [folder] and not policy["networkAccess"]
@@ -74,6 +84,7 @@ for line in sys.stdin:
         if text in ("change", "missing file"):
             item = dict(type="fileChange",id="a",changes=[dict(path=folder+"/example",kind=dict(type="add"),diff="+example")])
             if text == "missing file": del item["changes"][0]["path"]
+            else: item["changes"].append(dict(path=folder+"/old",kind=dict(type="update",move_path=folder+"/new"),diff="+second"))
         else:
             item = dict(type="commandExecution",id="a",command="echo test",cwd=folder)
         tell("item/started", item=dict(item,status="inProgress"), **ids)

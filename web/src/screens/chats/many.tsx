@@ -169,7 +169,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     const row = rows.get(chat)
     if (!row) return []
     const runs = more[models.find(({ name }) => name === row.model)?.id ?? -1]?.runs
-    return [{ chat: row, runs, says: saysOf(row.state, row.work?.asking ?? asks?.has(chat) ?? false, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
+    return [{ chat: row, runs, says: saysOf(row.state, row.work?.asking || asks?.has(chat) || false, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (now === null || !isKeyFor('fill-page', event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return

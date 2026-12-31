@@ -3407,6 +3407,10 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
             alert["return_presses"].is_null() || alert["return_presses"] == "Cancel",
             "{alert}"
         );
+        if project.is_some() && button.is_none() {
+            app.press("Work in this folder");
+            assert!(app.does("alert").is_object());
+        }
         thread::sleep(A_MOMENT);
         if let Some(button) = button {
             app.press(button);

@@ -14,7 +14,12 @@ export type ChatOp = "models" | { "list": ChatFind } | { "open": { chat: number,
 /**
  * Changes to the usual settings, before the first start.
  */
-tuning?: Tuning, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, drawings?: Array<ChatDrawing>, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
+tuning?: Tuning, 
+/**
+ * Skip the talk-only warmup while the owner chooses a folder.
+ * This flag never grants access.
+ */
+for_work?: boolean, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, drawings?: Array<ChatDrawing>, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
 /**
  * `null`: they stay as they are.
  */

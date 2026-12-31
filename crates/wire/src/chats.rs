@@ -270,6 +270,11 @@ pub enum ChatOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         tuning: Option<Tuning>,
+        /// Skip the talk-only warmup while the owner chooses a folder.
+        /// This flag never grants access.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        for_work: Option<bool>,
     },
     /// Answers ChatSent, even if the message has to wait.
     Say {

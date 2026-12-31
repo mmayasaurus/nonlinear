@@ -70,22 +70,27 @@ impl TalkWith for Programs {
             None => Err(TalkError::NoProgram),
         }
     }
-}
 
-pub(crate) fn start_work(
-    places: &Places,
-    account: &Account,
-    run: &ChatToRun,
-    stop: &AtomicBool,
-    work: Arc<crate::chats::runner::Work>,
-) -> Result<Box<dyn Talk>, TalkError> {
-    if account.own_key || place(account) != run.place {
-        return Err(TalkError::SignIn);
-    }
-    match account.program {
-        nonlinear_wire::AiProgram::Claude => claude::start_work(places, account, run, stop, work),
-        nonlinear_wire::AiProgram::Codex => codex::start_work(places, account, run, stop, work),
-        _ => Err(TalkError::NoProgram),
+    fn start_work(
+        &self,
+        account: &Account,
+        run: &ChatToRun,
+        stop: &AtomicBool,
+        work: Arc<crate::chats::runner::Work>,
+    ) -> Result<Box<dyn Talk>, TalkError> {
+        if account.own_key || place(account) != run.place {
+            return Err(TalkError::SignIn);
+        }
+        match account.program {
+            nonlinear_wire::AiProgram::Claude => {
+                claude::start_work(&self.places, account, run, stop, work)
+            }
+            nonlinear_wire::AiProgram::Codex => {
+                self.codex
+                    .start_work(&self.places, account, run, stop, work)
+            }
+            _ => Err(TalkError::NoProgram),
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { Autocomplete } from 'react-aria-components/Autocomplete'
 import { Header } from 'react-aria-components/Header'
 import { ListBox, ListBoxItem, ListBoxSection } from 'react-aria-components/ListBox'
@@ -64,8 +64,11 @@ interface NewChatProps extends PickProps {
   hasTabs?: boolean
 }
 
-export function WorkProject({ value, onChange }: { value: number | null; onChange: (project: number) => void }) {
+export function WorkProject({ value, onChange }: { value: number | null; onChange: (project: number | null) => void }) {
   const { projects } = useBasics()
+  useLayoutEffect(() => {
+    if (value !== null && !projects.some(({ id }) => id === value)) onChange(null)
+  }, [projects, value, onChange])
   return (
     <Picker
       label="Project"
@@ -91,6 +94,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
     <Pick
       {...pick}
       label="New chat"
+      hideNote={works}
       verb={(model) => works(model) ? 'Choose folder…' : `Start ${model.name}`}
       whyNot={(model) => works(model) && project === null ? 'Choose a project first' : undefined}
       onPick={(model, isTab) => {
@@ -214,6 +218,7 @@ interface AnyPickProps extends PickProps {
   whyNot?: (model: ModelView) => string | undefined
   /** What its line says instead of the server's own note. */
   noteOf?: (model: ModelView) => string | undefined
+  hideNote?: (model: ModelView) => boolean
   keys?: boolean
   above: ReactNode | ((model: ModelView | undefined) => ReactNode)
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
@@ -241,7 +246,7 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, hideNote, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading)
@@ -481,7 +486,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
                         {' · '}<Words>{keyModelInfo.priceText}</Words>
                       </p>
                     )}
-                    {!keyModelInfo && model.note !== null && <p><Words>{model.note}</Words></p>}
+                    {!keyModelInfo && !hideNote?.(model) && model.note !== null && <p><Words>{model.note}</Words></p>}
                   </div>
                 </div>
                 <span className="pick-room" />

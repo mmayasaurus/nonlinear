@@ -3,7 +3,7 @@
 //! Nothing here is restored from a backup, a draft, tuning or a program’s transcript.
 use super::{App, Book, ChatPlace, Ctx, Part, Refusal, ReplyTo, TalkError, lock};
 use crate::{Desk, states};
-use nonlinear_core::code::{CodeRoot, Fenced};
+use nonlinear_core::code::{CodeRoot, Fenced, holds_passwords};
 use nonlinear_wire::{AiProgram, ChatOp, ChatWork, hides_in, repository_at};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -41,6 +41,9 @@ pub enum WorkChoice {
     Review,
     Forget,
     Next,
+    Copies,
+    Larger,
+    Usual,
 }
 
 impl WorkChoice {
@@ -62,6 +65,9 @@ impl WorkChoice {
             Self::Review => "Allowed commands…",
             Self::Forget => "Forget this command",
             Self::Next => "Next command",
+            Self::Copies => "Folder copies…",
+            Self::Larger => "Allow larger copies and wait",
+            Self::Usual => "Use the usual checks",
         }
     }
 }
@@ -79,9 +85,11 @@ pub struct WorkAnswer {
 }
 
 impl WorkPane {
-    fn show(&self, desk: &dyn Desk) -> Option<WorkAnswer> {
-        desk.show_pane(self)
-            .filter(|a| self.choices.contains(&a.choice))
+    fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
+        Ok(desk
+            .show_pane(self)
+            .map_err(Refusal::invalid)?
+            .filter(|a| self.choices.contains(&a.choice)))
     }
 }
 
@@ -94,6 +102,7 @@ pub(super) struct Rights {
 
 #[derive(Default)]
 struct Here {
+    larger_copies: bool,
     mode: Option<WorkChoice>,
     commands: BTreeSet<String>,
     session: Option<String>,
@@ -116,7 +125,7 @@ struct Folder {
     settings: BTreeMap<&'static str, Vec<u8>>,
 }
 
-pub(crate) struct Work {
+pub struct Work {
     chat: i64,
     project: String,
     place: ChatPlace,
@@ -161,10 +170,11 @@ impl Folder {
     fn read(root: &Fenced, project: i64) -> io::Result<Self> {
         root.check()?;
         let path = root.path();
-        let repository = repository_at(path).ok_or(io::ErrorKind::PermissionDenied)?;
-        if repository == path.join(".git") || path.to_str().is_none() {
+        // A main checkout has a directory here, whatever spelling the disk returns.
+        if !path.join(".git").symlink_metadata()?.is_file() || path.to_str().is_none() {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        let repository = repository_at(path).ok_or(io::ErrorKind::PermissionDenied)?;
         let info = path.symlink_metadata()?;
         let mut settings = BTreeMap::new();
         for name in [
@@ -322,8 +332,18 @@ impl Work {
     pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &std::sync::atomic::AtomicBool) {
         if let Some(app) = to.app.upgrade()
             && !stop.load(std::sync::atomic::Ordering::SeqCst)
-            && self.keep(&app, turn, states::Why::After).is_err()
+            && let Err(error) = self.keep(&app, turn, states::Why::After)
         {
+            if let TalkError::Says(why) = error
+                && note(
+                    &app,
+                    self.chat,
+                    &format!("Couldn’t save the folder after this reply. {why}"),
+                )
+                .is_ok()
+            {
+                return;
+            }
             to.send(crate::talk::Heard::Step(
                 "Couldn’t save the folder after this reply. Check your files before continuing.",
             ));
@@ -334,27 +354,62 @@ impl Work {
         self.root
             .check()
             .map_err(|_| TalkError::Says(CHANGED.into()))?;
-        let options = states::Options {
+        let mut options = states::Options {
             watching: app.settings.watching.clone(),
             turn: Some((self.chat, said)),
             ..states::Options::default()
         };
-        let saved = states::keep_with(&app.store, self.path(), why, states::Look::ByMarks, &options)
-            .map_err(|_| TalkError::Says("Couldn’t save a copy of the work folder. Check the folder and free space before trying again.".into()))?;
+        if lock(&self.here).larger_copies {
+            options.confirmed = true;
+            options.wait = None;
+            options.file_bytes = None;
+        }
+        let saved = states::keep_with(
+            &app.store,
+            self.path(),
+            why,
+            states::Look::ByMarks,
+            &options,
+        )
+        .map_err(copy_problem)?;
         if saved.left_out.iter().any(|(_, reason)| {
             !matches!(
                 reason,
                 states::StateLeftOut::GitsOwn | states::StateLeftOut::MadeAgain
             )
         }) {
+            let large = saved
+                .left_out
+                .iter()
+                .any(|(_, reason)| matches!(reason, states::StateLeftOut::TooBig { .. }));
             note(
                 app,
                 self.chat,
-                "Some files aren’t in the saved copy. Keep a separate backup of your work.",
+                if large {
+                    "Some files were too large to save. Open Project access and choose Folder copies to include large files next time."
+                } else {
+                    "Some files aren’t in the saved copy. Keep a separate backup of your work."
+                },
             )?;
         }
         Ok(())
     }
+}
+
+// Some state errors name private paths. Only the size and time checks
+// and the data-folder warning can be shown without those names.
+fn copy_problem(error: states::CantKeep) -> TalkError {
+    let confirm = "Open Project access and choose Folder copies to confirm, then try again.";
+    let why = match error {
+        states::CantKeep::Invalid(s) if s.starts_with("Ask first before keeping ") =>
+            format!("{} {confirm}", s.trim_end_matches(" Choose a smaller folder or confirm this one.")),
+        states::CantKeep::Invalid(s) if s.contains("keeping the files took too long") =>
+            format!("Saving the folder took too long. {confirm}"),
+        states::CantKeep::Invalid(s) if s.starts_with("Choose a work folder separate") => s,
+        states::CantKeep::Invalid(_) => "Couldn’t read the work folder. Check the file names and permissions and try again.".into(),
+        _ => "Couldn’t save a copy of the work folder. Check the folder and free space before trying again.".into(),
+    };
+    TalkError::Says(why)
 }
 
 fn note(app: &App, chat: i64, words: &str) -> Result<(), TalkError> {
@@ -462,7 +517,7 @@ pub(super) fn show(
                 WorkChoice::Start
             }],
         };
-        if pane.show(desk).is_some() {
+        if pane.show(desk)?.is_some() {
             work.check(app).map_err(|_| Refusal::invalid(CHANGED))?;
             let gate = app.talks.gate(chat);
             let _one = lock(&gate);
@@ -498,7 +553,7 @@ impl Work {
         let stale = || Refusal::invalid(MOVED);
         let question = lock(&self.here).question.clone();
         if let Some(q) = question {
-            let Some(answer) = q.pane.show(desk) else {
+            let Some(answer) = q.pane.show(desk)? else {
                 return Ok(());
             };
             let book = app.talks.book();
@@ -522,12 +577,12 @@ impl Work {
                 mode.label()
             ),
             choices: if self.codex() {
-                vec![JustTalk]
+                vec![JustTalk, Copies]
             } else {
-                vec![JustTalk, ThisChat, ThisProject, Everywhere, Review]
+                vec![JustTalk, ThisChat, ThisProject, Everywhere, Review, Copies]
             },
         };
-        let Some(scope) = pane.show(desk).map(|answer| answer.choice) else {
+        let Some(scope) = pane.show(desk)?.map(|answer| answer.choice) else {
             return Ok(());
         };
         if scope == JustTalk {
@@ -539,6 +594,31 @@ impl Work {
             super::stop(app, self.chat, super::Stop::End)?;
             app.talks.book().work.remove(&self.chat);
             app.live.name(Part::Chats);
+            return Ok(());
+        }
+        if scope == Copies {
+            let larger = lock(&self.here).larger_copies;
+            let pane = WorkPane {
+                title: "Folder copies",
+                text: format!(
+                    "{}\n\n{}\n\nAllowing larger copies includes large files and can copy a whole disk if you chose its root. Saving may take a long time and use all available space. This applies only to this chat until you end access or quit.",
+                    self.description(),
+                    if larger {
+                        "Larger copies are allowed."
+                    } else {
+                        "The usual checks are on."
+                    }
+                ),
+                choices: vec![if larger { Usual } else { Larger }],
+            };
+            if let Some(answer) = pane.show(desk)? {
+                self.check(app).map_err(|_| stale())?;
+                let book = app.talks.book();
+                if !current(&book, self.chat, Some(self)) {
+                    return Err(stale());
+                }
+                lock(&self.here).larger_copies = answer.choice == Larger;
+            }
             return Ok(());
         }
         if scope == Review {
@@ -557,7 +637,7 @@ impl Work {
             ),
             choices,
         };
-        let Some(answer) = pane.show(desk) else {
+        let Some(answer) = pane.show(desk)? else {
             return Ok(());
         };
         let choice = (answer.choice != Inherit).then_some(answer.choice);
@@ -605,7 +685,7 @@ impl Work {
                 text: self.description(),
                 choices: vec![],
             }
-            .show(desk);
+            .show(desk)?;
         }
         let count = commands.len();
         for (index, (scope, command)) in commands.into_iter().enumerate() {
@@ -630,7 +710,7 @@ impl Work {
                     vec![WorkChoice::Forget]
                 },
             };
-            match pane.show(desk).map(|answer| answer.choice) {
+            match pane.show(desk)?.map(|answer| answer.choice) {
                 Some(WorkChoice::Next) => continue,
                 Some(WorkChoice::Forget) => (),
                 _ => break,
@@ -681,9 +761,17 @@ impl Work {
         {
             return false;
         }
-        relative
-            .to_str()
-            .is_some_and(|name| self.root.file(name).is_ok())
+        let Some(name) = relative.to_str() else {
+            return false;
+        };
+        if holds_passwords(name, &[]) {
+            return false;
+        }
+        let Ok(file) = self.root.file(name) else {
+            return false;
+        };
+        let mut head = Vec::new();
+        file.take(4096).read_to_end(&mut head).is_ok() && !holds_passwords(name, &head)
     }
 
     fn allowed(&self, rights: &Rights, command: Option<&str>, ordinary_file: bool) -> bool {
@@ -696,6 +784,56 @@ impl Work {
                         .commands
                         .contains(&(self.folder.clone(), cmd.to_owned()))
             })
+    }
+
+    // Put every target before any provider-supplied body. Keep the complete
+    // change available in the scrolling view, including the end of a long diff.
+    fn tool_details(&self, tool: &str, input: &Value) -> Result<String, TalkError> {
+        let path = |value: &Value| {
+            value
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(visible)
+                .ok_or(TalkError::Failed)
+        };
+        let mut text = format!("Tool · {}\n", visible(tool));
+        match tool {
+            "Read" | "Write" | "Edit" => {
+                text.push_str(&format!("file_path · {}", path(&input["file_path"])?))
+            }
+            "Glob" | "Grep" => {
+                let target = if input.get("path").is_none() {
+                    visible(&self.path().to_string_lossy())
+                } else {
+                    path(&input["path"])?
+                };
+                text.push_str(&format!("path · {target}"));
+            }
+            "Change files" => {
+                let changes = input["changes"].as_array().ok_or(TalkError::Failed)?;
+                text.push_str(&format!("Files · {}", changes.len()));
+                for item in changes {
+                    let kind = &item["kind"];
+                    text.push_str(&format!(
+                        "\n{} · {}",
+                        path(&kind["type"])?,
+                        path(&item["path"])?
+                    ));
+                    for key in ["move_path", "movePath"] {
+                        if !kind[key].is_null() {
+                            text.push_str(&format!("\nMove to · {}", path(&kind[key])?));
+                        }
+                    }
+                }
+            }
+            "Bash" => text.push_str(&format!("Command\n{}", path(&input["command"])?)),
+            _ => return Err(TalkError::Failed),
+        }
+        Ok(format!(
+            "{text}\n\n{}\n\nArguments from the program\n{}",
+            self.description(),
+            visible(&input.to_string())
+        ))
     }
 
     pub(crate) fn permit(
@@ -726,25 +864,23 @@ impl Work {
         }
         let shown = match command {
             None if self.codex() && tool == "Command" => format!(
-                "Command from Codex\n{}\n\nWorking folder\n{}\n\nAllowing this command can give it access outside the workspace.",
+                "{}\n\nCommand from Codex\n{}\n\nWorking folder\n{}\n\nAllowing this command can give it access outside the workspace.",
+                self.description(),
                 visible(input["command"].as_str().ok_or(TalkError::Failed)?),
                 visible(input["cwd"].as_str().ok_or(TalkError::Failed)?),
             ),
             Some(cmd) => format!(
-                "Command\n{}\n\nAllow in this chat covers this command in this folder until you end access or quit. A project choice also covers other chats here until you quit. A script can change.",
+                "{}\n\nCommand\n{}\n\nAllow in this chat covers this command in this folder until you end access or quit. A project choice also covers other chats here until you quit. A script can change.",
+                self.description(),
                 visible(cmd)
             ),
-            None => format!(
-                "Tool · {}\nArguments from the program\n{}",
-                visible(tool),
-                visible(&input.to_string())
-            ),
+            None => self.tool_details(tool, input)?,
         };
         let q = Arc::new(Question {
             said: to.said,
             pane: WorkPane {
                 title: "May I?",
-                text: format!("{}\n\n{shown}", self.description()),
+                text: shown,
                 choices,
             },
             answer,

@@ -410,6 +410,13 @@ fn receive(
     let tool = || Heard::Tool(String::new());
     for line in events {
         let line = line?;
+        // Progress and summaries are opaque, even when a future version
+        // gives them new names. They never answer or complete a tool call.
+        let notice =
+            |kind: &Value| work.is_some() && kind.as_str().is_some_and(|s| s.contains("tool"));
+        if notice(&line["type"]) {
+            continue;
+        }
         if line.get("session_id").is_some_and(|other| other != id)
             || !line["parent_tool_use_id"].is_null()
             || line.get("served_by_anthropic").is_some_and(|v| v != true)
@@ -473,6 +480,14 @@ fn receive(
                 if let Some(parts) = line["message"]["content"].as_array() {
                     for part in parts.iter().filter(|part| part["type"] == "tool_result") {
                         let use_id = part["tool_use_id"].as_str().ok_or_else(invalid)?;
+                        // A denied parallel call can cancel a proposed sibling
+                        // before the program has requested permission for it.
+                        if part["is_error"] == true && proposed.remove(use_id).is_some() {
+                            if !to.send(Heard::Step("The step was cancelled.")) {
+                                return Err(TalkError::Failed);
+                            }
+                            continue;
+                        }
                         if let Some(done) = pending.remove(use_id).ok_or_else(invalid)? {
                             let note = if part["is_error"] == true {
                                 "The step failed."
@@ -491,7 +506,9 @@ fn receive(
             Some("stream_event") => {
                 let event = &line["event"];
                 if work.is_some()
-                    && (event["content_block"]["type"] == "tool_use"
+                    && (notice(&event["type"])
+                        || notice(&event["content_block"]["type"])
+                        || notice(&event["delta"]["type"])
                         || event["delta"]["type"] == "input_json_delta"
                         || event["delta"]["stop_reason"] == "tool_use")
                 {
@@ -560,10 +577,12 @@ fn receive(
                             return Err(invalid());
                         }
                         proposed.insert(id.to_owned(), (name.to_owned(), part["input"].clone()));
-                    } else if !matches!(
-                        part["type"].as_str(),
-                        Some("text" | "thinking" | "redacted_thinking")
-                    ) {
+                    } else if !notice(&part["type"])
+                        && !matches!(
+                            part["type"].as_str(),
+                            Some("text" | "thinking" | "redacted_thinking")
+                        )
+                    {
                         return Ok(tool());
                     }
                 }

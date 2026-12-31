@@ -540,14 +540,20 @@ define_class!(
     }
 );
 
-pub fn work_pane(pane: &nonlinear_server::WorkPane) -> Option<nonlinear_server::WorkAnswer> {
+pub fn work_pane(
+    pane: &nonlinear_server::WorkPane,
+) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
     use nonlinear_server::{WorkAnswer, WorkChoice};
     use objc2_app_kit::NSTextView;
 
-    let main = MainThreadMarker::new()?;
+    const CANNOT_OPEN: &str = "The question couldn’t open. Try again.";
+    let main = MainThreadMarker::new().ok_or(CANNOT_OPEN)?;
     let app = NSApplication::sharedApplication(main);
-    if app.modalWindow().is_some() || !app.windows().iter().any(|w| w.isVisible()) {
-        return None;
+    if app.modalWindow().is_some() {
+        return Err("Another question is open. Close it and try again.");
+    }
+    if !app.windows().iter().any(|w| w.isVisible()) {
+        return Err("No window is visible. Open Nonlinear and try again.");
     }
     let alert = NSAlert::new(main);
     alert.setMessageText(&NSString::from_str(pane.title));
@@ -561,8 +567,8 @@ pub fn work_pane(pane: &nonlinear_server::WorkPane) -> Option<nonlinear_server::
     } else {
         frame(0., 260.)
     });
-    let document = scroll.documentView()?;
-    let text = document.downcast_ref::<NSTextView>()?;
+    let document = scroll.documentView().ok_or(CANNOT_OPEN)?;
+    let text = document.downcast_ref::<NSTextView>().ok_or(CANNOT_OPEN)?;
     text.setRichText(false);
     text.setImportsGraphics(false);
     text.setAutomaticLinkDetectionEnabled(false);
@@ -606,17 +612,20 @@ pub fn work_pane(pane: &nonlinear_server::WorkPane) -> Option<nonlinear_server::
     let pressed = app.runModalForWindow(&window);
     window.orderOut(None);
     // A window closing, or another modal loop ending, cannot stand in for a button.
-    if target.ivars().get().1 != Some(pressed) {
-        return None;
+    if target.ivars().get().1 != Some(pressed) || pressed == 0 {
+        return Ok(None);
     }
-    let index = usize::try_from(pressed).ok()?.checked_sub(1)?;
-    let choice = *pane.choices.get(index)?;
+    let index = usize::try_from(pressed)
+        .ok()
+        .and_then(|i| i.checked_sub(1))
+        .ok_or(CANNOT_OPEN)?;
+    let choice = *pane.choices.get(index).ok_or(CANNOT_OPEN)?;
     let reason = if choice == WorkChoice::Deny {
         field.stringValue().to_string()
     } else {
         String::new()
     };
-    Some(WorkAnswer { choice, reason })
+    Ok(Some(WorkAnswer { choice, reason }))
 }
 
 // Stop the loop ourselves so the field can be cleared before the window goes away.

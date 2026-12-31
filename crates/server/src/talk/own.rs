@@ -7,7 +7,7 @@
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -59,7 +59,7 @@ pub(crate) struct Own {
     pub(crate) runs: Runs,
     pub(crate) setting: Mutex<()>,
     /// A pick is good only in this server. Its name and settings stay out of receipts.
-    pub(crate) replies: Mutex<BTreeMap<uuid::Uuid, Value>>,
+    pub(crate) replies: Mutex<VecDeque<(uuid::Uuid, Value)>>,
     line: Arc<Line>,
     /// Which form a model answered in, or nothing if it has none of the three. A model that
     /// isn't here hasn't been asked yet.

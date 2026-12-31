@@ -414,6 +414,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         WindowOp::Chats(ChatOp::New {
             model: 1,
+            for_work: None,
             tuning: None,
         }),
         WindowOp::Chats(ChatOp::Say {

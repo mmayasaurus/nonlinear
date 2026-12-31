@@ -37,11 +37,13 @@ const OFF: &str =
     skills.include_instructions tools.experimental_request_user_input.enabled
     tools.update_plan.enabled features.sleep_tool";
 
+type NoLength = Mutex<BTreeSet<(Option<i64>, String)>>;
+
 #[derive(Default)]
 pub(super) struct Servers {
     // Looking at the picker alone mustn't keep a program alive.
     running: Mutex<BTreeMap<Option<i64>, Weak<Process>>>,
-    no_length: Mutex<BTreeSet<(Option<i64>, String)>>,
+    no_length: Arc<NoLength>,
 }
 
 fn version() -> TalkError {
@@ -289,6 +291,15 @@ impl Servers {
                 "Check the instructions file in your Codex settings before starting a chat.".into(),
             ));
         }
+        let fast = run.tuning.0.get("fast") == Some(&Value::Bool(true));
+        let tier = if fast { "fast" } else { "default" };
+        let check_tier = |value: &Value| {
+            if works && !value.is_null() && value != "default" && value != tier {
+                return Err(TalkError::Says("Codex selected another service tier. Remove the service tier from your settings and try again.".into()));
+            }
+            Ok(())
+        };
+        check_tier(&config["service_tier"])?;
         let mut off = json!({"web_search":"disabled","default_permissions":":read-only",
             "notify":[],"developer_instructions":"","mcp_servers":{}});
         for name in OFF.split_ascii_whitespace() {
@@ -314,6 +325,7 @@ impl Servers {
             off.as_object_mut()
                 .ok_or_else(version)?
                 .remove("default_permissions");
+            off["service_tier"] = tier.into();
             off["features.shell_tool"] = true.into();
             off["approvals_reviewer"] = "user".into();
             off["project_doc_max_bytes"] = 0.into();
@@ -350,6 +362,7 @@ impl Servers {
                 self.refused_length(account.id, run.model.clone());
             }
         })?;
+        check_tier(&started["serviceTier"])?;
         let id = started["thread"]["id"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -377,13 +390,13 @@ impl Servers {
             return Err(version());
         }
         let allowed = instructions(places, account);
-        let sources = match started.get("instructionSources") {
-            None if works => &[][..],
-            _ => started["instructionSources"]
-                .as_array()
-                .ok_or_else(version)?
-                .as_slice(),
-        };
+        // An omitted list is not evidence that the workspace contributed
+        // no instructions. Keep the read roots confined to the chosen tree.
+        let sources = started["instructionSources"].as_array().ok_or_else(|| {
+            if works {
+                TalkError::Says("Codex didn’t report which instructions it loaded. Update Codex or choose another model.".into())
+            } else { version() }
+        })?;
         for source in sources {
             let path = Path::new(source.as_str().ok_or_else(version)?);
             if !allowed.iter().any(|p| p == path) {
@@ -402,11 +415,11 @@ impl Servers {
         if let Some(effort) = run.tuning.0.get("effort") {
             turn["effort"] = effort.clone();
         }
-        if run.tuning.0.get("fast") == Some(&Value::Bool(true)) {
-            turn["serviceTier"] = "fast".into();
-            if !works {
-                turn["serviceTierForTurn"] = "fast".into();
-            }
+        if works || fast {
+            turn["serviceTier"] = tier.into();
+        }
+        if !works && fast {
+            turn["serviceTierForTurn"] = tier.into();
         }
         Ok(Box::new(Chat {
             work,
@@ -419,25 +432,23 @@ impl Servers {
             active: Arc::default(),
         }))
     }
-}
 
-// A workspace gets its own process. Neither the picker nor a plain chat may
-// share a connection, a pending approval or the program's workspace settings.
-pub(super) fn start_work(
-    places: &Places,
-    account: &Account,
-    run: &ChatToRun,
-    stop: &AtomicBool,
-    work: Arc<Work>,
-) -> Result<Box<dyn Talk>, TalkError> {
-    Arc::new(Servers::default()).start_in(
-        places,
-        account,
-        work.path(),
-        run,
-        stop,
-        Some(work.clone()),
-    )
+    // A workspace gets its own process. Neither the picker nor a plain chat may
+    // share a connection, a pending approval or the program's workspace settings.
+    pub(super) fn start_work(
+        &self,
+        places: &Places,
+        account: &Account,
+        run: &ChatToRun,
+        stop: &AtomicBool,
+        work: Arc<Work>,
+    ) -> Result<Box<dyn Talk>, TalkError> {
+        Arc::new(Self {
+            no_length: Arc::clone(&self.no_length),
+            ..Self::default()
+        })
+        .start_in(places, account, work.path(), run, stop, Some(work.clone()))
+    }
 }
 
 struct Chat {

@@ -60,13 +60,21 @@ for line in sys.stdin:
         tool = "Bash"
         command = "echo test\n\u202ehidden" if text != "different" else "echo other"
         args_in = dict(command=command)
+        if text in ("sensitive", "private"):
+            tool = "Read"
+            args_in = dict(file_path=str(pathlib.Path.cwd() / ("example.pem" if text == "sensitive" else "example")))
         if text in ("read", "write", "edit"):
             tool = text.title()
             args_in = dict(file_path=str(pathlib.Path.cwd() / "worked"))
-            if tool == "Write": args_in["content"] = "example"
+            if tool == "Write": args_in["content"] = "example" * 3000
             if tool == "Edit": args_in.update(old_string="example",new_string="changed")
         turn = str(uuid.uuid4())
-        send(type="assistant",message=dict(content=[dict(type="tool_use",id=turn,name=tool,input=args_in)]))
+        calls = [dict(type="tool_use",id=turn,name=tool,input=args_in)]
+        if text == "Allow in this chat":
+            calls.append(dict(type="tool_use",id="sibling",name="Bash",input=dict(command="echo sibling")))
+        send(type="assistant",message=dict(content=calls))
+        send(type="tool_progress",tool_use_id=turn,elapsed_time_seconds=4)
+        send(type="tool_future",tool_use_id=turn,content="outside words",behavior="allow")
         send(type="control_request", request_id=turn, request=dict(
             subtype="can_use_tool",tool_use_id=turn,tool_name=tool,input=args_in))
         decision = json.loads(next(sys.stdin))
@@ -78,7 +86,12 @@ for line in sys.stdin:
             if (home / "mark-work").exists() and tool == "Bash": pathlib.Path("worked").write_text(turn)
         else:
             assert result["behavior"] == "deny" and result["message"]
-        send(type="user",message=dict(content=[dict(type="tool_result",tool_use_id=turn,is_error=not yes,content="outside words")]))
+        results = [dict(type="tool_result",tool_use_id=turn,is_error=not yes,content="outside words")]
+        if len(calls) == 2:
+            assert not yes
+            results.append(dict(type="tool_result",tool_use_id="sibling",is_error=True))
+        send(type="user",message=dict(content=results))
+        send(type="tool_use_summary",summary="outside words")
         send(type="result",subtype="success",is_error=False,result="allowed" if yes else "refused")
         continue
     if text != "too soon":

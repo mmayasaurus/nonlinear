@@ -235,16 +235,21 @@ impl Desk for Mac {
         }
     }
 
-    fn show_pane(&self, pane: &nonlinear_server::WorkPane) -> Option<nonlinear_server::WorkAnswer> {
+    fn show_pane(
+        &self,
+        pane: &nonlinear_server::WorkPane,
+    ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
         if !self.has_work_pane() {
-            return None;
+            return Err("Project access is off. Open this chat in the trial app.");
         }
         let (send, receive) = std::sync::mpsc::channel();
         let pane = pane.clone();
         crate::mac::later(move || {
             let _ = send.send(crate::mac::work_pane(&pane));
         });
-        receive.recv().ok().flatten()
+        receive
+            .recv()
+            .map_err(|_| "The question couldn’t open. Try again.")?
     }
 
     fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped> {

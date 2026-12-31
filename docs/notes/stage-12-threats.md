@@ -13,10 +13,10 @@ command can run a script that has changed since the owner saw it.
 | Who or what | Boundary and check |
 | --- | --- |
 | A page, a note, an agent, a phone or a copied window key | Only the Mac can answer. No approval in the wire types. Check the operation lists in `server/tests/chats.rs` and `server/tests/server.rs`. The pane ignores early presses and Return. Try Return and dismissal in `working_chats_take_only_a_button_in_the_mac_question`. |
-| A project with its own setup | Show the selected folder and the names of the settings files found. Turn off project hooks and MCP servers. Check the linked worktree and the folder’s identity again before starting and answering. The Claude stand-in changes a settings file during a question. |
+| A project with its own setup | Show the selected folder and the names of the settings files found. Turn off project hooks and MCP servers. Check the linked worktree and the folder’s identity again before starting and answering. The Claude test changes a settings file during a question. Only a linked worktree with a regular .git file qualifies. |
 | A program on a different account or using a key | Check the plan before sending, strip paid keys and profiles, check the program’s greeting, mode and usage. Test with the account stand-ins. No automatic change of provider. |
-| A request from another chat, a late answer, a restart or a restored backup | Bind each answer to the live turn and the program’s request. A stopped turn cannot save a choice. Reuse a command only in the scope the owner chose, with the exact input and folder. See `only_the_mac_can_give_this_chat_this_folder_and_this_command`. |
-| An instruction in a file, a web page or model output | Outside text is data. Never parse chat words as a tool request or decision. Show control characters visibly in the Mac’s question. Keep command bodies, file contents and tool output out of logs and history. Test with the program stand-in. |
+| A request from another chat, a late answer, a restart or a restored backup | Bind each answer to the live turn and the program’s request. A stopped turn cannot save a choice. Sending a chat back to Trash with Undo ends access even when no program is running. Reuse a command only in the scope the owner chose, with the exact input and folder. See `only_the_mac_can_give_this_chat_this_folder_and_this_command`. |
+| An instruction in a file, a web page or model output | Outside text is data. Never parse chat words as a tool request or decision. Show every target and move before the file contents. Make hidden characters visible. Ask about possible password files even under the middle setting. Keep command bodies, file contents and tool output out of logs and history. Test with the program stand-in. |
 | A chat that only talks, including a model on another computer | Keep the existing empty directory and no-tool checks. Never share a tool process with it. Check `a_tool_ends_the_program_and_nothing_after_it_is_shown` and the account tests. An engine that refuses nothing gets no independent authority. |
 
 Codex can make changes and run commands in a writable workspace without
@@ -25,6 +25,28 @@ inherit a yes from another chat. A request for more access names the
 current thread, turn and item. A grouped network request is declined.
 See `codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time`.
 
+## What only a real trial can settle
+
+Use a disposable linked worktree and the owner’s permission for the trial.
+
+- Run a Claude command for more than three seconds. Check the progress and
+  summary events. Unrecognized tool notices must stay silent. Only a matched
+  permission request can authorize a step, and only its result can finish it.
+- Have Claude propose two parallel calls and refuse one. Check whether the
+  other gets a question or just a cancellation. Confirm neither ran without
+  permission and the next message still works.
+- Start Codex without experimental features in a worktree with an AGENTS.md.
+  Verify that project instructions stay out and the program reports its
+  instruction sources. A missing list stops the start. Try git status with
+  the shared Git directory outside the tree. A failure must not quietly
+  extend read access to the main checkout.
+- Confirm the default service tier at startup and for each turn. Try a paid
+  setting in both account and project configuration without sending a paid
+  request. Verify the program refuses or overrides it before any message.
+- With VoiceOver, check the new question and the return to the writing field.
+  Try an early press, Return, two questions in succession and a long change
+  with more than one target. Check the paths before reading the contents.
+
 ## Before everyday use
 
 Check the real programs with the owner. Try a long wait, sleep and relaunch,
@@ -32,4 +54,5 @@ a setting that normally allows tools, and a plan that runs out. Verify that
 a second question cannot take a press meant for the first. Check recovery
 of changed files, including what a saved state left out. File copies cannot
 undo effects outside the folder. Keep phone approvals and unverified
-programs off. An independent review and the owner’s read-through remain.
+programs off. The second reader reviewed the first trial. Check the fixes
+again with the real programs before the owner’s read-through.

@@ -113,6 +113,7 @@ export function Tune(props: TuneProps) {
             hasDraft={writing.drafts[INSTRUCTIONS] !== undefined}
             textButton={button}
             onText={() => { setText(true) }}
+            onWork={() => { close(); props.does.onWork?.(null) }}
             onOther={() => { close(); props.onOther() }}
             onFine={() => { close(); props.onFine() }}
           />
@@ -122,9 +123,9 @@ export function Tune(props: TuneProps) {
   )
 }
 
-type SheetProps = TuneProps & { hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
+type SheetProps = TuneProps & { onWork: () => void; hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
 
-function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
+function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, onWork, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
   const { chat } = page
   const { tuning, instructions, refused, change, begin } = tuner
   const { free, money } = byMoney(model, more)
@@ -172,7 +173,7 @@ function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, 
           </Further>
         )}
         {page.chat.work && (
-          <Further icon="folder" onPress={() => { does.onWork?.(null) }}>
+          <Further icon="folder" onPress={onWork}>
             Without asking <small>{page.chat.work.mode}…</small>
           </Further>
         )}

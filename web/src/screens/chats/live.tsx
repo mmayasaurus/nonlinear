@@ -481,6 +481,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 // ---------------------------------------------------------------- One live chat
 
 interface LiveChatProps {
+  takeProject?: (chat: number) => number | undefined
   isLoading: boolean
   chat: number
   fallback?: ChatRow | undefined
@@ -508,7 +509,7 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+function LiveChat({ chat, takeProject, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -564,6 +565,12 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   )
 
   const workPane = useSend()
+  const openWork = (project: number | null) => { workPane.send({ window: { chats: { work_pane: { chat, project } } } }) }
+  const firstWork = useEffectEvent(openWork)
+  useEffect(() => {
+    const project = takeProject?.(chat)
+    if (project !== undefined) firstWork(project)
+  }, [chat, takeProject])
   const saySend = useSend()
   const stopSend = useSend()
   const goOnSend = useSend()
@@ -647,7 +654,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   }
 
   const does: ChatDoes = {
-    onWork: (project) => { workPane.send({ window: { chats: { work_pane: { chat, project } } } }) },
+    onWork: openWork,
     onSay: (words, then) => {
       const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => saySend.send(
         {
@@ -860,6 +867,13 @@ export function ChatsScreen() {
   const found = query === '' ? { words: '', list } : lastFound
   const noSearch = query !== '' && searched?.problem !== undefined ? { words: query, says: searched.problem } : undefined
 
+  // The new chat owns the request and any refusal, including a later retry.
+  const projects = useRef(new Map<number, { data: number; project: number }>())
+  const takeProject = useCallback((chat: number) => {
+    const pending = projects.current.get(chat)
+    projects.current.delete(chat)
+    return pending?.data === data ? pending.project : undefined
+  }, [data])
   const starting = useSend()
   const opening = useSend()
   const many = useRef<ManyChatsRef>(null)
@@ -903,7 +917,8 @@ export function ChatsScreen() {
       off={off}
       onNew={(model, tuning, then, project) => {
         const settings = tuning && Object.keys(tuning).length > 0 ? { tuning } : {}
-        starting.send({ window: { chats: { new: { model: model.id, ...settings } } } }, (chatId) => {
+        const work = project === undefined ? {} : { for_work: true }
+        starting.send({ window: { chats: { new: { model: model.id, ...settings, ...work } } } }, (chatId) => {
           if (typeof chatId !== 'number') return
           const created: ChatRow = {
             id: chatId,
@@ -914,10 +929,10 @@ export function ChatsScreen() {
             state: 'quiet',
             found: null,
           }
+          if (project !== undefined) projects.current.set(chatId, { data, project })
           setPendingNew((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
           store.askAgain(LIST_OP).catch(() => undefined)
           then(chatId)
-          if (project !== undefined) opening.send({ window: { chats: { work_pane: { chat: chatId, project } } } })
         })
       }}
       onOwnWindow={(chat, then) => {
@@ -929,6 +944,7 @@ export function ChatsScreen() {
           isLoading={isLoading}
           key={chat}
           chat={chat}
+          takeProject={takeProject}
           fallback={pendingNew.rows[chat]}
           models={models}
           accounts={accounts}

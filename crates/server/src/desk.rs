@@ -46,8 +46,11 @@ pub trait Desk: Send + Sync {
         false
     }
 
-    fn show_pane(&self, _pane: &crate::WorkPane) -> Option<crate::WorkAnswer> {
-        None
+    fn show_pane(
+        &self,
+        _pane: &crate::WorkPane,
+    ) -> Result<Option<crate::WorkAnswer>, &'static str> {
+        Err("Open this chat in the Mac app and try again.")
     }
 
     /// Only the Mac's password field sees what the owner types.
@@ -589,8 +592,8 @@ impl Desk for StandIn {
         self.work.is_some()
     }
 
-    fn show_pane(&self, pane: &crate::WorkPane) -> Option<crate::WorkAnswer> {
-        self.work.as_ref()?(pane)
+    fn show_pane(&self, pane: &crate::WorkPane) -> Result<Option<crate::WorkAnswer>, &'static str> {
+        Ok(self.work.as_ref().and_then(|show| show(pane)))
     }
 
     fn ask_secret(&self, _: &AskFor) -> Result<Secret, NotTyped> {
