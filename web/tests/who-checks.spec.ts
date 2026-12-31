@@ -119,6 +119,7 @@ test('the page says what the setting is, which lines have another choice, and wh
   await pulls.getByRole('radio', { name: 'Only me' }).press('Space')
   await expect(pulls.getByRole('radio', { name: 'Only me' })).toBeChecked()
   await choice(page, 'Any other agent').click()
+  await expect(choice(page, 'Any other agent')).toBeChecked()
   await expect(sent(page).last()).toHaveText(edit({ ...line(null, null, 'other_kind'), pulls: 'owner' }, { ...line(null, null, 'any_other'), pulls: 'owner' }))
   await pulls.getByRole('radio', { name: 'Same as issues' }).click()
   await expect(sent(page).last()).toHaveText(edit({ ...line(null, null, 'any_other'), pulls: 'owner' }, line(null, null, 'any_other')))

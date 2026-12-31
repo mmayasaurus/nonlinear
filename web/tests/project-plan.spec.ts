@@ -506,7 +506,7 @@ test('when the numbers go, the forecast and its open question give the focus to 
   }
 })
 
-test('the added issues and the first update leave the focus in their sections', async ({ page }) => {
+test('the added issues leave the focus in their section, and a planned project still takes an update', async ({ page }) => {
   await open(page, 'ProjectGrows')
   await button(page, 'Show 24 added issues').focus()
   await others(page, { sayAfter: null })
@@ -514,7 +514,8 @@ test('the added issues and the first update leave the focus in their sections', 
   const planned = await shown(page)
   await button(page, 'Write update…').focus()
   await others(page, { planned: { ...planned, project: { ...planned.project, state: 'planned' } } })
-  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeFocused()
+  await expect(page.getByText('Planned', { exact: true }).first()).toBeVisible()
+  await expect(button(page, 'Write update…')).toBeFocused()
 })
 
 test('Add a milestone leaves the focus at Milestones when the last one goes or the first arrives', async ({ page }) => {

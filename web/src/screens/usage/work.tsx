@@ -290,7 +290,7 @@ function ByProject({ stats, onShowIssues, projectHref }: { stats: WorkStats } & 
     <Numbers look="high" label="Work by project" heads={[{ name: 'By project' }, { name: 'Open', width: 72, isNumber: true }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Overdue', width: 80, isNumber: true }, HOURS]}>
       {stats.projects.map(({ id, name, color, open, finished, overdue, at_work }) => (
         <tr key={id}>
-          <th scope="row"><span className="person"><ProjectMark color={color} size={18} /><strong><Leads href={projectHref?.(id) ?? ''} className="work-project"><Words>{name}</Words></Leads></strong></span></th>
+          <th scope="row"><span className="person"><ProjectMark color={color} size={18} /><strong>{projectHref ? <Leads href={projectHref(id)} className="work-project"><Words>{name}</Words></Leads> : <Words>{name}</Words>}</strong></span></th>
           <td data-number><Count behind={open} what={`open in ${name}`} onShowIssues={onShowIssues} /></td>
           <td data-number><Count behind={finished} what={`finished in ${name}`} onShowIssues={onShowIssues} /></td>
           <td data-number>

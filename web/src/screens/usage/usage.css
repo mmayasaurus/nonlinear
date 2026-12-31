@@ -582,6 +582,11 @@
   }
 
   .work-project {
+    display: block;
+    overflow: hidden;
+    line-height: 24px;
+    text-overflow: ellipsis;
+
     &[data-hovered] {
       text-decoration: underline;
     }
