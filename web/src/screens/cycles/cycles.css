@@ -1,4 +1,8 @@
 @layer screens {
+  .cycle .page-head-right {
+    flex-basis: auto;
+  }
+
   .cycle .issues-bar {
     border-bottom: 1px solid var(--line);
   }

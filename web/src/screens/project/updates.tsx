@@ -219,7 +219,8 @@ function Inside(props: UpdatesProps) {
         </aside>
       </div>
       {reading && (
-        <Dialog title={`Update for ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}>
+        <Dialog title={`Update for ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}
+          actions={<Button look="quiet" icon="docs" onPress={() => { onCopy(reading.text) }}>Copy update</Button>}>
           <div className="update-whole"><Said update={reading} {...{ today, crew, onShowIssues }} /></div>
         </Dialog>
       )}

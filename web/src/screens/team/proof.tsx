@@ -138,11 +138,11 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
   const own = lineNow(lines, { project: null, type: null })
   const others = lines.filter(({ project, type }) => project !== null || type !== null)
   /** One line gets another choice, or goes with `null`. What it expects to find is what the page shows. */
-  const set = (place: Place, issues: WhoChecks | null) => {
+  const set = (place: Place, issues: WhoChecks | null, pulls?: WhoChecks | null) => {
     const from = lineNow(lines, place)
-    if (off !== undefined || from.issues === issues) return
-    // What is chosen for pull requests stays with its line. It goes with the line.
-    const to = { ...from, issues, pulls: issues === null ? null : from.pulls }
+    // Changing the issue reviewer keeps the pull request choice. Removing the line removes both.
+    const to = { ...from, issues, pulls: issues === null ? null : pulls === undefined ? from.pulls : pulls }
+    if (off !== undefined || (from.issues === issues && from.pulls === to.pulls)) return
     edit([{ what: { team: team.prefix }, changes: [{ field: 'who_checks', from: { ...from }, to }] }]).catch(quietly)
   }
   const nameOf = (place: Place) => {
@@ -162,6 +162,17 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
           ? '“Done” then only means that an agent said so.'
           : 'By default, an agent using a different kind of model reviews the work. If none is on shift, any other agent can review it. With “No review”, “Done” means only that an agent marked the work complete.'}
       </p>
+      <div className="who-checks-pulls">
+        <strong>Pull requests</strong>
+        <Segments<WhoChecks | 'same'>
+          label="Who checks pull requests"
+          choices={[{ id: 'same', name: 'Same as issues' }, ...whoChoices]}
+          value={own.pulls ?? 'same'}
+          off={off}
+          onChange={(to) => { set(own, own.issues, to === 'same' ? null : to) }}
+        />
+      </div>
+      <p className="who-checks-note">Nonlinear saves this choice. It doesn’t start a review.</p>
       <div className="who-checks-head who-checks-else">
         <div>
           <h2 id={more}>{ELSE}</h2>

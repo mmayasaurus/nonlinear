@@ -24,6 +24,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { MilestoneForm } from '../../wire/MilestoneForm.ts'
 import { useRestsForNewWords } from '../crew/rests.ts'
 import { Goes } from '../goes.tsx'
+import { useStillSays } from '../panes/still-says.ts'
 import type { DueBy, Milestone } from '../planning/made-of.ts'
 import { Progress, type OnShow } from '../planning/pieces.tsx'
 import { dueWords, isFinished, stepWords } from '../planning/words.ts'
@@ -108,6 +109,8 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
     </Goes>
   )
   const there = new Set(milestones.map(({ id }) => id))
+  // Restoring a milestone later mustn't reopen its editor and take the focus.
+  if (typeof open === 'number' && !there.has(open)) close()
   return (
     <>
       <YouWereWriting
@@ -213,6 +216,7 @@ function MilestoneForms({ from, today, writing, onDiscard, onSave, onClose, retu
   const now = (place: keyof typeof shown) => textOf(writing, placeOf(id, place), shown[place])
   const [name, note, due] = [now('name'), now('note'), now('due_on')]
   const by = [...precisions.map((one) => one.id), 'half' as const].find((one) => one === now('due_by')) ?? 'day'
+  const isUnchanged = useStillSays(JSON.stringify([name, note, due, by]))
   /** What another window has changed since the writing here began. Only saving on purpose replaces that. */
   const others = from === null || isSaving ? [] : places.filter((place) => {
     const draft = writing.drafts[placeOf(id, place)]
@@ -236,11 +240,13 @@ function MilestoneForms({ from, today, writing, onDiscard, onSave, onClose, retu
     sent.sent()
     const written = { name, note, due_on: due, due_by: by }
     // The server refuses it if somebody changes it in this moment. What they changed before is said below.
-    onSave({ name: name.trim(), note: note.trim(), due_on: due === '' ? null : due, due_by: due === '' ? 'day' : by }, from).then(() => {
+    const saved = { name: name.trim(), note: note.trim(), due_on: due, due_by: due === '' ? 'day' as const : by }
+    onSave({ ...saved, due_on: due || null }, from).then(() => {
+      const canClose = isUnchanged()
       sent.taken()
-      for (const place of places) writing.putAway(placeOf(id, place), written[place])
+      for (const place of places) writing.putAway(placeOf(id, place), written[place], saved[place])
       setSaving(false)
-      close()
+      if (canClose) close()
     }, (why: unknown) => {
       setSaving(false)
       setRefused(why instanceof Error && why.message ? why.message : 'Couldn’t save.')

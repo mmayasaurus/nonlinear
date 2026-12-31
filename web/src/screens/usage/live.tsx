@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { Op } from '../../wire/Op.ts'
+import { askAgain } from '../crew/live-asks.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
@@ -114,7 +115,9 @@ function Work() {
   const rows = useRows()
   const { answer: asks } = useAnswer('ask_list', { parts: ['asks'] })
   // Whatever happens to an issue can change these numbers, and so does another day.
-  const { answer: said } = useAnswer({ window: { work_stats: { days: daysOf[props.span] } } }, { anyIssue: true, parts: ['usage', 'crew', 'projects', 'asks'] })
+  const store = useStore()
+  const work = { window: { work_stats: { days: daysOf[props.span] } } } as const
+  const { answer: said, problem } = useAnswer(work, { anyIssue: true, parts: ['usage', 'crew', 'projects', 'asks'] })
   const stats = useMemo(() => workOf(said, props.span), [said, props.span])
   return (
     <>
@@ -122,6 +125,8 @@ function Work() {
         {...props}
         now={asks ? nowOf(asks, rows) : null}
         stats={stats}
+        trouble={problem ? { message: problem, retry: () => { askAgain(store, work) } } : undefined}
+        projectHref={(project) => isBuilt('/project/:project/:page?') ? addressOf('/project/:project/:page?', { project }) : ''}
         waitingHref={isBuilt('/waiting') ? addressOf('/waiting') : undefined}
       />
       {list}

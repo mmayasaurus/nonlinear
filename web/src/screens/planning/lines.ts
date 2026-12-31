@@ -64,6 +64,8 @@ export function whenFinished(pace: Pace | NoPace, around: Around): { before: str
   if (pace === 'nothing_left') return all === 0 ? none('No issues left.') : none('All issues are done.')
   if ('too_short' in pace) {
     const { weeks } = pace.too_short
+    // course.rs gives at most 26 past Sundays. Today is still in progress.
+    if (needs > 25) return none('There isn’t enough history to estimate a finish date.', ' Choose 25 weeks or fewer in More options.')
     const from = readOn(around, weeks)
     const away = daysTo(from, today)
     const day = away === 1 ? 'tomorrow' : dayInWords(from, today, away < 7 ? 'date' : 'plain').replace(away < 7 ? /,.*/ : '', '')

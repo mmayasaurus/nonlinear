@@ -85,10 +85,13 @@ function Calendar({ team }: { team: TeamView }) {
   const sayHere = useSaidHere()
   const filing = useNewIssues()
   const chooseButton = useRef<HTMLButtonElement>(null)
-  const [choosing, choose] = useState(false)
+  const [choosing, choose] = useState<Pick<Cycle, 'id' | 'state'>>()
   const [picked, pick] = useState<Behind | null>(null)
   const [dates, setDates] = useState<{ from: CycleDays; to: CycleDays; id: number }>()
   const { send, refused, forget, isSaving: saving } = useSend(undoing.sent)
+  // A cycle can turn over while the picker or the date confirmation is open.
+  if (choosing && (cycle?.id !== choosing.id || cycle.state !== choosing.state)) choose(undefined)
+  if (dates && (cycle?.id !== dates.id || cycle.state !== 'next')) setDates(undefined)
   if (!cycle) return <Screen title="Cycles">{problem ? <Problem>{problem}</Problem> : <p role="status">Loading cycles…</p>}</Screen>
   const running = current ? show(current) : null
   const next = upcoming ? show(upcoming) : null
@@ -118,6 +121,7 @@ function Calendar({ team }: { team: TeamView }) {
       which === 'all' || which === status || (which === 'open' && status !== 'done')).map(([id]) => id)
     onShowIssues(ids, day ? `${heading} · ${dayInWords(day, today, 'plain')}` : heading)
   }
+  const chooser = { chooseButton, off, onChoose: () => { choose({ id: cycle.id, state: cycle.state }) } }
   const common = {
     nowHref: path, nextHref: upcoming ? cycleHref(upcoming.id) : undefined,
     finishedHref: past[0] ? cycleHref(past[0].id) : undefined, today, onShow, onShowIssues, off,
@@ -155,8 +159,8 @@ function Calendar({ team }: { team: TeamView }) {
       if (cycle.state === 'running') return <CycleNow {...common} cycle={show(cycle)} issues={{ ...issues, movedOn, onNew: newIssue }} flow={flow(cycle)}
         came={{ ...cycle, in_the_break: [] }} usual={usual} carry={team.cycles?.carry}
         next={next && { cycle: next, planned: next.total }}
-        chooseButton={chooseButton} onChoose={() => { choose(true) }} />
-      if (cycle.state === 'next') return <CycleNext {...common} cycle={show(cycle)} planned={cycle.total} issues={{
+        {...chooser} />
+      if (cycle.state === 'next') return <CycleNext {...common} chooser={chooser} cycle={show(cycle)} planned={cycle.total} issues={{
         ...issues, movedOn, onNew: newIssue, empty: <Empty title="No issues planned yet" icon="cycle"
           actions={<Button look="primary" icon="plus" off={off} onPress={newIssue}>New issue</Button>}>
           Choose this cycle on an issue to add it here.
@@ -183,12 +187,12 @@ function Calendar({ team }: { team: TeamView }) {
           void edit(toCycle(waiting, current.id)).catch(() => { /* NotSaved */ })
         }}>Move open issues to cycle {current.number}</Button>} />
     }} />
-    {choosing && <PickIssue title={`Add an issue to cycle ${String(cycle.number)}`} all={rows} off={off}
-      anchor={chooseButton} returnTo={() => chooseButton.current} onClose={() => { choose(false) }}
+    {choosing !== undefined && <PickIssue title={`Add an issue to cycle ${String(cycle.number)}`} all={rows} off={off}
+      anchor={chooseButton} returnTo={() => chooseButton.current} onClose={() => { choose(undefined) }}
       refused={(id) => rows.find((row) => row.id === id)?.cycle ? 'Already in a cycle. Open the issue to move it.' : undefined}
       onPick={(id) => {
-        choose(false)
-        void edit([{ what: { issue: id }, changes: [{ field: 'cycle', from: null, to: cycle.id }] }]).catch(() => { /* NotSaved */ })
+        choose(undefined)
+        void edit([{ what: { issue: id }, changes: [{ field: 'cycle', from: null, to: choosing.id }] }]).catch(() => { /* NotSaved */ })
       }} />}
     <IssuesBehind behind={picked} issueHref={issueHref} onClose={() => { pick(null) }} />
     {dates && <Dialog isOpen title={early ? `Start cycle ${String(cycle.number)} now?` : `Change dates for cycle ${String(cycle.number)}?`} onClose={() => { if (!saving) setDates(undefined) }}

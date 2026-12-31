@@ -13,6 +13,7 @@ import { Course, TableButton, WhenFinished } from '../planning/course.tsx'
 import { SayAfter } from '../planning/say-after.tsx'
 import type { Facts, Flow, NoPace, Pace, PlannedProject, ProjectUpdate, UpdateDraft } from '../planning/made-of.ts'
 import { Counting, Progress, SMALL, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
+import { dueWords } from '../planning/words.ts'
 import { MoreOptions } from '../team/step.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { About } from './about.tsx'
@@ -149,11 +150,12 @@ function InAll({ planned: { project: { id, name }, all, begun, done }, onShow, o
 }
 
 /** The graph, when it is finished if it goes on like this, and what can be set or opened there. */
-function WeekByWeek({ planned: { project }, today, course, noCourse, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { course: NonNullable<OverviewProps['course']> | null; isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
+function WeekByWeek({ planned: { project, due_by }, today, course, noCourse, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { course: NonNullable<OverviewProps['course']> | null; isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
   const week = useRef<HTMLElement>(null)
   const back = () => week.current ?? steps.current
   const [asTable, setAsTable] = useState(false)
   const points = course?.flow.points ?? []
+  const until = project.due_on && project.due_on > today ? project.due_on : undefined
   const all = points.at(-1)?.all.issues ?? 0
   /** On one of its days at least. Otherwise there is no graph, and no table either. */
   const hasIssues = points.some((point) => point.all.issues > 0)
@@ -174,7 +176,8 @@ function WeekByWeek({ planned: { project }, today, course, noCourse, sayAfter, o
       ) : (
         <>
           {sayAfter !== null && (isOld ? <Counting off={off} /> : <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />)}
-          <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
+          {until && <p className="plan-quiet">End date <strong>{dueWords(until, due_by, today)}</strong></p>}
+          <Course label="Issues, week by week" until={until} today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
           {added.length > 0 && (
             <WhileHere className="course-more" returnTo={back}><Button onPress={() => { onShowIssues(added, 'Issues added during this period') }}>{added.length === 1 ? 'Show added issue' : `Show ${number(added.length)} added issues`}</Button></WhileHere>
           )}

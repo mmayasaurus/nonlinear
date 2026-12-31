@@ -8,6 +8,8 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
+import { Refused } from '../said/refused.tsx'
 import type { Behind, Span, WorkDay, WorkNow, WorkStats } from '../usage-and-files.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
@@ -21,6 +23,8 @@ export interface UsageWorkProps extends UsageLinks {
   /** Nothing while it comes, as with `stats`. */
   now: WorkNow | null
   stats: WorkStats | null
+  trouble?: { message: string; retry: () => void } | undefined
+  projectHref?: ((project: number) => string) | undefined
   span: Span
   onSpan: (span: Span) => void
   /** The days as a table, or else as a chart. */
@@ -36,7 +40,7 @@ export interface UsageWorkProps extends UsageLinks {
 }
 
 /** "Usage and stats: Work". What waits for the owner stands at the top, then what was done. */
-export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
+export function UsageWork({ now, stats: given, trouble, projectHref, span, onSpan, asTable, onAsTable, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
   const name = span === 'all' ? 'All time' : `The last ${span} days`
   // Numbers for another span than the one that is chosen would stand under the wrong name.
   const stats = given?.span === span ? given : null
@@ -50,7 +54,11 @@ export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable,
           <p className="usage-sub">{stats && !isNothing && pile(stats.open_before, stats.open_now)}</p>
           <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />
         </div>
-        {!stats ? <NotYet off={off} /> : (
+        {trouble && <WhileHere className="work-trouble" returnTo={(section) => section.querySelector<HTMLElement>('[aria-checked=true]')}>
+          <Refused what={stats ? 'Couldn’t refresh work statistics.' : 'Couldn’t load work statistics.'}>{trouble.message}</Refused>
+          <Button off={off} onPress={trouble.retry}>Try again</Button>
+        </WhileHere>}
+        {!stats ? !trouble && <NotYet off={off} /> : (
           <div className="work">
             <div className="work-left">
               {isNothing
@@ -60,7 +68,7 @@ export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable,
             </div>
             <div className="work-right">
               <ByAgent stats={stats} onShowIssues={onShowIssues} />
-              <ByProject stats={stats} onShowIssues={onShowIssues} />
+              <ByProject projectHref={projectHref} stats={stats} onShowIssues={onShowIssues} />
               {!isNothing && <p className="usage-foot">Select an issue count to see the issues. Zero counts and durations don’t open a list.</p>}
             </div>
           </div>
@@ -276,13 +284,13 @@ function ByAgent({ stats, onShowIssues }: { stats: WorkStats } & Show) {
   )
 }
 
-function ByProject({ stats, onShowIssues }: { stats: WorkStats } & Show) {
+function ByProject({ stats, onShowIssues, projectHref }: { stats: WorkStats } & Show & Pick<UsageWorkProps, 'projectHref'>) {
   if (stats.projects.length === 0) return null
   return (
     <Numbers look="high" label="Work by project" heads={[{ name: 'By project' }, { name: 'Open', width: 72, isNumber: true }, { name: 'Finished', width: 72, isNumber: true }, { name: 'Overdue', width: 80, isNumber: true }, HOURS]}>
       {stats.projects.map(({ id, name, color, open, finished, overdue, at_work }) => (
         <tr key={id}>
-          <th scope="row"><span className="person"><ProjectMark color={color} size={18} /><strong><Words>{name}</Words></strong></span></th>
+          <th scope="row"><span className="person"><ProjectMark color={color} size={18} /><strong><Leads href={projectHref?.(id) ?? ''} className="work-project"><Words>{name}</Words></Leads></strong></span></th>
           <td data-number><Count behind={open} what={`open in ${name}`} onShowIssues={onShowIssues} /></td>
           <td data-number><Count behind={finished} what={`finished in ${name}`} onShowIssues={onShowIssues} /></td>
           <td data-number>

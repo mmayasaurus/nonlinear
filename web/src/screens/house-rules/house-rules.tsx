@@ -18,6 +18,7 @@ import { Icon } from '../../icons/icon.tsx'
 import type { HouseRule } from '../../wire/HouseRule.ts'
 import type { HouseRuleVersion } from '../../wire/HouseRuleVersion.ts'
 import { CrewScreen } from '../crew/head.tsx'
+import { useStillSays } from '../panes/still-says.ts'
 import type { FromStore } from '../panes/store.ts'
 import { About } from '../said/about.tsx'
 import { useRestsForNewWords } from '../crew/rests.ts'
@@ -223,6 +224,7 @@ function NewRule({ props, choices, scope, saving, writing, isWriting, setWriting
   const { sending, save, looksLike, letGo } = saving
   const { whom, onWhom } = scope
   const [isLarge, setLarge] = useState(false)
+  const isHere = useStillSays(JSON.stringify([isWriting, isLarge, props.chosen]))
   const has = textOf(writing, WORDS).trim() !== '' || !!writing.drafts[WHOM]
   const part = useRef<HTMLElement>(null)
   const shared: ComposerProps = {
@@ -232,13 +234,15 @@ function NewRule({ props, choices, scope, saving, writing, isWriting, setWriting
     onSave: (words, notAKey) => {
       const { text } = writing.drafts[WORDS] ?? { text: words }
       save(null, { id: 0, words, is_for: whom.map(whomOf), on: true }, notAKey, (continued) => {
+        const canClose = isHere()
         writing.putAway(WORDS, text)
-        // It shows right away, also if it is for one agent.
-        const [first = EVERY] = whom
-        if (first !== EVERY && !whom.includes(props.chosen)) props.onChoose(first)
         // The next draft still has its recipients, even when only its words changed.
         if (continued) return
         scope.saved()
+        if (!canClose) return
+        // It shows right away, also if it is for one agent.
+        const [first = EVERY] = whom
+        if (first !== EVERY && !whom.includes(props.chosen)) props.onChoose(first)
         setWriting(false)
         setLarge(false)
       })
@@ -314,10 +318,10 @@ function Rule({ rule, under, choices, open, onOpen, onVersions, known, off, ...o
           returnTo={() => line.current?.querySelector<HTMLElement>('.house-rule-words')}
           onSave={(words, notAKey, replaces) => {
             const { text } = draft ?? { text: words }
-            save(replaces ? rule : before, { ...rule, words, is_for: scope.whom.map(whomOf) }, notAKey, () => {
+            save(replaces ? rule : before, { ...rule, words, is_for: scope.whom.map(whomOf) }, notAKey, (continued) => {
               writing.putAway(WORDS, text, words.trim())
               scope.saved()
-              onOpen(undefined)
+              if (!continued) onOpen(undefined)
             })
           }}
           onCancel={() => {
@@ -364,6 +368,7 @@ function Versions({ rule, useVersions, onClose, returnTo, off, known, ...of }: H
   // What stands on top is what the owner sees being replaced, also if this window is behind.
   const now = versions?.[0]
   const { begins, isStill } = useRestsForNewWords(String(now?.version))
+  const stillHere = useStillSays(String(rule.id))
   const close = () => {
     letGo()
     onClose()
@@ -383,7 +388,7 @@ function Versions({ rule, useVersions, onClose, returnTo, off, known, ...of }: H
                   {now && one.rule.words !== now.rule.words && (
                     <Button
                       size="small" off={off} isPending={sending.isSaving} onPressStart={begins}
-                      onPress={() => { if (isStill()) save(now.rule, { ...now.rule, words: one.rule.words }, true, onClose) }}
+                      onPress={() => { if (isStill()) save(now.rule, { ...now.rule, words: one.rule.words }, true, () => { if (stillHere()) onClose() }) }}
                     >
                       Restore text
                     </Button>

@@ -14,6 +14,7 @@ import type { UpdatesPage } from '../../wire/UpdatesPage.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useToday } from '../brain/today.ts'
 import { copyLater } from '../copying.ts'
+import { askAgain } from '../crew/live-asks.ts'
 import { showThere, useKeptView } from '../issues/kept-view.ts'
 import type { Condition } from '../issues/view.ts'
 import { useSaidHere } from '../panes/said-here.ts'
@@ -79,6 +80,13 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const [behind, setBehind] = useState<Behind | null>(null)
   const isRunning = project.state !== 'planned'
   const { answer: course, problem: noCourse } = useAnswer(way === 'overview' && isRunning ? { window: { project_course: { project: project.id } } } : undefined, { parts: ['projects', 'trash'], anyIssue: true })
+  // The last point changes at midnight even if nobody has touched an issue.
+  const day = useRef(today)
+  useEffect(() => {
+    if (day.current === today) return
+    day.current = today
+    if (way === 'overview' && isRunning) askAgain(store, { window: { project_course: { project: project.id } } })
+  }, [store, project.id, way, isRunning, today])
   const [weeks, setWeeks] = usePref<number>('plan.say_after', 3, isWeeks)
   const sayAfter = weeks === 0 ? null : weeks
 
@@ -174,6 +182,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           writing={drafts}
           onShow={onShow}
           projectHref={(id) => addressOf(PAGE, { project: id })}
+          timelineHref={isBuilt('/roadmap') ? '/roadmap?road=timeline' : undefined}
           roomHref={isBuilt(PAGE) ? addressOf(PAGE, { project: project.id, page: 'room' }) : undefined}
           onWriteUpdate={() => { onWay('updates') }}
           // Without any answer the page says how it stands now.

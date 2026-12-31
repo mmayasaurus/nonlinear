@@ -24,7 +24,7 @@ export function ProjectPlace({ project, page, action, extra, children }: { proje
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
   const { crew } = useBasics()
-  const rows = useRows({ team: project.team })
+  const rows = useRows(project.partner_teams?.length ? {} : { team: project.team })
   const [isAsking, setAsking] = useState(false)
   // Who works in it now, and first who leads it.
   const working = new Set(rows.flatMap(({ project: of, claim }) => (of === project.id && claim ? [claim.crew] : [])))

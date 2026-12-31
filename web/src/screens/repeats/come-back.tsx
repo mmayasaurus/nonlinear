@@ -7,6 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useSentIt } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
@@ -19,6 +20,7 @@ import { useRestsForNewWords } from '../crew/rests.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import { MoreOptions } from '../team/step.tsx'
 import { useSending } from '../panes/sending.tsx'
+import { useStillSays } from '../panes/still-says.ts'
 import type { Every, Repeat, RepeatDraft } from '../planning/made-of.ts'
 import { ordinal, shortOrdinal, weekdayName } from '../planning/words.ts'
 import { beginOn, dueAfter, everyFrom, timeWords, turnWords, typedTimes, unitOf, usualRepeat, type Unit } from './words.ts'
@@ -44,6 +46,7 @@ export interface ComeBackProps {
   onSave: (draft: RepeatDraft, wait: boolean) => Promise<unknown>
   schedule?: {
     wait: boolean
+    saving?: boolean
     editing: ScheduleDraft | undefined
     onChange: (next: ScheduleDraft) => void
     conflict: string
@@ -68,13 +71,20 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
   const [odd, setOdd] = useState<readonly string[]>([])
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('save')
+  const sent = useSentIt(isSending)
+  const stillHere = useStillSays(String(isOpen))
   const write = (more: Partial<ScheduleDraft>) => {
+    sent.typed()
     if (schedule) schedule.onChange({ draft, wait, who, ...more })
     else setLocal((now) => ({ ...now, ...more }))
   }
   const change = (more: Partial<RepeatDraft>) => { write({ draft: { ...draft, ...more } }) }
   const setRepeat = (more: Partial<Repeat>) => { change({ repeat: { ...draft.repeat, ...more } }) }
-  const isOdd = (name: string) => (is: boolean) => { setOdd((all) => (is ? [...all.filter((one) => one !== name), name] : all.filter((one) => one !== name))) }
+  const isOdd = (name: string) => (is: boolean) => {
+    // An unfinished number is still being typed, but hasn't reached write yet.
+    if (is) sent.typed()
+    setOdd((all) => (is ? [...all.filter((one) => one !== name), name] : all.filter((one) => one !== name)))
+  }
   const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
   const { every } = draft.repeat
   const missing =
@@ -84,8 +94,12 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
     : who !== 'free' && turns.length === 0 ? 'Choose an assignee.'
     : null
   const save = () => {
-    if (missing !== null || off !== undefined) return
-    send('save', async () => { await onSave({ ...draft, turns }, wait) }, onClose)
+    if (missing !== null || off !== undefined || schedule?.saving) return
+    sent.sent()
+    send('save', async () => { await onSave({ ...draft, turns }, wait) }, () => {
+      sent.taken()
+      if (stillHere() && sent.isOwn()) onClose()
+    })
   }
   const start = (
     <Line name="Start date">
@@ -111,7 +125,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       <Line name="Every">
         {onLook ? <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} /> : <>
           <Picker off={off} label="Repeat every" none="" caret value={unitOf(every)} choices={(['day', 'week', 'month'] as const).map((id) => ({ id, name: id }))}
-            onChange={(unit) => { setRepeat({ every: everyFrom(unit, today) }) }} />
+            onChange={(unit) => { if (unit !== unitOf(every)) setRepeat({ every: everyFrom(unit, draft.first_on) }) }} />
           {typeof every === 'object' && 'week' in every && <div className="repeat-days">
             <Boxes several label="Days of the week" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { setRepeat({ every: { week: days.map(Number) } }) }} />
           </div>}
@@ -143,7 +157,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
   )
   const actions = <>
     <Button onPress={onClose}>Cancel</Button>
-    <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPressStart={begins} onPress={() => { if (!schedule || isStill()) save() }}>
+    <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending || !!schedule?.saving} onPressStart={begins} onPress={() => { if (!schedule || isStill()) save() }}>
       {schedule?.conflict ? 'Replace saved schedule' : first && 'templates' in what ? 'Save' : 'Schedule issue'}
     </Button>
   </>

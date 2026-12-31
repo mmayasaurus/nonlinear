@@ -40,6 +40,7 @@ test('both run together from the later start until the earlier end', () => {
   expect(overlap(mine('2027-01-05', 2), [other])).toMatchObject({ days: 24, from: '2027-01-05', together: 24 })
   // If the other one begins later, both run together only from then on.
   const laterOther = project(2, '2027-01-20', '2027-01-29')
+  expect(overlap(project(1, '2027-01-18', '2027-01-18', 'planned', [2]), [laterOther])).toMatchObject({ days: 11, together: 0 })
   expect(overlap(project(1, '2027-01-18', '2027-03-12', 'planned', [2]), [laterOther])).toMatchObject({ days: 11, from: '2027-01-20', together: 9 })
   expect(overlap(project(1, '2027-01-18', '2027-01-25', 'planned', [2]), [laterOther])).toMatchObject({ days: 11, from: '2027-01-20', together: 5 })
   // If this one ends before the other one even begins, it still has to move, and they share no day.
@@ -54,4 +55,6 @@ test('of several it is the one that ends last', () => {
 test('each month is named where it begins', () => {
   expect(monthsIn('2026-12-14', '2027-03-22')).toEqual(['2026-12-14', '2027-01-01', '2027-02-01', '2027-03-01'])
   expect(monthsIn('2026-12-01', '2026-12-31')).toEqual(['2026-12-01'])
+  expect(monthsIn('0099-12-14', '0100-01-02')).toEqual(['0099-12-14', '0100-01-01'])
+  expect(monthsIn('9999-12-01', '9999-12-31')).toEqual(['9999-12-01'])
 })
