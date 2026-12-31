@@ -472,7 +472,7 @@ for (const [what, show, at, isRefused] of [
     await expect(wereWriting(page)).toContainText('Only on weekdays')
     await tap(page, button(page, 'Discard my draft'))
     await expect(wereWriting(page)).toHaveCount(0)
-    await tap(page, button(page, isRefused ? 'Discard' : 'Undo'))
+    await tap(page, button(page, isRefused ? 'Discard' : 'Undo answer'))
     // The field is there again, and empty.
     await expect(page.getByRole('textbox')).toHaveValue('')
     await tap(page, button(page, 'Undo'))
@@ -508,9 +508,9 @@ test('at another question nothing offers to bring them back', async ({ page }) =
 test('the focus goes to the page when what was said can’t be taken back any more', async ({ page }) => {
   await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
   await meanwhile(page, 'waits here')
-  await button(page, 'Undo').focus()
+  await button(page, 'Undo answer').focus()
   await meanwhile(page, 'goes out')
-  await expect(button(page, 'Undo')).toHaveCount(0)
+  await expect(button(page, 'Undo answer')).toHaveCount(0)
   await expectOnPage(page)
   await open(page, 'PhoneRefused', {}, {}, 'thing/ask-15')
   await button(page, 'Try again').focus()

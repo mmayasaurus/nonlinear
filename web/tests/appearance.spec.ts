@@ -920,7 +920,7 @@ test('a name for a look that somebody writes when the server goes away stays whe
   await page.mouse.click(5, 400)
   await expect(page.getByRole('dialog', { name: 'Your saved looks' })).toHaveCount(0)
   const why = page.getByRole('status').filter({ hasText: '“Ink on paper” wasn’t saved' })
-  await expect(why).toContainText('“Paper and ink” keeps its name. Unavailable while Nonlinear isn’t responding.')
+  await expect(why).toContainText('“Paper and ink” wasn’t renamed. Unavailable while Nonlinear isn’t responding.')
   await expect(why).not.toContainText('before Enter')
   await expectSent(page)
 })

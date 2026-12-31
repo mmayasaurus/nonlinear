@@ -55,7 +55,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   // shows. So they follow a moment later, and the next letter goes before them.
   const later = useDeferredValue(props)
   return (
-    <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="Messages" aria-busy={page === null || undefined}>
+    <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="Conversation" aria-busy={page === null || undefined}>
       <AllThatWasSaid {...later} toField={toField} />
       {answers && <div className="room-reply">
         <Icon name="undo" size={16} color="acc" />

@@ -273,7 +273,7 @@ function Taken({ waits, around }: { waits: Waits; around: Around }) {
       {waits.refused !== undefined && <Refused what="Not accepted.">{waits.refused}</Refused>}
       {waits.again && <Goes><Big onPress={waits.again}>Try again</Big></Goes>}
       {waits.letGo && <Goes><Big look="quiet" onPress={waits.letGo}>Discard</Big></Goes>}
-      {waits.takeBack && <Goes><Big icon="undo" onPress={waits.takeBack}>Undo</Big></Goes>}
+      {waits.takeBack && <Goes><Big icon="undo" onPress={waits.takeBack}>Undo answer</Big></Goes>}
     </Goes>
   )
 }
