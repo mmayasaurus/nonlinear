@@ -402,7 +402,7 @@ impl Request {
         match end {
             Some(End::Whole) => Ok(Heard::TurnEnded),
             Some(End::Longest) => Ok(Heard::Stopped(
-                "The answer reached its length limit. Click Go on to continue.",
+                "The reply reached its length limit. Press \"Continue\" for the rest.",
             )),
             _ => Err(http::BROKEN.into()),
         }
@@ -455,7 +455,7 @@ fn whole(form: Form, value: &Value) -> Vec<Piece> {
     };
     pieces.push(Piece::End(match termination.as_str() {
         Some("stop" | "end_turn" | "stop_sequence" | "completed") => End::Whole,
-        Some("max_tokens" | "length") => End::Longest,
+        Some("max_tokens" | "model_context_window_exceeded" | "length") => End::Longest,
         Some("incomplete") if value["incomplete_details"]["reason"] == "max_output_tokens" => {
             End::Longest
         }

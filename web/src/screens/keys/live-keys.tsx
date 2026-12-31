@@ -88,7 +88,7 @@ export function LiveAddKeyDialog({
     if (row) setWaitingForKey({ cancelled: false, rowId: row.id })
   }
   const [changing, setChanging] = useState<'edit' | 'remove'>()
-  const { drafts, write, throwAway } = useDrafts('crew')
+  const { drafts, write, putAway } = useDrafts('crew')
   const draft = company === undefined ? KEY_FORM : `${KEY_FORM} ${company}`
 
   const waiting = data?.keys.find((one) => one.id === waitingForKey?.rowId)
@@ -128,7 +128,7 @@ export function LiveAddKeyDialog({
     [store, onAdded, onClose],
   )
 
-  const handleSave = (settings: KeySettings) => {
+  const handleSave = (settings: KeySettings, fields: string) => {
     setSaving(true)
     setRefused(undefined)
     store
@@ -136,7 +136,7 @@ export function LiveAddKeyDialog({
       .then(
         async (rowId) => {
           setSaving(false)
-          throwAway(draft)
+          putAway(draft, fields)
           const needsKey = settings.service === null || settings.service.needs_key
           if (!needsKey) {
             store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
@@ -260,7 +260,8 @@ export function LiveKeyModelsDialog({
     }
   }, [row.id, listsModels, removed, refresh])
 
-  const baseData = fresh?.id === row.id ? fresh.data : cached
+  // A refresh in another window can supersede the one we asked for here.
+  const baseData = fresh?.id === row.id && (fresh.data.as_of ?? 0) >= (cached?.as_of ?? 0) ? fresh.data : cached
   const problem = refreshError ?? baseData?.problem ?? cachedProblem ?? null
   const mergedData: KeyModels | undefined = baseData
     ? { ...baseData, problem }

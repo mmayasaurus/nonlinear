@@ -79,8 +79,8 @@ function Plans() {
   // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
   // isn't among them yet.
   const named = store.answered(tokensOp).answer as { issues?: { id: string }[] } | undefined
-  const { answer: said } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
-  const { answer: folders } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
+  const { answer: said, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
+  const { answer: folders, problem: folderProblem } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
   const accounts = useMemo(() => (limits ? plansOf(limits, crew, rows) : null), [limits, crew, rows])
   const tokens = useMemo(() => tokensOf(said, { span: props.span, limits: limits ?? [], folders }), [said, props.span, limits, folders])
   // On and off are one choice, so there is one sender for both: never two at the same time.
@@ -96,6 +96,7 @@ function Plans() {
         asking={accounts?.filter(({ answer, isAsking }) => isAsking || answer.kind === 'asking').map(({ id }) => id) ?? []}
         accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined}
         tokens={tokens}
+        tokenProblem={tokenProblem ?? (said?.is_counting === false ? folderProblem : undefined)}
         by={by}
         onBy={onBy}
         onCount={() => { send(counts(true)) }}
@@ -112,9 +113,9 @@ function Plans() {
 function Work() {
   const { isBuilt, list, props } = useBoth()
   const rows = useRows()
-  const { answer: asks } = useAnswer('ask_list', { parts: ['asks'] })
+  const { answer: asks, problem: askProblem } = useAnswer('ask_list', { parts: ['asks'] })
   // Whatever happens to an issue can change these numbers, and so does another day.
-  const { answer: said } = useAnswer({ window: { work_stats: { days: daysOf[props.span] } } }, { anyIssue: true, parts: ['usage', 'crew', 'projects', 'asks'] })
+  const { answer: said, problem } = useAnswer({ window: { work_stats: { days: daysOf[props.span] } } }, { anyIssue: true, parts: ['usage', 'crew', 'projects', 'asks'] })
   const stats = useMemo(() => workOf(said, props.span), [said, props.span])
   return (
     <>
@@ -122,6 +123,7 @@ function Work() {
         {...props}
         now={asks ? nowOf(asks, rows) : null}
         stats={stats}
+        problem={problem ?? askProblem}
         waitingHref={isBuilt('/waiting') ? addressOf('/waiting') : undefined}
       />
       {list}

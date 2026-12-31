@@ -8,14 +8,15 @@ import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
 import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
-import { useAnswer, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useDrafts, useLast, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
+import { same } from '../../store/shown.ts'
+import type { Store } from '../../store/store.ts'
 import type { ChatList } from '../../wire/ChatList.ts'
 import type { ChatNews } from '../../wire/ChatNews.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
-import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { EngineView } from '../../wire/EngineView.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
@@ -45,7 +46,7 @@ import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wir
 import { OwnWindow } from './own-window.tsx'
 import { readPage } from './layout.ts'
 import { BY_CHATS, LIST_OP, WORDS, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
-import { chatName, modelOf, type ChatAccount } from './words.ts'
+import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
 
 // Live Chats screens connected to the Nonlinear store:
 // - `ChatsScreen` (`/chats`): side-by-side panes, tabs, floating chats, picker, search, and empty state.
@@ -131,8 +132,8 @@ function useSharedChatsData() {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
-  const { answer: modelsAnswer } = useAnswer(MODELS_OP, BY_MODELS)
-  const { answer: accountsAnswer, signIn, signingIn } = useLiveAccounts()
+  const { answer: modelsAnswer, problem: modelsProblem } = useAnswer(MODELS_OP, BY_MODELS)
+  const { answer: accountsAnswer, problem: accountsProblem, signIn, signingIn } = useLiveAccounts()
   const { answer: limitsAnswer } = useAnswer(LIMITS_OP, BY_LIMITS)
   const { answer: macModelsAnswer } = useAnswer(MAC_MODELS_OP, BY_MAC)
   const { answer: macEnginesAnswer } = useAnswer(MAC_ENGINES_OP, BY_MAC)
@@ -236,7 +237,8 @@ function useSharedChatsData() {
     more,
     startTookByModel,
     accountsHref,
-    isLoading: modelsAnswer === undefined || accountsAnswer === undefined,
+    isLoading: (modelsAnswer === undefined && !modelsProblem) || (accountsAnswer === undefined && !accountsProblem),
+    modelProblem: modelsProblem ?? accountsProblem,
     onSignIn,
     onManageKeys,
   }
@@ -333,21 +335,22 @@ interface StreamOverlay {
   words?: { said: number; piece: number; text: string } | undefined
 }
 
-function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: readonly ModelView[]) {
+function useLiveChatPage(chat: number, created: ChatRow | undefined, models: readonly ModelView[]) {
   const store = useStore()
   const data = useWhichData()
+  // The list can catch up before Open. Keep the new chat's field mounted meanwhile.
+  const fallback = useLast(created, `${String(data)}:${String(chat)}`)
   const openOp = useMemo(() => ({ window: { chats: { open: { chat, before: null } } } }), [chat])
   const { answer: serverPage, isGone, problem } = useAnswer(openOp, BY_CHATS)
 
-  const [older, setOlder] = useState<{ chat: number; data: number; said: readonly ChatSaid[]; more: boolean | undefined }>({
-    chat,
-    data,
-    said: [],
-    more: undefined,
-  })
-  if (older.chat !== chat || older.data !== data) {
-    setOlder({ chat, data, said: [], more: undefined })
+  const [older, setOlder] = useState<{ data: number; latest: ChatPage; full: ChatPage }>()
+  if (older && (older.latest.chat.id !== chat || older.data !== data || isGone)) {
+    setOlder(undefined)
+  } else if (older && serverPage && older.latest !== serverPage) {
+    const full = withEarlier(older.full, serverPage)
+    setOlder(full === serverPage ? undefined : { data, latest: serverPage, full })
   }
+  const opened = older?.full ?? serverPage
 
   const [overlay, setOverlay] = useState<StreamOverlay>({ chat, data })
   if (overlay.chat !== chat || overlay.data !== data) {
@@ -413,7 +416,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 
   const page = useMemo<ChatPage | undefined>(() => {
     const base: ChatPage | undefined =
-      serverPage ??
+      opened ??
       (fallback
         ? {
             chat: fallback,
@@ -426,8 +429,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
         : undefined)
     if (!base) return undefined
 
-    const newestIds = new Set(base.said.map(({ id }) => id))
-    const merged: ChatSaid[] = [...older.said.filter(({ id }) => !newestIds.has(id)), ...base.said]
+    const merged = [...base.said]
     const state = overlay.state ?? base.chat.state
 
     if (overlay.words) {
@@ -439,10 +441,13 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
           merged[at] = { ...existing, words: text }
         }
       } else if (saidId > (merged.at(-1)?.id ?? 0)) {
-        // Server took the waiting owner message and began answering before `Open` refreshed.
+        // One answer takes just the first waiting message. Others stay in the queue.
         for (let i = 0; i < merged.length; i++) {
           const item = merged[i]
-          if (item?.by === 'owner' && item.state === 'waits') merged[i] = { ...item, state: 'whole' }
+          if (item?.by === 'owner' && item.state === 'waits') {
+            merged[i] = { ...item, state: 'whole' }
+            break
+          }
         }
         merged.push({
           id: saidId,
@@ -458,21 +463,18 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 
     return {
       ...base,
-      chat: { ...base.chat, state },
+      chat: { ...base.chat, state, model: modelOf(base.chat, models)?.name ?? base.chat.model },
       said: merged,
-      more: older.more ?? base.more,
     }
-  }, [serverPage, fallback, models, older, overlay])
+  }, [opened, fallback, models, overlay])
 
   const addOlder = useCallback(
     (prev: ChatPage) => {
-      setOlder((now) => {
-        const seen = new Set(now.said.map(({ id }) => id))
-        const fresh = prev.said.filter(({ id }) => !seen.has(id))
-        return { chat, data, said: [...fresh, ...now.said], more: prev.more }
-      })
+      if (!opened || !serverPage) return
+      // Keep the page whose first message we asked from, even if a new one arrived meanwhile.
+      setOlder({ data, latest: serverPage, full: { ...opened, said: [...prev.said, ...opened.said], more: prev.more } })
     },
-    [chat, data],
+    [opened, serverPage, data],
   )
 
   return { page, isGone, problem, addOlder }
@@ -482,6 +484,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 
 interface LiveChatProps {
   isLoading: boolean
+  modelProblem: string | undefined
   chat: number
   fallback?: ChatRow | undefined
   models: readonly ModelView[]
@@ -501,6 +504,7 @@ interface LiveChatProps {
 }
 
 interface UploadingFile {
+  chat: number
   key: string
   name: string
   size: number
@@ -508,7 +512,50 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+// Like sign-ins, uploads belong to the window. Returning to a chat while a file is
+// on its way mustn't let Send go ahead without it, or attach it to the next message.
+function uploadsFor(data: number) {
+  let files: readonly UploadingFile[] = []
+  let next = 0
+  const listeners = new Set<() => void>()
+  return {
+    data,
+    key: () => `up:${String(++next)}`,
+    read: () => files,
+    subscribe: (tell: () => void) => {
+      listeners.add(tell)
+      return () => { listeners.delete(tell) }
+    },
+    set: (now: readonly UploadingFile[]) => {
+      files = now
+      for (const tell of listeners) tell()
+    },
+  }
+}
+
+const uploadsByWindow = new WeakMap<Store, ReturnType<typeof uploadsFor>>()
+
+function uploadsOf(store: Store, data: number) {
+  const kept = uploadsByWindow.get(store)
+  if (kept?.data === data) return kept
+  const uploads = uploadsFor(data)
+  uploadsByWindow.set(store, uploads)
+  return uploads
+}
+
+function sendsOrChangesModel(op: Op, chat: number) {
+  if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object' || !('chats' in op.window)) return false
+  const call = op.window.chats
+  return typeof call === 'object' && (
+    ('say' in call && call.say.chat === chat) ||
+    ('go_on' in call && call.go_on.chat === chat) ||
+    ('ask_again' in call && call.ask_again.chat === chat) ||
+    ('model' in call && call.model.chat === chat) ||
+    ('tune' in call && call.tune.chat === chat)
+  )
+}
+
+function LiveChat({ chat, isLoading, modelProblem, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -531,10 +578,9 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
 
   // Files attached to the next message: uploaded ones stay in `draft.chat-<id>.picks`.
   const readyFiles = useMemo(() => parseChatFiles(rawDrafts.drafts[PICKS]?.text ?? ''), [rawDrafts.drafts])
-  const [uploading, setUploading] = useState<readonly UploadingFile[]>([])
-  const uploadSeq = useRef(0)
-  const cancelledUploads = useRef(new Set<string>())
   const data = useWhichData()
+  const uploads = uploadsOf(store, data)
+  const uploading = useSyncExternalStore(uploads.subscribe, uploads.read)
   const { answer: linked } = useAnswer({ window: { canvases_of_chat: { chat } } }, { parts: ['canvases', 'chats', 'trash', 'projects'], anyIssue: true })
   const [leftOut, setLeftOut] = useState<readonly string[]>([])
   const pictures = useMemo(() => (linked ?? []).flatMap(({ canvas, pending, thing, look, sent }) => {
@@ -557,13 +603,16 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
         isPicture: isPictureName(file.name),
         state: 'here',
       })),
-      ...uploading,
+      ...uploading.filter((one) => one.chat === chat),
       ...pictures.map(({ key, name, check }): GoingAlong => ({ key, name, check, size: 0, isPicture: true, state: 'here' })),
     ],
-    [readyFiles, uploading, pictures],
+    [readyFiles, uploading, pictures, chat],
   )
 
   const saySend = useSend()
+  // Leaving Chats and coming back gives the field a new useSend. Its old request can
+  // still be on the way, as can the change that decides who gets the next message.
+  const pending = useUnsaved().some(({ op, needsYou }) => !needsYou && sendsOrChangesModel(op, chat))
   const stopSend = useSend()
   const goOnSend = useSend()
   const askAgainSend = useSend()
@@ -574,7 +623,6 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   const startModelSend = useSend()
   const tuneQueued = useQueuedSend()
   const modelQueued = useQueuedSend()
-  const [moneyRefused, setMoneyRefused] = useState<string>()
 
   // Clear stale stop/go-on/ask-again refusals when a new answer begins.
   const isWriting = page?.chat.state === 'writes'
@@ -626,7 +674,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
       : undefined
 
   const saving: ChatSaving = {
-    say: { ...saySend, isSaving: making.isSending || saySend.isSaving, refused: making.problem ?? saySend.refused },
+    say: { ...saySend, isSaving: pending || making.isSending || saySend.isSaving, refused: making.problem ?? saySend.refused },
     stop: stopSend,
     go_on: goOnSend,
     ask_again: askAgainSend,
@@ -635,7 +683,6 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     trash: trashSend,
     tune: tuneQueued.sending,
     usual: usualSend,
-    money: { isSaving: false, refused: moneyRefused },
     model: modelQueued.sending,
     start_model: startModelSend,
   }
@@ -646,8 +693,8 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
 
   const does: ChatDoes = {
     onSay: (words, then) => {
-      const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => saySend.send(
-        {
+      const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => {
+        const op: Op = {
           window: {
             chats: {
               say: {
@@ -658,8 +705,17 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
               },
             },
           },
-        },
-        () => {
+        }
+        // After a remount useSend no longer knows the receipt. Retry the same
+        // request, including its original draft cleanup, if only the answer was lost.
+        if (saySend.refused === undefined) {
+          const lost = store.unsaved().find((one) => one.before === undefined && one.needsYou && one.mayBeDone && same(one.op, op))
+          if (lost) {
+            lost.again()
+            return true
+          }
+        }
+        return saySend.send(op, () => {
           then()
           if (sent.length > 0) {
             const sentKeys = new Set(sent.map(readyKey))
@@ -667,8 +723,8 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
             writePicks(latest.filter((one) => !sentKeys.has(readyKey(one))))
           }
           clearTurnNos()
-        },
-      )
+        })
+      }
       if (!pictures.length) return send(readyFiles)
       preparing.send(draftAbout, async () => {
         const drawings = await goesAlong(store, chat, (id, thing) =>
@@ -700,23 +756,19 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     },
     onAddFiles: (chosen) => {
       for (const file of chosen) {
-        const key = `up:${String(++uploadSeq.current)}`
+        const key = uploads.key()
         const isPicture = file.type.startsWith('image/') || isPictureName(file.name)
-        setUploading((now) => [...now, { key, name: file.name, size: file.size, isPicture, state: 'sending' }])
+        uploads.set([...uploads.read(), { key, chat, name: file.name, size: file.size, isPicture, state: 'sending' }])
         store.sendFile(file).then(
           ({ sha, size }) => {
-            setUploading((now) => now.filter((one) => one.key !== key))
-            if (cancelledUploads.current.delete(key)) return
+            if (store.whichData() !== data || !uploads.read().some((one) => one.key === key)) return
             const latest = parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '')
             writePicks([...latest, { sha, name: file.name, size }])
+            uploads.set(uploads.read().filter((one) => one.key !== key))
           },
           (why: unknown) => {
-            if (cancelledUploads.current.delete(key)) {
-              setUploading((now) => now.filter((one) => one.key !== key))
-              return
-            }
             const refused = why instanceof Error ? why.message : String(why)
-            setUploading((now) => now.map((one) => (one.key === key ? { ...one, state: { refused } } : one)))
+            uploads.set(uploads.read().map((one) => (one.key === key ? { ...one, state: { refused } } : one)))
           },
         )
       }
@@ -727,8 +779,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
         return
       }
       if (key.startsWith('up:')) {
-        cancelledUploads.current.add(key)
-        setUploading((now) => now.filter((one) => one.key !== key))
+        uploads.set(uploads.read().filter((one) => one.key !== key))
         return
       }
       const latest = parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '')
@@ -743,9 +794,6 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     onUsual: (tuning, then) => {
       if (!currentModel) return
       usualSend.send({ window: { chats: { usual: { model: currentModel.id, tuning } } } }, () => { then() })
-    },
-    onMoney: () => {
-      setMoneyRefused('Paid switches can’t be changed here yet.')
     },
     onOtherModel: (model, then) => {
       modelQueued.send({ window: { chats: { model: { chat, model: model.id } } } }, then)
@@ -764,14 +812,23 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     onSignIn,
     onStartModel: (model) => {
       startModelSend.send({ window: { chats: { mac_start: { model } } } }, () => {
-        goOnSend.send({ window: { chats: { go_on: { chat } } } })
+        // A start can take long enough for another window to switch to a paid
+        // model or send the waiting message. Only resume the turn that was here.
+        if (store.whichData() !== data || !page.said.length) return
+        preparing.send(draftAbout, async () => {
+          const now = await store.call({ window: { chats: { open: { chat, before: null } } } })
+          if (store.whichData() !== data || !('mac' in now.chat.place) || now.chat.place.mac.model !== model ||
+              now.chat.state !== 'quiet' || now.said.at(-1)?.id !== page.said.at(-1)?.id ||
+              store.unsaved().some(({ op }) => sendsOrChangesModel(op, chat))) return
+          goOnSend.send({ window: { chats: { go_on: { chat } } } })
+        })
       })
     },
   }
 
   return (
     <Chat
-      isLoading={isLoading}
+      {...{ isLoading, modelProblem }}
       textOnly={'account' in page.chat.place}
       sidebar={sidebar}
       page={page}
@@ -810,8 +867,8 @@ export function ChatsScreen() {
   const data = useWhichData()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { answer: listAnswer } = useAnswer(LIST_OP, BY_CHATS)
-  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
+  const { answer: listAnswer, problem: listProblem } = useAnswer(LIST_OP, BY_CHATS)
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, modelProblem, onSignIn, onManageKeys } = useSharedChatsData()
   const [addingKey, setAddingKey] = useState<string | boolean>(false)
   const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
   const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
@@ -823,14 +880,19 @@ export function ChatsScreen() {
     data,
     rows: {},
   })
+  const extra = useMemo(() => {
+    const known = new Set(listAnswer?.chats.map(({ id }) => id))
+    return Object.values(pendingNew.rows).filter(({ id }) => !known.has(id))
+  }, [listAnswer, pendingNew.rows])
   if (pendingNew.data !== data) setPendingNew({ data, rows: {} })
-
+  else if (extra.length !== Object.keys(pendingNew.rows).length) {
+    // Once listed, it must be able to disappear again, including into Trash in another window.
+    setPendingNew({ data, rows: Object.fromEntries(extra.map((row) => [row.id, row])) })
+  }
   const list = useMemo<ChatList>(() => {
     const base = listAnswer ?? EMPTY_LIST
-    const known = new Set(base.chats.map(({ id }) => id))
-    const extra = Object.values(pendingNew.rows).filter(({ id }) => !known.has(id))
     return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats] }
-  }, [listAnswer, pendingNew.rows])
+  }, [listAnswer, extra])
 
   // ManyChats removes a missing tab before its own gone screen can show the draft.
   const missing = useMemo(() => {
@@ -850,12 +912,12 @@ export function ChatsScreen() {
     [query],
   )
   const searched = useLook(searchOp, BY_CHATS)
-  const [lastFound, setLastFound] = useState<{ words: string; list: ChatList }>({ words: '', list: EMPTY_LIST })
-  if (query !== '' && searched?.answer && (lastFound.words !== query || lastFound.list !== searched.answer)) {
-    setLastFound({ words: query, list: searched.answer })
-  }
-  const found = query === '' ? { words: '', list } : lastFound
-  const noSearch = query !== '' && searched?.problem !== undefined ? { words: query, says: searched.problem } : undefined
+  const searchAnswer = searched?.answer
+  const result = useMemo(() => searchAnswer && { words: query, list: searchAnswer }, [query, searchAnswer])
+  const lastFound = useLast(result, String(data))
+  const found = query === '' ? { words: '', list } : lastFound ?? { words: '', list: EMPTY_LIST }
+  const problem = query === '' ? listProblem : searched?.problem
+  const noSearch = problem === undefined ? undefined : { words: query, says: problem }
 
   const starting = useSend()
   const opening = useSend()
@@ -896,7 +958,7 @@ export function ChatsScreen() {
       onManageKeys={onManageKeys}
       trash={trash}
       accountsHref={accountsHref}
-      isLoading={isLoading}
+      {...{ isLoading, modelProblem }}
       off={off}
       onNew={(model, tuning, then) => {
         const settings = tuning && Object.keys(tuning).length > 0 ? { tuning } : {}
@@ -922,7 +984,7 @@ export function ChatsScreen() {
     >
       {(chat, standing: Standing): ReactNode => (
         <LiveChat
-          isLoading={isLoading}
+          {...{ isLoading, modelProblem }}
           key={chat}
           chat={chat}
           fallback={pendingNew.rows[chat]}
@@ -974,7 +1036,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, modelProblem, onSignIn, onManageKeys } = useSharedChatsData()
   const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
   const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
     setBrowsingKey({ row, onPicked })
@@ -1008,7 +1070,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
         {(panes) => (
           <LiveChat
             key={chat}
-            isLoading={isLoading}
+            {...{ isLoading, modelProblem }}
             chat={chat}
             models={models}
             accounts={accounts}

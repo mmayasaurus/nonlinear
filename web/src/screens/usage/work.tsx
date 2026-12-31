@@ -8,6 +8,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { Refused } from '../said/refused.tsx'
 import type { Behind, Span, WorkDay, WorkNow, WorkStats } from '../usage-and-files.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
@@ -21,6 +22,7 @@ export interface UsageWorkProps extends UsageLinks {
   /** Nothing while it comes, as with `stats`. */
   now: WorkNow | null
   stats: WorkStats | null
+  problem?: string | undefined
   span: Span
   onSpan: (span: Span) => void
   /** The days as a table, or else as a chart. */
@@ -36,13 +38,14 @@ export interface UsageWorkProps extends UsageLinks {
 }
 
 /** "Usage and stats: Work". What waits for the owner stands at the top, then what was done. */
-export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
+export function UsageWork({ now, stats: given, problem, span, onSpan, asTable, onAsTable, issueHref, waitingHref, onShowIssues, off, ...links }: UsageWorkProps) {
   const name = span === 'all' ? 'All time' : `The last ${span} days`
   // Numbers for another span than the one that is chosen would stand under the wrong name.
   const stats = given?.span === span ? given : null
   const isNothing = stats !== null && stats.finished.count === 0 && stats.opened.count === 0
   return (
     <UsageFrame page="work" {...links}>
+      {problem && <Refused what="Couldn’t load all the work stats.">{problem}</Refused>}
       {now ? <Now now={now} issueHref={issueHref} waitingHref={waitingHref} onShowIssues={onShowIssues} /> : <div className="usage-now" />}
       <section aria-label={name} className="work-span">
         <div className="usage-head">
@@ -50,7 +53,7 @@ export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable,
           <p className="usage-sub">{stats && !isNothing && pile(stats.open_before, stats.open_now)}</p>
           <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />
         </div>
-        {!stats ? <NotYet off={off} /> : (
+        {!stats ? !problem && <NotYet off={off} /> : (
           <div className="work">
             <div className="work-left">
               {isNothing

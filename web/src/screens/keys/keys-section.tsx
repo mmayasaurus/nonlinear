@@ -79,9 +79,11 @@ export function KeysSection({
             API keys stay in your Mac’s Keychain and never appear on this page. Chats using a key cost real money at that company.
           </p>
         </div>
-        <Button data-setting="api-keys" icon="plus" onPress={onAdd} off={addOff}>
-          Add a key
-        </Button>
+        {active.length > 0 && (
+          <Button data-setting="api-keys" icon="plus" onPress={onAdd} off={addOff}>
+            Add a key
+          </Button>
+        )}
       </div>
 
       <Refused what="API keys couldn’t be loaded.">{problem}</Refused>
@@ -120,7 +122,7 @@ export function KeysSection({
                 <strong>No API keys yet</strong>
                 <p>Add a key to chat with models from a supported company or compatible service. You can set spending limits or choose No limit.</p>
               </div>
-              <Button onPress={onAdd} off={addOff}>Add a key…</Button>
+              <Button data-setting="api-keys" onPress={onAdd} off={addOff}>Add a key…</Button>
             </div>
           ) : (
             <ul ref={list} className="settings-list" aria-label="API keys">

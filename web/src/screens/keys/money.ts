@@ -1,3 +1,4 @@
+import { readNumber } from '../../parts/number.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { Company } from '../../wire/Company.ts'
 import type { KeyCost } from '../../wire/KeyCost.ts'
@@ -37,24 +38,25 @@ export function formatLimit(limit: KeyLimit): string {
   return `$${dollars.toLocaleString('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`
 }
 
+/** Read commas as the other number fields do. Never round a price or a limit to fit. */
+function dollarUnits(raw: string, perDollar: number): number | null {
+  const text = raw.trim().replace(/^\$/, '').trim()
+  if (/^[+-]|\.$/.test(text)) return null
+  const amount = readNumber(text)
+  if ('wrong' in amount) return null
+  const units = Math.round(amount.value * perDollar)
+  return Number.isSafeInteger(units) && units / perDollar === amount.value ? units : null
+}
+
 /** Parses a typed dollar amount ("20", "$2.50", "1,000") into positive whole cents, or null if invalid. */
 export function parseDollarCents(raw: string): number | null {
-  const cleaned = raw.trim().replace(/^\$/, '').replaceAll(',', '').trim()
-  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(cleaned)) return null
-  const [whole = '0', frac = ''] = cleaned.split('.')
-  const cents = Number(whole) * 100 + Number(frac.padEnd(2, '0'))
-  if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_CENTS) return null
-  return cents
+  const cents = dollarUnits(raw, 100)
+  return cents !== null && cents > 0 && cents <= MAX_CENTS ? cents : null
 }
 
 /** Parses a typed dollar-per-million-token price ("0.50", "$2", "0") into millionths of a dollar, or null if invalid. */
 export function parsePricePerMillion(raw: string): number | null {
-  const cleaned = raw.trim().replace(/^\$/, '').replaceAll(',', '').trim()
-  if (!/^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$/.test(cleaned)) return null
-  const dollars = Number(cleaned)
-  if (!Number.isFinite(dollars) || dollars < 0) return null
-  const micros = Math.round(dollars * MICROS_PER_DOLLAR)
-  return Number.isSafeInteger(micros) ? micros : null
+  return dollarUnits(raw, MICROS_PER_DOLLAR)
 }
 
 /** Formats a dollar-per-million-token price (millionths of a dollar) for editing in a field. */
@@ -77,9 +79,9 @@ export function isFreePrice(price: ModelPrice | null): boolean {
 function formatRate(microsPerMillion: number): string {
   const dollars = microsPerMillion / MICROS_PER_DOLLAR
   if (dollars === 0) return '$0'
-  if (dollars < 0.01) return `$${dollars.toFixed(4).replace(/0+$/, '')}`
+  if (dollars < 0.01) return `$${priceInputValue(microsPerMillion)}`
   if (Number.isInteger(dollars)) return `$${dollars.toLocaleString('en-US')}`
-  const fixed = dollars.toFixed(4).replace(/0+$/, '')
+  const fixed = priceInputValue(microsPerMillion)
   const [whole = '0', frac = ''] = fixed.split('.')
   return `$${Number(whole).toLocaleString('en-US')}.${frac.padEnd(2, '0')}`
 }
