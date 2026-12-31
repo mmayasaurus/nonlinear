@@ -84,7 +84,7 @@ export interface TalkProps extends IssuesHere, Undoing {
   onChats: () => void
   /** `beside` another page it says what it leads, and can be closed. On the page of the plan it
       stays, and has pages of its own. */
-  place: { is: 'beside'; onClose: () => void; returnTo: ReturnTo } | { is: 'plan'; tabs?: readonly PageTab[]; tab?: string }
+  place: { is: 'beside'; onClose: () => void; returnTo: ReturnTo; wasClosed?: () => true | undefined } | { is: 'plan'; tabs?: readonly PageTab[]; tab?: string }
 }
 
 /** The chat with a project's orchestrator, as a panel beside the page that one looks at. It is
@@ -108,7 +108,8 @@ function One(props: TalkProps | Panel) {
   const last = said.at(-1)
   const { box, ...tools } = useChatTools(props.chat, setOpens)
   // Whoever closes it did so here. Else the keys rest.
-  const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : toTheTop)
+  const beside = place.is === 'beside' ? place : undefined
+  const panel = useGoesAway<HTMLElement>(beside?.returnTo ?? toTheTop, beside?.wasClosed)
   const field = () => panel.current?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
   /** Where the focus goes from what hangs on the chat. A narrower window can have hidden the chat. */
   const toLine = () => {

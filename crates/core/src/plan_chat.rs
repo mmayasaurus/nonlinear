@@ -46,16 +46,19 @@ impl Store {
             let crew: i64 = conn.query_row(
                 "SELECT lead_crew FROM chats WHERE id = ?1", [chat], |r| r.get(0),
             )?;
-            let (team, name, goal): (i64, String, String) = conn.query_row(
-                "SELECT team_id, name, goal FROM projects WHERE id = ?1", [project],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            let (team, name, goal, state): (i64, String, String, String) = conn.query_row(
+                "SELECT team_id, name, goal, state FROM projects WHERE id = ?1", [project],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )?;
             let mut members = Vec::new();
+            let mut accounts = Vec::new();
             for member in crate::rows::crew(conn, self.now())? {
                 if crate::access::can_see_parent(conn, crate::Actor::Crew(member.id), team, Some(project))? {
+                    accounts.push((member.id, member.account));
                     members.push((member.id, member.name));
                 }
             }
+            let paused = crate::pause::for_project(conn, self.now(), project, team, &accounts)?;
             let open = open_condition("s.kind");
             let rows = numbered_where(
                 Some(self), Some(crew), conn,
@@ -114,7 +117,11 @@ impl Store {
                 "SELECT plan_question FROM chat_said WHERE chat_id=?1 AND plan_reply=?2",
                 (chat, owner), |r| r.get(0),
             ).optional()?;
-            let data = json!({"answering": answered, "project": name, "goal": goal, "your_crew_number": crew, "crew": members, "open_issues": issues, "mentioned": mentioned});
+            let data = json!({
+                "answering": answered, "project": name, "project_state": state, "goal": goal,
+                "your_crew_number": crew, "crew": members, "new_claims_paused_for": paused,
+                "open_issues": issues, "mentioned": mentioned,
+            });
             // Even a project name can have come from outside.
             Ok(format!("{INSTRUCTIONS}\n\n{}\n\nOwner’s message:", quoted_from(&data.to_string(), true)))
         })

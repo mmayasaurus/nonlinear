@@ -374,7 +374,7 @@ export class Store {
   #wordStream: AbortController | undefined
   #wordAgain: ReturnType<typeof setTimeout> | undefined
   #wordEnd: ReturnType<typeof setTimeout> | undefined
-  #wordQuiet = true
+  #wordBusy = new Set<number>()
   #lastWordsHeard = Date.now()
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
@@ -584,7 +584,7 @@ export class Store {
       // Plan, the issue panel and Chats can show the same conversation in turn.
       // Give the next view time to take over a quiet stream. Mid-answer it needs
       // a fresh stream that starts with the whole text, not just the next piece.
-      if (this.#wordWatchers.size === 0 && this.#wordQuiet && this.#wordStream && !this.#wordStream.signal.aborted) {
+      if (this.#wordWatchers.size === 0 && this.#wordBusy.size === 0 && this.#wordStream && !this.#wordStream.signal.aborted) {
         this.#wordEnd = setTimeout(() => { this.#syncWords(false) }, 2_000)
       } else this.#syncWords(false)
     }
@@ -609,7 +609,7 @@ export class Store {
     if (!follow || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
     const stream = new AbortController()
     this.#wordStream = stream
-    this.#wordQuiet = true
+    this.#wordBusy = new Set(ids)
     this.#lastWordsHeard = Date.now()
     let gotAny = false
     follow(
@@ -624,10 +624,11 @@ export class Store {
           return
         }
         const news = said.ok as unknown as ChatNews
-        if ('state' in news) this.#wordQuiet = news.state === 'quiet'
+        if ('state' in news && news.state === 'quiet') this.#wordBusy.delete(news.chat)
+        else this.#wordBusy.add(news.chat)
         const listeners = this.#wordWatchers.get(news.chat)
         if (!listeners) {
-          if ('words' in news || !this.#wordQuiet) this.#syncWords(false)
+          if (this.#wordBusy.size > 0) this.#syncWords(false)
           return
         }
         for (const tell of [...listeners]) tell(news)

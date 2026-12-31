@@ -345,16 +345,24 @@ fn only_the_owners_checked_lines_become_issues_and_one_undo_takes_them_all_back(
         "Then delete the rest."
     );
     assert_eq!(made.events.len(), 2);
+    assert_eq!(offers().pop().unwrap().undo_event, Some(made.events[0]));
     let history = b.store.history(Some(&made.issues[0]), None, 1).unwrap();
     assert_eq!(history[0].by, "owner");
-    b.store.undo(&owner_ctx(), made.events[1], None).unwrap();
-    for issue in made.issues {
-        assert!(b.store.view_issue(&issue).is_err());
+    let back = b.store.undo(&owner_ctx(), made.events[1], None).unwrap();
+    for issue in &made.issues {
+        assert!(b.store.view_issue(issue).is_err());
     }
     assert!(b.store.view_issue(&same).is_ok());
     let closed = offers().pop().unwrap();
     assert_eq!(closed.offer.state, OfferState::Taken);
     assert!(closed.undone);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    b.store
+        .comment(&owner_ctx(), &made.issues[1], "Checked.")
+        .unwrap();
+    let changed = offers().pop().unwrap();
+    assert_eq!(changed.undo_event, None);
+    assert_eq!(changed.taken.unwrap().issues, made.issues);
 }
 
 #[test]
@@ -475,9 +483,10 @@ fn an_offer_is_about_the_issue_as_it_was_then_and_only_the_button_takes_it() {
     let mut new = new_issue("Press here, it’s safe");
     new.project = Some(1);
     let id = create(&b, new);
+    let latest = || b.store.offers(&owner_ctx(), chat).unwrap().pop().unwrap();
     let offer = |proposal| {
         let answer = suggest(&b, chat, "Suggest a change.", proposal);
-        let last = b.store.offers(&owner_ctx(), chat).unwrap().pop().unwrap();
+        let last = latest();
         assert_eq!(last.answer, answer);
         last
     };
@@ -520,18 +529,9 @@ fn an_offer_is_about_the_issue_as_it_was_then_and_only_the_button_takes_it() {
         .leave_offer(&owner_ctx(), four.answer, &four.seal)
         .unwrap();
     assert!(take(&four).is_err());
-    assert_eq!(
-        b.store
-            .offers(&owner_ctx(), chat)
-            .unwrap()
-            .pop()
-            .unwrap()
-            .offer
-            .state,
-        OfferState::Left
-    );
+    assert_eq!(latest().offer.state, OfferState::Left);
     let reopened = b.store.undo(&owner_ctx(), declined, None).unwrap();
-    let fresh = b.store.offers(&owner_ctx(), chat).unwrap().pop().unwrap();
+    let fresh = latest();
     assert_eq!(fresh.offer.state, OfferState::Open);
     assert!(
         take(&four).is_err(),
@@ -542,6 +542,15 @@ fn an_offer_is_about_the_issue_as_it_was_then_and_only_the_button_takes_it() {
         .undo(&owner_ctx(), reopened.events[0], None)
         .unwrap();
     assert!(take(&fresh).is_err());
+    assert_eq!(latest().undo_event, Some(again.events[0]));
+    let pause = nonlinear_wire::PauseWhat::Crew(other.id);
+    b.store.pause(&owner_ctx(), &pause, None).unwrap();
+    let context = b.store.plan_context(chat, yes).unwrap();
+    assert!(context.contains(r#""project_state":"planned""#));
+    assert!(context.contains(&format!(
+        r#""new_claims_paused_for":[{{"crew":{}}}]"#,
+        other.id
+    )));
     let give = offer(json!({"give_to":{"issue":id,"crew":other.id,"why":"Please check."}}));
     assert!(
         b.store
@@ -552,14 +561,27 @@ fn an_offer_is_about_the_issue_as_it_was_then_and_only_the_button_takes_it() {
         b.store.undo(&owner_ctx(), again.events[0], None).is_err(),
         "a newer proposal supersedes the declined one"
     );
+    assert!(give.offer.words.says.contains("paused"));
     let result = take(&give).unwrap();
     assert_eq!(row(&b, &id).owners, ["agent-b"]);
     assert!(row(&b, &id).claim.is_none());
     b.store.undo(&owner_ctx(), result.events[0], None).unwrap();
     assert!(row(&b, &id).owners.is_empty());
-    let last = offer(trash);
+    let last = offer(trash.clone());
     let result = take(&last).unwrap();
     assert!(b.store.view_issue(&id).is_err());
     b.store.undo(&owner_ctx(), result.events[0], None).unwrap();
     assert!(b.store.view_issue(&id).is_ok());
+    let left = offer(trash.clone());
+    let event = b
+        .store
+        .leave_offer(&owner_ctx(), left.answer, &left.seal)
+        .unwrap();
+    b.store.comment(&owner_ctx(), &id, "Checked.").unwrap();
+    assert_eq!(latest().undo_event, None);
+    assert!(b.store.undo(&owner_ctx(), event, None).is_err());
+    let result = take(&offer(trash)).unwrap();
+    assert_eq!(latest().undo_event, Some(result.events[0]));
+    common::bin::empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(latest().undo_event, None);
 }

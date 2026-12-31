@@ -19,7 +19,7 @@ use crate::people::person;
 use crate::store::newest_event;
 use crate::teams::first_status;
 use crate::trash::{Binned, nobody_works_there, put_in};
-use crate::undo_rules::{Verdict, events_of_step, step_of};
+use crate::undo_rules::{Verdict, events_of_step, step_of, why_not_in_history};
 use crate::{Change, CoreError, Ctx, Edit, Field, Ms, NewIssue, Store, TrashKind, Tx, What};
 
 const DAY: Ms = 24 * 60 * 60 * 1000;
@@ -64,7 +64,7 @@ pub(crate) fn propose(
             if target.name != *issue || !in_project(conn, chat, project, &target)? {
                 return Ok(false);
             }
-            if details(conn, &target, &proposal)?.is_none() {
+            if details(conn, &target, &proposal, project, tx.now)?.is_none() {
                 return Ok(false);
             }
             conn.execute(
@@ -345,9 +345,12 @@ fn view(
     let proposal: Proposal = serde_json::from_str(&row.get::<_, String>(3)?)?;
     let issue: Option<i64> = row.get(4)?;
     let since: Option<i64> = row.get(5)?;
-    let state = match row.get::<_, String>(6)?.as_str() {
+    let choice: Option<i64> = row.get(8)?;
+    let stored: String = row.get(6)?;
+    // Check a possible reopening just as take_back does, then show the decision as left.
+    let state = match stored.as_str() {
         "taken" => OfferState::Taken,
-        "left" => OfferState::Left,
+        "left" if choice.is_none() => OfferState::Left,
         "over" if since.is_none() => {
             OfferState::Over("This offer is from a backup. Ask for a new suggestion.".into())
         }
@@ -363,10 +366,15 @@ fn view(
         .as_deref()
         .map(serde_json::from_str)
         .transpose()?;
+    let mut undo_event = None;
     let undone = if let Some(&event) = taken.as_ref().and_then(|t| t.events.first())
         && let Some(Some(step)) = step_of(conn, event)?
     {
-        Verdict::of(conn, step)?.undone_by.is_some()
+        let verdict = Verdict::of(conn, step)?;
+        if why_not_in_history(Some(&verdict), event).is_none() {
+            undo_event = Some(event);
+        }
+        verdict.undone_by.is_some()
     } else {
         false
     };
@@ -401,7 +409,7 @@ fn view(
             if let Some(reason) = since_then(conn, &target, since)? {
                 offer.state = OfferState::Over(reason);
             } else if in_project(conn, chat, project, &target)?
-                && let Some(words) = details(conn, &target, &proposal)?
+                && let Some(words) = details(conn, &target, &proposal, project, now)?
             {
                 offer.words = words;
             } else {
@@ -413,7 +421,7 @@ fn view(
             r.get(0)
         })?;
         let prefix = claims::team_prefix(conn, team)?;
-        if offer.state == OfferState::Open {
+        if offer.state == OfferState::Open && stored != "left" {
             notes = Some(notes_for(conn, now, team, answer, &lines)?);
             offer.words = OfferWords {
                 button: "Review issues".into(),
@@ -436,9 +444,10 @@ fn view(
     } else {
         return Err(changed());
     }
-    let choice: Option<i64> = row.get(8)?;
-    let declined = choice
-        .filter(|_| offer.state == OfferState::Left && active && now.saturating_sub(at) < DAY);
+    if stored == "left" {
+        undo_event = choice.filter(|_| offer.state == OfferState::Open);
+        offer.state = OfferState::Left;
+    }
     let seal = crate::undo::mark_of(
         &[],
         Some(answer),
@@ -452,7 +461,7 @@ fn view(
         notes,
         seal,
         taken,
-        declined,
+        undo_event,
         undone,
     })
 }
@@ -520,6 +529,8 @@ fn details(
     conn: &Connection,
     target: &Found,
     proposal: &Proposal,
+    project: i64,
+    now: Ms,
 ) -> Result<Option<OfferWords>, CoreError> {
     let id = &target.name;
     let claim = holder(conn, target.id)?;
@@ -548,10 +559,27 @@ fn details(
             {
                 return Ok(None);
             }
-            (
-                "Add owner",
-                format!("{} will be added as an owner of {id}.", who.name),
-            )
+            let (paused, account) = conn.query_row(
+                "SELECT p.state='paused', c.account_label FROM projects p, crew c
+                 WHERE p.id=?1 AND c.id=?2",
+                (project, crew),
+                |r| Ok((r.get::<_, bool>(0)?, r.get(1)?)),
+            )?;
+            let mut says = format!("{} will be added as an owner of {id}.", who.name);
+            if paused {
+                says.push_str(" This project is paused.");
+            } else if !crate::pause::for_project(
+                conn,
+                now,
+                project,
+                target.team,
+                &[(*crew, account)],
+            )?
+            .is_empty()
+            {
+                says.push_str(" New claims are paused for this agent on this issue.");
+            }
+            ("Add owner", says)
         }
         Proposal::EndClaim { .. } => {
             let Some(claim) = claim else { return Ok(None) };

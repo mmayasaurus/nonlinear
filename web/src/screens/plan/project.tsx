@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
@@ -97,7 +96,7 @@ function Remove({ project }: { project: ProjectView }) {
 
 interface Place {
   project: ProjectView
-  panel?: { id: string; onClose: () => void; returnTo: ReturnTo; issue: string | null }
+  panel?: { id: string; turn: number | undefined; onClose: () => void; returnTo: ReturnTo; wasClosed: () => true | undefined; issue: string | null }
   controls?: ReactNode
 }
 
@@ -134,17 +133,13 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
     setTalkOn(null)
     requestAnimationFrame(() => { toTalk()?.focus() })
   }
-  const free = useVeilIsGone(0)
-  const opened = useRef(false)
   const ask = useEffectEvent(() => {
-    if (!panel || opened.current) return
-    opened.current = true
-    if (panel.issue) askAbout(chat.writing, panel.issue)
+    if (panel?.issue) askAbout(chat.writing, panel.issue)
     goToLine()
   })
   useEffect(() => {
-    if (free && active) ask()
-  }, [free, active])
+    if (panel?.turn !== undefined && active) ask()
+  }, [panel?.turn, active])
   const lists = offers?.filter(({ notes, offer }) => notes && offer.state === 'open') ?? []
   const item = lists.find(({ offer }) => String(offer.id) === choice)
   const off = chat.off

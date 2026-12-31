@@ -85,8 +85,8 @@ pub struct ChatOffer {
     /// A decision goes with the exact offer the owner saw.
     pub seal: String,
     pub taken: Option<OfferTaken>,
-    /// The decision that can still be undone to review this suggestion.
-    pub declined: Option<i64>,
+    /// The event to undo, if the owner can still take back this decision.
+    pub undo_event: Option<i64>,
     pub undone: bool,
 }
 
