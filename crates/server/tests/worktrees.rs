@@ -82,6 +82,7 @@ impl Bench {
                 issue: Some("TST-1".into()),
                 url: "https://github.com/a/b/pull/1".into(),
                 open: false,
+                merge_commit: false,
             }],
         };
         Self { dir, tree, copy }
@@ -149,6 +150,7 @@ fn a_squashed_merge_with_its_branch_gone_can_go() {
     git(&b.copy.folder, &["commit", "-qm", "squashed"]);
     let row = b.row();
     assert_eq!(row.verdict, WorktreeVerdict::CanGo);
+    assert!(row.size.is_some_and(|bytes| bytes > 0));
     assert_eq!(row.issue.as_deref(), Some("TST-1"));
     assert_ne!(row.commit, git(&b.copy.folder, &["rev-parse", "HEAD"]));
     assert_ne!(row.seal, [0; 32]);
@@ -168,6 +170,8 @@ fn the_merged_commit_must_be_known_and_include_this_one() {
     let mut b = Bench::new();
     git(&b.copy.folder, &["commit", "--allow-empty", "-qm", "later"]);
     b.copy.pulls[0].commit = git(&b.copy.folder, &["rev-parse", "HEAD"]);
+    assert!(matches!(b.row().verdict, WorktreeVerdict::Stays(_)));
+    b.copy.pulls[0].merge_commit = true;
     assert_eq!(b.row().verdict, WorktreeVerdict::CanGo);
     b.copy.pulls[0].commit = "b".repeat(40);
     assert!(

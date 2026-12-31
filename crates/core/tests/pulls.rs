@@ -4454,7 +4454,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let mut goes = was.clone();
     goes.remove_branch = true;
     b.store.work_repo(&owner_ctx(), REPO, &was, &goes).unwrap();
-    assert!(!merge().unwrap().branch_after.unwrap().made_for_its_issue);
+    assert!(merge().unwrap().branch_after.is_none());
     let work = b.store.view_issue(&id).unwrap().pulls[0]
         .work
         .clone()
@@ -4591,6 +4591,16 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     b.clock.advance(1);
     see(&pushed, &facts);
     assert!(merge().is_ok());
+    let merged = now(&pushed, Merged, later(&b));
+    b.clock.advance(601_000);
+    look(&b, &[merged]);
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM events WHERE after->>'what'='merged'"
+        ),
+        1
+    );
 }
 
 #[test]
@@ -4686,6 +4696,15 @@ fn the_board_word_never_grants_trust_and_a_login_is_not_an_identity() {
     one.body = "<!-- nonlinear:another-board -->".into();
     look(&b, &[now(&one, Merged, 3)]);
     assert_eq!(status(&b, &id), "todo");
+    let before = count(&b, "SELECT count(*) FROM inbox WHERE kind='pull_merged'");
+    one.body.clear();
+    look(&b, &[now(&one, Merged, 3)]);
+    assert!(work().counts);
+    assert_eq!(status(&b, &id), "todo");
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM inbox WHERE kind='pull_merged'"),
+        before
+    );
 }
 
 #[test]
@@ -4797,6 +4816,7 @@ fn a_merge_releases_only_the_block_the_owner_made_for_that_pull() {
                 .goes_first(&owner_ctx(), &first, &second, Some(id))
                 .unwrap()
         };
+        claim(&b, &a, &second);
         choose();
         let waiting = || {
             b.store.view_issue(&second).unwrap().pulls[0]
@@ -4806,6 +4826,31 @@ fn a_merge_releases_only_the_block_the_owner_made_for_that_pull() {
                 .waiting
         };
         assert!(waiting());
+        let mut updated = one.clone();
+        updated.work.files.as_mut().unwrap().push("more".into());
+        look(&b, &[updated]);
+        assert!(
+            b.store
+                .notice_for(a.id)
+                .unwrap()
+                .unwrap()
+                .line
+                .contains("Wait for the other pull request")
+        );
+        if !replaced {
+            let events = b
+                .store
+                .link_pull(&owner_ctx(), &first, REPO, 8, nonlinear_wire::PullKind::Not)
+                .unwrap();
+            assert!(!waiting());
+            b.store.undo(&owner_ctx(), events[0], None).unwrap();
+            assert!(waiting());
+            look(&b, &[now(&one, Closed, later(&b))]);
+            assert!(!waiting());
+            look(&b, &[now(&one, Open, later(&b))]);
+            choose();
+            assert!(waiting());
+        }
         if replaced {
             b.store
                 .unrelate(&owner_ctx(), &first, "blocks", &second)

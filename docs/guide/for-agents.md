@@ -179,8 +179,7 @@ repeat the command with `--anyway` if yours is different work.
    give the full text with `--text`.
 3. Read the checks in `non view ID`. When the team allows it, run `non merge 7` with the pull
    request’s number from its worktree. A push needs fresh checks and a new approval if one is required.
-   The local branch and worktree stay here. If the owner chose “Goes”, the command asks GitHub to
-   remove the branch only after the merge, if Nonlinear made it for the issue and it’s unused.
+   Nonlinear keeps the worktree and leaves both the local and remote branches alone.
    When `non done` says it’s waiting for a merge, the claim stays
    yours until the work goes in or you give it up.
 

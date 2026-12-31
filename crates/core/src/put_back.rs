@@ -154,7 +154,7 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
-    // Revoke before agents can sign on. A later retry must leave new grants alone.
+    end_approvals(&tx)?;
     tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
@@ -378,6 +378,16 @@ pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
+// A restored approval ends before the first sign-on. Retrying a delayed
+// settlement must never touch approvals given since that start.
+fn end_approvals(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE pull_requests SET approved=NULL WHERE approved IS NOT NULL",
+        [],
+    )?;
+    Ok(())
+}
+
 /// How a backup is being put back. Both ways run through `leave_that_day` so a cleanup added
 /// later can't be forgotten in one of them. The variants hold only what exists in one way.
 pub(crate) enum Way<'a> {
@@ -419,10 +429,6 @@ pub(crate) struct Settled {
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     crate::automations::after_restore(tx, None)?;
-    tx.conn.execute(
-        "UPDATE pull_requests SET approved=NULL WHERE approved IS NOT NULL",
-        [],
-    )?;
     // The backup may predate a removal or a lower spending limit.
     tx.conn.execute(
         "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",
@@ -504,6 +510,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     }
     chat_says::end_coming_through(&step_tx, chat_through)?;
     if clear_global {
+        end_approvals(step_tx.conn)?;
         step_tx
             .conn
             .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;

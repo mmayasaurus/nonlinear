@@ -36,39 +36,7 @@ pub struct WorkPull {
     pub issue: Option<String>,
     pub url: String,
     pub open: bool,
-}
-
-// An earlier shift may have made the branch. A live claim on any other
-// issue keeps it. Never tell an agent which other issues those are.
-fn branch_review(
-    conn: &Connection,
-    repo: i64,
-    pull: i64,
-    branch: &str,
-    default: String,
-) -> Result<nonlinear_wire::BranchReview, CoreError> {
-    let mut made = conn.prepare(
-        "SELECT DISTINCT c.issue_id FROM claims c JOIN issue_pulls ip ON c.issue_id=ip.issue_id
-         WHERE ip.pull_id=?1 AND ip.kind='finishes' AND c.work_repo=?2 AND c.branch=?3 AND c.made_branch",
-    )?;
-    let mut rows = made.query(params![pull, repo, branch])?;
-    let mut made_for_its_issue = false;
-    while let Some(row) = rows.next()? {
-        made_for_its_issue |= crate::pull_moves::is_its_branch(conn, branch, row.get(0)?)?;
-    }
-    let in_use = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM claims c WHERE c.ended_at IS NULL
-         AND (c.work_repo=?2 OR c.work_repo IS NULL) AND (c.branch=?3 OR c.begun_on=?3)
-         AND NOT EXISTS(SELECT 1 FROM issue_pulls ip WHERE ip.pull_id=?1
-         AND ip.kind='finishes' AND ip.issue_id=c.issue_id))",
-        params![pull, repo, branch],
-        |row| row.get(0),
-    )?;
-    Ok(nonlinear_wire::BranchReview {
-        made_for_its_issue,
-        in_use,
-        counts: vec![default],
-    })
+    pub merge_commit: bool,
 }
 
 fn blocked(why: &str) -> CoreError {
@@ -156,7 +124,9 @@ fn work_repo(conn: &Connection, id: i64) -> Result<WorkRepo, CoreError> {
         "SELECT DISTINCT s.worktree FROM sessions s JOIN claims c ON c.session_id=s.id
         JOIN issues i ON i.id=c.issue_id JOIN repo_teams rt ON rt.team_id=i.team_id
         WHERE rt.repo_id=?1 AND s.worktree IS NOT NULL AND i.trashed_at IS NULL AND NOT EXISTS
-        (SELECT 1 FROM clones WHERE folder=s.worktree) ORDER BY s.worktree",
+        (SELECT 1 FROM clones WHERE folder=s.worktree)
+        AND s.worktree NOT IN (SELECT folder FROM claims WHERE folder IS NOT NULL)
+        ORDER BY s.worktree",
     )?;
     Ok(repo)
 }
@@ -343,7 +313,7 @@ impl Store {
                 return Err(blocked("Only the agent working on this issue can merge it."));
             };
             let mut q = conn.prepare(
-                "SELECT p.id,p.number,p.commit_id,r.github_id,p.approved IS p.commit_id,r.remove_branch,r.default_branch
+                "SELECT p.id,p.number,p.commit_id,r.github_id,p.approved IS p.commit_id
                 FROM pull_requests p JOIN repos r ON r.id=p.repo_id
                 WHERE r.id=?1 AND p.branch=?2 AND (?3 IS NULL OR p.number=?3) AND p.state='open'
                 AND p.from_outside=0 AND p.counts_here=1 AND p.into_default=1 AND p.branch<>r.default_branch",
@@ -353,7 +323,6 @@ impl Store {
                 return Err(blocked("No eligible open pull request matches this branch. Check the issue and GitHub."));
             };
             let (id, number, commit, github, yes): (i64, u32, String, i64, bool) = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
-            let branch_after = if row.get::<_, bool>(5)? { Some(branch_review(conn, repo, id, branch, row.get(6)?)?) } else { None };
             if pulls.next()?.is_some() {
                 return Err(blocked("More than one pull request matches. Give its number to non merge."));
             }
@@ -407,7 +376,8 @@ impl Store {
                 github_id: github,
                 how: how.into(),
                 checks: checks.ok_or_else(changed)?,
-                branch_after,
+                // A pre-merge check cannot grant permission to remove a branch later.
+                branch_after: None,
             })
         })
     }
@@ -438,7 +408,7 @@ impl Store {
                     "SELECT branch,commit_id,number,state<>'merged',
                     (SELECT issue_id FROM issue_pulls WHERE pull_id=p.id AND kind IN ('part','finishes') ORDER BY kind,issue_id LIMIT 1)
                     FROM pull_requests p WHERE repo_id=?1 AND state IN ('draft','open','merged') AND from_outside=0
-                    AND branch<>'' ORDER BY github_merged DESC,number DESC",
+                    AND (state<>'merged' OR into_default=1) AND branch<>'' ORDER BY github_merged DESC,number DESC",
                 )?;
                 let mut found = q.query([row.get::<_, i64>(0)?])?;
                 while let Some(p) = found.next()? {
@@ -451,6 +421,7 @@ impl Store {
                         issue,
                         url: nonlinear_wire::pull_url(&repo, number),
                         open: p.get(3)?,
+                        merge_commit: false,
                     });
                 }
                 result.push(WorkClone {

@@ -54,7 +54,7 @@ function Order({ issue, shared, anchor, close }: {
     return [{
       id: String(work.id), first: first.id, then: then.id, pull: work.id,
       name: name(first) + ' goes first', state,
-      note: then.id + ' waits until pull request ' + String(number) + (state === 'draft' ? ' (draft)' : '') + ' is merged.',
+      note: then.id + ' waits until pull request ' + String(number) + (state === 'draft' ? ' (draft)' : '') + ' is merged, closed or unlinked.',
     }]
   })
   const options = other ? [...pulls(issue, other), ...pulls(other, issue)] : []

@@ -67,10 +67,17 @@ pub(super) fn read(
         .as_i64()
         .filter(|id| *id > 0)
         .ok_or(No::Odd)?;
+    let default_branch = match repo.get("defaultBranchRef") {
+        Some(Value::Null) => String::new(),
+        Some(branch) => text(&branch["name"]).ok_or(No::Odd)?,
+        None => return Err(No::Odd),
+    };
     let mut page = Page {
         comparisons: HashMap::new(),
         work: Some(WorkPass {
             paths: Default::default(),
+            intermediate: Default::default(),
+            default_branch: default_branch.clone(),
             github_id,
             pulls: Vec::new(),
         }),
@@ -78,11 +85,7 @@ pub(super) fn read(
             github_id,
             name,
             private: repo["isPrivate"].as_bool().ok_or(No::Odd)?,
-            default_branch: match repo.get("defaultBranchRef") {
-                Some(Value::Null) => String::new(),
-                Some(branch) => text(&branch["name"]).ok_or(No::Odd)?,
-                None => return Err(No::Odd),
-            },
+            default_branch,
         },
         open: None,
         closed: None,
@@ -121,14 +124,25 @@ pub(super) fn read(
                     .as_ref()
                     .is_some_and(|name| name.eq_ignore_ascii_case(&page.repo.name));
                 if same && let Some(work) = &mut page.work {
-                    work.pulls.push(nonlinear_core::WorkPull {
+                    let entry = nonlinear_core::WorkPull {
                         number: one.number,
                         branch: one.branch.clone(),
                         commit: one.commit.clone(),
                         issue: None,
                         url: nonlinear_wire::pull_url(&page.repo.name, one.number),
                         open,
-                    });
+                        merge_commit: one.work.parents.is_some_and(|n| n >= 2),
+                    };
+                    if open || one.base == page.repo.default_branch {
+                        work.pulls.push(entry);
+                    } else if let Some(oid) = text(&node["mergeCommit"]["oid"])
+                        && nonlinear_wire::object_id(oid.as_bytes()).is_some()
+                    {
+                        work.intermediate
+                            .entry((one.base.clone(), oid))
+                            .or_default()
+                            .push(entry);
+                    }
                 } else if open && node["isCrossRepository"] != true && !same {
                     // An open request of uncertain origin can't prove the
                     // absence of another request on this branch.

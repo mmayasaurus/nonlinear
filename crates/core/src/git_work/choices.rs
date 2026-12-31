@@ -62,6 +62,22 @@ enum Choice {
 impl Choice {
     fn current(&self, tx: &Tx) -> Result<Value, CoreError> {
         let conn = tx.conn;
+        match self {
+            Self::Rules { .. } => {}
+            Self::Repo { repo }
+            | Self::Folder { repo, .. }
+            | Self::Approval { repo, .. }
+            | Self::Trust { repo, .. }
+            | Self::Link { repo, .. } => {
+                let name: String = conn
+                    .query_row("SELECT name FROM repos WHERE id=?1", [repo], |r| r.get(0))
+                    .optional()?
+                    .ok_or_else(changed)?;
+                if linked(conn, &name)? != *repo {
+                    return Err(changed());
+                }
+            }
+        }
         Ok(match self {
             Self::Rules { team } => json!(rules(conn, *team)?),
             Self::Repo { repo } => {
@@ -191,6 +207,7 @@ impl Choice {
                         params![issue, pull, to[0].as_str(), to[1].as_str()],
                     )?;
                 }
+                crate::relations::release_finished_waits(tx, *pull)?;
                 on = Some(*issue);
                 "pull.link"
             }

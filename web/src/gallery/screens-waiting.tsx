@@ -1007,7 +1007,7 @@ function MergeWho() {
       <div className="screen-inside">
         <PageHead title="Merging" />
         <div className="settings">
-          <MergeChoices rules={rules} off={off} choose={(patch) => { setRules({ ...rules, ...patch }) }} />
+          <MergeChoices rules={rules} off={off} choose={(patch, then) => { setRules({ ...rules, ...patch }); then?.() }} />
         </div>
       </div>
     </div>

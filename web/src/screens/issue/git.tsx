@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { useAnswer, useStore } from '../../store/hooks.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { PullChoice } from '../../wire/PullChoice.ts'
@@ -62,7 +63,8 @@ function Unlink({ issue, pull }: { issue: string; pull: PullView }) {
 /** The choices come from the team's linked repositories. A title from GitHub is never a command. */
 function LinkPull({ issue }: { issue: IssueView }) {
   const { answer, problem } = useGitWork(issue.team)
-  const { off, change, refused } = useGitChange(issue.id)
+  const { off, change, refused, isSaving } = useGitChange(issue.id)
+  const sent = useSentIt(isSaving)
   const [which, setWhich] = useState<string | null>(null)
   const [kind, setKind] = useState<Exclude<PullKind, 'not'>>('part')
   const linked = new Set(issue.pulls.map(pullName))
@@ -71,10 +73,14 @@ function LinkPull({ issue }: { issue: IssueView }) {
   const add = () => {
     if (!chosen) return
     const { repo, number } = chosen
-    change({ link_pull: { issue: issue.id, repo, number, kind } }, () => { setWhich(null) })
+    sent.sent()
+    change({ link_pull: { issue: issue.id, repo, number, kind } }, () => {
+      sent.taken()
+      setWhich(null)
+    })
   }
   return (
-    <section className="issue-pull-link">
+    <section className="issue-pull-link" tabIndex={-1}>
       <h2>Link a pull request by hand</h2>
       {problem ? <Problem>{problem}</Problem> : !answer ? <p role="status">Looking for pull requests…</p>
         : choices.length === 0 ? <p>No other pull requests to link.</p>
@@ -83,18 +89,19 @@ function LinkPull({ issue }: { issue: IssueView }) {
               <Picker
                 label="Pull request" none="Choose a pull request" look="field" size="medium" search="Repository or number"
                 choices={choices.map((one) => ({ id: pullName(one), name: pullName(one) }))}
-                value={chosen ? which : null} off={off} onChange={setWhich}
+                value={chosen ? which : null} off={off} onChange={(value) => { sent.typed(); setWhich(value) }}
               />
               {chosen && (
                 <>
                   <div className="pull-outside"><AsNamed>{chosen.title || 'Title unavailable'}</AsNamed><p>Outside text from GitHub</p></div>
-                  <div className="issue-pull-change">
+                  <WhileHere className="issue-pull-change" isOwn={sent.isOwn}
+                    returnTo={(section) => choices.length > 1 ? section.querySelector('button') ?? section : section}>
                     <Picker
                       label="How it’s linked" none="Choose a link" value={kind} off={off} onChange={setKind}
                       choices={[{ id: 'finishes', name: 'Finishes it' }, { id: 'part', name: 'Part of it' }, { id: 'related', name: 'Related' }]}
                     />
                     <Button look="primary" off={off} onPress={add}>Link</Button>
-                  </div>
+                  </WhileHere>
                 </>
               )}
             </>
@@ -128,12 +135,12 @@ function Decisions({ issue, pull, work, clean }: OnPull) {
         </div>
       )}
       {!viewer && login && author_id && (
-        <Trust key={JSON.stringify([author_id, login, trusted])} pull={work.id} repo={pull.repo} author={author_id} login={login} trusted={trusted} />
+        <Trust key={JSON.stringify([author_id, login])} pull={work.id} repo={pull.repo} author={author_id} login={login} trusted={trusted} />
       )}
       {work.waiting && counts && <p>Another pull request goes first. See the blocking issue.</p>}
       {!work.waiting && clean && counts && who === 'owner' && <p>Your team’s rules leave this merge to you on GitHub.</p>}
       {pull.state === 'open' && work.into_default && !pull.from_outside && (work.kind === 'finishes' || work.kind === 'part') && counts && who === 'after_yes' && (approved || (!work.waiting && clean && crew)) && (
-        <Permit key={String(approved)} issue={issue} pull={pull} work={work} crew={crew} />
+        <Permit issue={issue} pull={pull} work={work} crew={crew} />
       )}
     </>
   )
@@ -141,23 +148,23 @@ function Decisions({ issue, pull, work, clean }: OnPull) {
 
 function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: string; author: string; login: string; trusted: boolean }) {
   const { off, change, refused } = useGitChange()
-  const [open, setOpen] = useState(false)
+  const [asking, setAsking] = useState<boolean>()
   const anchor = useRef<HTMLSpanElement>(null)
   return (
     <div className="pull-decision">
       <span ref={anchor}>
-        <Button size="small" off={off} onPress={() => { setOpen(true) }}>
+        <Button size="small" off={off} onPress={() => { setAsking(trusted) }}>
           {trusted ? `Stop trusting ${login}…` : `Trust ${login}…`}
         </Button>
       </span>
       <Ask
         title={trusted ? 'Stop trusting this author?' : 'Trust this author?'} about={repo} anchor={anchor} width={420}
-        isOpen={open} onClose={() => { setOpen(false) }}
+        isOpen={asking === trusted} onClose={() => { setAsking(undefined) }}
         answers={
           <>
-            <Button onPress={() => { setOpen(false) }}>Cancel</Button>
+            <Button onPress={() => { setAsking(undefined) }}>Cancel</Button>
             <Button look="primary" off={off} onPress={() => {
-              setOpen(false)
+              setAsking(undefined)
               change({ trust_author: { repo, author_id: author, pull: trusted ? null : pull } })
             }}>{trusted ? 'Stop trusting' : 'Trust this author'}</Button>
           </>
@@ -183,14 +190,15 @@ function Permit({ issue, pull, work, crew }: Omit<OnPull, 'clean'> & { crew: str
   }
   return (
     <div ref={box} className="pull-decision">
-      {work.approved ? (
+      {work.approved && <span>You approved commit <code><AsNamed>{work.commit}</AsNamed></code>.</span>}
+      <span ref={anchor}>
+        <Button size={work.approved ? 'small' : 'medium'} look={work.approved ? 'secondary' : 'primary'} off={off}
+          onPress={() => { if (work.approved) decide(false); else setOpen(true) }}>
+          {work.approved ? 'Withdraw approval' : <>Let {crew} merge it…</>}
+        </Button>
+      </span>
+      {!work.approved && crew && (
         <>
-          <span>You approved commit <code><AsNamed>{work.commit}</AsNamed></code>.</span>
-          <Button size="small" off={off} onPress={() => { decide(false) }}>Withdraw approval</Button>
-        </>
-      ) : crew && (
-        <>
-          <span ref={anchor}><Button look="primary" off={off} onPress={() => { setOpen(true) }}>Let {crew} merge it…</Button></span>
           This team needs your approval for each commit.
           <Ask
             title={`Merge pull request ${String(pull.number)}?`} about={pull.repo} anchor={anchor} width={540}

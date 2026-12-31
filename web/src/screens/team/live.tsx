@@ -83,7 +83,7 @@ function Lost({ team }: { team: TeamView }) {
         drafts={drafts}
         gone={(key, { text }) => {
           const [about = '', name = ''] = JSON.parse(key) as string[]
-          return nameOfGone({ about, name, text }, team.prefix, labels)
+          return nameOfGone({ about, name, text }, team.prefix, labels, team.repos)
         }}
         write={write}
         throwAway={(key) => {

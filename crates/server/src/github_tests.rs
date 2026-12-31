@@ -219,7 +219,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
         extra: vec![],
         pulls: vec![],
     };
-    let see = |id: i64, next: bool, missing: bool| {
+    let see = |id: i64, next: bool, missing: bool, into_main: bool| {
         let at = "2026-12-27T01:00:00Z";
         let mut open = json!({
             "number":7,"title":"A change","body":"","state":"OPEN","isDraft":true,
@@ -228,6 +228,23 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
         });
         if missing {
             open["headRefName"] = json!(null);
+        }
+        let mut side = open.clone();
+        side["number"] = json!(9);
+        side["state"] = json!("MERGED");
+        side["headRefName"] = json!("side");
+        side["baseRefName"] = json!("experiment");
+        side["closedAt"] = json!(at);
+        side["mergedAt"] = json!(at);
+        side["mergeCommit"] = json!({"oid":"f".repeat(40)});
+        let mut closed = vec![side];
+        if into_main {
+            let mut final_pull = closed[0].clone();
+            final_pull["number"] = json!(10);
+            final_pull["headRefName"] = json!("experiment");
+            final_pull["headRefOid"] = json!("f".repeat(40));
+            final_pull["baseRefName"] = json!("main");
+            closed.push(final_pull);
         }
         let mut fork = open.clone();
         fork["number"] = json!(8);
@@ -243,7 +260,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
         let reply = json!({"data":{"repository":{
             "databaseId":id,"nameWithOwner":"a/b","isPrivate":false,"defaultBranchRef":{"name":"main"},
             "open":{"nodes":nodes,"pageInfo":{"hasNextPage":next,"endCursor":"more"}},
-            "closed":{"nodes":[],"pageInfo":{"hasNextPage":false}}
+            "closed":{"nodes":closed,"pageInfo":{"hasNextPage":false}}
         }}});
         let page = look::read(&reply, None, known.open.as_deref(), None).unwrap();
         known.saw(
@@ -263,9 +280,9 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
             NOW,
         );
     };
-    see(17, true, false);
+    see(17, true, false, false);
     assert!(github.work_for(&copy, NOW).is_none());
-    see(17, false, false);
+    see(17, false, false, false);
     let (pass, until) = github.work_for(&copy, NOW).unwrap();
     assert_eq!(until, NOW + 5 * MINUTE);
     assert!(
@@ -276,6 +293,10 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
     old.open = false;
     let mut answer =
         json!({"merged":true,"number":7,"repo":17,"source":17,"branch":"work","head":old.commit});
+    answer["default_branch"] = json!("main");
+    answer["base_ref"] = json!("experiment");
+    assert!(!super::confirmed_merge(&answer, 17, &old));
+    answer["base_ref"] = json!("main");
     assert!(super::confirmed_merge(&answer, 17, &old));
     answer["head"] = json!("b".repeat(40));
     assert!(!super::confirmed_merge(&answer, 17, &old));
@@ -285,11 +306,21 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
     assert!(github.work_for(&copy, NOW + 5 * MINUTE + 1).is_none());
     copy.github_id = 18;
     assert!(github.work_for(&copy, NOW).is_none());
-    see(17, true, false);
-    see(18, false, false);
+    see(17, true, false, false);
+    see(18, false, false, false);
     assert!(github.work_for(&copy, NOW).is_none());
-    see(18, false, true);
+    see(18, false, true, false);
     assert!(github.work_for(&copy, NOW).is_none());
-    see(18, false, false);
+    see(18, false, false, false);
     assert!(github.work_for(&copy, NOW).unwrap().0.pulls.is_empty());
+    see(18, false, false, true);
+    assert!(
+        github
+            .work_for(&copy, NOW)
+            .unwrap()
+            .0
+            .pulls
+            .iter()
+            .any(|p| p.branch == "side")
+    );
 }

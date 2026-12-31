@@ -30,60 +30,13 @@ pub struct MergeView {
     pub branch_after: Option<BranchReview>,
 }
 
-/// Absent unless the owner asked for removal on GitHub after merging.
+/// Older clients can read this field. A merge never grants permission to remove a branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct BranchReview {
     pub made_for_its_issue: bool,
     pub in_use: bool,
     pub counts: Vec<String>,
-}
-
-pub struct MergedPull<'a> {
-    pub branch: &'a str,
-    pub newest: &'a str,
-    pub merged: &'a str,
-    pub from_a_copy: bool,
-    pub default: &'a str,
-}
-
-#[derive(Deserialize)]
-pub struct OpenPull {
-    pub number: u32,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum BranchStays {
-    NotOurs,
-    SomebodyBuildsOnIt(u32),
-    NewCommits,
-    InUse,
-    FromACopy,
-    ItCounts,
-}
-
-/// Compare the PR head, never the commit produced by merging or squashing.
-/// The caller must also require this same head atomically in updateRefs.
-pub fn branch_can_go(
-    pull: &MergedPull<'_>,
-    open: &[OpenPull],
-    local: &BranchReview,
-) -> Result<(), BranchStays> {
-    if pull.from_a_copy {
-        Err(BranchStays::FromACopy)
-    } else if pull.branch == pull.default || local.counts.iter().any(|b| b == pull.branch) {
-        Err(BranchStays::ItCounts)
-    } else if !local.made_for_its_issue {
-        Err(BranchStays::NotOurs)
-    } else if local.in_use {
-        Err(BranchStays::InUse)
-    } else if let Some(other) = open.first() {
-        Err(BranchStays::SomebodyBuildsOnIt(other.number))
-    } else if pull.newest != pull.merged || crate::object_id(pull.merged.as_bytes()).is_none() {
-        Err(BranchStays::NewCommits)
-    } else {
-        Ok(())
-    }
 }
 
 /// How long the two halves of a repository's name can be: its owner's and its own. GitHub says 39

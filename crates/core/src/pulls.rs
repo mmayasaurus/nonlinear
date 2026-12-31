@@ -165,11 +165,14 @@ impl Store {
                          AND p.state='merged' AND p.into_default AND p.counts_here
                          AND p.merged_at <= ?1 AND (teams.merge_rules->>'wait_hours' IS NULL
                            OR p.merged_at >= ?1 - 3600000 * (teams.merge_rules->>'wait_hours'))
+                         AND teams.merge_rules->>'$.on_pull.merged' <> 'leave'
                          AND (p.checks IS NULL OR (json_extract(p.checks,'$[1]')=0
                            AND json_extract(p.checks,'$[2]')>0))
                          AND EXISTS(SELECT 1 FROM issue_pulls ip WHERE ip.pull_id=p.id
                              AND ip.kind='finishes' AND ip.issue_id IN
-                               (SELECT id FROM issues WHERE team_id=teams.id AND trashed_at IS NULL))),
+                               (SELECT i.id FROM issues i JOIN statuses s ON s.id=i.status_id
+                                WHERE i.team_id=teams.id AND i.trashed_at IS NULL AND s.kind='needs_check'
+                                AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.issue_id=i.id AND c.ended_at IS NULL)))),
                      EXISTS(SELECT 1 FROM repos WHERE name=chosen.value AND trust_push)
                  FROM teams, json_each(teams.repos) chosen
                  WHERE teams.trashed_at IS NULL ORDER BY teams.id, chosen.key",
@@ -410,6 +413,7 @@ impl Pull<'_> {
                 || self.now.checks != was.now.checks
                 || self.now.author_id != was.now.author_id
                 || self.now.login != was.now.login
+                || self.now.counts_here != was.now.counts_here
                 || self.now.viewer != was.now.viewer
                 || self.now.other_board != was.now.other_board
                 || self.now.branch != was.now.branch
@@ -421,7 +425,6 @@ impl Pull<'_> {
     fn state_changed(&self) -> bool {
         self.was.as_ref().is_some_and(|was| {
             self.now.state != was.now.state
-                || self.now.counts_here != was.now.counts_here
                 || (self.now.state == PullState::Merged
                     && self.now.into_default != was.now.into_default)
         })
@@ -989,7 +992,7 @@ impl Pull<'_> {
         repo: i64,
         issue: i64,
     ) -> Result<&'static str, CoreError> {
-        use nonlinear_wire::{MergeHow, MergeWho, PullVerdict};
+        use nonlinear_wire::{MergeHow, MergeWho};
         // No rule applies to another board or to a passing mention.
         if !self.now.counts_here
             || !self.ties.iter().any(|t| {
@@ -1020,9 +1023,10 @@ impl Pull<'_> {
             .pull_looks()
             .get(github, self.seen.number, head, PullState::Open)
             .is_some_and(|look| {
-                look.for_team(tx.now, store.elapsed().1, rule.no_checks)
-                    .verdict
-                    != PullVerdict::Clean
+                self.times
+                    .merged
+                    .mac
+                    .is_some_and(|at| !look.clean_at_merge(at, rule.no_checks))
             })
             || self.seen.work.checks.is_some_and(|(ok, failed, running)| {
                 failed > 0 || running > 0 || (ok == 0 && !rule.no_checks)
@@ -1051,9 +1055,7 @@ impl Pull<'_> {
             params![repo, number],
             |r| r.get(0),
         )?;
-        if self.now.state == PullState::Merged && self.now.into_default {
-            crate::relations::merged(tx, pull)?;
-        }
+        crate::relations::release_finished_waits(tx, pull)?;
         let side = |state: PullState| json!({ "pull": pull, "repo": repo, "number": number, "state": state });
         let (is, was) = (self.now.state, self.was.as_ref().map(|was| was.now.state));
         let say =
@@ -1082,6 +1084,7 @@ impl Pull<'_> {
                 // A merge can leave the issue in review while another pull request is open.
                 if let Some(issue) = issue
                     && what == "merged"
+                    && was != Some(PullState::Merged)
                 {
                     inbox::tell(tx, InboxKind::PullMerged, About::issue(issue))?;
                 }
@@ -1133,6 +1136,8 @@ impl Pull<'_> {
                 if tie.now == finishes
                     && was == Some(PullState::Merged)
                     && is == PullState::Merged
+                    && self.now.counts_here
+                    && old.now.counts_here
                     && self.now.checks != old.now.checks
                     && self.seen.commit == old.commit
                     && old
@@ -1251,6 +1256,18 @@ impl Pull<'_> {
             {
                 "approval expired"
             }
+            _ if !self.state_changed()
+                && self
+                    .was
+                    .as_ref()
+                    .is_some_and(|old| old.now.counts_here != self.now.counts_here) =>
+            {
+                if self.now.counts_here {
+                    "counts here"
+                } else {
+                    "no longer counts here"
+                }
+            }
             _ if !self.state_changed() => "other words",
             (Some(PullState::Draft), PullState::Open) => "ready",
             (_, PullState::Open) => "opened again",
@@ -1286,6 +1303,8 @@ pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<Str
         Some(LATE) => "names this issue now, and was merged already",
         Some("closed") => "was closed without being merged",
         Some("approval expired") => "has a new commit and needs approval again",
+        Some("counts here") => "now counts for this board",
+        Some("no longer counts here") => "no longer counts for this board",
         Some("other words") => "has another title or comes from another branch",
         Some("ignored issues") => "has a different list of issues to ignore",
         Some("finishes") => "now finishes this issue when merged",

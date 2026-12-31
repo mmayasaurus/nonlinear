@@ -176,7 +176,7 @@ impl Look<'_> {
             if !self.fresh {
                 reasons.push(Stay::CantTell(OLD.into()));
             } else if let Some(pull) = pull.filter(|pull| !pull.open) {
-                merged(&git, self.until, &row.commit, &pull.commit, reasons);
+                merged(&git, self.until, &row.commit, pull, reasons);
             } else {
                 reasons.push(Stay::NotMerged);
             }
@@ -214,7 +214,7 @@ impl Look<'_> {
             known,
             ignored,
         };
-        self.walk(&files, reasons, seal)?;
+        row.size = Some(self.walk(&files, reasons, seal)?);
         here.check().ok()?;
         if repository_at(&row.folder)? != common
             || (reasons.is_empty()
@@ -229,12 +229,24 @@ impl Look<'_> {
     }
 }
 
-fn merged(git: &Git<'_>, until: Instant, here: &str, merged: &str, reasons: &mut Vec<Stay>) {
-    if here == merged
-        || git
-            .inspect(Inspect::Ancestor { here, merged }, until)
-            .is_some()
+fn merged(
+    git: &Git<'_>,
+    until: Instant,
+    here: &str,
+    pull: &nonlinear_core::WorkPull,
+    reasons: &mut Vec<Stay>,
+) {
+    let merged = pull.commit.as_str();
+    if here == merged {
+        return;
+    }
+    if git
+        .inspect(Inspect::Ancestor { here, merged }, until)
+        .is_some()
     {
+        if !pull.merge_commit {
+            reasons.push(Stay::CantTell("This folder isn’t at the exact commit GitHub merged. Check how the branch was merged.".into()));
+        }
         return;
     }
     // A refused merge-base isn't proof of a new commit. The merged head may
@@ -375,7 +387,8 @@ impl Look<'_> {
     /// Git reports an ignored directory just once. Go all the way down, even
     /// in a cache, without following links. Check every file against the index
     /// as well, in case Git's status didn't mention a new file.
-    fn walk(&self, files: &Files<'_>, reasons: &mut Vec<Stay>, seal: &mut Sha256) -> Option<()> {
+    fn walk(&self, files: &Files<'_>, reasons: &mut Vec<Stay>, seal: &mut Sha256) -> Option<u64> {
+        let mut bytes = 0_u64;
         let mut latest = Ms::MIN;
         let mut left_out = Vec::new();
         let mut missing = Vec::new();
@@ -435,6 +448,9 @@ impl Look<'_> {
                     }
                     continue;
                 }
+                if kind == FileType::RegularFile {
+                    bytes = bytes.checked_add(u64::try_from(info.st_size).ok()?)?;
+                }
                 let ignored = ignored || files.ignored.contains(&path);
                 let disposable = disposable || self.copy.extra.contains(&name);
                 if kind == FileType::Directory {
@@ -464,7 +480,7 @@ impl Look<'_> {
         {
             reasons.push(Stay::TouchedToday(latest));
         }
-        Some(())
+        Some(bytes)
     }
 }
 

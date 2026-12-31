@@ -383,8 +383,9 @@ fn notice(
                 "{id} shares files with {} on GitHub. Run `non brief {id}` to see the paths.",
                 others.join(", ")
             ));
-            overlaps.push((claim, at));
         }
+        // A vanished or invisible overlap also needs an acknowledgement.
+        overlaps.push((claim, at));
     }
     let mut pulls = Vec::new();
     let looks = store.pull_looks();

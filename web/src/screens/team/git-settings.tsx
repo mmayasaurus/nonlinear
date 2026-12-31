@@ -34,7 +34,7 @@ export function GitSettings({ team, section }: { team: string; section: string }
         </div>
         {problem ? <Problem>{problem}</Problem> : !answer ? <p role="status">Loading settings…</p>
           : section === 'merging' ? <Merging team={team} rules={answer.rules} />
-            : repo ? <Repository team={team} repo={repo} /> : <p>This repository is no longer linked.</p>}
+            : repo ? <Repository team={team} repo={repo} /> : <p role="status">Waiting for GitHub to check this repository.</p>}
       </div>
     </div>
   )
@@ -44,7 +44,7 @@ function Merging({ team, rules }: { team: string; rules: MergeRules }) {
   const { off, change, refused } = useGitChange()
   return (
     <MergeChoices rules={rules} off={off} refused={refused}
-      choose={(patch) => { change({ merge_rules: { team, from: rules, rules: { ...rules, ...patch } } }) }} />
+      choose={(patch, then) => { change({ merge_rules: { team, from: rules, rules: { ...rules, ...patch } } }, then) }} />
   )
 }
 
@@ -52,7 +52,7 @@ export function MergeChoices({ rules, off, refused, choose }: {
   rules: MergeRules
   off: string | undefined
   refused?: string | undefined
-  choose: (patch: Partial<MergeRules>) => void
+  choose: (patch: Partial<MergeRules>, then?: () => void) => void
 }) {
   return (
     <div className="git-rules">
@@ -101,8 +101,8 @@ export function MergeChoices({ rules, off, refused, choose }: {
               Done still requires the checks and proof your team asks for.
             </SettingsLine>
           </ul>
-          <WaitHours key={String(rules.wait_hours)} hours={rules.wait_hours} off={off}
-            onChoose={(wait_hours) => { choose({ wait_hours }) }} />
+          <WaitHours hours={rules.wait_hours} off={off}
+            onChoose={(wait_hours, then) => { choose({ wait_hours }, then) }} />
         </div>
       </MoreOptions>
       <Problem>{refused}</Problem>
@@ -225,43 +225,40 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
     return { ...list, name, draft: writing.drafts[name], saved: repo[list.field].join('\n') }
   })
   const begun = lists.some(({ draft }) => draft)
+  const conflict = lists.some(({ draft, saved }) => draft && draft.from !== saved)
   const save = () => {
-    const was = { ...repo }
     const next = { disposable: repo.disposable, lock_files: repo.lock_files }
     for (const { field, draft } of lists) {
       if (!draft) continue
-      was[field] = namesIn(draft.from)
       next[field] = namesIn(draft.text)
     }
-    change(setWorkRepo(was, next), () => {
+    change(setWorkRepo(repo, next), () => {
       for (const { name, field, draft } of lists) {
         if (draft) writing.putAway(name, draft.text, next[field].join('\n'))
       }
     })
   }
   return (
-    <MoreOptions count={lists.length + 1} isBegun={begun} about="Branches and names to ignore">
+    <MoreOptions count={lists.length} isBegun={begun} about="Names to ignore">
       <div className="git-rules">
-        <ul className="settings-list">
-          <SettingsLine name="The branch after a merge" action={
-            <Segments label="The branch after a merge" off={off} value={repo.remove_branch ? 'goes' : 'stays'}
-              choices={[{ id: 'stays', name: 'Stays' }, { id: 'goes', name: 'Goes' }]}
-              onChange={(to) => { change(setWorkRepo(repo, { remove_branch: to === 'goes' })) }}
-            />
-          }>
-            “Goes” lets non merge remove a branch it made on GitHub if nobody still needs it. The branch and folder on your Mac stay.
-          </SettingsLine>
-        </ul>
         <p>Enter one name per line, without a path.</p>
         {lists.map(({ name, label, hint, draft, saved }) => (
-          <Field key={name} label={label} hint={hint} lines={2} look="medium" spellCheck="false"
-            value={draft?.text ?? saved} onChange={(text) => {
-              writing.write(name, text, saved)
-              changed()
-            }} />
+          <div key={name}>
+            {draft && draft.from !== saved && (
+              <div role="status">
+                <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
+                {saved ? namesIn(saved).map((one) => <FolderPath key={one}>{one}</FolderPath>) : <p>No names are saved.</p>}
+              </div>
+            )}
+            <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={off}
+              value={draft?.text ?? saved} onChange={(text) => {
+                writing.write(name, text, saved)
+                changed()
+              }} />
+          </div>
         ))}
         <div>
-          <Button off={off} isDisabled={!begun} onPress={save}>Save names</Button>
+          <Button off={off} isDisabled={!begun} onPress={save}>{conflict ? 'Replace saved names' : 'Save names'}</Button>
           <Button look="quiet" off={off} isDisabled={!begun} onPress={() => {
             discard(lists.map(({ name }) => name))
             changed()

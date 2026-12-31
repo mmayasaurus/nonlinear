@@ -165,11 +165,17 @@ struct Known {
     /// Unlinked requests have no branch in the database. Keep their branch
     /// and head here only for this pass, never their titles or bodies.
     work: Option<Arc<WorkPass>>,
+    // Keep misses across pages and changes of base until the head moves.
+    too_large: HashSet<(i64, String)>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct WorkPass {
-    paths: BTreeMap<(String, String), Arc<Vec<String>>>,
+    paths: BTreeMap<(String, String), Option<Arc<Vec<String>>>>,
+    default_branch: String,
+    // Only a merge result that was itself the head of a proven merge can
+    // take an intermediate branch through to the default branch.
+    intermediate: BTreeMap<(String, String), Vec<WorkPull>>,
     github_id: i64,
     pub(crate) pulls: Vec<WorkPull>,
 }
@@ -265,6 +271,10 @@ fn lock<T>(what: &Lock<T>) -> MutexGuard<'_, T> {
 
 fn confirmed_merge(value: &serde_json::Value, github_id: i64, pull: &WorkPull) -> bool {
     value["merged"] == true
+        && value["base_ref"]
+            .as_str()
+            .is_some_and(|name| !name.is_empty())
+        && value["base_ref"] == value["default_branch"]
         && value["number"] == pull.number
         && value["repo"] == github_id
         && value["source"] == github_id
@@ -284,10 +294,14 @@ impl Known {
             self.quiet = page.quiet;
         } else if let (Some(pass), Some(more)) = (&mut self.work, page.work)
             && pass.github_id == more.github_id
+            && pass.default_branch == more.default_branch
         {
             let pass = Arc::make_mut(pass);
             pass.pulls.extend(more.pulls);
             pass.paths.extend(more.paths);
+            for (head, pulls) in more.intermediate {
+                pass.intermediate.entry(head).or_default().extend(pulls);
+            }
         } else {
             self.work = None;
         }
@@ -300,6 +314,28 @@ impl Known {
             self.last_look = None;
         }
         if self.open.is_none() && self.closed.is_none() {
+            if let Some(work) = &mut self.work {
+                let pass = Arc::make_mut(work);
+                let mut i = 0;
+                while i < pass.pulls.len() && !pass.intermediate.is_empty() {
+                    let p = &pass.pulls[i];
+                    if !p.open
+                        && let Some(more) = pass
+                            .intermediate
+                            .remove(&(p.branch.clone(), p.commit.clone()))
+                    {
+                        pass.pulls.extend(more);
+                    }
+                    i += 1;
+                }
+                pass.intermediate.clear();
+                self.too_large = pass
+                    .paths
+                    .iter()
+                    .filter(|(_, paths)| paths.is_none())
+                    .map(|((_, head), _)| (pass.github_id, head.clone()))
+                    .collect();
+            }
             self.last_look = self.pass_began.take();
             if !self.left_out {
                 self.since = self.through;
@@ -874,28 +910,35 @@ impl GitHub {
         pair: &(String, String),
         total: u32,
     ) -> Result<Option<Vec<String>>, No> {
+        // GitHub's files endpoint stops after 3,000 entries. This is
+        // a known omission for this comparison, not a transient failure.
+        if total > 3000 {
+            return Ok(None);
+        }
         if total <= 300 {
             let question = Question::comparison(&repo.name, &pair.0, &pair.1).ok_or(No::Odd)?;
             let (answer, _) = self.ask(app, &question).await?;
-            return Ok(look::both_names(&answer.body, total));
+            return look::both_names(&answer.body, total)
+                .map(Some)
+                .ok_or(No::Odd);
         }
         let question = |page| Question::pull_files(&repo.name, number, page).ok_or(No::Odd);
         let mut paths = Vec::new();
         for page in 1..=total.div_ceil(100) {
             let (answer, _) = self.ask(app, &question(Some(page))?).await?;
             let expected = (total - (page - 1) * 100).min(100);
-            let Some(names) = look::both_names(&answer.body, expected) else {
-                return Ok(None);
-            };
-            paths.extend(names);
+            paths.extend(look::both_names(&answer.body, expected).ok_or(No::Odd)?);
         }
         let (answer, _) = self.ask(app, &question(None)?).await?;
         let check: serde_json::Value = serde_json::from_str(&answer.body).map_err(|_| No::Odd)?;
-        Ok((check["repo"] == repo.github_id
-            && check["base"] == pair.0
-            && check["head"] == pair.1
-            && check["total"] == total)
-            .then_some(paths))
+        if check["repo"] != repo.github_id
+            || check["base"] != pair.0
+            || check["head"] != pair.1
+            || check["total"] != total
+        {
+            return Err(No::Odd);
+        }
+        Ok(Some(paths))
     }
 
     async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {
@@ -974,25 +1017,21 @@ impl GitHub {
                     continue;
                 }
                 let (Some(id), Some(login)) = (&work.author_id, &work.login) else {
-                    continue;
+                    return Err(No::Odd);
                 };
                 if let Some(&can_push) = allowed.get(id) {
                     work.can_push = can_push;
                     continue;
                 }
-                let Some(question) = Question::permission(&page.repo.name, login) else {
-                    continue;
-                };
-                let can_push = match self.ask(&app, &question).await {
-                    Ok((answer, _)) => {
-                        let body: serde_json::Value =
-                            serde_json::from_str(&answer.body).unwrap_or_default();
-                        body["id"].as_str() == Some(id)
-                            && matches!(body["permission"].as_str(), Some("write" | "admin"))
-                    }
-                    Err(No::Gone) => false,
-                    Err(_) => break,
-                };
+                let question = Question::permission(&page.repo.name, login).ok_or(No::Odd)?;
+                // Refusal of a secondary question says nothing about the
+                // repository or the author's rights. Don't save half a page.
+                let (answer, _) = self.ask(&app, &question).await.map_err(|_| No::Answer)?;
+                let body: serde_json::Value =
+                    serde_json::from_str(&answer.body).map_err(|_| No::Odd)?;
+                let account = body["id"].as_str().ok_or(No::Odd)?;
+                let permission = body["permission"].as_str().ok_or(No::Odd)?;
+                let can_push = account == id && matches!(permission, "write" | "admin");
                 work.can_push = can_push;
                 allowed.insert(id.clone(), can_push);
             }
@@ -1005,24 +1044,25 @@ impl GitHub {
                 continue;
             };
             let pair = (base, pull.commit.clone());
-            let paths = if let Some(paths) = known
+            let paths = if known
+                .too_large
+                .contains(&(page.repo.github_id, pull.commit.clone()))
+            {
+                None
+            } else if let Some(paths) = known
                 .work
                 .as_ref()
                 .filter(|w| w.github_id == page.repo.github_id)
                 .and_then(|w| w.paths.get(&pair))
             {
-                Arc::clone(paths)
+                paths.clone()
             } else {
-                match self
-                    .paths(&app, &page.repo, pull.number, &pair, total)
+                self.paths(&app, &page.repo, pull.number, &pair, total)
                     .await
-                {
-                    Ok(Some(paths)) => Arc::new(paths),
-                    Ok(None) => continue,
-                    Err(_) => break,
-                }
+                    .map_err(|_| No::Answer)?
+                    .map(Arc::new)
             };
-            pull.work.files = Some((*paths).clone());
+            pull.work.files = paths.as_deref().cloned();
             if let Some(pass) = &mut page.work {
                 pass.paths.insert(pair, paths);
             }

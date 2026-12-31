@@ -1,5 +1,4 @@
 //! One request for the inspected commit. A lost reply only leads to a read.
-//! A separate choice concerns the remote branch alone, after a confirmed merge.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -44,7 +43,7 @@ pub(crate) fn merge(
     let repo = gh.repository(Some(allowed.github_id))?;
     if !gh.matches(&allowed, &branch, &repo.default_branch)?
         || git.branch()? != branch
-        || ready.before::<MergeView>(command, op.clone())? != allowed
+        || ready.before::<MergeView>(command, op)? != allowed
     {
         return Err(Failed {
             stand_down: Some("blocked".into()),
@@ -53,7 +52,7 @@ pub(crate) fn merge(
             )
         });
     }
-    let (status, mut text) = match send(&gh, &allowed)? {
+    let (status, text) = match send(&gh, &allowed)? {
         MergeSays::Merged => ("merged", format!("GitHub merged pull request {number}.")),
         MergeSays::InTheQueue => (
             "enqueued",
@@ -70,22 +69,7 @@ pub(crate) fn merge(
             )));
         }
     };
-    let mut ok = json!({ "number": number, "status": status, "commit": allowed.commit });
-    if status == "merged" {
-        let result = gh
-            .after_merge(&allowed, &branch, || {
-                ready
-                    .before::<MergeView>(command, op)
-                    .is_ok_and(|now| now == allowed)
-            })
-            .unwrap_or_else(|_| {
-                "GitHub didn’t confirm what happened to the branch. Check the branch on GitHub."
-                    .into()
-            });
-        text.push(' ');
-        text.push_str(&result);
-        ok["branch"] = json!(result);
-    }
+    let ok = json!({ "number": number, "status": status, "commit": allowed.commit });
     Ok(Done {
         ok,
         text,
@@ -114,7 +98,7 @@ fn send(gh: &GitHub<'_>, allowed: &MergeView) -> Result<MergeSays, Failed> {
             }
             // If the answer was lost, never submit a second merge automatically.
             Err(why) if Instant::now() < until => {
-                return match gh.merged(number, until.saturating_duration_since(Instant::now())) {
+                return match gh.merged(allowed, until.saturating_duration_since(Instant::now())) {
                     Ok(true) => Ok(MergeSays::Merged),
                     _ => Err(why),
                 };

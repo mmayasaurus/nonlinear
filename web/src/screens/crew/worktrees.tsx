@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Ago, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -66,7 +66,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
     <CrewScreen
       page="worktrees"
       isLoading={!answer && !problem}
-      action={<Button onPress={check}>Check again</Button>}
+      action={<Button again onPress={check}>Check again</Button>}
     >
       <Scroller className="worktrees" label="Worktrees" place="worktrees">
         {problem ? <Empty icon="folder" title="Couldn’t check worktrees">{problem}</Empty>
@@ -110,8 +110,8 @@ function QuietFor({ name }: { name: string }) {
   return (
     <div className="worktree-quiet">
       <strong><AsNamed>{name}</AsNamed></strong>
-      {repo && <WaitHours quiet key={String(repo.quiet_hours)} hours={repo.quiet_hours} off={off} onChoose={(hours) => {
-        change(setWorkRepo(repo, { quiet_hours: hours }))
+      {repo && <WaitHours quiet hours={repo.quiet_hours} off={off} onChoose={(hours, then) => {
+        change(setWorkRepo(repo, { quiet_hours: hours }), then)
       }} />}
       <Problem>{refused}</Problem>
     </div>
@@ -145,7 +145,7 @@ const states = {
   locked: 'This worktree is locked.',
   submodules: 'This worktree has submodules.',
   no_branch: 'No branch is checked out.',
-  not_merged: 'No confirmed merge for this branch.',
+  not_merged: 'No confirmed merge into the default branch.',
 }
 
 function Reason({ why }: { why: Stay }) {
@@ -159,5 +159,21 @@ function Reason({ why }: { why: Stay }) {
   const [label, files] = 'uncommitted' in why ? ['Uncommitted files', why.uncommitted] as const
     : 'hidden' in why ? ['Files hidden from Git', why.hidden] as const
       : ['Files Git ignores', why.left_out] as const
-  return <>{label}{files.map((path) => <FolderPath key={path}>{path}</FolderPath>)}</>
+  return <>{label}<Paths files={files} /></>
+}
+
+function Paths({ files }: { files: readonly string[] }) {
+  const [offset, setOffset] = useState(0)
+  const start = offset < files.length ? offset : 0
+  const end = start + 10
+  return (
+    <>
+      {files.slice(start, end).map((path) => <FolderPath key={path}>{path}</FolderPath>)}
+      {files.length > 10 && (
+        <Button look="quiet" size="small" again onPress={() => { setOffset(end < files.length ? end : 0) }}>
+          {end < files.length ? 'Show next files (' + String(files.length - end) + ' left)' : 'Back to the first files'}
+        </Button>
+      )}
+    </>
+  )
 }

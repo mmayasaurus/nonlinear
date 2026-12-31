@@ -1,4 +1,6 @@
-import { useAnswer, useNotNow, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { nameOfChange } from '../../store/named.ts'
+import { issuesOf } from '../../store/ops.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import type { WorkRepo } from '../../wire/WorkRepo.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -22,16 +24,22 @@ type Choice = Extract<OwnerOp, { merge_rules: unknown } | { work_repo: unknown }
 
 /** The server checks what was shown. Send one choice at a time and keep its refusal beside it. */
 export function useGitChange(issue?: string) {
+  const store = useStore()
   const undoing = useUndoing()
   const { send, isSaving, refused, changed } = useSend(undoing.sent)
   const off = useNotNow()
   return {
     off: off ?? (isSaving ? 'Saving…' : undefined),
+    isSaving,
     refused,
     changed,
     change: (owner: Choice, then?: () => void) => {
-      send({ owner }, (events) => {
-        undoing.noted(events ?? [], issue ? [issue] : [])
+      const op = { owner }
+      send(op, (events) => {
+        const issues = issuesOf(op)
+        if (!issues.length && issue) issues.push(issue)
+        const about = store.basics()
+        undoing.noted(events ?? [], issues, !issues.length && about ? nameOfChange(op, about) + '.' : undefined)
         then?.()
       })
     },

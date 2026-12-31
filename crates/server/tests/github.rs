@@ -829,6 +829,13 @@ fn a_branch_here_and_a_reused_login_do_not_grant_permission_to_move_an_issue() {
             .any(|a| a.author_id == "1")
     );
     until("permission for this account", || counts() == Some(true));
+    gh.prints(
+        &format!("repos/{REPO}/collaborators/agent-a/permission"),
+        1,
+        &answer(503, &[], ""),
+    );
+    some_more(&gh, 4);
+    assert_eq!(counts(), Some(true));
     grant("2");
     until("the login now belongs to someone else", || {
         counts() == Some(false)
@@ -872,7 +879,11 @@ fn a_rename_on_the_last_page_still_warns_both_issues() {
             &json!({"base":base,"head":head,"repo":1000,"total":301}).to_string(),
         ),
     );
-    gh.has(REPO, &[one, two]);
+    let mut huge = pull(9, "other", BEFORE);
+    huge["headRefOid"] = json!("c".repeat(40));
+    huge["baseRefOid"] = json!(base);
+    huge["files"] = json!({"totalCount":3001,"nodes":[]});
+    gh.has(REPO, &[one, two, huge]);
     link(&s, &[], &[REPO]);
     until("both names of the renamed file", || {
         !s.store.shared_work(&id).unwrap().is_empty()
@@ -880,6 +891,11 @@ fn a_rename_on_the_last_page_still_warns_both_issues() {
     let shared = s.store.shared_work(&other).unwrap();
     assert_eq!(shared[0].issue, id);
     assert_eq!(shared[0].files[0].path, "before");
+    assert!(
+        !gh.calls()
+            .iter()
+            .any(|call| call.key.contains("/pulls/9/files"))
+    );
 }
 
 #[test]

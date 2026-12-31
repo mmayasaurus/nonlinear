@@ -215,35 +215,20 @@ impl<'a> GitHub<'a> {
             && current["baseRefName"] == base)
     }
 
-    pub fn merged(&self, number: u32, wait: Duration) -> Result<bool, Failed> {
-        let path = format!("repos/{}/pulls/{number}/merge", self.repo);
-        match api(&path, &[], None, wait)?.status {
-            204 => Ok(true),
-            404 => Ok(false),
-            _ => Err(Failed::new(UNREADABLE)),
+    pub fn merged(&self, allowed: &MergeView, wait: Duration) -> Result<bool, Failed> {
+        let path = format!("repos/{}/pulls/{}", self.repo, allowed.number);
+        let answer = api(&path, &[], None, wait)?;
+        if answer.status != 200 {
+            return Err(Failed::new(UNREADABLE));
         }
+        let pull: Value =
+            serde_json::from_str(&answer.body).map_err(|_| Failed::new(UNREADABLE))?;
+        Ok(pull["merged"] == true
+            && pull["number"] == allowed.number
+            && pull["base"]["repo"]["id"] == allowed.github_id
+            && pull["head"]["sha"] == allowed.commit)
     }
 }
-
-// A short list is enough here. Any open pull request on either side
-// keeps the branch. The query has to succeed as a whole.
-const BRANCH: &str = r#"
-query Branch($owner:String!, $name:String!, $branch:String!, $ref:String!, $number:Int!) {
-  repository(owner:$owner, name:$name) {
-    id databaseId defaultBranchRef { name }
-    ref(qualifiedName:$ref) { target { oid } }
-    pullRequest(number:$number) {
-      merged headRefName headRefOid baseRefName isCrossRepository headRepository { databaseId }
-    }
-    into: pullRequests(states:[OPEN], baseRefName:$branch, first:1) { nodes { number } }
-    from: pullRequests(states:[OPEN], headRefName:$branch, first:1) { nodes { number } }
-  }
-}"#;
-
-const REMOVE: &str = r#"
-mutation AfterMerge($input:UpdateRefsInput!) {
-  updateRefs(input:$input) { clientMutationId }
-}"#;
 
 fn graphql(query: &str, variables: Value) -> Result<Value, Failed> {
     let body = json!({ "query":query, "variables":variables }).to_string();
@@ -253,90 +238,6 @@ fn graphql(query: &str, variables: Value) -> Result<Value, Failed> {
         return Err(Failed::new(UNREADABLE));
     }
     Ok(value)
-}
-
-impl GitHub<'_> {
-    pub fn after_merge(
-        &self,
-        merge: &MergeView,
-        branch: &str,
-        still_allowed: impl FnOnce() -> bool,
-    ) -> Result<String, Failed> {
-        use nonlinear_wire::{BranchStays, MergedPull, OpenPull, branch_can_go};
-        let Some(local) = &merge.branch_after else {
-            return Ok("The branch stays on GitHub.".into());
-        };
-        between_writes();
-        let (owner, name) = self
-            .repo
-            .split_once('/')
-            .ok_or_else(|| Failed::new(UNREADABLE))?;
-        let reference = format!("refs/heads/{branch}");
-        let value = graphql(
-            BRANCH,
-            json!({
-                "owner":owner, "name":name, "branch":branch, "ref":reference, "number":merge.number
-            }),
-        )?;
-        let repo = &value["data"]["repository"];
-        let pr = &repo["pullRequest"];
-        let string = |v: &Value| {
-            v.as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .ok_or_else(|| Failed::new(UNREADABLE))
-        };
-        let id = string(&repo["id"])?;
-        let default = string(&repo["defaultBranchRef"]["name"])?;
-        if repo["databaseId"] != merge.github_id
-            || pr["merged"] != true
-            || pr["headRefName"] != branch
-            || pr["headRefOid"] != merge.commit
-            || pr["baseRefName"] != default
-            || merge.commit.len() != 40
-        {
-            return Err(Failed::new(UNREADABLE));
-        }
-        let mut open = Vec::<OpenPull>::new();
-        for side in ["into", "from"] {
-            let list: Vec<OpenPull> = serde_json::from_value(repo[side]["nodes"].clone())
-                .map_err(|_| Failed::new(UNREADABLE))?;
-            open.extend(list);
-        }
-        let pull = MergedPull {
-            branch,
-            newest: &string(&repo["ref"]["target"]["oid"])?,
-            merged: &merge.commit,
-            from_a_copy: pr["isCrossRepository"] != false
-                || pr["headRepository"]["databaseId"] != merge.github_id,
-            default: &default,
-        };
-        if let Err(why) = branch_can_go(&pull, &open, local) {
-            let reason = match why {
-                BranchStays::NotOurs => "Nonlinear didn’t make it for this issue.".into(),
-                BranchStays::SomebodyBuildsOnIt(n) => format!("Pull request {n} still uses it."),
-                BranchStays::NewCommits => "Its last commit changed.".into(),
-                BranchStays::InUse => "Another issue still uses it.".into(),
-                BranchStays::FromACopy => "It belongs to another repository.".into(),
-                BranchStays::ItCounts => "Merges into it count here.".into(),
-            };
-            return Ok(format!("The branch stays on GitHub. {reason}"));
-        }
-        if !still_allowed() {
-            return Ok("The branch stays on GitHub. Nonlinear couldn’t confirm the current claims and settings.".into());
-        }
-        let result = graphql(
-            REMOVE,
-            json!({"input":{
-                "repositoryId":id, "clientMutationId":merge.commit,
-                "refUpdates":[{"name":reference, "beforeOid":merge.commit, "afterOid":"0".repeat(40)}]
-            }}),
-        )?;
-        if result["data"]["updateRefs"]["clientMutationId"] != merge.commit {
-            return Err(Failed::new(UNREADABLE));
-        }
-        Ok("GitHub removed the branch. The local branch and worktree stayed in place.".into())
-    }
 }
 
 fn number(row: &Value) -> Result<u32, Failed> {

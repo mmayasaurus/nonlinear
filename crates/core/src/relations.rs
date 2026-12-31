@@ -225,9 +225,10 @@ pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<Option<Str
             && !tx
                 .conn
                 .prepare_cached(
-                    "SELECT 1 FROM pull_requests WHERE id=?1 AND state IN ('open','draft')",
+                    "SELECT 1 FROM pull_requests p JOIN issue_pulls ip ON ip.pull_id=p.id
+                     WHERE p.id=?1 AND ip.issue_id=?2 AND ip.kind IN ('part','finishes') AND p.state IN ('open','draft')",
                 )?
-                .exists([id])?
+                .exists([id, tie.from.id])?
         {
             return Err(order_changed());
         }
@@ -259,10 +260,13 @@ fn waits_for(conn: &Connection, tie: &Tie) -> Result<Option<Option<i64>>, CoreEr
         .optional()?)
 }
 
-pub(crate) fn merged(tx: &Tx, pull: i64) -> Result<(), CoreError> {
-    let mut q = tx
-        .conn
-        .prepare_cached("SELECT from_id,to_id FROM relations WHERE until_pull=?1")?;
+pub(crate) fn release_finished_waits(tx: &Tx, pull: i64) -> Result<(), CoreError> {
+    let mut q = tx.conn.prepare_cached(
+        "SELECT from_id,to_id FROM relations WHERE until_pull=?1 AND NOT EXISTS(
+            SELECT 1 FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
+            WHERE ip.issue_id=relations.from_id AND ip.pull_id=?1 AND ip.kind IN ('part','finishes')
+              AND p.state IN ('open','draft'))",
+    )?;
     let ties = q
         .query_map([pull], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))

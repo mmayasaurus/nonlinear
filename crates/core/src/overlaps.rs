@@ -351,9 +351,13 @@ pub(crate) fn warn(conn: &Connection, changed: &[i64], also_mine: bool) -> Resul
         }
     }
     if !affected.is_empty() {
-        conn.execute("UPDATE claims SET overlap_pending=(SELECT max(id) FROM events)
-            WHERE ended_at IS NULL AND kind='work' AND issue_id IN (SELECT value FROM json_each(?1))",
-            [serde_json::to_string(&affected)?])?;
+        conn.execute(
+            "UPDATE claims SET overlap_pending=(SELECT max(id) FROM events)
+            WHERE ended_at IS NULL AND kind='work' AND issue_id IN (SELECT value FROM json_each(?1))
+              AND NOT EXISTS(SELECT 1 FROM events WHERE id=claims.overlap_pending AND issue_id=claims.issue_id
+                AND kind IN ('issue.wait_pull','issue.release_pull'))",
+            [serde_json::to_string(&affected)?],
+        )?;
     }
     Ok(())
 }

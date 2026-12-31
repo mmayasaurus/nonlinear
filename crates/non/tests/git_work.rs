@@ -62,18 +62,8 @@ case "$4 $9" in
     "POST graphql")
         data=$(/bin/cat)
         case "$data" in
-            *updateRefs*)
-                printf '%s' "$data" > "$TOOLS/update"
-                if [ -n "$MOVED" ]; then
-                    printf 'HTTP/2.0 200 OK\n\n{"errors":[{}],"data":null}'
-                else
-                    printf 'HTTP/2.0 200 OK\n\n{"data":{"updateRefs":{"clientMutationId":"%s"}}}' "$HEAD_ID"
-                fi ;;
             *"query Verify"*)
                 printf 'HTTP/2.0 200 OK\n\n{"data":{"repository":{"databaseId":%s,"pullRequest":{"number":7,"state":"OPEN","isDraft":false,"reviewDecision":null,"latestOpinionatedReviews":{"totalCount":0,"nodes":[]},"reviewThreads":{"totalCount":1,"nodes":[{"isResolved":%s}]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"totalCount":1,"nodes":[{"__typename":"StatusContext","context":"build","state":"%s"}]}}}}]},"mergeable":"%s","mergeStateStatus":"%s","isInMergeQueue":false,"headRefName":"%s","headRefOid":"%s","headRepository":{"databaseId":%s},"baseRefName":"main"}}}}' "$RID" "${RESOLVED:-true}" "$HEAD_ID" "${CHECK:-SUCCESS}" "${MERGEABLE:-MERGEABLE}" "${LIVE_STATE:-CLEAN}" "$BRANCH" "$HEAD_ID" "$RID" ;;
-            *"query Branch"*)
-                printf '%s' "$data" > "$TOOLS/branch-query"
-                printf 'HTTP/2.0 200 OK\n\n{"data":{"repository":{"id":"repo","databaseId":%s,"defaultBranchRef":{"name":"main"},"ref":{"target":{"oid":"%s"}},"pullRequest":{"headRefName":"%s","headRefOid":"%s","baseRefName":"main","merged":true,"isCrossRepository":false,"headRepository":{"databaseId":%s}},"into":{"nodes":[%s]},"from":{"nodes":[]}}}}' "$RID" "$HEAD_ID" "$BRANCH" "$HEAD_ID" "$RID" "$DEPENDS" ;;
             *) exit 92 ;;
         esac ;;
     "GET repos/$REPO")
@@ -94,7 +84,8 @@ case "$4 $9" in
         else printf 'HTTP/2.0 200 OK\n\n{"status":"enqueued"}'; fi ;;
     "GET repos/$REPO/pulls/7/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42")
         printf 'HTTP/2.0 200 OK\n\n{"status":"failed","details":{"message":"The branch changed."}}' ;;
-    "GET repos/$REPO/pulls/7/merge") printf 'HTTP/2.0 204 No Content\n\n' ;;
+    "GET repos/$REPO/pulls/7")
+        printf 'HTTP/2.0 200 OK\n\n{"merged":true,"number":7,"base":{"repo":{"id":%s}},"head":{"sha":"%s"}}' "$RID" "${MERGED_HEAD:-$HEAD_ID}" ;;
     *) exit 90 ;;
 esac
 "#;
@@ -366,16 +357,11 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
     let sha = "1".repeat(40);
     let answer =
         json!({"github_id": github_id, "commit": sha, "how":"merge", "number":7,"checks":1});
-    let choice = tools.join("goes");
     let _server = Fake::on(&data, move |seen| {
         let op = &seen.json()["op"]["to_merge"];
         assert_eq!(op["branch"], branch);
         assert_eq!(op["number"], 7);
-        let mut answer = answer.clone();
-        if choice.exists() {
-            answer["branch_after"] =
-                json!({"made_for_its_issue":true, "counts":["main"], "in_use":false});
-        }
+        let answer = answer.clone();
         Answer::ok(answer)
     });
     let allowed = here.with("NONLINEAR_HOME", data.to_str().unwrap());
@@ -405,29 +391,10 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
     );
     let calls = fs::read_to_string(tools.join("gh.calls")).unwrap();
     assert_eq!(calls.matches("--method PUT").count(), 3, "{calls}");
-    assert!(calls.lines().last().unwrap().ends_with("/pulls/7/merge"));
+    assert!(calls.lines().last().unwrap().ends_with("/pulls/7"));
     assert!(!calls.contains("DELETE"));
-    assert!(!tools.join("branch-query").exists());
-
-    fs::write(tools.join("goes"), "").unwrap();
-    assert_eq!(allowed.ok(&["merge", "7"])["status"], "enqueued");
-    let merged = allowed.with("LOST", "1");
-    let needed = merged
-        .with("DEPENDS", r#"{"number":8}"#)
-        .ok(&["merge", "7"]);
-    assert!(needed["branch"].as_str().unwrap().contains("8"));
-    assert!(!tools.join("update").exists());
-    let raced = merged.with("MOVED", "1").ok(&["merge", "7"]);
-    assert_eq!(raced["status"], "merged");
-    assert!(raced["branch"].as_str().unwrap().contains("didn’t confirm"));
-    let removed = merged.ok(&["merge", "7"]);
-    assert!(removed["branch"].as_str().unwrap().contains("removed"));
-    let update: Value = serde_json::from_slice(&fs::read(tools.join("update")).unwrap()).unwrap();
-    let reference = git(&tree, &["symbolic-ref", "HEAD"]);
-    assert_eq!(
-        update["variables"]["input"]["refUpdates"],
-        json!([{
-            "name":reference.trim(), "beforeOid":sha, "afterOid":"0".repeat(40)
-        }])
-    );
+    allowed
+        .with("LOST", "1")
+        .with("MERGED_HEAD", &"2".repeat(40))
+        .fails(1, &["merge", "7"]);
 }

@@ -222,6 +222,15 @@ impl Look {
 }
 
 impl Look {
+    // A poll after sleep can be late even though the merge was on time.
+    pub(crate) fn clean_at_merge(&self, at: Ms, no_checks: bool) -> bool {
+        // GitHub only dates the merge to a whole second. The open look
+        // necessarily preceded it, even when both happened in that second.
+        at <= self.status.valid_until
+            && (self.status.verdict == PullVerdict::Clean
+                || (no_checks && self.no_checks_confirmed))
+    }
+
     pub(crate) fn for_team(&self, now: Ms, elapsed: Ms, no_checks: bool) -> PullStatus {
         let mut status = self.current(now, elapsed);
         if no_checks && self.no_checks_confirmed && status.checks_complete && status.total == 0 {

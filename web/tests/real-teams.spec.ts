@@ -1704,15 +1704,30 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await expect.poll(async () => (await settings()).rules.on_pull.draft).toBe('progress')
     await page.getByRole('radio', { name: 'Until they finish' }).press('Space')
     await expect.poll(async () => (await settings()).rules.wait_hours).toBeNull()
+    await page.getByRole('radio', { name: 'Other…' }).press('Space')
+    const hours = page.getByRole('textbox', { name: 'Hours' })
+    await hours.fill('12')
+    const from = (await settings()).rules
+    await nonlinear.call({ owner: { merge_rules: { team: 'TST', from, rules: { ...from, wait_hours: 12 } } } })
+    await expect(page.getByRole('radio', { name: '12 hours' })).toBeVisible()
+    await expect(hours).toHaveValue('12')
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Space')
+    await expect(page.getByRole('radio', { name: '12 hours' })).toBeFocused()
     await page.goto(nonlinear.withKey('/team/TST/settings/github'))
     await page.getByRole('link', { name: 'Settings for a/b' }).click()
     await page.getByRole('radio', { name: 'Also the title' }).press('Space')
     await expect.poll(async () => (await settings()).repos[0]?.public_title).toBe(true)
-    await page.getByRole('button', { name: /More options.*Branches/ }).click()
-    await expect(page.getByRole('radio', { name: 'Stays' })).toBeChecked()
-    await page.getByRole('radio', { name: 'Goes' }).press('Space')
-    await expect.poll(async () => (await settings()).repos[0]?.remove_branch).toBe(true)
-
+    await page.getByRole('button', { name: /More options.*Names to ignore/ }).click()
+    const names = page.getByRole('textbox', { name: 'Files to skip in overlap warnings' })
+    await names.fill('one.lock')
+    const was = (await settings()).repos[0]
+    if (!was) throw new Error('Missing repository settings')
+    await nonlinear.call({ owner: { work_repo: { repo, was, public_title: was.public_title, trust_push: was.trust_push,
+      remove_branch: was.remove_branch, quiet_hours: was.quiet_hours, disposable: was.disposable, lock_files: ['two.lock'] } } })
+    await expect(page.getByRole('status').filter({ hasText: 'two.lock' })).toBeVisible()
+    await expect(names).toHaveValue('one.lock')
+    await page.getByRole('button', { name: 'Replace saved names' }).press('Space')
+    await expect.poll(async () => (await settings()).repos[0]?.lock_files).toEqual(['one.lock'])
     // The test copy has no local checkout or live check results.
     const place = { branch: 'tst-1', folder: '/test/tst-1', private: false, started: false }
     await page.route('**/v1/call', async (route) => {
@@ -1747,6 +1762,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await link.getByRole('button', { name: /Part of it/ }).click()
     await page.getByRole('option', { name: 'Finishes it' }).click()
     await link.getByRole('button', { name: 'Link', exact: true }).press('Space')
+    await expect(link.getByRole('button', { name: /Choose a pull request/ })).toBeFocused()
     await page.getByRole('button', { name: 'Who goes first?' }).press('Space')
     const order = page.getByRole('dialog', { name: 'Two issues touch the same files' })
     await expect(order).toContainText('source.txt')
@@ -1754,11 +1770,11 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await order.getByRole('button', { name: 'Tell them' }).press('Space')
     await expect.poll(async () => (await nonlinear.call({ view: { id: other } })).blocked_by).toContain(id)
     const letMerge = page.getByRole('button', { name: 'Let agent-a merge it…' })
-    await letMerge.click()
+    await letMerge.press('Space')
     const ask = page.getByRole('dialog', { name: /Merge pull request 7/ })
     await expect(ask).toContainText(first)
     await ask.getByRole('button', { name: 'Yes, merge it' }).press('Space')
-    await expect(page.getByRole('button', { name: 'Withdraw approval' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Withdraw approval' })).toBeFocused()
     expect((await seen()).pulls[0]?.work).toMatchObject({ approved: true, commit: first })
     database.prepare('UPDATE pull_requests SET commit_id=? WHERE repo_id=? AND number=7').run(next, lastInsertRowid)
     await page.reload()
@@ -1781,7 +1797,12 @@ test('Worktrees separates missing information from local work and shows every re
     const { op } = route.request().postDataJSON() as { op: { window?: string } }
     if (op.window !== 'worktrees') return route.fallback()
     const response = await route.fetch()
-    const ok = worktreeSamples.map((tree) => ({ ...tree, valid_until, seal: Array.from({ length: 32 }, () => 0) }))
+    const ok = worktreeSamples.map((tree) => ({ ...structuredClone(tree), valid_until, seal: Array.from({ length: 32 }, () => 0) }))
+    for (const { verdict } of ok) {
+      if (verdict !== 'can_go' && verdict.stays.some((reason) => typeof reason === 'object' && 'hidden' in reason)) {
+        verdict.stays.push({ left_out: Array.from({ length: 11 }, (_, i) => 'file-' + String(i)) })
+      }
+    }
     await route.fulfill({ response, json: { ...await response.json() as object, ok } })
   })
   await page.reload()
@@ -1790,6 +1811,9 @@ test('Worktrees separates missing information from local work and shows every re
   const stays = page.getByRole('list', { name: 'Stays' })
   await expect(stays).toContainText('first.txt')
   await expect(stays).toContainText('second.txt')
+  await expect(stays).not.toContainText('file-10')
+  await stays.getByRole('button', { name: /Show next files/ }).press('Space')
+  await expect(stays).toContainText('file-10')
   await expect(page.getByRole('list', { name: 'Can’t tell' })).toContainText('This folder didn’t answer.')
   await expectWellMade(page)
   await page.clock.fastForward(360_000)

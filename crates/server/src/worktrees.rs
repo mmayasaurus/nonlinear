@@ -121,7 +121,10 @@ pub(crate) fn where_to_start(
         .iter()
         .find(|tree| tree.branch.as_deref() == Some(branch))
     {
-        if tree.missing || repository_at(&tree.folder) != Some(main.join(".git")) {
+        if tree.folder == main
+            || tree.missing
+            || repository_at(&tree.folder) != Some(main.join(".git"))
+        {
             return Err(missing());
         }
         return Ok(tree.folder.clone());

@@ -19,7 +19,7 @@ This screen links a team to one or more GitHub `word:repository|repositories` th
 - Under **More options** in Merging, choose when issues move. A late check can finish an issue for 24 hours, or for the time you set. A new claim or a decision by hand takes priority.
 - Open `button:Settings` beside a repository to choose whose pull requests count. To trust an author, open their pull request on the issue. To stop trusting them, choose `button:Stop trusting` in the repository settings.
 - In public repositories, anyone can read the branch name and pull request title. Keep **Only the number** selected to leave the issue title out of names that Nonlinear suggests.
-- The branch stays on GitHub after a merge. Under **More options** for that repository, choose **Goes** to remove unused branches that Nonlinear made. The branch and folder stay on your Mac.
+- After a merge, Nonlinear keeps your worktree and leaves both the local and remote branches alone.
 - Use `button:Add a folder…` to check a copy on this Mac under `screen:/crew/worktrees`. Choosing `button:Stop checking` leaves the folder and its files in place.
 - When a pull request counts and finishes an issue, opening it can move the issue to **In review**. After the merge, the checks, requirements and team’s proof rules decide between **Done** and **Needs a check**.
 - If a repository is renamed or deleted on GitHub, its row flags that GitHub no longer knows it while keeping your issues intact.

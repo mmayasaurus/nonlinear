@@ -28,7 +28,7 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
     }
     closed: pullRequests(first: 20, after: $closed, states: [CLOSED, MERGED], orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { ...Pull mergeCommit { parents(first: 1) { totalCount } } }
+      nodes { ...Pull mergeCommit { oid parents(first: 1) { totalCount } } }
     }
   }
 }
