@@ -133,6 +133,7 @@ fn holds(kind: TrashKind) -> usize {
         TrashKind::Team => 0,
         TrashKind::Project => 1,
         TrashKind::Issue => 2,
+        TrashKind::Note => 4,
         _ => 3,
     }
 }
@@ -143,9 +144,7 @@ pub(crate) fn may_use_it(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner uses the trash. Leave a comment if something should go there or come \
-         back."
-            .into(),
+        "Only the owner can use Trash. Leave a comment to request removal or restoration.".into(),
     ))
 }
 
@@ -189,11 +188,16 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
+        TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
         TrashKind::Crew => ["crew", "crew", "crew member"],
         TrashKind::Team => ["team", "teams", "team"],
+        TrashKind::Canvas => ["canvas", "canvases", "canvas"],
+        TrashKind::Note => ["note", "notes", "note"],
         TrashKind::Chat => ["chat", "chats", "chat"],
+        TrashKind::Look => ["look", "looks", "look"],
+        TrashKind::Font => ["font", "fonts", "font"],
     }
 }
 
@@ -251,12 +255,15 @@ impl Binned {
             TrashKind::Link => "title, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::File => "name, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::Project => "name, NULL, NULL, team_id, NULL, emptied_at",
-            TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
+            TrashKind::Template | TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
             TrashKind::Fact => "'', NULL, project_id, team_id, NULL, emptied_at",
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
             // Never by its name: that is made of the owner's words.
+            TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
+            TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::Look | TrashKind::Font => "name, NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
             "SELECT trashed_at, {columns} FROM {} WHERE id = ?1",
@@ -280,10 +287,15 @@ impl Binned {
                     TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
+                    TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
+                    TrashKind::Note => format!("note {id}"),
+                    TrashKind::Canvas => format!("canvas {id}"),
                     TrashKind::Chat => format!("chat number {id}"),
+                    TrashKind::Look => format!("the look \"{name}\""),
+                    TrashKind::Font => format!("the font \"{name}\""),
                 },
                 issue: r.get(2)?,
                 project: r.get(3)?,
@@ -324,12 +336,23 @@ impl Binned {
             TrashKind::Issue | TrashKind::Team => begin(&self.name),
             kind => format!("{} number {}", begin(word(kind)), self.id),
         };
-        CoreError::NotFound(format!("{what} was removed for good."))
+        CoreError::NotFound(format!("{what} was permanently removed."))
     }
 
     /// What it is on or in, however far up, if that is in the trash.
     fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        let canvas = if self.kind == TrashKind::Note {
+            conn.query_row(
+                "SELECT pin_ref FROM notes WHERE id=?1 AND pin_kind='canvas'",
+                [self.id],
+                |r| r.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        };
         for (kind, id) in [
+            (TrashKind::Canvas, canvas),
             (TrashKind::Issue, self.issue),
             (TrashKind::Project, self.project),
             (TrashKind::Team, self.team),
@@ -352,18 +375,18 @@ impl Binned {
             (Place::Outside, _) => match self.lies_in(conn)? {
                 None => Ok(self),
                 Some(above) => Err(CoreError::Invalid(format!(
-                    "{} is in the trash, and {} went there with it.",
+                    "{} is in Trash, and {} went there with it.",
                     begin(&above.name),
                     self.name
                 ))),
             },
             (Place::Nowhere, _) => Err(self.removed()),
             (Place::Inside, TrashKind::Crew) => Err(CoreError::Invalid(format!(
-                "{} is retired already.",
+                "{} is already retired.",
                 begin(&self.name)
             ))),
             (Place::Inside, _) => Err(CoreError::Invalid(format!(
-                "{} is in the trash already.",
+                "{} is already in Trash.",
                 begin(&self.name)
             ))),
         }
@@ -379,7 +402,7 @@ impl Binned {
                 begin(&self.name)
             ))),
             (Place::Outside, _) => Err(CoreError::Invalid(format!(
-                "{} isn't in the trash, so nothing changed.",
+                "{} isn't in Trash, so nothing changed.",
                 begin(&self.name)
             ))),
         }
@@ -495,7 +518,7 @@ fn held_words(what: &[String], held: &[HeldIssue]) -> String {
         _ => "Wait until they are done, or end their claims first.",
     };
     format!(
-        "{} can't go to the trash now: {all}. {instead} Nothing was changed.",
+        "{} can't be moved to Trash right now: {all}. {instead} Nothing was changed.",
         begin(&what.join(", "))
     )
 }
@@ -589,7 +612,12 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Link
         | TrashKind::File
         | TrashKind::Label
-        | TrashKind::Chat => {}
+        | TrashKind::Canvas
+        | TrashKind::Note
+        | TrashKind::Template
+        | TrashKind::Chat
+        | TrashKind::Look
+        | TrashKind::Font => {}
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -603,8 +631,13 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Comment => "comment.trash",
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
+        TrashKind::Template => "template.trash",
         TrashKind::Label => "label.trash",
+        TrashKind::Canvas => "canvas.trash",
+        TrashKind::Note => "note.trash",
         TrashKind::Chat => "chat.trash",
+        TrashKind::Look => "look.trash",
+        TrashKind::Font => "font.trash",
         _ => "team.trash",
     };
     let mut said = one.said();
@@ -650,13 +683,13 @@ pub(crate) fn take_out(
     if let Some(project) = went_with {
         let project = Binned::numbered(conn, TrashKind::Project, project)?;
         return Err(CoreError::Invalid(format!(
-            "{name} went to the trash with {}. Put that back, and all of it comes back.",
+            "{name} moved to Trash with {}. Restore that item to restore everything that went with it.",
             project.name
         )));
     }
     if let Some(above) = one.lies_in(conn)? {
         return Err(CoreError::Invalid(format!(
-            "{} is in the trash, so {} can't come back alone. Put that back first.",
+            "{} is in Trash. Restore it before restoring {}.",
             begin(&above.name),
             one.name
         )));
@@ -664,6 +697,10 @@ pub(crate) fn take_out(
     let mut said = one.said();
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
+        TrashKind::Template => {
+            crate::templates::can_restore(conn, one.id)?;
+            "template.put_back"
+        }
         TrashKind::Label => {
             said = comes_back(tx, one.id, said, over)?;
             "label.put_back"
@@ -678,7 +715,11 @@ pub(crate) fn take_out(
             pass_projects(conn, one.id, Lead::PutBack)?;
             "team.put_back"
         }
+        TrashKind::Canvas => "canvas.put_back",
+        TrashKind::Note => "note.put_back",
         TrashKind::Chat => "chat.put_back",
+        TrashKind::Look => "look.put_back",
+        TrashKind::Font => "font.put_back",
     };
     one.mark(tx, None)?;
     if let Some(issue) = one.issue {
@@ -747,6 +788,7 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
         .unwrap_or(TrashKind::Issue);
     let id = match kind {
         TrashKind::Issue => event.issue,
+        TrashKind::Comment if event.kind == "comment.add" => event.after[name].as_i64(),
         TrashKind::Team if event.kind == "team.add" => event.after[name].as_i64(),
         _ => event.before[name].as_i64(),
     };
@@ -814,7 +856,7 @@ pub(crate) fn turn_around(
         _ => " again",
     };
     Ok((
-        format!("{name} is in the trash{again}.{went}"),
+        format!("{name} is in Trash{again}.{went}"),
         Vec::from_iter(more),
     ))
 }
@@ -830,8 +872,8 @@ fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Resul
         return Ok(());
     }
     Err(CoreError::Invalid(format!(
-        "Something has happened to {} since. Put it into the trash instead: there you see first \
-         what goes along.",
+        "Something has changed on {} since then. Move it to Trash instead. You’ll see what else \
+         will move before you confirm.",
         one.name
     )))
 }

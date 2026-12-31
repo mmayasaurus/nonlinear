@@ -99,13 +99,13 @@ test('the bar says both: what somebody has to decide about, and what only waits'
   expect(bar(0, 0)).toBe('')
   expect(bar(2, 0)).toContain('2 changes aren’t saved')
   expect(bar(2, 0)).not.toContain('more')
-  expect(bar(0, 3)).toContain('3 changes are kept in this window until Nonlinear answers')
+  expect(bar(0, 3)).toContain('3 changes are only in this window until Nonlinear responds')
   expect(bar(2, 3)).toContain('2 changes aren’t saved')
-  expect(bar(2, 3)).toContain('3 more are kept in this window until Nonlinear answers')
+  expect(bar(2, 3)).toContain('3 more are only in this window until Nonlinear responds')
   expect(bar(1, 1)).toContain('1 change isn’t saved')
-  expect(bar(1, 1)).toContain('1 more is kept in this window until Nonlinear answers')
-  expect(bar(1, 1)).toContain('Look at them')
-  expect(bar(1, 0)).toContain('Look at it')
+  expect(bar(1, 1)).toContain('1 more is only in this window until Nonlinear responds')
+  expect(bar(1, 1)).toContain('Review changes')
+  expect(bar(1, 0)).toContain('Review change')
 })
 
 test('two texts that differ only in spaces or lines are said to, and nothing is said to be underlined', () => {

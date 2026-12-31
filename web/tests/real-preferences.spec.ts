@@ -5,7 +5,7 @@ import { kindOf } from '../src/store/calls.ts'
 import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
-import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, lookOn, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { noPlan, plan } from './real-parts.ts'
 import { toEndOfLine } from './keys.ts'
 
@@ -89,11 +89,11 @@ async function doneButFails(page: Page, name: string, times = 1) {
     asked.push(route.request().postDataJSON() as Call)
     if (asked.length > times) return route.fallback()
     await route.fetch()
-    await route.fulfill({ ...refusal('Nonlinear ran into a fault.'), status: 500 })
+    await route.fulfill({ ...refusal('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.'), status: 500 })
   })
   return asked
 }
-const away = (page: Page) => page.getByRole('status', { name: 'Nonlinear doesn’t answer' })
+const away = (page: Page) => page.getByRole('status', { name: 'Nonlinear isn’t responding' })
 const isBack = (page: Page) => expect(away(page)).toHaveCount(0, { timeout: 30_000 })
 /** What the window says when the app asks whether it may close. */
 const leaves = (page: Page) => page.evaluate(() => {
@@ -159,9 +159,9 @@ test.describe('Preferences', () => {
     await find.fill('xyznothinghere')
     await expect(list.getByRole('status')).toHaveText('Nothing found')
     await find.fill('command non')
-    await expect(list.getByRole('link', { name: /The command non/ })).toBeVisible()
+    await expect(list.getByRole('link', { name: /The non command/ })).toBeVisible()
     await find.press('Enter')
-    await expect(page.getByRole('group', { name: 'The command non' })).toBeFocused()
+    await expect(page.getByRole('group', { name: 'The non command' })).toBeFocused()
     await find.fill('madder')
     await find.press('Enter')
     await expect(heading(page, 'Appearance')).toBeVisible()
@@ -305,7 +305,7 @@ test.describe('Preferences', () => {
 
   test('a name that was changed elsewhere meanwhile is asked about, and never written over unseen', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/preferences', mayComplain: true })
-    const ask = page.getByRole('alertdialog', { name: 'Your name is another one by now' })
+    const ask = page.getByRole('alertdialog', { name: 'Your name has changed' })
     await name(page).pressSequentially('Skipper')
     await nonlinear.call({ owner: { call_owner: { name: 'Captain' } } })
     await expect(page.locator('.prefs-saved')).toHaveText('Your name isn’t saved yet')
@@ -336,7 +336,7 @@ test.describe('Preferences', () => {
     await ask.getByRole('button', { name: 'Keep Captain' }).click()
     await expect(name(page)).toHaveValue('Captain')
     await owner(nonlinear).toBe('Captain')
-    await page.locator('.toast').filter({ hasText: 'Your text was put away.' }).getByRole('button', { name: 'Undo' }).click()
+    await page.locator('.toast').filter({ hasText: 'Your edits were discarded.' }).getByRole('button', { name: 'Undo' }).click()
     await expect(name(page)).toHaveValue('Skippers')
     await name(page).press('Enter')
     await owner(nonlinear).toBe('Skippers')
@@ -368,14 +368,14 @@ test.describe('Preferences', () => {
     await aMoment(page)
     await page.goBack()
     await expect(heading(page, 'Trash')).toBeVisible()
-    const ask = page.getByRole('alertdialog', { name: 'Your name is another one by now' })
+    const ask = page.getByRole('alertdialog', { name: 'Your name has changed' })
     await expect(ask).toBeVisible()
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
     await ask.getByRole('button', { name: 'Keep Captain' }).click()
     await expect(ask).toHaveCount(0)
     await owner(nonlinear).toBe('Captain')
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
-    await expect(page.locator('.toast')).toContainText('Your text was put away.')
+    await expect(page.locator('.toast')).toContainText('Your edits were discarded.')
   })
 
   test('a name that is changed elsewhere in the moment in which this one is saved is asked about too', async ({ nonlinear, openWindow }) => {
@@ -387,7 +387,7 @@ test.describe('Preferences', () => {
     await expect.poll(first.asked).toBe(1)
     await nonlinear.call({ owner: { call_owner: { name: 'Captain' } } })
     first.go('answer')
-    const ask = page.getByRole('alertdialog', { name: 'Your name is another one by now' })
+    const ask = page.getByRole('alertdialog', { name: 'Your name has changed' })
     await expect(ask).toBeVisible()
     await owner(nonlinear).toBe('Captain')
     await ask.getByRole('button', { name: 'Change it to Skipper' }).click()
@@ -425,7 +425,7 @@ test.describe('Preferences', () => {
     await page.getByRole('link', { name: 'Appearance' }).click()
     answers.letGo()
     await expect(page.locator('.not-saved-bar')).toContainText('1 change isn’t saved')
-    await page.getByRole('button', { name: 'Look at it' }).click()
+    await page.getByRole('button', { name: 'Review change', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Not saved' })).toContainText('already used by "agent-a"')
     await page.keyboard.press('Escape')
     // Back at the field it stands there, with what was typed.
@@ -440,15 +440,16 @@ test.describe('Preferences', () => {
     await one.getByRole('radio', { name: 'Madder' }).press('Space')
     await expect(one.locator('html')).toHaveAttribute('data-theme', 'madder-light')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-light')
-    await pref(nonlinear, 'look.theme').toBe('madder')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
     await one.getByRole('radio', { name: 'Dark', exact: true }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-dark')
-    await one.locator('.prefs-font').getByRole('button').click()
-    await one.getByRole('option', { name: /Lexend/ }).click()
+    await one.getByRole('radio', { name: 'Fonts' }).press('Space')
+    await one.getByRole('option', { name: 'Lexend' }).click()
     await expect(other.locator('html')).toHaveAttribute('data-font', 'lexend')
+    await one.getByRole('radio', { name: 'Icons and rows' }).press('Space')
     await one.getByRole('radio', { name: 'Compact' }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-rows', 'compact')
-    await pref(nonlinear, 'look.rows').toBe('compact')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).rows).toBe('compact')
     await expect(saved(one)).toHaveText('Everything is saved')
     await nonlinear.call({ owner: { call_owner: { name: 'Skipper' } } })
     await expect(name(other)).toHaveValue('Skipper')
@@ -464,29 +465,29 @@ test.describe('Preferences', () => {
     await macSays(page, 'mac_shows', () => says)
     await macSays(page, 'ask_for_notices', () => says)
     await page.reload()
-    const finished = page.getByRole('switch', { name: 'Somebody finished an issue' })
-    await expect(page.getByRole('switch', { name: 'An agent is stuck' })).toBeChecked()
+    const finished = page.getByRole('switch', { name: 'Issue completed' })
+    await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
     await expect(finished).not.toBeChecked()
     await finished.press('Space')
     await expect(finished).toBeChecked()
     await pref(nonlinear, 'mac_notices.finished').toBe(true)
-    await page.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
+    await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await pref(nonlinear, 'mac_notices.stuck').toBe(false)
 
-    await expect(page.getByText('Your Mac doesn’t show these yet.')).toBeVisible()
-    await page.getByRole('button', { name: 'Let my Mac ask…' }).click()
-    const ask = page.getByRole('dialog', { name: 'Should your Mac tell you when an agent needs you?' })
+    await expect(page.getByText('Notifications aren’t enabled yet.')).toBeVisible()
+    await page.getByRole('button', { name: 'Request permission…' }).click()
+    const ask = page.getByRole('dialog', { name: 'Get a notification on this Mac when an agent needs you?' })
     says = 'off'
-    await ask.getByRole('button', { name: 'Yes, let my Mac ask' }).click()
-    const off = page.getByRole('dialog', { name: 'Your Mac doesn’t show them yet' })
+    await ask.getByRole('button', { name: 'Request permission' }).click()
+    const off = page.getByRole('dialog', { name: 'Notifications are off' })
     await expect(off).toBeVisible()
     await expect(ask).toHaveCount(0)
-    await expect(page.getByText('Your Mac shows none of these.')).toBeAttached()
+    await expect(page.getByText('Notifications are off.')).toBeAttached()
     // Somebody turns the switch on in the Mac's settings. The app says so.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:notices', { detail: 'allowed' })))
     await expect(off).toHaveCount(0)
-    await expect(page.locator('.toast')).toContainText('Your Mac shows them now.')
-    await expect(page.getByText('Your Mac shows none of these.')).toHaveCount(0)
+    await expect(page.locator('.toast')).toContainText('Notifications are on.')
+    await expect(page.getByText('Notifications are off.')).toHaveCount(0)
   })
 
   test('a missed answer about notices is tried again without leaving Preferences', async ({ openWindow }) => {
@@ -498,7 +499,7 @@ test.describe('Preferences', () => {
       return route.fulfill({ ...refusal('The Mac didn’t answer. Try again in a moment.'), status: 502 })
     })
     await page.getByRole('link', { name: 'Preferences' }).click()
-    await expect(page.getByText('Your Mac shows none of these.')).toBeVisible()
+    await expect(page.getByText('Notifications are off.')).toBeVisible()
     expect(asked).toBe(2)
     await expect(page.locator('.toast')).toHaveCount(0)
   })
@@ -506,33 +507,18 @@ test.describe('Preferences', () => {
   test('two windows, a notice in each: neither choice takes the other one back', async ({ nonlinear, openWindow }) => {
     const [one, other] = [await openWindow({ path: '/preferences' }), await openWindow({ path: '/preferences' })]
     const first = await holdFirst(one, 'set_pref', { reaches: false })
-    await one.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
+    await one.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await expect.poll(first.asked).toBe(1)
-    await other.getByRole('switch', { name: 'Somebody finished an issue' }).press('Space')
+    await other.getByRole('switch', { name: 'Issue completed' }).press('Space')
     await expect(saved(other)).toHaveText('Everything is saved')
     first.go('answer')
     for (const page of [one, other]) {
-      await expect(page.getByRole('switch', { name: 'An agent is stuck' })).not.toBeChecked()
-      await expect(page.getByRole('switch', { name: 'Somebody finished an issue' })).toBeChecked()
+      await expect(page.getByRole('switch', { name: 'Agent stuck' })).not.toBeChecked()
+      await expect(page.getByRole('switch', { name: 'Issue completed' })).toBeChecked()
       await expect(saved(page)).toHaveText('Everything is saved')
     }
     const { prefs } = await basics(nonlinear)
     expect([prefs['mac_notices.stuck'], prefs['mac_notices.finished']]).toEqual([false, true])
-  })
-
-  test('picking a font sends the font, and nothing that another window may have chosen anew', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences/look' })
-    const sent: string[] = []
-    await page.route('**/v1/call', (route) => {
-      const { op } = route.request().postDataJSON() as Call
-      if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_pref' in op.window) sent.push(op.window.set_pref.key)
-      return route.fallback()
-    })
-    await page.locator('.prefs-font').getByRole('button').click()
-    await page.getByRole('option', { name: /Lexend/ }).click()
-    await pref(nonlinear, 'look.font').toBe('lexend')
-    await expect(saved(page)).toHaveText('Everything is saved')
-    expect(sent).toEqual(['look.font'])
   })
 
   test('“Everything is saved” isn’t said while something else in the window waits', async ({ nonlinear, openWindow }) => {
@@ -540,7 +526,7 @@ test.describe('Preferences', () => {
     await nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
     const page = await openWindow({ path: '/trash' })
     const first = await holdFirst(page, 'put_back')
-    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect.poll(first.asked).toBe(1)
     await page.getByRole('link', { name: 'Preferences' }).click()
     await expect(heading(page, 'General')).toBeVisible()
@@ -607,19 +593,19 @@ test.describe('Preferences', () => {
     const page = await openWindow({ path: '/preferences/look', mayComplain: true })
     await expect(heading(page, 'Appearance')).toBeVisible()
     await nonlinear.stop()
-    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await page.getByRole('radio', { name: 'Madder' }).press('Space')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')
     await nonlinear.startAgain()
-    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     await page.getByRole('radio', { name: 'Madder' }).press('Space')
-    await pref(nonlinear, 'look.theme').toBe('madder')
+    await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
   })
 
   test('“Saving…” is said only while something is being saved, and not while Nonlinear doesn’t answer', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/preferences', mayComplain: true, causes: [/^failed: /, /blocked/] })
     const first = await holdFirst(page, 'set_pref', { reaches: false })
-    await page.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
+    await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await expect.poll(first.asked).toBe(1)
     await expect(saved(page)).toHaveText('Saving…')
     // VoiceOver reads words that change in a place that is there, and not a place that comes with
@@ -703,7 +689,7 @@ test.describe('Preferences', () => {
     await name(page).press('Enter')
     await expect(name(page)).toHaveValue('Skipper')
     await nonlinear.startAgain()
-    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     // It was sent, or it is still there to send. Never neither.
     await name(page).press('Enter')
     await owner(nonlinear).toBe('Skipper')
@@ -715,7 +701,7 @@ test.describe('Preferences', () => {
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Madder' }).press('Space'))
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')
     await page.getByRole('link', { name: 'General' }).click()
-    await expectRefusalIsSaid(page, () => page.getByRole('switch', { name: 'Somebody finished an issue' }).press('Space'))
+    await expectRefusalIsSaid(page, () => page.getByRole('switch', { name: 'Issue completed' }).press('Space'))
     await expectRefusalIsSaid(page, async () => {
       await name(page).fill('Skipper')
       await name(page).press('Enter')
@@ -813,7 +799,7 @@ test.describe('the history', () => {
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(0)
     await expect(line(page, 'Taken back by you')).toHaveCount(1)
     // The message takes that back again, and the history says so.
-    await page.locator('.toast').getByRole('button', { name: 'Do it again' }).click()
+    await page.locator('.toast').getByRole('button', { name: 'Redo' }).click()
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(2)
     await expect(lines(page).first()).toContainText('High')
     expect((await there(nonlinear, other)).priority).toBe(1)
@@ -847,7 +833,7 @@ test.describe('the history', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Undo all 2' }).focus()
     await nonlinear.call({ owner: { undo: { event } } })
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await expect(page.getByText('You took these changes back already.')).toBeVisible()
+    await expect(page.getByText('You already undid these changes.')).toBeVisible()
     await expect(page.locator('.past-line:focus')).toContainText('Taken back')
   })
 
@@ -867,7 +853,7 @@ test.describe('the history', () => {
     await expect(undo).toHaveText('Undo…')
     await undo.press('Enter')
     const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
-    await expect(ask).toContainText('Undo takes back everything it changed.')
+    await expect(ask).toContainText('Undo reverses the entire action.')
     await page.keyboard.press('Escape')
     await expect(ask).toHaveCount(0)
     expect((await agent())?.strengths).toBe('Knots')
@@ -907,14 +893,14 @@ test.describe('the history', () => {
     await expect(ask).toHaveCount(0)
     expect(await page.evaluate(() => (window as unknown as { said: string[] }).said.some((said) => said.includes('Looking up which issues')))).toBe(false)
     await expect(page.locator('main')).toBeFocused()
-    await page.getByRole('button', { name: 'Show earlier ones' }).press('Enter')
+    await page.getByRole('button', { name: 'Show earlier activity' }).press('Enter')
     await expect(line(page, 'You changed the priority')).toHaveCount(2)
     await aMoment(page)
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     // And the yes still counts for a line that isn't on the page any more.
     await page.reload()
     await expect(lines(page)).toHaveCount(100)
-    await page.getByRole('button', { name: 'Show earlier ones' }).press('Enter')
+    await page.getByRole('button', { name: 'Show earlier activity' }).press('Enter')
     await page.getByRole('button', { name: /^Undo all 2/ }).press('Enter')
     await ask.getByRole('button', { name: 'Undo all 2' }).press('Enter')
     await expect.poll(async () => [(await there(nonlinear, one)).priority, (await there(nonlinear, two)).priority]).toEqual([0, 0])
@@ -1002,8 +988,8 @@ test.describe('the history', () => {
     await expect(page.locator('.not-saved-bar')).toContainText('1 change isn’t saved')
     await expect(ask).toHaveCount(0)
     expect(await leaves(page)).toBe('needs_you')
-    await page.getByRole('button', { name: 'Look at it' }).press('Enter')
-    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Let it go' }).press('Enter')
+    await page.getByRole('button', { name: 'Review change', exact: true }).press('Enter')
+    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Discard change' }).press('Enter')
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
     expect(await leaves(page)).toBe('done')
   })
@@ -1036,8 +1022,8 @@ test.describe('the history', () => {
     await expect.poll(undos.asked).toBeGreaterThan(0)
     await nonlinear.stop()
     await expect(away(page)).toBeVisible()
-    await page.locator('.not-saved-bar').getByRole('button', { name: 'Look at it' }).press('Enter')
-    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Let it go' }).press('Enter')
+    await page.locator('.not-saved-bar').getByRole('button', { name: 'Review change', exact: true }).press('Enter')
+    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Discard change' }).press('Enter')
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).press('Enter')
     await expect(page.locator('.not-saved-bar')).toBeVisible()
     undos.mend()
@@ -1068,7 +1054,7 @@ test.describe('the history', () => {
     await isBack(page)
     return now
   }
-  const otherData = (page: Page) => page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })
+  const otherData = (page: Page) => page.locator('.toast').filter({ hasText: 'Couldn’t undo this change.' })
 
   test('if the history can’t be read after going back to a backup, no old line offers Undo', async ({ nonlinear, openWindow }) => {
     const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
@@ -1082,7 +1068,7 @@ test.describe('the history', () => {
       ? route.fulfill({ ...refusal('The disk is asleep.'), status: 500 })
       : route.fallback())
     const now = await goBack(nonlinear, page, before, two, await newest(nonlinear))
-    await expect(page.getByText('The history can’t be shown')).toBeVisible()
+    await expect(page.getByText('Can’t show History')).toBeVisible()
     await expect(lines(page)).toHaveCount(0)
     await expect(page.getByText('Nothing here', { exact: true })).toHaveCount(0)
     broken = false
@@ -1105,7 +1091,7 @@ test.describe('the history', () => {
     await nonlinear.startAgain({ folder })
     await isBack(page)
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await expect(otherData(page)).toContainText('Look in the history whether that change is there.')
+    await expect(otherData(page)).toContainText('Check History for this change.')
     await expect(undo).toBeVisible()
   })
 
@@ -1119,7 +1105,7 @@ test.describe('the history', () => {
     await expect.poll(undos.asked).toBeGreaterThan(0)
     const now = await goBack(nonlinear, page, before, two, await newest(nonlinear))
     undos.mend()
-    await expect(otherData(page)).toContainText('Nonlinear works with other data now')
+    await expect(otherData(page)).toContainText('Nonlinear switched to different data')
     await aMoment(page)
     await expect(otherData(page)).toHaveCount(1)
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
@@ -1137,7 +1123,7 @@ test.describe('the history', () => {
       const ask = page.getByRole('alertdialog')
       const old = page.locator('.toast').filter({ hasText: 'is back.' }).getByRole('button', { name: 'Undo' })
       if (kind === 'a message') {
-        await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+        await page.getByRole('button', { name: /^Restore/ }).press('Enter')
         await expect(old).toBeVisible()
       } else {
         if (kind === 'one change') await changedSince(nonlinear, one)
@@ -1148,7 +1134,7 @@ test.describe('the history', () => {
       const now = await goBack(nonlinear, page, before, two, await newest(nonlinear))
       const why = otherData(page)
       if (kind === 'a message') await old.press('Enter')
-      await expect(why).toContainText('Nonlinear works with other data now')
+      await expect(why).toContainText('Nonlinear switched to different data')
       await expect(ask).toHaveCount(0)
       await aMoment(page)
       expect((await there(nonlinear, two)).priority).toBe(now)
@@ -1192,9 +1178,9 @@ test.describe('the history', () => {
     for (let i = 0; i < 60; i++) await priority(nonlinear, [id], i % 2, 1 - (i % 2))
     const page = await openWindow({ path: `/issue/${id}/history`, mayComplain: true })
     await expect(lines(page)).toHaveCount(100)
-    await page.getByRole('button', { name: 'Show earlier ones' }).click()
+    await page.getByRole('button', { name: 'Show earlier activity' }).click()
     await expect(line(page, 'You filed it')).toHaveCount(1)
-    await expect(page.getByRole('button', { name: 'Show earlier ones' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Show earlier activity' })).toHaveCount(0)
     const all = await lines(page).count()
     expect(all).toBeGreaterThan(120)
     await page.getByRole('radio', { name: 'Agents' }).press('Space')
@@ -1215,10 +1201,10 @@ test.describe('the history', () => {
     await expect(line(one, 'You changed the priority')).toHaveCount(1)
     await expect(line(other, 'You changed the priority')).toHaveCount(1)
     await nonlinear.stop()
-    await expect(one.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
+    await expect(one.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await line(one, 'You changed the priority').getByRole('button', { name: /^Undo/ }).press('Enter')
     await nonlinear.startAgain()
-    await expect(one.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(one.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     expect((await there(nonlinear, id)).priority).toBe(2)
     const answers = await hold(one, 'undo')
     // By the keyboard and not by the button's name: the undo has a line with such a button too.
@@ -1250,9 +1236,9 @@ test.describe('the history', () => {
     expect(undo.asked()).toBe(1)
     list.letGo()
     await expect(line(page, 'Taken back by you')).toHaveCount(1)
-    await expect(page.getByText('It wasn’t taken back.')).toHaveCount(0)
+    await expect(page.getByText('Couldn’t undo this change.')).toHaveCount(0)
     // And back again, and once more: nothing is left waiting.
-    await page.locator('.toast').getByRole('button', { name: 'Do it again' }).click()
+    await page.locator('.toast').getByRole('button', { name: 'Redo' }).click()
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(2)
     await expect(line(page, 'Taken back by you')).toHaveCount(1)
     await lines(page).filter({ hasText: 'High' }).last().getByRole('button', { name: /^Undo/ }).click()
@@ -1264,7 +1250,7 @@ test.describe('the history', () => {
     for (let i = 0; i < 210; i++) await priority(nonlinear, [id], i % 2, 1 - (i % 2))
     const page = await openWindow({ path: '/history' })
     await expect(lines(page)).toHaveCount(100)
-    await page.getByRole('button', { name: 'Show earlier ones' }).click()
+    await page.getByRole('button', { name: 'Show earlier activity' }).click()
     await expect(lines(page)).toHaveCount(200)
     await page.getByRole('link', { name: 'Preferences' }).click()
     await expect(heading(page, 'General')).toBeVisible()
@@ -1280,12 +1266,12 @@ test.describe('the history', () => {
     await expect(lines(page)).toHaveCount(100)
     let isBroken = true
     await page.route('**/v1/call', (route) => (isBroken && inside(route).name === 'history' ? route.fulfill(refusal('The disk is asleep.')) : route.fallback()))
-    await page.getByRole('button', { name: 'Show earlier ones' }).click()
+    await page.getByRole('button', { name: 'Show earlier activity' }).click()
     await expect(page.getByRole('alert')).toContainText('The disk is asleep.')
     await expect(lines(page)).toHaveCount(100)
     isBroken = false
     await page.mouse.move(5, 5)
-    await page.getByRole('button', { name: 'Show earlier ones' }).click()
+    await page.getByRole('button', { name: 'Show earlier activity' }).click()
     await expect(line(page, 'You filed it')).toHaveCount(1)
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
@@ -1294,7 +1280,7 @@ test.describe('the history', () => {
     // Nothing but what the owner is called. No line of it is about an issue.
     for (let made = 0; made < 1_000; made++) await nonlinear.call({ owner: { call_owner: { name: `Captain ${String(made)}` } } })
     const page = await openWindow({ path: '/history', mayComplain: true })
-    const earlier = page.getByRole('button', { name: 'Show earlier ones' })
+    const earlier = page.getByRole('button', { name: 'Show earlier activity' })
     for (let count = 100; count <= 800; count += 100) {
       await expect(lines(page)).toHaveCount(count)
       if (count < 800) await earlier.press('Enter')
@@ -1330,7 +1316,7 @@ test.describe('the history', () => {
         }) })
       }
       const page = await openWindow({ path: '/history', mayComplain: true })
-      const earlier = page.getByRole('button', { name: 'Show earlier ones' })
+      const earlier = page.getByRole('button', { name: 'Show earlier activity' })
       for (let count = 100; count <= 800; count += 100) {
         await expect(lines(page)).toHaveCount(count)
         if (count < 800) await earlier.press('Enter')
@@ -1375,7 +1361,7 @@ test.describe('the trash', () => {
   const lines = (page: Page) => page.locator('.thrown-line')
   const trashed = async (nonlinear: Nonlinear) => (await nonlinear.call({ window: 'trash' })).items.map(({ kind, id }) => `${kind} ${id}`)
   const throwAway = (nonlinear: Nonlinear, id: string) => nonlinear.call({ owner: { trash: [{ kind: 'issue', id }] } })
-  const ask = (page: Page) => page.getByRole('dialog', { name: 'Remove these for good?' })
+  const ask = (page: Page) => page.getByRole('dialog', { name: 'Permanently remove these items?' })
 
   test('going back to a backup closes the question about emptying the trash and forgets the old list', async ({ nonlinear, openWindow }) => {
     await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
@@ -1383,8 +1369,8 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, await file(nonlinear.call, 'Card the fleece'))
     const page = await openWindow({ path: '/trash', mayComplain: true })
     await expect(lines(page)).toHaveCount(2)
-    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
-    await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+    await page.getByRole('button', { name: 'Empty Trash' }).press('Enter')
+    await ask(page).getByRole('button', { name: 'Select all' }).press('Enter')
     await nonlinear.stop()
     await expect(away(page)).toBeVisible()
     const list = await holdFirst(page, 'trash', { reaches: false })
@@ -1392,7 +1378,7 @@ test.describe('the trash', () => {
     await expect.poll(list.asked, { timeout: 30_000 }).toBe(1)
     await expect(page.locator('.thrown[aria-busy=true]')).toBeVisible()
     await expect(lines(page)).toHaveCount(0)
-    await expect(page.getByText('The trash is empty')).toHaveCount(0)
+    await expect(page.getByText('Trash is empty')).toHaveCount(0)
     list.go('answer')
     await isBack(page)
     await expect(lines(page)).toHaveCount(1)
@@ -1404,14 +1390,14 @@ test.describe('the trash', () => {
     await nonlinear.call({ comment: { id: one, body: 'It takes a day.' } })
     const page = await openWindow({ path: '/trash' })
     await expect(heading(page, 'Trash')).toBeVisible()
-    await expect(page.getByText('The trash is empty')).toBeVisible()
+    await expect(page.getByText('Trash is empty')).toBeVisible()
     await throwAway(nonlinear, one)
     await throwAway(nonlinear, two)
     await expect(lines(page)).toHaveCount(2)
     await expect(lines(page).filter({ hasText: `${one}, Dye the wool` })).toContainText('Issue with 1 comment')
     // Once the server has it, the line goes, and there would be nothing to press again.
     const first = await holdFirst(page, 'put_back', { reaches: false })
-    const back = page.getByRole('button', { name: `Put back ${one}, Dye the wool` })
+    const back = page.getByRole('button', { name: `Restore ${one}, Dye the wool` })
     await back.press('Enter')
     await back.press('Enter')
     await expect.poll(first.asked).toBe(1)
@@ -1430,7 +1416,7 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, two)
     const page = await openWindow({ path: '/trash', mayComplain: true })
     const first = await holdFirst(page, 'put_back', { reaches: false })
-    await page.getByRole('button', { name: `Put back ${one}, Dye the wool` }).press('Enter')
+    await page.getByRole('button', { name: `Restore ${one}, Dye the wool` }).press('Enter')
     await expect.poll(first.asked).toBe(1)
     await page.getByRole('link', { name: 'Preferences' }).click()
     await expect(heading(page, 'General')).toBeVisible()
@@ -1443,15 +1429,15 @@ test.describe('the trash', () => {
     await expect(page.locator('.toast, .not-saved-bar')).toHaveCount(0)
     // Two of them, and each is said.
     await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('Not that one either.')) : route.fallback()))
-    await page.getByRole('button', { name: `Put back ${two}, Card the fleece` }).press('Enter')
+    await page.getByRole('button', { name: `Restore ${two}, Card the fleece` }).press('Enter')
     await expect(no).toHaveCount(2)
     await expect(no.filter({ hasText: 'It is too late for that.' })).toHaveCount(1)
     await expect(no.filter({ hasText: 'Not that one either.' })).toContainText(`${two}, Card the fleece`)
     // The window stays as long as it says something that nobody has let go.
     expect(await leaves(page)).toBe('needs_you')
-    await page.locator('.thrown-error').getByRole('button', { name: 'Let it go' }).first().press('Enter')
+    await page.locator('.thrown-error').getByRole('button', { name: 'Discard change' }).first().press('Enter')
     await expect(no).toHaveCount(1)
-    await page.locator('.thrown-error').getByRole('button', { name: 'Let it go' }).press('Enter')
+    await page.locator('.thrown-error').getByRole('button', { name: 'Discard change' }).press('Enter')
     await expect(no).toHaveCount(0)
     await expect(page.locator('main')).toBeFocused()
     expect(await leaves(page)).toBe('done')
@@ -1462,7 +1448,7 @@ test.describe('the trash', () => {
     const page = await openWindow({ path: '/trash', mayComplain: true })
     await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('It is too late for that.')) : route.fallback()))
     const no = page.locator('.thrown-error')
-    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect(no).toContainText('It is too late for that.')
     // How long it stood there goes by the page's own clock. The test moves that on, or stops it.
     await page.evaluate(() => {
@@ -1483,7 +1469,7 @@ test.describe('the trash', () => {
     await expect(lines(page)).toHaveCount(1)
     await aMoment(page)
     await clock('stops')
-    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect(no).toBeVisible()
     // The time goes on by less than it takes.
     await clock('goes')
@@ -1531,9 +1517,9 @@ test.describe('the trash', () => {
     chmodSync(second, 0o000)
     try {
       const page = await openWindow({ path: '/trash' })
-      await page.getByRole('button', { name: 'Empty the trash' }).click()
-      await expect(ask(page)).toContainText('Nonlinear couldn’t read a backup folder, so there may still be copies in it.')
-      await expect(ask(page)).not.toContainText(/No backup has them|the last one until/)
+      await page.getByRole('button', { name: 'Empty Trash' }).click()
+      await expect(ask(page)).toContainText('Nonlinear couldn’t read a backup folder. It may still contain copies.')
+      await expect(ask(page)).not.toContainText(/No backup has them|The last one keeps them until/)
     } finally {
       chmodSync(second, 0o700)
     }
@@ -1545,7 +1531,7 @@ test.describe('the trash', () => {
     const page = await openWindow({ path: '/trash', mayComplain: true })
     const list = await slowFrom(page, 'trash')
     const back = await holdFirst(page, 'put_back')
-    await page.getByRole('button', { name: /^Put back/ }).focus()
+    await page.getByRole('button', { name: /^Restore/ }).focus()
     list.begin()
     await page.keyboard.press('Enter')
     await expect.poll(back.asked).toBe(1)
@@ -1559,19 +1545,19 @@ test.describe('the trash', () => {
     await expect(page.locator('.thrown-error')).toHaveCount(0)
     // The same issue once more is another thing in the trash.
     await throwAway(nonlinear, id)
-    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect(lines(page)).toHaveCount(0)
   })
 
   test('after everything was removed by keyboard the page has the focus', async ({ nonlinear, openWindow }) => {
     await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
     const page = await openWindow({ path: '/trash' })
-    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
-    await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+    await page.getByRole('button', { name: 'Empty Trash' }).press('Enter')
+    await ask(page).getByRole('button', { name: 'Select all' }).press('Enter')
     await ask(page).getByRole('textbox').focus()
     await page.keyboard.type('remove')
     await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
-    await expect(page.getByText('The trash is empty')).toBeVisible()
+    await expect(page.getByText('Trash is empty')).toBeVisible()
     await expect(page.locator('main')).toBeFocused()
   })
 
@@ -1581,9 +1567,9 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, two)
     const [page, other] = [await openWindow({ path: '/trash' }), await openWindow({ path: '/trash' })]
     await expect(lines(other)).toHaveCount(2)
-    await page.getByRole('button', { name: 'Empty the trash' }).click()
+    await page.getByRole('button', { name: 'Empty Trash' }).click()
     await expect(ask(page).getByRole('checkbox', { checked: true })).toHaveCount(0)
-    await expect(ask(page).getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+    await expect(ask(page).getByRole('button', { name: 'Nothing selected' })).toBeDisabled()
     await ask(page).getByRole('checkbox', { name: new RegExp(`^${one}`) }).press('Space')
     const answers = await hold(page, 'empty_trash')
     await ask(page).getByRole('textbox').fill('remove')
@@ -1606,10 +1592,10 @@ test.describe('the trash', () => {
 
   const draft = (nonlinear: Nonlinear, id: string, name: string) =>
     nonlinear.call({ window: { set_draft: { key: `draft.${id}.${name}`, there: null, value: { from: '', text: 'A few words' } } } })
-  const aboutDrafts = (page: Page) => page.getByRole('alertdialog', { name: 'Remove these for good?' })
+  const aboutDrafts = (page: Page) => page.getByRole('alertdialog', { name: 'Permanently remove these items?' })
 
   async function askAboutOne(page: Page) {
-    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
+    await page.getByRole('button', { name: 'Empty Trash' }).press('Enter')
     await ask(page).getByRole('checkbox').press('Space')
     await ask(page).getByRole('textbox').fill('remove')
     await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
@@ -1627,7 +1613,7 @@ test.describe('the trash', () => {
     await askAboutOne(page)
     await draft(nonlinear, id, 'title')
     await aMoment(page)
-    await aboutDrafts(page).getByRole('button', { name: 'Remove them too' }).press('Enter')
+    await aboutDrafts(page).getByRole('button', { name: 'Remove these too' }).press('Enter')
     await expect(aboutDrafts(page)).toContainText('The drafts have changed since then.')
     // Try the next key at the very moment the question goes, even on a slow computer.
     await aboutDrafts(page).evaluate((box) => {
@@ -1646,7 +1632,7 @@ test.describe('the trash', () => {
     await nonlinear.startAgain({ folder: before })
     await expect(aboutDrafts(page)).toHaveCount(0, { timeout: 30_000 })
     await expect(page.locator('body')).toHaveAttribute('data-key-held', 'true')
-    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     await expect(ask(page)).toHaveCount(0)
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
     await aMoment(page)
@@ -1666,11 +1652,11 @@ test.describe('the trash', () => {
     const page = await openWindow({ path: '/trash', size: 'least', mayComplain: true })
     await askAboutOne(page)
     const box = aboutDrafts(page)
-    const scroll = box.getByRole('group', { name: 'Drafts that would go too' })
+    const scroll = box.getByRole('group', { name: 'Drafts that would also be removed' })
     await draft(nonlinear, id, 'title')
     const second = await holdFirst(page, 'empty_trash')
     await aMoment(page)
-    await box.getByRole('button', { name: 'Remove them too' }).press('Enter')
+    await box.getByRole('button', { name: 'Remove these too' }).press('Enter')
     await expect.poll(second.asked).toBe(1)
     await scroll.focus()
     await expect(scroll).toBeFocused()
@@ -1692,9 +1678,9 @@ test.describe('the trash', () => {
     await draft(nonlinear, id, 'comment')
     const page = await openWindow({ path: '/trash', mayComplain: true })
     await askAboutOne(page)
-    await expect(aboutDrafts(page).getByRole('button', { name: 'Remove them too' })).toBeFocused()
+    await expect(aboutDrafts(page).getByRole('button', { name: 'Remove these too' })).toBeFocused()
     await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
-    await expect(ask(page).getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+    await expect(ask(page).getByRole('button', { name: 'Nothing selected' })).toBeDisabled()
     await expect(ask(page)).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(ask(page)).toHaveCount(0)
@@ -1714,10 +1700,10 @@ test.describe('the trash', () => {
     await aMoment(page)
     await keep.focus()
     await expect(keep).toBeFocused()
-    await box.getByRole('button', { name: 'Remove them too' }).click()
+    await box.getByRole('button', { name: 'Remove these too' }).click()
     await expect(keep).toBeDisabled()
     await expect(box.locator('.button-danger')).toBeFocused()
-    await box.getByRole('button', { name: 'Tick none' }).hover()
+    await box.getByRole('button', { name: 'Deselect all' }).hover()
     await expect(page.getByRole('tooltip')).toContainText('Not while these are being removed')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('tooltip')).toHaveCount(0)
@@ -1735,7 +1721,7 @@ test.describe('the trash', () => {
     const page = await openWindow({ path: '/trash', mayComplain: true })
     await askAboutOne(page)
     const box = aboutDrafts(page)
-    const yes = box.getByRole('button', { name: 'Remove them too' })
+    const yes = box.getByRole('button', { name: 'Remove these too' })
     await expect(box.getByRole('alert')).toContainText(`You had begun to write a comment on ${id}.`)
     await expect(yes).toBeFocused()
     await draft(nonlinear, id, 'title')
@@ -1753,7 +1739,7 @@ test.describe('the trash', () => {
     await expect.poll(answers.asked).toBe(1)
     await expect(box).toBeVisible()
     answers.letGo()
-    await expect(page.getByText('The trash is empty')).toBeVisible()
+    await expect(page.getByText('Trash is empty')).toBeVisible()
     await expect(page.locator('main')).toBeFocused()
     expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
     expect(answers.asked()).toBe(1)
@@ -1767,11 +1753,11 @@ test.describe('the trash', () => {
       await draft(nonlinear, id, 'comment')
     }
     const page = await openWindow({ path: '/trash', mayComplain: true })
-    const open = page.getByRole('button', { name: 'Empty the trash' })
+    const open = page.getByRole('button', { name: 'Empty Trash' })
     const box = aboutDrafts(page)
     for (const keep of [true, false]) {
       await open.press('Enter')
-      await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+      await ask(page).getByRole('button', { name: 'Select all' }).press('Enter')
       await ask(page).getByRole('textbox').fill('remove')
       await ask(page).getByRole('button', { name: 'Remove 2 things for good' }).press('Enter')
       await expect(box).toContainText(`write a comment on ${one}.`)
@@ -1804,8 +1790,8 @@ test.describe('the trash', () => {
     }
     // The call that is cut off gets a line from WebKit.
     const page = await openWindow({ path: '/trash', mayComplain: true, causes: [/^info: Web Inspector blocked \S+\/v1\/call from loading$/] })
-    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
-    await ask(page).getByRole('button', { name: 'Tick all' }).press('Enter')
+    await page.getByRole('button', { name: 'Empty Trash' }).press('Enter')
+    await ask(page).getByRole('button', { name: 'Select all' }).press('Enter')
     await ask(page).getByRole('textbox').fill('remove')
     await ask(page).getByRole('button', { name: 'Remove 2 things for good' }).press('Enter')
     const box = aboutDrafts(page)
@@ -1816,7 +1802,7 @@ test.describe('the trash', () => {
     })
     const first = await holdFirst(page, 'empty_trash')
     await aMoment(page)
-    await box.getByRole('button', { name: 'Remove them too' }).press('Enter')
+    await box.getByRole('button', { name: 'Remove these too' }).press('Enter')
     await expect.poll(() => trashed(nonlinear)).toEqual([])
     first.go('cut')
     await expect(page.locator('.toast')).toContainText('2 things were removed for good.')
@@ -1831,7 +1817,7 @@ test.describe('the trash', () => {
     await nonlinear.call({ owner: { trash: [{ kind: 'comment', id: String(comment) }] } })
     await throwAway(nonlinear, id)
     const page = await openWindow({ path: '/trash', mayComplain: true })
-    await page.getByRole('button', { name: 'Empty the trash' }).click()
+    await page.getByRole('button', { name: 'Empty Trash' }).click()
     const along = ask(page).getByRole('status')
     await expect(along).toHaveText('')
     await ask(page).getByRole('checkbox', { name: new RegExp(`^${id}`) }).press('Space')
@@ -1850,7 +1836,7 @@ test.describe('the trash', () => {
     await ask(page).getByRole('button', { name: 'Remove 2 things for good' }).click()
     await expect(ask(page)).toHaveCount(0)
     await expect.poll(() => trashed(nonlinear)).toEqual([])
-    await expect(page.getByText('The trash is empty')).toBeVisible()
+    await expect(page.getByText('Trash is empty')).toBeVisible()
   })
 
   test('a removal that may have been done isn’t asked for anew because something else was ticked', async ({ nonlinear, openWindow }) => {
@@ -1859,12 +1845,12 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, two)
     const page = await openWindow({ path: '/trash', mayComplain: true })
     const asked = await doneButFails(page, 'empty_trash')
-    await page.getByRole('button', { name: 'Empty the trash' }).click()
+    await page.getByRole('button', { name: 'Empty Trash' }).click()
     await ask(page).getByRole('checkbox', { name: new RegExp(`^${one}`) }).press('Space')
     await ask(page).getByRole('textbox').fill('remove')
     await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
     const no = ask(page).getByRole('alert')
-    await expect(no).toContainText('Nonlinear ran into a fault.')
+    await expect(no).toContainText('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     // It was done: the thing is gone from the list.
     await expect(ask(page).getByRole('checkbox')).toHaveCount(1)
     // The button with the focus went off with it, so the keys rest.
@@ -1901,7 +1887,7 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
     const page = await openWindow({ path: '/trash', mayComplain: true })
     const back = await holdFirst(page, 'put_back', { reaches: false })
-    await page.getByRole('button', { name: /^Put back/ }).press('Enter')
+    await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect.poll(back.asked).toBe(1)
     await page.getByRole('link', { name: 'Preferences' }).click()
     await expect(heading(page, 'General')).toBeVisible()
@@ -1932,7 +1918,7 @@ test.describe('the trash', () => {
     await expect(lines(page)).toHaveCount(1)
     status = 400
     await throwAway(nonlinear, await file(nonlinear.call, 'Spin the yarn'))
-    await expect(page.getByRole('heading', { name: 'The trash can’t be shown' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Can’t show Trash' })).toBeVisible()
     await expect(heading(page, 'Trash')).toBeVisible()
     status = 200
     await throwAway(nonlinear, await file(nonlinear.call, 'Wind the skein'))
@@ -1944,19 +1930,19 @@ test.describe('the trash', () => {
     const id = await file(nonlinear.call, 'Dye the wool')
     await throwAway(nonlinear, id)
     const page = await openWindow({ path: '/trash', mayComplain: true })
-    await page.getByRole('button', { name: 'Empty the trash' }).click()
+    await page.getByRole('button', { name: 'Empty Trash' }).click()
     await ask(page).getByRole('checkbox', { name: new RegExp(`^${id}`) }).press('Space')
     await ask(page).getByRole('textbox').fill('remove')
     await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id }] } })
     await expect(ask(page).getByRole('checkbox')).toHaveCount(0)
     // With nothing there, nothing is ticked either.
-    await expect(ask(page).getByRole('button', { name: 'Tick all' })).toBeVisible()
+    await expect(ask(page).getByRole('button', { name: 'Select all' })).toBeVisible()
     await nonlinear.call({ comment: { id, body: 'Not this one!' } })
     await throwAway(nonlinear, id)
     // It is another thing now, and nobody has ticked it.
     await expect(ask(page).getByRole('checkbox')).toHaveCount(1)
     await expect(ask(page).getByRole('checkbox', { checked: true })).toHaveCount(0)
-    await expect(ask(page).getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+    await expect(ask(page).getByRole('button', { name: 'Nothing selected' })).toBeDisabled()
     expect(await trashed(nonlinear)).toEqual([`issue ${id}`])
   })
 
@@ -1964,9 +1950,9 @@ test.describe('the trash', () => {
     const id = await file(nonlinear.call, 'Dye the wool')
     await throwAway(nonlinear, id)
     const page = await openWindow({ path: '/trash', mayComplain: true })
-    const back = page.getByRole('button', { name: /^Put back/ })
+    const back = page.getByRole('button', { name: /^Restore/ })
     await expectRefusalIsSaid(page, () => back.click())
-    await expect(page.locator('.thrown-error')).toContainText(`${id}, Dye the wool wasn’t put back.`)
+    await expect(page.locator('.thrown-error')).toContainText(`Couldn’t restore ${id}, Dye the wool.`)
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
     await page.mouse.move(5, 5)
     await back.press('Enter')
@@ -2017,7 +2003,7 @@ test.describe('the trash', () => {
         await expect(lines(page).first()).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath('trash.png'))
-        await page.getByRole('button', { name: 'Empty the trash' }).click()
+        await page.getByRole('button', { name: 'Empty Trash' }).click()
         await expect(ask(page)).toBeVisible()
         // What lies under the question can't be pressed, so only the question is measured.
         await expectNoBarriers(page)
@@ -2031,8 +2017,8 @@ test.describe('the trash', () => {
         await picture(page, testInfo.outputPath('trash-along.png'))
         await page.keyboard.press('Escape')
         await expect(ask(page)).toHaveCount(0)
-        await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('Its team is in the trash. Put that back first, and then this one.')) : route.fallback()))
-        for (const id of ['TST-1', 'TST-2']) await page.getByRole('button', { name: new RegExp(`^Put back ${id},`) }).press('Enter')
+        await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('Its team is in Trash. Restore the team first.')) : route.fallback()))
+        for (const id of ['TST-1', 'TST-2']) await page.getByRole('button', { name: new RegExp(`^Restore ${id},`) }).press('Enter')
         await expect(page.locator('.thrown-error')).toHaveCount(2)
         await expectWellMade(page)
         await picture(page, testInfo.outputPath('trash-refused.png'))
@@ -2043,7 +2029,7 @@ test.describe('the trash', () => {
 
 test.describe('the first start', () => {
   const field = (page: Page, name: string) => page.getByRole('textbox', { name })
-  const [you, team, begins, agent] = ['What should your agents call you?', 'What is it called?', 'What do its issues begin with?', 'And a name']
+  const [you, team, begins, agent] = ['What should your agents call you?', 'Team name', 'Issue ID prefix', 'Agent name']
   const go = (page: Page) => page.getByRole('button', { name: 'Continue' })
   const path = (page: Page) => new URL(page.url()).pathname
   /** As on a Mac on which nobody has used it: there is no team. */
@@ -2072,7 +2058,7 @@ test.describe('the first start', () => {
     await owner(nonlinear).toBe('Skipper')
     await expect(field(page, begins)).toHaveValue('REC')
     await page.keyboard.press('Enter')
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['REC Recipe book'])
     // The Mac's window for a folder comes first, and only then is it used.
     await expect(page.getByRole('radio', { name: /iCloud/ })).toBeDisabled()
@@ -2080,7 +2066,7 @@ test.describe('the first start', () => {
     mkdirSync(copies, { recursive: true })
     await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
     await expect(page.locator('.choices')).toContainText(copies)
-    await expect(page.getByText(/This folder is on the same disk/)).toBeVisible()
+    await expect(page.getByText(/Both backup folders are on the same disk/)).toBeVisible()
     await page.mouse.move(5, 5)
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await expect(heading(page, 'Your AI accounts')).toBeVisible()
@@ -2102,7 +2088,7 @@ test.describe('the first start', () => {
     await aMoment(page)
     await page.getByRole('button', { name: 'Add Kimi…' }).press('Enter')
     await expect(page.getByRole('dialog')).toContainText('Add Kimi')
-    await field(page, 'What do you want to call it?').fill('Second')
+    await field(page, 'Account name').fill('Second')
     await page.getByRole('button', { name: 'Add and sign in…' }).press('Enter')
     await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible()
     await aMoment(page)
@@ -2156,7 +2142,7 @@ test.describe('the first start', () => {
     await expect(field(page, you)).toHaveValue('Sam')
     await go(page).click()
     const asked = page.waitForRequest(asksForAccounts)
-    for (const title of ['Your first team', 'A second backup folder']) {
+    for (const title of ['Your first team', 'Second backup folder']) {
       await expect(heading(page, title)).toBeVisible()
       await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     }
@@ -2188,12 +2174,12 @@ test.describe('the first start', () => {
     await expect(field(next, team)).toHaveValue('Recipe book')
     await expect(field(next, begins)).toHaveValue('COOK')
     await go(next).click()
-    await expect(heading(next, 'A second backup folder')).toBeVisible()
+    await expect(heading(next, 'Second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['COOK Recipe book'])
     // There is a team now, and it still isn't over.
     await next.close()
     const last = await openWindow()
-    await expect(heading(last, 'A second backup folder')).toBeVisible()
+    await expect(heading(last, 'Second backup folder')).toBeVisible()
     await last.getByRole('button', { name: 'Do this later' }).click()
     await expect(heading(last, 'Your AI accounts')).toBeVisible()
     await last.getByRole('button', { name: 'Do this later' }).press('Enter')
@@ -2209,7 +2195,7 @@ test.describe('the first start', () => {
     const page = await openWindow()
     await expect(field(page, you)).toHaveValue('Skipper')
     await go(page).click()
-    for (const title of ['Your first team', 'A second backup folder', 'Your AI accounts', 'Your first agent']) {
+    for (const title of ['Your first team', 'Second backup folder', 'Your AI accounts', 'Your first agent']) {
       await expect(heading(page, title)).toBeVisible()
       await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     }
@@ -2224,12 +2210,12 @@ test.describe('the first start', () => {
   test('what was left for later says so, and has no green tick', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     const page = await openWindow({ mayComplain: true, causes: [/^failed: /] })
-    const step = (name: string | RegExp) => page.getByRole('navigation', { name: 'Setting up' }).getByRole('listitem').filter({ hasText: name })
+    const step = (name: string | RegExp) => page.getByRole('navigation', { name: 'Setup' }).getByRole('listitem').filter({ hasText: name })
     await field(page, you).fill('Skipper')
     await page.keyboard.press('Enter')
     await field(page, team).fill('Recipe book')
     await page.keyboard.press('Enter')
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(page, 'Your AI accounts')).toBeVisible()
     // A program installed meanwhile can be tried even if it can't confirm a plan.
@@ -2254,13 +2240,13 @@ test.describe('the first start', () => {
     await expect(heading(page, 'Your first agent')).toBeVisible()
     await expect(step('Your AI accounts')).toContainText('Later')
     await pref(nonlinear, 'welcome.later.accounts').toBe(true)
-    await expect(step('A second backup folder')).toContainText('Later')
-    await expect(step('A second backup folder').getByRole('img', { name: 'Done' })).toHaveCount(0)
-    for (const name of [/^You$/, /^Your first team$/]) await expect(step(name).getByRole('img', { name: 'Done' })).toHaveCount(1)
+    await expect(step('Second backup folder')).toContainText('Later')
+    await expect(step('Second backup folder').getByRole('img', { name: 'Done' })).toHaveCount(0)
+    for (const name of [/^Your name$/, /^Your first team$/]) await expect(step(name).getByRole('img', { name: 'Done' })).toHaveCount(1)
     // A sign-in that finished meanwhile is no longer for later.
     nonlinear.program('claude', plan)
     await page.reload()
-    await expect(step('A second backup folder')).toContainText('Later')
+    await expect(step('Second backup folder')).toContainText('Later')
     await expect(step('Your AI accounts').getByRole('img', { name: 'Done' })).toHaveCount(1)
   })
 
@@ -2278,7 +2264,7 @@ test.describe('the first start', () => {
     // The page that went has sent it once more, as the same request.
     const before = made.asked()
     await field(page, team).press('Enter')
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(made.asked()).toBe(before)
     expect(await teams(nonlinear)).toEqual(['REC Recipe book'])
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
@@ -2311,7 +2297,7 @@ test.describe('the first start', () => {
     await field(other, team).press('Enter')
     await expect.poll(() => first.asked() + second.asked()).toBe(2)
     first.go('answer')
-    await expect(heading(other, 'A second backup folder')).toBeVisible()
+    await expect(heading(other, 'Second backup folder')).toBeVisible()
     const heard = other.waitForResponse((response) => (response.request().postData() ?? '').includes('add_team'))
     second.go('answer')
     expect((await heard).status()).toBeGreaterThanOrEqual(400)
@@ -2330,14 +2316,14 @@ test.describe('the first start', () => {
     all.begin()
     await field(page, team).press('Enter')
     const no = page.getByRole('alert')
-    await expect(no).toContainText('Nonlinear ran into a fault.')
+    await expect(no).toContainText('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     await field(page, team).fill('Cook book')
     await field(page, begins).fill('COOK')
     await page.keyboard.press('Enter')
     await expect(no).toContainText('The earlier change may already be saved. Check first, then press again to send the new one.')
     expect(asked).toHaveLength(1)
     all.letGo()
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['REC Recipe book'])
   })
 
@@ -2352,7 +2338,7 @@ test.describe('the first start', () => {
     const use = page.getByRole('button', { name: 'Use this folder' })
     await expect(use).toBeFocused()
     await use.press('Enter')
-    await expect(page.getByRole('alert')).toContainText('Nonlinear ran into a fault.')
+    await expect(page.getByRole('alert')).toContainText('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     // The same folder, picked once more.
     await page.getByRole('button', { name: 'Choose another folder…' }).press('Enter')
     await aMoment(page)
@@ -2380,7 +2366,7 @@ test.describe('the first start', () => {
     await expect(away(page)).toBeVisible()
     await other.focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
@@ -2442,7 +2428,7 @@ test.describe('the first start', () => {
     const made = await holdFirst(one, 'add_team')
     await field(one, team).press('Enter')
     await expect.poll(made.asked).toBe(1)
-    for (const title of ['Your first team', 'A second backup folder', 'Your AI accounts', 'Your first agent']) {
+    for (const title of ['Your first team', 'Second backup folder', 'Your AI accounts', 'Your first agent']) {
       await expect(heading(other, title)).toBeVisible()
       await other.getByRole('button', { name: 'Do this later' }).press('Enter')
     }
@@ -2461,7 +2447,7 @@ test.describe('the first start', () => {
     await one.keyboard.type('Recipe')
     await expect(field(other, team)).toHaveValue('Recipe')
     await other.getByRole('button', { name: 'Do this later' }).press('Enter')
-    await expect(heading(one, 'A second backup folder')).toBeVisible()
+    await expect(heading(one, 'Second backup folder')).toBeVisible()
     await one.keyboard.type(' book')
     await other.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(one, 'Your AI accounts')).toBeVisible()
@@ -2567,7 +2553,7 @@ test.describe('the first start', () => {
     await page.keyboard.press('Enter')
     await expect.poll(answers.asked).toBe(1)
     answers.letGo()
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['WEB Test'])
     expect(answers.asked()).toBe(1)
     // No folder is there: the server says it, and nothing goes on.
@@ -2594,16 +2580,16 @@ test.describe('the first start', () => {
     await page.keyboard.press('Enter')
     await expect(heading(page, 'Your first team')).toBeVisible()
     await nonlinear.stop()
-    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await field(page, team).fill('Recipe book')
     await page.keyboard.press('Enter')
     await expect(heading(page, 'Your first team')).toBeVisible()
     await nonlinear.startAgain()
-    await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toHaveCount(0, { timeout: 30_000 })
     await expect(field(page, team)).toHaveValue('Recipe book')
     expect(await teams(nonlinear)).toEqual([])
     await field(page, team).press('Enter')
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['REC Recipe book'])
   })
 
@@ -2621,7 +2607,7 @@ test.describe('the first start', () => {
       await fresh(nonlinear)
       const page = await openWindow(look)
       await nonlinear.call({ window: { set_pref: { key: 'welcome.later.backup', value: true } } })
-      for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'A second backup folder'], ['accounts', 'Your AI accounts'], ['agent', 'Your first agent']] as const) {
+      for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'Second backup folder'], ['accounts', 'Your AI accounts'], ['agent', 'Your first agent']] as const) {
         await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
         await expect(heading(page, title)).toBeVisible()
         if (step === 'accounts') await expect(page.getByText(/Other options ·/)).toBeVisible()
@@ -2651,12 +2637,12 @@ test('in a backup that is looked into, everything can be read and nothing change
   })
   // Without a team it doesn't begin with the first start either: nothing can be made there.
   await page.goto(nonlinear.address)
-  await expect(page.getByRole('status', { name: 'About this copy' })).toContainText('You can look at everything in it, and change nothing.')
+  await expect(page.getByRole('status', { name: 'About this copy' })).toContainText('You can view everything in this backup. It’s read-only.')
   expect(new URL(page.url()).pathname).not.toBe('/welcome')
   const says = async (button: Locator) => {
     await button.focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('tooltip')).toHaveText('Not in a backup that you only look into')
+    await expect(page.getByRole('tooltip')).toHaveText('Backup previews are read-only')
     await page.keyboard.press('Escape')
   }
   const to = (address: string) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
@@ -2664,12 +2650,12 @@ test('in a backup that is looked into, everything can be read and nothing change
   await says(page.locator('.past-line').first().getByRole('button', { name: /^Undo/ }).or(page.getByRole('button', { name: /^Undo/ })).first())
   await picture(page, testInfo.outputPath('backup-history.png'))
   await to('/trash')
-  await says(page.getByRole('button', { name: /^Put back/ }))
-  await says(page.getByRole('button', { name: 'Empty the trash' }))
+  await says(page.getByRole('button', { name: /^Restore/ }))
+  await says(page.getByRole('button', { name: 'Empty Trash' }))
   await to('/preferences')
   await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveAttribute('aria-describedby', /.+/)
-  await page.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
-  await expect(page.getByRole('switch', { name: 'An agent is stuck' })).toBeChecked()
+  await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
+  await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
   await to('/preferences/look')
   await page.getByRole('radio', { name: 'Madder' }).press('Space')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')

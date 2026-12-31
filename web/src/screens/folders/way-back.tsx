@@ -53,12 +53,12 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
     }
     return found
   }, [changes, most, said])
-  if (changes === undefined) return <p className="docs-waits" aria-busy="true">Looking up the changes…</p>
+  if (changes === undefined) return <p className="docs-waits" aria-busy="true">Loading changes…</p>
   if (changes.length === 0) {
     return (
       <Quiet>
-        <Empty icon="undo" title="Nonlinear has changed nothing here yet">
-          Before each change, Nonlinear keeps the file as it was. Then you can put it back from here.
+        <Empty icon="undo" title="No changes by Nonlinear yet">
+          Nonlinear saves a copy before each edit. Restore a previous version here.
         </Empty>
       </Quiet>
     )
@@ -71,7 +71,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
     <Scroller label={CHANGED} className="folder-scroll">
       <div ref={all} className="folder-column" data-narrow>
         <h2>{CHANGED}</h2>
-        <p className="way-back-intro">Before each change, Nonlinear kept the file as it was.</p>
+        <p className="way-back-intro">Nonlinear saved a copy before each change.</p>
         <div ref={list}>
           {days.map(({ day, its }) => (
             <section key={day} className="way-back-day" aria-label={day}>
@@ -131,15 +131,15 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
               const its = chosen.map(({ id }) => id)
               send('back', () => onPutBack(its), () => {
                 setTicked(new Set())
-                toast({ text: its.length === 1 ? 'It is as it was' : `${String(its.length)} are as they were`, note: 'That is on this list now, too, so you can undo it.', icon: 'undo' })
+                toast({ text: its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this restore from the list.', icon: 'undo' })
               })
             }}
           >
-            {count === 0 ? 'Put back what you tick' : count === 1 ? 'Put 1 back as it was' : `Put ${String(count)} back as they were`}
+            {count === 0 ? 'Restore selected' : count === 1 ? 'Restore 1 file' : `Restore ${String(count)} files`}
           </Button>
-          <span>Putting one back is on this list, too, so you can undo it.</span>
+          <span>Restores appear here too, so you can undo them.</span>
         </div>
-        {problem !== undefined && <Refused what="Nothing was put back.">{problem}</Refused>}
+        {problem !== undefined && <Refused what="No version was restored.">{problem}</Refused>}
       </div>
     </Scroller>
   )

@@ -129,7 +129,7 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   const label = typed ?? free
   const wanted = label.trim()
   const taken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
-  const trouble = taken && !isSaving ? 'This name is in use. Choose another.' : undefined
+  const trouble = taken && !isSaving ? 'That account name is taken. Choose another.' : undefined
   const unavailable = full && count === 0
   const useKey = key && (way === 'key' || full)
   const waits = !useKey && (full || wanted === '' || trouble !== undefined)
@@ -168,7 +168,7 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
       }
     >
       <form id={form} className="account-add" onSubmit={(event) => { event.preventDefault(); save() }}>
-        {full && !key && <p>{unavailable ? `Install ${program.title}, then click Ask again in AI accounts.` : `${program.title} uses one sign-in on this Mac. To switch accounts, sign in again in ${program.title}.`}</p>}
+        {full && !key && <p>{unavailable ? `Install ${program.title}, then choose Refresh in AI accounts.` : `${program.title} uses one sign-in on this Mac. To switch accounts, sign in again in ${program.title}.`}</p>}
         {ways.length > 1 && <Choices look="beside" label="How do you want to connect?" choices={ways} value={useKey ? 'key' : way} onChange={(value) => {
             setWay(value)
             if (shared && !sharedOnly && value !== 'key') {
@@ -179,7 +179,7 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
           <Choices look="beside" label="Run GLM in" choices={glmPrograms.map((one) => ({ id: one, name: programs[one].title }))} value={host} onChange={(one) => { writing.write(ACCOUNT_KIND, `glm:${one}`, undefined, 'choice') }} />
         )}
         {!useKey && id === 'grok' && <p>Check your credit and Auto Top-up settings in Grok before using your plan.</p>}
-        {!useKey && !full && <Field autoFocus label={command ? 'Command' : 'What do you want to call it?'} width={300} value={label}
+        {!useKey && !full && <Field autoFocus label={command ? 'Command' : 'Account name'} width={300} value={label}
           onChange={(text) => {
             if (text === free) writing.throwAway(NAME)
             else {

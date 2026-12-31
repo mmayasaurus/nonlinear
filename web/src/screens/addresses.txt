@@ -1,3 +1,5 @@
+/canvas/A-b_9
+/canvas/a
 /chat/1
 /chat/9007199254740991
 /chats
@@ -24,13 +26,18 @@
 /preferences/practice
 /project/1
 /project/1/brain
+/project/1/canvases
 /project/1/issues
+/project/1/room
 /project/1/settings
 /project/9007199254740991
 /project/9007199254740991/brain
+/project/9007199254740991/canvases
 /project/9007199254740991/issues
+/project/9007199254740991/room
 /project/9007199254740991/settings
 /projects/new
+/rooms
 /search
 /team/A1B2C3D/issues
 /team/A1B2C3D/settings
@@ -39,6 +46,7 @@
 /team/A1B2C3D/settings/labels
 /team/A1B2C3D/settings/proof
 /team/A1B2C3D/settings/statuses
+/team/A1B2C3D/settings/templates
 /team/T/issues
 /team/T/settings
 /team/T/settings/general
@@ -46,8 +54,10 @@
 /team/T/settings/labels
 /team/T/settings/proof
 /team/T/settings/statuses
+/team/T/settings/templates
 /teams/new
 /trash
+/triage
 /usage
 /usage/plans
 /usage/work

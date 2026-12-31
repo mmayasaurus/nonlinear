@@ -32,7 +32,7 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
   if (isPlanned && !update) {
     return (
       <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
-        <h2>No update yet</h2>
+        <h2>No updates yet</h2>
         <p className="update-later">Updates are asked for once the project runs.</p>
       </section>
     )
@@ -42,10 +42,10 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
       {update
         ? <Said update={update} {...{ today, crew, onShowIssues }} />
-        : <p className="plan-quiet">No update yet. One says in a few words how it is going, beside what Nonlinear counted.</p>}
+        : <p className="plan-quiet">No updates yet. A short update describes progress alongside Nonlinear’s counts.</p>}
       {/* One button for both, so that it keeps the focus. */}
       <WhileHere returnTo={(section) => section}>
-        <Button off={off} onPress={onWrite}>{update ? 'Write the next one…' : 'Write the first one…'}</Button>
+        <Button off={off} onPress={onWrite}>Write update…</Button>
       </WhileHere>
     </section>
   )

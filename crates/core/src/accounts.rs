@@ -838,13 +838,13 @@ pub(crate) fn name_back(
     let (was, made) = (name(&event.before), name(&event.after));
     let refuse = |why: String| CoreError::Invalid(why);
     let account = with_number(tx.conn, which)?.ok_or_else(|| {
-        refuse("This can't be taken back, because the account was removed since then.".into())
+        refuse("This can't be undone, because the account was removed since then.".into())
     })?;
     if let Some(other) = with_label(all(tx.conn)?, &was)
         && other.which() != which
     {
         return Err(refuse(format!(
-            "This can't be taken back, because another account is called \"{}\" by now. Give that \
+            "This can't be undone, because another account is called \"{}\" by now. Give that \
              one another name first.",
             other.label
         )));
@@ -899,14 +899,14 @@ pub(crate) fn todays_names(
         Some(Some(label)) => *to = label,
         Some(None) => {
             return Err(CoreError::Invalid(format!(
-                "This can't be taken back, because the account {to} was removed since then. Choose \
+                "This can't be undone, because the account {to} was removed since then. Choose \
                  one that is there instead."
             )));
         }
         // A name that Nonlinear never knew isn't that of whoever is called so by now.
         None if !to.is_null() => {
             return Err(CoreError::Invalid(format!(
-                "This can't be taken back, because Nonlinear never had an account {to}. Choose one \
+                "This can't be undone, because Nonlinear never had an account {to}. Choose one \
                  that is there instead."
             )));
         }
@@ -925,7 +925,7 @@ pub(crate) fn todays_names(
 pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'static str, CoreError> {
     let Some(id) = id else {
         return Ok(
-            "The end of an account can't be taken back. This one was only taken out of the list, \
+            "Removing an account can't be undone. This one was only taken out of the list, \
              and nothing else was touched. Add the program's usual sign-in again.",
         );
     };
@@ -933,36 +933,36 @@ pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'stati
     let gone = gone.into_iter().find(|one| one.id == id);
     Ok(match gone {
         Some(it) if it.left_alone && it.signed_in => {
-            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
-             went back to a backup. Look in \"Nonlinear Accounts\" for the folder and its sign-in."
+            "Removing an account can't be undone. Nonlinear left the folder unchanged when it \
+             restored a backup. Look in \"Nonlinear Accounts\" for the folder and its sign-in."
         }
         Some(it) if it.left_alone => {
-            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
-             went back to a backup. Look in \"Nonlinear Accounts\" for the folder."
+            "Removing an account can't be undone. Nonlinear left the folder unchanged when it \
+             restored a backup. Look in \"Nonlinear Accounts\" for the folder."
         }
         Some(it) if it.left.is_some() && it.signed_in => {
-            "The end of an account can't be taken back. Its program still has to sign out and its \
+            "Removing an account can't be undone. Its program still has to sign out and its \
              folder has to go to the Mac's Trash. Nonlinear will try again the next time it starts."
         }
         Some(it) if it.left.is_some() => {
-            "The end of an account can't be taken back. Its folder still has to go to the Mac's \
+            "Removing an account can't be undone. Its folder still has to go to the Mac's \
              Trash. Nonlinear will try again the next time it starts."
         }
         Some(it) if it.in_the_trash && it.signed_in => {
-            "The end of an account can't be taken back. Its folder is in the Mac's Trash, and its \
+            "Removing an account can't be undone. Its folder is in the Mac's Trash, and its \
              sign-in may still be in the Mac's Keychain, because its program couldn't sign out. Add \
              the account again, and sign in."
         }
         Some(it) if it.in_the_trash => {
-            "The end of an account can't be taken back, because nobody is signed in to it any more, \
+            "Removing an account can't be undone, because nobody is signed in to it any more, \
              and its folder is in the Mac's Trash. Add the account again, and sign in."
         }
         Some(it) if !it.signed_in => {
-            "The end of an account can't be taken back, because its folder isn't there any more. \
+            "Removing an account can't be undone, because its folder isn't there any more. \
              Add the account again, and sign in."
         }
         _ => {
-            "The end of an account can't be taken back, because its folder isn't there any more. Its \
+            "Removing an account can't be undone, because its folder isn't there any more. Its \
              sign-in may still be in the Mac's Keychain. Add the account again, and sign in."
         }
     })

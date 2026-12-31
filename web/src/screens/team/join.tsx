@@ -34,7 +34,7 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
   const into = others.find(({ id }) => id === chosen)
   return (
     <Dialog
-      title={`Join ${label.name} with another label`}
+      title={`Merge ${label.name} with another label`}
       sub={<Words>{whatHappens(label.name, issuesOf(label.id))}</Words>}
       width={480}
       isOpen
@@ -44,12 +44,12 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
       actions={
         <>
           <Button onPress={onClose}>{isSaving ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={!into || !before} isPending={isSaving} off={off} onPress={() => { if (before) onJoin(before) }}>Join them</Button>
+          <Button look="primary" isDisabled={!into || !before} isPending={isSaving} off={off} onPress={() => { if (before) onJoin(before) }}>Merge labels</Button>
         </>
       }
     >
       <div className="team-new">
-        {others.length === 0 ? <p>There is no other label that it can be joined with.</p> : (
+        {others.length === 0 ? <p>No other labels can merge with this one.</p> : (
           <Choices
             label="The other label"
             hideLabel
@@ -60,14 +60,14 @@ export function LabelJoin({ label, others, issuesOf, chosen, onChoose, before, o
           />
         )}
         {into && before && <p role="status"><Words>{inWords(before, into)}</Words></p>}
-        {refused !== undefined && <Refused what="Nothing was joined.">{refused}</Refused>}
+        {refused !== undefined && <Refused what="No labels were merged.">{refused}</Refused>}
       </div>
     </Dialog>
   )
 }
 
 function whatHappens(name: string, has: number): string {
-  const first = has === 0 ? `No issue has ${name}.` : has === 1 ? `The issue of ${name} gets the other label.` : `All ${String(has)} issues of ${name} get the other label.`
+  const first = has === 0 ? `No issue has ${name}.` : has === 1 ? `The issue labeled ${name} gets the other label.` : `All ${String(has)} issues labeled ${name} get the other label.`
   return `${first} Then ${name} is gone.`
 }
 

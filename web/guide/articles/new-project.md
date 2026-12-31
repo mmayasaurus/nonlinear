@@ -14,8 +14,8 @@ This dialog adds a new project inside the team currently shown in the sidebar. A
 
 ## Good to know
 
-- Only **Name** is required. You can add **What it is for**, a colored **Mark**, and **Who leads it** now or later in `screen:/project/:project/settings`.
-- Every agent reads **What it is for** before starting work in the project.
+- Only **Name** is required. You can add **Description**, a colored **Mark**, and **Lead** now or later in `screen:/project/:project/settings`.
+- Every agent reads **Description** before starting work in the project.
 - Closing the dialog with `button:Cancel` or `key:back` keeps what you wrote as a draft for that team.
 - Every project belongs to a team; if you have no team yet, the dialog offers `button:Add a team` first.
 - This dialog is not offered while looking inside a read-only backup.

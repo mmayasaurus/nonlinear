@@ -17,4 +17,4 @@ This screen lists everything you started writing and have not sent yet, across a
 - Drafts appear newest first across every team and issue.
 - If a draft belongs to an issue that moved to another team, the draft moves with it.
 - When you are looking inside a read-only backup, you can copy drafts from here but not continue writing in them.
-- See [Go back to a saved draft](guide:go-back-to-a-draft) to resume, copy, or discard a draft.
+- See [Resume a saved draft](guide:go-back-to-a-draft) to resume, copy, or discard a draft.

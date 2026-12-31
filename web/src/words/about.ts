@@ -6,30 +6,30 @@ export interface Word {
 }
 
 export const about: readonly Word[] = [
-  { word: 'claim', says: 'A claim reserves one issue for one agent to work on or check.', guideOnly: true },
+  { word: 'claim', says: 'A claim reserves an issue for one agent to work on or review.', guideOnly: true },
   {
     word: 'pull request',
-    says: 'A pull request is a set of proposed code changes on GitHub waiting to be reviewed and combined. When one opens or merges for an issue, Nonlinear moves that issue along.',
+    says: 'A pull request proposes code changes for review and merging on GitHub. Nonlinear updates the linked issue’s status when the request opens or merges.',
     guideOnly: true,
   },
   {
     word: 'branch',
-    says: 'A branch is a separate line of code changes where an agent works before combining them into the main code. Naming a branch with an issue ID lets Nonlinear match its pull request automatically.',
+    says: 'A branch lets an agent work on code separately before merging it into the main codebase. Include the issue ID in the branch name so Nonlinear can match its pull request automatically.',
     guideOnly: true,
   },
   {
     word: 'repository',
-    says: 'A repository is a folder of code and its change history kept on GitHub. Linking one to a team lets Nonlinear watch its pull requests once a minute.',
+    says: 'A GitHub repository holds code and its change history. Link a repository to a team and Nonlinear checks its pull requests once a minute.',
     guideOnly: true,
   },
   {
     word: 'label',
-    says: 'A label is a short colored tag you put on issues or projects to group and filter them. The label “I want to see it” always asks for your own check before an issue is done.',
+    says: 'Labels are short, colored tags for grouping and filtering issues and projects. The “I want to see it” label always requires your review before an issue is done.',
     guideOnly: true,
   },
   {
     word: 'handoff',
-    says: 'A handoff is a short note an agent leaves when it stops before finishing—saying what it tried, what works, and what comes next—so another agent or you can pick up from there.',
+    says: 'When an agent stops mid-task, it leaves a handoff describing what it tried, what works, and what to do next. You or another agent can continue from there.',
     guideOnly: true,
   },
   {
@@ -39,17 +39,17 @@ export const about: readonly Word[] = [
   },
   {
     word: 'sign-on',
-    says: 'Signing on is how a running AI session tells Nonlinear which agent it is. Once signed on, the agent can claim issues, ask questions, and have its work credited to its name.',
+    says: 'At sign-on, an AI session identifies its agent to Nonlinear. The agent can then claim issues, ask questions, and get credit for its work.',
     guideOnly: true,
   },
   {
     word: 'token',
-    says: 'A token is a piece of a word that AI programs use to measure how much text an agent reads and writes. If you turn on token counting, Nonlinear adds up those numbers from local session files on your Mac.',
+    says: 'AI programs measure text in tokens, which can be parts of words. Turn on token counting to total what agents read and write from local session files on your Mac.',
     guideOnly: true,
   },
   {
     word: 'non',
-    says: 'non is the small local command bundled inside Nonlinear that your agents use to read issues, claim work, record proof, and ask you questions. You rarely type it yourself—your agents run it in Terminal or call it as MCP tools.',
+    says: 'Agents use non, the local command included with Nonlinear, to read issues, claim work, record proof, and ask questions. You’ll rarely need to type it. Agents run it in Terminal or use its MCP tools.',
     guideOnly: true,
   },
 ]

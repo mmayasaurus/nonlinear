@@ -12,12 +12,20 @@ import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { CanGoBack } from '../wire/CanGoBack.ts'
+import type { CanvasNews } from '../wire/CanvasNews.ts'
+import type { CanvasRow } from '../wire/CanvasRow.ts'
+import type { CanvasView } from '../wire/CanvasView.ts'
+import type { Drawn } from '../wire/Drawn.ts'
+import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { CodeFile } from '../wire/CodeFile.ts'
+import type { CodeFolder } from '../wire/CodeFolder.ts'
+import type { CodeLook } from '../wire/CodeLook.ts'
 import type { CommentView } from '../wire/CommentView.ts'
 import type { CompanyKeys } from '../wire/CompanyKeys.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
@@ -48,6 +56,7 @@ import type { NonLink } from '../wire/NonLink.ts'
 import type { LinearKey } from '../wire/LinearKey.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
+import type { Looks as SavedLooks } from '../wire/Looks.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
@@ -66,6 +75,10 @@ import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
+import type { RoomPage } from '../wire/RoomPage.ts'
+import type { RoomReading } from '../wire/RoomReading.ts'
+import type { RoomView } from '../wire/RoomView.ts'
+import type { Said } from '../wire/Said.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
@@ -87,6 +100,15 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 // TypeScript learns it. A new call doesn't compile until it has a line here.
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
+  wait: CanvasNews
+  canvas: CanvasView
+  canvas_list: CanvasRow[]
+  canvas_new: number
+  canvas_draw: Drawn
+  canvas_undo: Drawn
+  notes: NoteView[]
+  add_note: number
+  answer_note: number
   whoami: Me
   left_out: string | null
   retired: string | null
@@ -100,12 +122,20 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   runs_as: boolean
   sign_off: null
   next: NextItem[]
+  templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
+  triage: import('../wire/Triage.ts').Triage
+  judge: number[]
+  submit: Filed
   list: IssueView[]
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
   mine: IssueView[]
   view: IssueView
+  rooms: RoomView[]
+  say: Said
+  read_new: RoomReading
+  read_room: RoomReading
   comments: CommentView[]
   links: WebLink[]
   file: AttachedFile
@@ -138,6 +168,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 }
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
+  settle_note: null
   add_team: number
   add_team_like: MadeLike
   add_project: number
@@ -160,7 +191,14 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  save_template: import('../wire/SavedTemplate.ts').SavedTemplate
+  triage_rule: number[]
   set_waits_for_me: number[]
+  set_look: number[]
+  save_look: number
+  rename_look: number[]
+  add_font: number
+  rename_font: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -200,6 +238,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   key_models: KeyModels
   pick_key_model: ModelView
   chats: ChatAnswers
+  canvas_since: CanvasView
+  finish_shapes: null
+  room_page: RoomPage
+  seen_room: null
+  list_room: null
   rows: RowsPage
   basics: Basics
   waiting_on_you: WaitingOnYou
@@ -225,6 +268,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   numbers: Numbers
   mac_notices: InboxKind[]
   before_join: Joining
+  looks: SavedLooks
   set_pref: null
   set_draft: null
   drafts: DraftView[]
@@ -277,6 +321,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   github: GitHubNow
   repos_to_choose: RepoChoice[]
   fit: Fit
+  code_folders: CodeFolder[]
+  code_look: CodeLook
+  code_file: CodeFile
+  code_tree: string[]
+  open_tool: null
   mac_shows: MacShows
   ask_for_notices: MacShows
   open_notice_settings: null
@@ -314,6 +363,15 @@ export type AnswerTo<O> = O extends { owner: infer Own }
 export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
+  wait: 'looks',
+  canvas: 'looks',
+  canvas_list: 'looks',
+  canvas_new: 'changes',
+  canvas_draw: 'changes',
+  canvas_undo: 'changes',
+  notes: 'looks',
+  add_note: 'changes',
+  answer_note: 'changes',
   whoami: 'looks',
   left_out: 'looks',
   retired: 'looks',
@@ -325,11 +383,19 @@ const kinds = {
   runs_as: 'once',
   sign_off: 'changes',
   next: 'looks',
+  templates: 'looks',
+  triage: 'looks',
+  judge: 'changes',
+  submit: 'changes',
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
   mine: 'looks',
   view: 'looks',
+  rooms: 'looks',
+  say: 'changes',
+  read_new: 'changes',
+  read_room: 'changes',
   comments: 'looks',
   links: 'looks',
   file: 'looks',
@@ -361,6 +427,7 @@ const kinds = {
 } as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
 const ownerKinds = {
+  settle_note: 'changes',
   add_team: 'changes',
   add_team_like: 'changes',
   add_project: 'changes',
@@ -383,7 +450,14 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  save_template: 'changes',
+  triage_rule: 'changes',
   set_waits_for_me: 'changes',
+  set_look: 'changes',
+  save_look: 'changes',
+  rename_look: 'changes',
+  add_font: 'changes',
+  rename_font: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -423,6 +497,11 @@ const windowKinds = {
     mac_before: 'looks',
     mac_key: 'looks',
   },
+  canvas_since: 'looks',
+  finish_shapes: 'once',
+  room_page: 'looks',
+  seen_room: 'changes',
+  list_room: 'changes',
   rows: 'looks',
   basics: 'looks',
   waiting_on_you: 'looks',
@@ -448,6 +527,7 @@ const windowKinds = {
   numbers: 'looks',
   mac_notices: 'looks',
   before_join: 'looks',
+  looks: 'looks',
   set_pref: 'changes',
   set_draft: 'changes',
   drafts: 'looks',
@@ -500,6 +580,11 @@ const windowKinds = {
   github: 'looks',
   repos_to_choose: 'looks',
   fit: 'looks',
+  code_folders: 'looks',
+  code_look: 'looks',
+  code_file: 'looks',
+  code_tree: 'looks',
+  open_tool: 'once',
   mac_shows: 'looks',
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
@@ -533,7 +618,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_company_key', 'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'ask_linear_key', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -548,6 +633,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'code_look', 'code_file', 'code_tree', 'open_tool',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

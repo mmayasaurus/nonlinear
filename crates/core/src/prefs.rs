@@ -28,6 +28,11 @@ impl Store {
                     .into(),
             ));
         }
+        if key == crate::looks::LOOK {
+            return Err(CoreError::Invalid(
+                "Use `set_look` to validate and save your look.".into(),
+            ));
+        }
         self.keep(ctx, key, None, value, None)
     }
 
@@ -106,8 +111,8 @@ impl Store {
                 // A window can still have a save on its way when the trash is emptied.
                 if !value.is_null() && removed(tx.conn, key)? {
                     return Err(CoreError::Invalid(
-                        "This draft's place was removed for good. Copy your words somewhere \
-                         else before closing."
+                        "The item for this draft was permanently removed. Copy your draft \
+                         somewhere else before closing."
                             .into(),
                     ));
                 }
@@ -136,8 +141,8 @@ impl Store {
                 let drafts: i64 = tx.conn.query_row(&count, [], |r| r.get(0))?;
                 if drafts >= DRAFTS_AT_MOST {
                     return Err(CoreError::Invalid(
-                        "There are 2,000 drafts already. Send some of them or throw them away, \
-                         and then begin this one again."
+                        "You’ve reached the limit of 2,000 drafts. Send or discard some drafts, \
+                         then start this one again."
                             .into(),
                     ));
                 }
@@ -381,8 +386,22 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         });
     }
     if matches!(kind, "template" | "rules") {
-        // `template-1-new`, `template-1-7` and `rules-1` begin with the number of the team.
+        if kind == "template"
+            && let Some((_, number)) = name.split_once('-')
+            && let Ok(template) = number.parse::<i64>()
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM templates WHERE id=?1)",
+                [template],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(Item(TrashKind::Template, template));
+        }
         let first = name.split('-').next().unwrap_or_default();
+        // A new shared template belongs to no team.
+        if kind == "template" && first == "all" {
+            return Ok(Absent);
+        }
         let Ok(id) = first.parse::<i64>() else {
             return Ok(Unknown);
         };
@@ -410,6 +429,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         // A page can't be put in the trash yet. The piece that lets it gives it a kind here.
         "page" => return Ok(Absent),
         "chat" => TrashKind::Chat,
+        "canvas" => TrashKind::Canvas,
+        "note" => TrashKind::Note,
         "comment" => TrashKind::Comment,
         "fact" => TrashKind::Fact,
         "label" => TrashKind::Label,
@@ -568,6 +589,15 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
         (
+            Item(Canvas, 99),
+            &[
+                "draft.canvas-99.note",
+                "draft.canvas-99.note place",
+                "draft.canvas-99.note for",
+            ],
+        ),
+        (Item(Note, 99), &["draft.note-99.answer"]),
+        (
             Absent,
             &[
                 "draft.TST-1.comment 99",
@@ -591,6 +621,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.room-one-4.comment names",
                 "draft.room-one-4.become m41",
                 "draft.room-pair-4-5.comment",
+                "draft.add-team.like",
                 "draft.add-team.name",
                 "draft.add-team.name-2",
                 "draft.add-team.prefix",
@@ -744,13 +775,18 @@ pub(crate) fn remove_drafts(
             continue;
         }
         mark.update(serde_json::to_vec(&(&key, &draft))?);
-        let picked =
+        let mark_choice =
             matches!(subject, Subject::Item(TrashKind::Team, _)) && field == "new project mark";
+        let room_choice = matches!(
+            subject,
+            Subject::Item(TrashKind::Issue | TrashKind::Project, _)
+        ) && matches!(field, "room reply" | "room file" | "comment names");
         if subject == Subject::Unknown
             || pair.is_none_or(|(from, text)| {
                 !text.trim().is_empty()
                     && text != from
-                    && !(picked
+                    && !room_choice
+                    && !(mark_choice
                         && matches!(text, "prog" | "rev" | "check" | "done" | "stuck" | "mut"))
             })
         {

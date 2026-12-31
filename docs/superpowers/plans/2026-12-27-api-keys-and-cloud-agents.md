@@ -432,7 +432,7 @@ Real answers of the companies are looked at only in Task 10, one company after t
 
 ### Task 4: Core: keys, months and what is held
 
-**Chat implementation, 2026-12-30.** For direct chats the migration is `0003_company_keys.sql`. Use `Store::hold` and `Store::settle` with the exact key, model and answer. A key has a day and renewal month, and all keys share a calendar month. Unpriced answers stay unknown, with their reservation counted against the limit. The other fields below belong to the later meter.
+**Chat implementation, 2026-12-30.** For direct chats the migration is `0009_company_keys.sql`. Use `Store::hold` and `Store::settle` with the exact key, model and answer. A key has a day and renewal month, and all keys share a calendar month. Unpriced answers stay unknown, with their reservation counted against the limit. The other fields below belong to the later meter.
 
 **Files:** Create: `crates/wire/src/keys.rs`, `crates/core/src/keys/{rows,month,holds,stats}.rs`, `NNNN_api_keys.sql`. Test: `crates/core/tests/{api_keys,holds}.rs`
 

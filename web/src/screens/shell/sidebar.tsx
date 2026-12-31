@@ -107,7 +107,8 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
   // The menu of the teams isn't there without one, so this is the way to the first.
   const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
   const isHere = (line: Built) => here?.line === line
-  const places = [...entries('news'), ...(team === undefined ? [] : entries('team'))]
+  const news = entries('news')
+  const places = [...news.filter((line) => line.address !== '/triage'), ...(team === undefined ? [] : entries('team')), ...news.filter((line) => line.address === '/triage')]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
       <div className="side">
@@ -275,7 +276,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
           })}
         </MenuSection>
         {(settings ?? add) && <MenuRule />}
-        {settings && <MenuItem icon="display" href={addressOf(settings.address, { team: here.prefix })}>Settings of this team</MenuItem>}
+        {settings && <MenuItem icon="display" href={addressOf(settings.address, { team: here.prefix })}>Team settings</MenuItem>}
         {add && <MenuItem icon="plus" href={addressOf(add.address)}>Add a team</MenuItem>}
       </Menu>
     </span>
@@ -327,7 +328,7 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
       className="side-edge"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Width of the sidebar"
+      aria-label="Sidebar width"
       aria-controls="sidebar"
       aria-valuemin={NARROWEST}
       aria-valuemax={WIDEST}

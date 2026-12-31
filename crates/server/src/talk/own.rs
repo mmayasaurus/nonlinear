@@ -44,13 +44,14 @@ const SENTENCE: usize = 600;
 /// reason.
 const LAST: Duration = Duration::from_secs(3);
 
-const NO_FORM: &str = "It answers in no form that Nonlinear speaks. Choose another model.";
+const NO_FORM: &str =
+    "This program supports none of Nonlinear’s chat formats. Choose another model.";
 const SOMEBODY_ELSE: &str = "Another program answers at the port of this model, so nothing was \
      sent to it. Stop the model, set another port, and start it again.";
 const NOT_SAID: &str = "This Mac didn't say which program answers at the port of this model, so \
      nothing was sent to it. Ask again.";
 const LONGEST: &str =
-    "This answer is as long as it may be. Press \"Go on\", or set a longer answer.";
+    "The reply reached its length limit. Press \"Continue\" or increase the reply limit.";
 
 /// The owner's own models, for as long as the server runs.
 pub(crate) struct Own {
@@ -620,7 +621,7 @@ impl Answer {
             if counted.is_err() {
                 app.settings
                     .log
-                    .line("The tokens of an answer of one of your own models weren't counted.");
+                    .line("Tokens weren't counted for a reply from one of your own models.");
             }
         }
         match end {

@@ -8,14 +8,14 @@ gallery: [keys]
 checked: 2026-12-30 c89564273
 tried: not yet
 ---
-Use an API key to chat with models from any supported AI company or a compatible service of your own. Keys stay in your Mac’s Keychain and never appear in the app window, and every chat on a key costs real money at that company.
+Use an API key to chat with models from a supported AI company or a compatible service of your own. Your key stays in your Mac’s Keychain, and Nonlinear shows only the last four characters. The provider may charge you for each request.
 
 ## Steps
 
 1. Open `screen:/crew/accounts` and press `button:Add a key` under **API keys**.
 2. Pick a company from the list, or choose **Another service** to enter a base URL, API format, authentication choice, and optional token prices.
 3. Enter a name and choose a dollar cap or `button:No limit` for both the daily limit and the monthly limit.
-4. Press `button:Save and enter key…`, then paste your key in the Mac’s password window.
+4. Press `button:Save and enter key…`, then paste your key in the Mac’s password window. If you chose **No key needed** for a custom service, press `button:Add service` instead.
 5. Open the key’s three-dots menu and choose `button:Models…` to search models, star favorites, or type any model ID to start a chat in `screen:/chats`.
 
 ## Good to know

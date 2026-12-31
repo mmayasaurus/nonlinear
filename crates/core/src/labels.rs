@@ -167,7 +167,7 @@ impl Labels {
     fn cant_be_put_on(&self, label: &Value) -> CoreError {
         let id = label.as_i64();
         if let Some(name) = id.and_then(|id| self.in_the_trash.get(&id)) {
-            return CoreError::Invalid(format!("{name} is in the trash. Put it back first."));
+            return CoreError::Invalid(format!("{name} is in Trash. Restore it first."));
         }
         // An issue can have gone to another team since it had that label.
         if let Some((name, team)) = id.and_then(|id| self.elsewhere.get(&id)) {

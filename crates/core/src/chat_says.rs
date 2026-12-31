@@ -633,21 +633,15 @@ pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, C
 /// What a message is given, checked without the database: the name of each file. Words
 /// that say nothing have been made none before.
 fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
-    at_most(
-        MESSAGE,
-        words,
-        "A message",
-        "Put the rest in a file and send that along.",
-    )?;
+    at_most(MESSAGE, words, "A message", "Attach the rest as a file.")?;
     if files.len() > CHAT_FILES {
         return Err(CoreError::Invalid(format!(
-            "At most {CHAT_FILES} files can go along with a message. Send the others with the \
-             next one."
+            "Attach up to {CHAT_FILES} files per message. Send the rest with the next message."
         )));
     }
     if words.is_empty() && files.is_empty() {
         return Err(CoreError::Invalid(
-            "A message needs words or a file.".into(),
+            "Enter a message or attach a file.".into(),
         ));
     }
     files.iter().map(|file| file_name(&file.name)).collect()

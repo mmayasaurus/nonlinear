@@ -17,6 +17,7 @@ export interface Carrier {
   changes: (at: number, heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
   /** Follows words and states for all open chats in one stream (`/v1/words?chats=1,2`). */
   words?: (chats: readonly number[], heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
+  folder?: (id: string, n: string, changed: () => void, until: AbortSignal) => Promise<void>
   file: {
     /** Fetches a file. With `first` only so many bytes of it, and then the connection ends: of
         a text of 50 MB the first one is enough to show. */
@@ -112,7 +113,7 @@ export function toTheServer(key: string, here = ''): Carrier {
     if (response.ok) return response
     throw refusal(response.status, await whole(() => response.text()))
   }
-  const sse = async (path: string, heard: (said: Reply | null) => void, until: AbortSignal) => {
+  const stream = async (path: string, heard: (value: unknown) => void, until: AbortSignal) => {
     const response = await fine(await send(path, { signal: until }))
     if (!response.body) throw new Lost(words.nothingToRead)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -128,7 +129,7 @@ export function toTheServer(key: string, here = ''): Carrier {
           .split('\n')
           .filter((line) => line.startsWith('data:'))
           .map((line) => line.slice(5).trimStart())
-        if (data.length > 0) heard(readable(data.join('\n')) as Reply)
+        if (data.length > 0) heard(readable(data.join('\n')))
       }
     }
   }
@@ -151,9 +152,15 @@ export function toTheServer(key: string, here = ''): Carrier {
       }
     },
 
-    changes: (at, heard, until) => sse(`/v1/changes?at=${String(at)}`, heard, until),
+    changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}`, (value) => { heard(value as Reply | null) }, until),
 
-    words: (chats, heard, until) => sse(`/v1/words?chats=${chats.join(',')}`, heard, until),
+    words: (chats, heard, until) => stream(`/v1/words?chats=${chats.join(',')}`, (value) => { heard(value as Reply | null) }, until),
+
+    folder: (id, n, changed, until) => stream(
+      `/v1/folders/${encodeURIComponent(n)}/live?issue=${encodeURIComponent(id)}`,
+      (value) => { if (typeof value === 'number') changed() },
+      until,
+    ),
 
     file: {
       async fetch(sha, { until, onProgress, first = Infinity } = {}) {

@@ -10,11 +10,11 @@ keys: [chat]
 checked: 2026-12-30 2ffbd22b4
 tried: not yet
 ---
-Talk directly with models from your signed-in AI accounts or models running on your Mac. Answers stream in as they are written, and chats stay saved in Nonlinear alongside your work. Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command`.
+Chat with a model through a signed-in Claude Code or Codex account, an [API key](guide:api-keys), or a model running on your Mac. Answers stream in as they are written, and chats stay saved in Nonlinear alongside your work. Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command`.
 
 ## Good to know
 
-- When no models are ready yet, the empty page links to `screen:/crew/accounts` so you can sign in to an AI account with a plan.
+- If your program doesn’t support chats here, choose a provider under **Connect with an API key** in the model picker. Check the price and spending limits before sending a message.
 - Pick a model on the start screen or choose `button:New chat` (or `button:Every model…`) to start a conversation and adjust model settings before the first message.
 - Unsent messages and attached files are kept automatically as drafts and appear on `screen:/drafts` if you leave before sending.
 - While a model is answering, press `button:Stop` to halt it. What arrived so far stays on screen, and you can choose `button:Go on` or `button:Ask again`.

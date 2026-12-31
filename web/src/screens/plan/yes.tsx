@@ -34,7 +34,7 @@ export function BehindYes({ goal, steps, lead, face, onTalk }: BehindYesProps) {
   return (
     <div ref={box} className="lead-behind">
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, ${stepsOf(steps)}`}</Words>} title={goal.text}>
-        <span className="lead-waits"><Icon name="waiting" size={18} />Waits for your yes</span>
+        <span className="lead-waits"><Icon name="waiting" size={18} />Awaiting approval</span>
       </SheetHead>
     </div>
   )
@@ -142,7 +142,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
           : !stepsRead
             ? 'Scroll to the end first.'
             : !restRead
-              ? 'Scroll to the end of “What your yes covers” first.'
+              ? 'Scroll to the end of “What you’re approving” first.'
               : undefined
   /** Which revision's yes counted. Anything else is another question. */
   const [taken, setTaken] = useState<number | null>(null)
@@ -196,7 +196,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
         <Icon name="seal" size={19} color="acc" />
         <strong>Nonlinear asks you</strong>
         <span>Nothing has started.</span>
-        <span><span>Such a question comes only here, in this frame.</span><span>Only here, in this frame.</span></span>
+        <span><span>This question appears only in this panel.</span><span>Only here, in this frame.</span></span>
       </header>
       <div className="lead-yes-both">
         <div ref={stepsBox} className="lead-yes-plan" role="group" aria-label="The plan" tabIndex={0}>
@@ -243,23 +243,23 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
             <div className="lead-yes-columns lead-yes-titles" aria-hidden="true">
               <span />
               <span>{`${plan.pieces.length === 1 ? 'The only step' : `The ${stepsOf(plan.pieces.length)}, in this order`}${beside === '' ? '' : `. ${beside}`}`}</span>
-              <span>Does it</span>
-              <span>Checks it</span>
+              <span>Done by</span>
+              <span>Checked by</span>
             </div>
             <ol aria-label="The steps">
               {all.flatMap(({ pieces }) => pieces).map((piece) => <Step key={piece.key} {...{ piece, crew, ownerName }} />)}
             </ol>
           </div>
         </div>
-        <div ref={restBox} className="lead-yes-covers" role="group" aria-label="What your yes covers" tabIndex={0}>
+        <div ref={restBox} className="lead-yes-covers" role="group" aria-label="What you’re approving" tabIndex={0}>
           <div>
-            <h3>What your yes covers</h3>
+            <h3>What you’re approving</h3>
             <CoversList {...{ covers, set, off }} offered={shown.covers} isDisabled={isBusy} />
             <div className="lead-yes-facts">
-              <p>Anything else asks you first, here.</p>
+              <p>Nonlinear will ask you here before doing anything else.</p>
               {covers.answers && <p>Answers on GitHub stand under your name, marked “Written by an agent”.</p>}
               <p>
-                {plan.costs_money ? <strong>Some of it costs money beyond your plans.</strong> : 'It uses your plans, never money.'}
+                {plan.costs_money ? <strong>Some steps cost extra, even with your plans.</strong> : 'This uses your plans. There’s no extra charge.'}
                 {used && ` ${used.steps === 1 ? 'One step like this' : `${inWords(used.steps).replace(/^./, (one) => one.toUpperCase())} steps like these`} used about ${String(used.percent)}% of one week’s plan.`}
               </p>
               {ready !== null && <p>Each new copy of the code begins with <code><Words>{commandInSight(ready)}</Words></code></p>}
@@ -339,8 +339,8 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
   const usual = { look: 'plain', caret: true, none: 'Nothing', side: 'bottom end', off, isDisabled } as const
   return (
     <dl>
-      {row('Agents at once', (
-        <Picker<number | string> {...usual} label="Agents at once" choices={numbered(numbers, covers.at_once, (one) => `At most ${String(one)}`, 'No limit')} value={covers.at_once ?? NONE} onChange={(id) => { set({ at_once: numberOf(id) }) }} />
+      {row('Concurrent agents', (
+        <Picker<number | string> {...usual} label="Concurrent agents" choices={numbered(numbers, covers.at_once, (one) => `At most ${String(one)}`, 'No limit')} value={covers.at_once ?? NONE} onChange={(id) => { set({ at_once: numberOf(id) }) }} />
       ))}
       {row('Without asking', (
         <Picker
@@ -366,13 +366,13 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
         />
       ))}
       {row('Merging', (
-        <Picker {...usual} label="Merging" choices={[{ id: 'owner_presses', name: 'You press each one' }, { id: 'by_itself', name: 'By itself', note: 'Once it is proven and every check has passed.' }]} value={covers.merge} width={270} onChange={(merge) => { set({ merge }) }} />
+        <Picker {...usual} label="Merging" choices={[{ id: 'owner_presses', name: 'Approve each merge' }, { id: 'by_itself', name: 'Automatically', note: 'After proof is provided and every check passes.' }]} value={covers.merge} width={270} onChange={(merge) => { set({ merge }) }} />
       ))}
       {row('Answer comments', (
         <Picker {...usual} label="Answer comments" says={isSmall && covers.answers ? 'Of programs' : undefined} choices={[{ id: 'yes', name: 'Only those of programs' }, { id: 'no', name: 'None' }]} value={covers.answers ? 'yes' : 'no'} onChange={(id) => { set({ answers: id === 'yes' }) }} />
       ))}
-      {row('Your yes ends', (
-        <Picker<number | string> {...usual} label="Your yes ends" choices={numbered(lengths, covers.yes_days, (one) => `In ${String(one)} ${one === 1 ? 'day' : 'days'}`, 'When the goal is done')} value={covers.yes_days ?? NONE} onChange={(id) => { set({ yes_days: numberOf(id) }) }} />
+      {row('Approval expires', (
+        <Picker<number | string> {...usual} label="Approval expires" choices={numbered(lengths, covers.yes_days, (one) => `In ${String(one)} ${one === 1 ? 'day' : 'days'}`, 'When the goal is done')} value={covers.yes_days ?? NONE} onChange={(id) => { set({ yes_days: numberOf(id) }) }} />
       ))}
     </dl>
   )

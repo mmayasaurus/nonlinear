@@ -384,7 +384,7 @@ async fn answer(
         Wants::Open(place) => {
             let as_it_is = read(body, PLACE_MOST, app).await?;
             let as_it_is: PlaceNow = serde_json::from_slice(&as_it_is)
-                .map_err(|_| No::Misfit("That doesn't say how the place should be."))?;
+                .map_err(|_| No::Misfit("Invalid place settings."))?;
             app.boxes().place(&key, place, as_it_is)?;
             Ok(nothing())
         }
@@ -408,9 +408,8 @@ async fn answer(
                 no => no,
             })?;
             let size = up.len() as u64;
-            let (up, frames) = unbundle::<Up>(&up).ok_or(No::Misfit(
-                "That isn't a bundle, or a part of it is missing.",
-            ))?;
+            let (up, frames) =
+                unbundle::<Up>(&up).ok_or(No::Misfit("The bundle is invalid or incomplete."))?;
             if size - frames.iter().map(Frame::len).sum::<u64>() > BESIDE {
                 return Err(No::TooBig(most));
             }
@@ -518,7 +517,8 @@ async fn read_with(coming: &mut Coming, most: u64, app: &App, wait: Duration) ->
     let all = async {
         let (mut kept, mut count) = (Vec::new(), 0);
         while let Some(part) = body.frame().await {
-            let part = part.map_err(|_| No::Misfit("Not all of it arrived. Send it again."))?;
+            let part =
+                part.map_err(|_| No::Misfit("The request was incomplete. Send it again."))?;
             let Ok(part) = part.into_data() else { continue };
             count += part.len() as u64;
             if count > patience {
@@ -538,7 +538,7 @@ async fn read_with(coming: &mut Coming, most: u64, app: &App, wait: Duration) ->
         }
         Ok(kept.into())
     };
-    let late = No::Misfit("It took too long to arrive. Send it again.");
+    let late = No::Misfit("The request timed out. Send it again.");
     timeout(wait, all).await.unwrap_or(Err(late))
 }
 
@@ -601,13 +601,13 @@ fn with(bytes: impl Into<Body>, kind: &'static str) -> Response {
 }
 
 fn json(what: &impl Serialize) -> Result<Response, No> {
-    let unwritten = |_| No::Misfit("The answer couldn't be written.");
+    let unwritten = |_| No::Misfit("Couldn't write the response.");
     let bytes = serde_json::to_vec(what).map_err(unwritten)?;
     Ok(with(bytes, "application/json"))
 }
 
 fn bundled(first: &impl Serialize, frames: &[Frame]) -> Result<Response, No> {
-    let unwritten = |_| No::Misfit("The answer couldn't be written.");
+    let unwritten = |_| No::Misfit("Couldn't write the response.");
     let bytes = bundle(first, frames).map_err(unwritten)?;
     Ok(with(bytes, "application/octet-stream"))
 }

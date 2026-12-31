@@ -1,0 +1,14 @@
+import { asKept } from '../../store/ops.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useViewPref } from '../issues/kept-view.ts'
+import { Timeline, type TimelineProps } from './timeline.tsx'
+
+const none: number[] = []
+const numbers = (value: JsonValue): value is number[] => Array.isArray(value) && value.every(Number.isSafeInteger)
+
+export function LiveTimeline({ place, ...props }: TimelineProps & { place: string }) {
+  const [zoom, keep] = useViewPref(`timeline.zoom.${place}`, (value) => value === 'week' || value === 'quarter' ? value : 'month')
+  const [folded, fold] = useViewPref(`timeline.folded.${place}`, (value) => asKept(value, none, numbers))
+  return <Timeline {...props} zoom={zoom} onZoom={keep}
+    folded={folded} onFolded={fold} />
+}

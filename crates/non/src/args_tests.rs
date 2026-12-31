@@ -373,7 +373,7 @@ fn a_choice_keeps_its_explanation_and_the_help_shows_one() {
                 \"Which sound?\" --choice \"Bell\n  It is heard two rooms away.\" --choice Drum\n";
     assert!(help.contains(says), "{help}");
     assert!(
-        help.contains("Repeat it for each. Lines after its first explain it"),
+        help.contains("Repeat --choice for each answer. Use extra lines to explain it."),
         "{help}"
     );
 }
@@ -384,7 +384,7 @@ fn help_is_there_for_each_command() {
     assert_eq!(top, shown(&["-h"]));
     assert_eq!(top, shown(&[]));
     assert_eq!(top, shown(&["help"]));
-    assert!(top.lines().count() <= 60, "{} lines", top.lines().count());
+    assert!(top.lines().count() <= 63, "{} lines", top.lines().count());
     let first = "Find, claim and finish issues in Nonlinear, an issue tracker and workspace for\n\
                  agentic AI work.\n";
     assert!(top.starts_with(first), "{top}");
@@ -419,7 +419,7 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 30);
+    assert_eq!(looked_at, 39);
 }
 
 #[test]

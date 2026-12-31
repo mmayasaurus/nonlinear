@@ -90,11 +90,11 @@ export function tokensOf(
       ...said.programs.flatMap(({ program, accounts }) =>
         accounts
           .filter(({ name, counts }) => name !== null || !isNothing(counts))
-          .map(({ account, name, counts }) => ({ key: `${program} ${String(account)}`, name: name ?? 'An account that you removed', counts })),
+          .map(({ account, name, counts }) => ({ key: `${program} ${String(account)}`, name: name ?? 'Removed account', counts })),
       ),
       ...others.map(({ program, account, name }) => ({ key: `${program} ${String(account)}`, name, counts: null })),
     ],
-    models: said.models.map(({ name, counts }) => ({ name: name ?? 'Not known', counts })),
+    models: said.models.map(({ name, counts }) => ({ name: name ?? 'Unknown', counts })),
     issues: said.issues,
     other_issues: said.other_issues,
     no_issue: said.no_issue,

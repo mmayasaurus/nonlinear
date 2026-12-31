@@ -50,13 +50,13 @@ export function CopyBar({ copy, actions }: { copy: CopyKind; actions?: ReactNode
   if ('backup' in copy) {
     return (
       <Bar color="check" icon="away" name={`Backup from ${made}`} label="About this copy" actions={actions}>
-        You can look at everything in it, and change nothing.
+        You can view everything in this backup. It’s read-only.
       </Bar>
     )
   }
   return (
     <Bar color="rev" icon="cloud" name={`Practice copy, from ${made}`} label="About this copy">
-      Try anything you like. Your real board never notices.
+      Changes here won’t affect your real board.
     </Bar>
   )
 }
@@ -70,19 +70,19 @@ export function AwayBar({ standing, onTryNow }: { standing: Standing; onTryNow: 
       <Bar
         color="prog"
         icon="away"
-        name="Nonlinear doesn’t answer"
-        label="Nonlinear doesn’t answer"
+        name="Nonlinear isn’t responding"
+        label="Nonlinear isn’t responding"
         actions={<Button onPress={onTryNow}>Try now</Button>}
       >
-        You see everything as it was at {time}, but nothing can be changed. It tries again by itself.
+        Showing data as of {time}. You can’t make changes. Nonlinear retries automatically.
         {standing.says !== undefined && <> {standing.says}</>}
       </Bar>
     )
   }
   if (standing.is === 'over') {
     return (
-      <Bar color="stuck" icon="away" name="This window can’t save anything any more" label="This window can’t save anything any more">
-        {standing.says} You see everything as it was at {time}.
+      <Bar color="stuck" icon="away" name="This window can no longer save changes" label="This window can no longer save changes">
+        {standing.says} Showing data as of {time}.
       </Bar>
     )
   }

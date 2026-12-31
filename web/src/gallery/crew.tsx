@@ -191,7 +191,7 @@ const backAgain = ({ id }: RetiredView) => {
   return one ? [fresh(one)] : []
 }
 
-const NOT_NOW = 'Not while Nonlinear doesn’t answer'
+const NOT_NOW = 'Unavailable while Nonlinear isn’t responding'
 
 /** Whether Nonlinear answers. `gallery-off` is the moment in which it stops. */
 function useOff(): string | undefined {
@@ -227,6 +227,8 @@ function madeUpAccounts(): AccountView[] {
 
 function Window({ place }: { place: string }) {
   const off = useOff()
+  const [isLinked, setLinked] = useState(!asked.has('no-link'))
+  const link = { non: { path: '~/.local/bin/non', linked: isLinked, problem: null }, failure: undefined, isLinking: false, onLink: () => { setLinked(true) } }
   const [crew, setCrew] = useState(() => {
     const base = asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('first') ? onlyFirst(allMembers) : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers
     const members = asked.has('noaccount')
@@ -444,6 +446,7 @@ function Window({ place }: { place: string }) {
         )}
         {open?.what === 'sign-on' && (
           <AgentSignOn
+            link={link}
             crew={of(open.crew)?.crew ?? open.crew}
             accounts={accounts}
             accountsHref={links.accounts}

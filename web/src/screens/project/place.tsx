@@ -19,7 +19,7 @@ export function useNewIssueIn(project?: ProjectView) {
 }
 
 /** A page of a project below its head, which is the same on all of them. */
-export function ProjectPlace({ project, page, children }: { project: ProjectView; page: 'issues' | 'brain'; children: ReactNode }) {
+export function ProjectPlace({ project, page, children }: { project: ProjectView; page: 'issues' | 'room' | 'brain' | 'canvases'; children: ReactNode }) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
@@ -36,7 +36,9 @@ export function ProjectPlace({ project, page, children }: { project: ProjectView
       project={project}
       tab={page}
       issuesHref={addressOf(of, { project: project.id })}
+      roomHref={addressOf(of, { project: project.id, page: 'room' })}
       brainHref={addressOf(of, { project: project.id, page: 'brain' })}
+      canvasesHref={addressOf(of, { project: project.id, page: 'canvases' })}
       settingsHref={isBuilt('/project/:project/settings') ? addressOf('/project/:project/settings', { project: project.id }) : undefined}
       onTrash={() => {
         setAsking(true)

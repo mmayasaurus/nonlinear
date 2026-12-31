@@ -87,21 +87,21 @@ export function Preferences({
         written={name.isWritten && !isNameSaving ? { what: 'Your name', wasRefused: refused !== null } : undefined}
       />
       <PreferencesColumn label="Preferences, General" place="preferences-general">
-        <Setting name="Your name" hint="Your agents call you this.">
+        <Setting name="Your name" hint="This is how your agents address you.">
           <Name name={name} refused={refused} off={off} />
         </Setting>
-        <Setting name="Start by itself" hint="Then your agents can use it before you open it.">
+        <Setting name="Open at login" hint="Your agents can use Nonlinear as soon as you log in.">
           <div className="prefs-switches">
             <Switch
               label="When you log in to this Mac"
               isSelected={atLogin ?? false}
               onChange={onAtLogin}
-              off={off ?? (atLogin === null ? 'Your Mac hasn’t said yet whether it does' : undefined)}
+              off={off ?? (atLogin === null ? 'Waiting for your Mac to confirm this setting' : undefined)}
             />
           </div>
         </Setting>
         {quick}
-        <Setting name="Send with" hint="New issue and texts that you change in place always use ⌘Enter.">
+        <Setting name="Send with" hint="Always use ⌘Enter for new issues and inline edits.">
           <Choices
             label="Send with"
             hideLabel
@@ -119,10 +119,10 @@ export function Preferences({
           />
         </Setting>
         <Setting
-          name="The command non"
-          about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
+          name="The non command"
+          about={<About what="What the command non is">Agents use this command to connect to Nonlinear.</About>}
         >
-          <div className="prefs-non" data-setting="the-command-non" ref={command} tabIndex={-1} role="group" aria-label="The command non">
+          <div className="prefs-non" data-setting="the-command-non" ref={command} tabIndex={-1} role="group" aria-label="The non command">
             {typeof non !== 'string' && <code>{non.path}</code>}
             <span role="status" className={typeof non === 'string' || non.linked ? 'prefs-works' : 'prefs-works prefs-works-not'}>
               {typeof non === 'string' ? non : (
@@ -137,12 +137,12 @@ export function Preferences({
             )}
           </div>
         </Setting>
-        <Setting name="Tell me on the Mac" hint="Inbox and Waiting on you show all of it in any case.">
+        <Setting name="Mac notifications" hint="You’ll still see everything in Inbox and Waiting on you.">
           {mac !== 'allowed' && (
             <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
           )}
           {/* It can have the focus, for the moment after the box above it went. */}
-          <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="What your Mac tells you">
+          <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
             {tellings.map(({ id, name: what }) => (
               <Switch
                 key={id}
@@ -207,7 +207,7 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
       }}
       error={
         isEmpty && name.isWritten ? (
-          'Your agents have to call you something. Write a name.'
+          'Enter a name for your agents to use.'
         ) : refused !== null ? (
           <>
             It wasn’t saved. <Words>{refused}</Words>
@@ -222,15 +222,15 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
 const macSays = {
   off: {
     mark: 'stuck',
-    said: 'Your Mac shows none of these.',
+    said: 'Notifications are off.',
     more: 'Notifications from Nonlinear are turned off in its settings.',
-    go: 'Open the Mac’s settings',
+    go: 'Open System Settings',
   },
   unasked: {
     mark: 'todo',
-    said: 'Your Mac doesn’t show these yet.',
-    more: 'It hasn’t asked you yet.',
-    go: 'Let my Mac ask…',
+    said: 'Notifications aren’t enabled yet.',
+    more: 'Your Mac hasn’t asked for permission.',
+    go: 'Request permission…',
   },
 } as const
 

@@ -153,8 +153,7 @@ impl<'a> Leaving<'a> {
         let left = it.left.clone()?;
         let name = name_of(it.program);
         let Some(path) = self.places.own_folder(&left.folder) else {
-            let why = "The folder of this account has a name that Nonlinear never gives, so it was \
-                       left alone.";
+            let why = "The account folder has an unexpected name. Nonlinear left it unchanged.";
             self.log(why);
             return Some(why.into());
         };
@@ -334,7 +333,9 @@ fn has_gone(
         }
     };
     match answer {
-        Ok(()) if !is_gone(path) => Err("The Mac says that it did, and it is still there.".into()),
+        Ok(()) if !is_gone(path) => Err("Your Mac reported success, but the folder is still \
+                                         there."
+            .into()),
         // Whatever the Mac says about it.
         Err(_) if is_gone(path) => Ok(()),
         answer => answer,

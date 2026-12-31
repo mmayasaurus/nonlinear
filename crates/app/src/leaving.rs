@@ -199,8 +199,8 @@ pub fn before_going_back(
     }
     if unanswered {
         return Err(
-            "A window didn't answer. Check it before trying again. If you try again \
-                    within a minute, Nonlinear can go back without its answer."
+            "A window didn’t respond. Check it before retrying. If you try again within a minute, \
+             Nonlinear can restore the backup without that window’s response."
                 .into(),
         );
     }

@@ -46,11 +46,11 @@ const VERSION: usize = 40;
 const AT_ONCE: usize = 4;
 
 /// What is said about an account whose own folder isn't there.
-pub(crate) const GONE: &str = "The folder of this account isn't there any more. Put it back, or add the account again under \
-     another name.";
+pub(crate) const GONE: &str = "The account folder is missing. Restore it or add the account again \
+                               under a different name.";
 
-pub(crate) const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. \
-     Put the folder itself back.";
+pub(crate) const LINK: &str = "A link replaced this account's folder. Nonlinear won't follow it. \
+                               Restore the original folder.";
 
 /// Where everything of the owner's is that has to do with AI programs. A server only knows
 /// what it is given: without this, it starts no program and opens no settings. So a test
@@ -192,6 +192,7 @@ pub struct Program {
     pub path: Option<PathBuf>,
     pub version: Option<String>,
     pub signed_in: SignedIn,
+    pub(crate) folder_problem: bool,
 }
 
 /// What a person calls a program.
@@ -228,6 +229,7 @@ impl Program {
             path,
             version: None,
             signed_in: SignedIn::Unknown(why),
+            folder_problem: false,
         }
     }
 }
@@ -236,7 +238,7 @@ impl Program {
 pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> Vec<Program> {
     enum Answer {
         Version(Option<String>),
-        SignedIn(SignedIn),
+        SignedIn(Result<SignedIn, &'static str>),
     }
     let is_asked = |program: &AiProgram| accounts.iter().any(|one| one.program == *program);
     let there = AiProgram::ALL.into_iter().filter(is_asked);
@@ -263,11 +265,11 @@ pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> 
         };
         let account = &accounts[account];
         Answer::SignedIn(match path_of(account.program) {
-            Some(path) => signed_in(places, account, path, stop),
-            None => SignedIn::Unknown(format!(
+            Some(path) => check_sign_in(places, account, path, stop),
+            None => Ok(SignedIn::Unknown(format!(
                 "Nonlinear didn't find {} on this Mac.",
                 name_of(account.program)
-            )),
+            ))),
         })
     });
     let of_accounts = answers.split_off(there.len());
@@ -290,7 +292,8 @@ pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> 
                 name: name_of(account.program),
                 path,
                 version,
-                signed_in,
+                folder_problem: signed_in.is_err(),
+                signed_in: signed_in.unwrap_or_else(|why| SignedIn::Unknown(why.into())),
             },
             _ => Program::nobody_can_tell(account.program, path, BROKEN.into()),
         }
@@ -331,6 +334,16 @@ pub(crate) fn signed_in(
     path: &Path,
     stop: &AtomicBool,
 ) -> SignedIn {
+    check_sign_in(places, account, path, stop).unwrap_or_else(|why| SignedIn::Unknown(why.into()))
+}
+
+/// Only a missing or replaced folder prevents opening the sign-in itself.
+fn check_sign_in(
+    places: &Places,
+    account: &Account,
+    path: &Path,
+    stop: &AtomicBool,
+) -> Result<SignedIn, &'static str> {
     let name = name_of(account.program);
     let folder = places.folder_of(account);
     let unknown = |why: String| SignedIn::Unknown(why);
@@ -338,13 +351,13 @@ pub(crate) fn signed_in(
         && !is_own_folder(folder)
     {
         // The program would make a new one, or follow a link to another sign-in.
-        return unknown(if folder.is_symlink() { LINK } else { GONE }.into());
+        return Err(if folder.is_symlink() { LINK } else { GONE });
     }
     if let Some(folder) = &folder
         && (account.own_key || account.program == AiProgram::Dsh)
     {
         let at = crate::hooks::as_read(places, folder);
-        return unknown(if account.own_key {
+        return Ok(unknown(if account.own_key {
             format!(
                 "Set up your GLM Coding Plan key for {name} in {at}. Nonlinear can’t check it.{}",
                 if account.program == AiProgram::Claude {
@@ -355,23 +368,23 @@ pub(crate) fn signed_in(
             )
         } else {
             format!("Set up DeepSeek Harness in {at} before starting an agent.")
-        });
+        }));
     }
     let Some(words) = account.program.facts().who else {
-        return unknown(match folder {
+        return Ok(unknown(match folder {
             Some(folder) => format!(
                 "Check your sign-in in {name}. This account’s settings are in {}.",
                 crate::hooks::as_read(places, &folder)
             ),
             None => format!("Check your sign-in in {name}."),
-        });
+        }));
     };
     let command = starts(places, path, words, account.program, folder.as_deref());
-    match ask(command, places.patience, stop) {
+    Ok(match ask(command, places.patience, stop) {
         Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
             unknown(format!(
-                "{name} answered in a way that Nonlinear doesn't know yet, so it can't tell what \
-                 this account runs on."
+                "Nonlinear couldn't read the response from {name} or determine how this account is \
+                 signed in."
             ))
         }),
         Err(NoAnswer::NotStarted) => unknown(format!(
@@ -381,7 +394,7 @@ pub(crate) fn signed_in(
             "{name} didn't answer in time. Ask again. If that doesn't help, start it once in \
              Terminal."
         )),
-    }
+    })
 }
 
 /// How many times as long signing out may take: the program may tell its maker.

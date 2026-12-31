@@ -72,20 +72,20 @@ fn folder_problem() -> String {
 
 fn taken() -> String {
     format!(
-        "There is something else at {SHOWN} already, so Nonlinear left it as it is. Move it \
-         somewhere else if you don't need it, then try again."
+        "There’s already something else at {SHOWN}. Nonlinear left it unchanged. If you don’t need \
+         it there, move it and try again."
     )
 }
 
 /// What the owner is asked before anything is made.
 pub fn question() -> Question {
     Question {
-        title: "Let your agents find Nonlinear?".into(),
+        title: "Link non?".into(),
         text: format!(
-            "They talk to it with the command non. This puts a link to it at {SHOWN}, and changes \
-             nothing else."
+            "Agents use the non command to connect to Nonlinear. This creates a link at {SHOWN} \
+             and changes nothing else."
         ),
-        first: "Put the link there".into(),
+        first: "Link non".into(),
         second: Some("Not now"),
     }
 }
@@ -106,17 +106,15 @@ pub fn look(user: &Path, non: &Path) -> Link {
 fn can_link(non: &Path) -> Result<(), String> {
     if is_passing(non) {
         return Err(
-            "Nonlinear runs from a place that the Mac made for this one time, so a link to it \
-             would soon lead nowhere. Quit Nonlinear, move it into your Applications folder, and \
-             open it from there."
+            "Nonlinear is running from a temporary location. A link would soon stop working. Quit \
+             Nonlinear, move it to Applications, and open it there."
                 .into(),
         );
     }
     if !non.is_file() {
         return Err(
-            "This copy of Nonlinear comes without the command non, so there is nothing to link \
-             to."
-            .into(),
+            "This copy of Nonlinear doesn’t include the non command, so it can’t create a link."
+                .into(),
         );
     }
     Ok(())
@@ -138,8 +136,8 @@ pub fn make(user: &Path, non: &Path) -> Result<(), String> {
     put(user, non).map_err(|error| match error.kind() {
         ErrorKind::AlreadyExists => taken(),
         _ => format!(
-            "The link at {SHOWN} couldn't be made. Check that you're allowed to change what is in \
-             that folder, then try again. Details: {error}"
+            "Couldn’t create the link at {SHOWN}. Check that you can write to that folder and try \
+             again. Details: {error}"
         ),
     })
 }
@@ -172,7 +170,7 @@ fn exchange(old: &Path, non: &Path, at: &Path) -> io::Result<()> {
             Ok(()) => ErrorKind::AlreadyExists.into(),
             Err(error) => {
                 let new = new.display();
-                io::Error::other(format!("What was there is at {new} now. {error}"))
+                io::Error::other(format!("The previous item is now at {new}. {error}"))
             }
         });
     }

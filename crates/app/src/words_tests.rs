@@ -15,27 +15,16 @@ pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     }
 }
 
-const ALL: [InboxKind; 10] = [
-    InboxKind::Asked,
-    InboxKind::Reported,
-    InboxKind::Stuck,
-    InboxKind::NeedsYourCheck,
-    InboxKind::NeedsSomebody,
-    InboxKind::FromNonlinear,
-    InboxKind::NewFolder,
-    InboxKind::SentBack,
-    InboxKind::Finished,
-    InboxKind::PullMerged,
-];
-
 #[test]
 fn a_notice_says_what_happened_and_the_issue() {
-    let above = Some("A copy for tests");
+    let above = Some("Test copy");
     assert_eq!(
         Card::of(&[notice(4, InboxKind::Asked)], "one", above).above,
         above
     );
-    let with_an_issue = ALL.iter().filter(|kind| **kind != InboxKind::NewFolder);
+    let with_an_issue = InboxKind::ALL
+        .iter()
+        .filter(|kind| **kind != InboxKind::NewFolder);
     let titles = with_an_issue.map(|&kind| {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
@@ -50,15 +39,18 @@ fn a_notice_says_what_happened_and_the_issue() {
     assert_eq!(
         titles.collect::<Vec<_>>(),
         [
-            "agent-a asks you something",
+            "agent-a has a question for you",
             "agent-a passed on your answer",
             "agent-a is stuck",
-            "Something needs your check",
-            "An issue needs somebody",
-            "Nonlinear itself has trouble",
+            "Work needs your review",
+            "An issue is unclaimed",
+            "Nonlinear encountered a problem",
             "agent-a sent work back",
             "agent-a finished an issue",
-            "A pull request is merged",
+            "A pull request was merged",
+            "agent-a sent you a message in Rooms",
+            "Two agents need your help in Rooms",
+            "New in Triage",
         ]
     );
 }
@@ -76,7 +68,7 @@ fn what_isnt_known_is_left_out() {
     let mut own = notice(5, InboxKind::FromNonlinear);
     (own.by, own.issue, own.title) = (None, None, None);
     let card = Card::of(&[own], "one", None);
-    assert_eq!(card.text, "Open Nonlinear to see what it is.");
+    assert_eq!(card.text, "Open Nonlinear for details.");
     assert_eq!(card.address, "/waiting");
 }
 
@@ -93,7 +85,7 @@ fn a_new_folder_is_never_named() {
         title: None,
     };
     let card = Card::of(std::slice::from_ref(&bare), "one", None);
-    assert_eq!(card.title, "Nonlinear asks you something");
+    assert_eq!(card.title, "Confirm an agent’s identity");
     assert_eq!(card.text, "An agent has started in a new folder.");
     assert_eq!(card.address, "/waiting");
     let named = MacNotice {
@@ -109,8 +101,8 @@ fn a_new_folder_is_never_named() {
     assert_eq!(
         (&*card.title, &*card.text, &*card.address),
         (
-            "1 thing needs you",
-            "And 1 more happened. Open Nonlinear to see them.",
+            "1 item needs your attention",
+            "Plus 1 more. Open Nonlinear for details.",
             "/waiting"
         )
     );
@@ -133,8 +125,8 @@ fn several_are_a_number_and_no_titles() {
     assert_eq!(
         of(&[(4, Asked), (5, Stuck), (9, Stuck)]),
         four(
-            "3 things need you",
-            "Open Nonlinear to see them.",
+            "3 items need your attention",
+            "Open Nonlinear for details.",
             "/waiting",
             &[4, 5, 9]
         )
@@ -144,8 +136,8 @@ fn several_are_a_number_and_no_titles() {
     assert_eq!(
         of(&[(4, Finished), (5, PullMerged)]),
         four(
-            "2 things happened",
-            "Open Nonlinear to see them.",
+            "2 updates",
+            "Open Nonlinear for details.",
             "/inbox",
             &[4, 5]
         )
@@ -153,8 +145,8 @@ fn several_are_a_number_and_no_titles() {
     assert_eq!(
         of(&[(4, Asked), (5, Finished)]),
         four(
-            "1 thing needs you",
-            "And 1 more happened. Open Nonlinear to see them.",
+            "1 item needs your attention",
+            "Plus 1 more. Open Nonlinear for details.",
             "/waiting",
             &[4, 5]
         )
@@ -205,7 +197,7 @@ fn without_an_issue_the_kind_says_where_a_notice_leads() {
         InboxKind::FromNonlinear,
         InboxKind::NewFolder,
     ];
-    for kind in ALL {
+    for kind in InboxKind::ALL {
         let mut one = notice(4, kind);
         one.issue = None;
         let leads = if waits.contains(&kind) {

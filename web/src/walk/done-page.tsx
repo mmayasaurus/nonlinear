@@ -38,7 +38,7 @@ export function DonePage(props: WalkProps) {
           name={`${isSaid ? 'Not all of it is done' : cantTell ? 'Nonlinear can’t tell whether all of it works' : 'Not all of it works'}: ${title}`}
         >
           <p className="walk-lead" data-quiet>
-            {isSaid ? `Step ${number} is left. Only you can tell whether it’s done.`
+            {isSaid ? `Only you can confirm step ${number}. It’s the last step left.`
               : worked ? `Step ${number} worked before. Nonlinear has looked again, and ${cantTell ? 'got no answer that says so' : 'now it doesn’t work'}.`
               : `Step ${number} ${cantTell ? 'gave no answer that says so' : 'doesn’t work yet'}.`}
           </p>
@@ -64,7 +64,7 @@ export function DonePage(props: WalkProps) {
         name={company === null ? `${title}: done` : `${company} is connected`}
       >
         <p className="walk-lead" role="status" data-quiet>
-          {looked.length > 0 ? 'Checked by Nonlinear' : 'You said so'}{at > 0 && <> <Ago at={at} /></>}.{looking.length > 0 && ' Looking again…'}
+          {looked.length > 0 ? 'Checked by Nonlinear' : 'Confirmed by you'}{at > 0 && <> <Ago at={at} /></>}.{looking.length > 0 && ' Checking again…'}
         </p>
       </Head>
       <h2 className="walk-title">What now works</h2>
@@ -75,7 +75,7 @@ export function DonePage(props: WalkProps) {
             <header>
               <StatusMark kind="todo" size={20} silent />
               <h2><Say>{nameOf(step.does)}</Say></h2>
-              <Pill tone="acc">{left.length === 1 ? 'Last step' : 'Left for you'}</Pill>
+              <Pill tone="acc">{left.length === 1 ? 'Last step' : 'Your next steps'}</Pill>
             </header>
             <p>
               <Say explain>{restOf(step.does)}</Say>
@@ -96,8 +96,8 @@ export function DonePage(props: WalkProps) {
         </Goes>
       ))}
       <p className="walk-small">
-        You can take it away again at any time.{' '}
-        <Button look="text" onPress={onTakeAway} off={off}>Take this connection away…</Button>
+        You can remove it at any time.{' '}
+        <Button look="text" onPress={onTakeAway} off={off}>Disconnect…</Button>
       </p>
     </Page>
   )

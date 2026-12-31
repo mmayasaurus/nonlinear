@@ -1,4 +1,4 @@
-import type { Does } from '../../keys.ts'
+import { issueViews, type Does } from '../../keys.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import type { AlwaysProps } from '../shell/screen.ts'
 import { Shortcuts } from './shortcuts.tsx'
@@ -9,6 +9,7 @@ const lists = ['/team/:team/issues', '/project/:project/:page?', '/mine'] as con
 const cards = ['/team/:team/issues', '/project/:project/:page?'] as const
 const issues = [...lists, '/issue/:issue'] as const
 const needs: Partial<Record<Does, readonly string[]>> = {
+  ...Object.fromEntries(issueViews.map(({ key }) => [key, cards])),
   up: lists, down: lists, open: lists, look: lists, select: lists, 'select-all': lists, 'search-here': cards,
   'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
   status: issues, priority: issues, label: issues, owner: issues,

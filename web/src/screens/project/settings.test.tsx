@@ -10,8 +10,8 @@ test('the name somebody was writing is still there when the project opens withou
   } as unknown as ProjectSettingsProps
   const page = renderToStaticMarkup(<ProjectSettings {...props} />)
   expect(page).toContain('A local name')
-  expect(page).toContain('Copy it')
-  expect(page).toContain('Throw mine away')
+  expect(page).toContain('Copy draft')
+  expect(page).toContain('Discard my draft')
 })
 
 test('what a project is for keeps its lines when it is changed in the settings', () => {

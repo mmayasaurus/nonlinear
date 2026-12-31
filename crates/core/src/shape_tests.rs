@@ -457,3 +457,43 @@ fn a_foreign_or_negative_version_database_is_refused_before_anything_is_written(
     let store = open(&dir, MIGRATIONS);
     assert_eq!(store.accounts().unwrap().len(), 3);
 }
+
+/// Before saved looks, each part of the look was a preference of its own.
+#[test]
+fn what_was_chosen_one_by_one_becomes_one_look() {
+    let look_after = |chosen: &[(&str, serde_json::Value)]| {
+        let dir = tempfile::tempdir().unwrap();
+        let store = open(&dir, &MIGRATIONS[..5]);
+        for (key, value) in chosen {
+            store.set_pref(&owner_ctx(), key, value.clone()).unwrap();
+        }
+        drop(store);
+        let look = open(&dir, MIGRATIONS).look().unwrap();
+        look.map(|look| serde_json::to_value(look).unwrap())
+    };
+    use serde_json::json;
+    let nothing = json!({ "light": {}, "dark": {} });
+    let look = |theme: &str, mode: &str, rows: &str, fonts: serde_json::Value| {
+        Some(
+            json!({ "v": 1, "theme": theme, "mode": mode, "rows": rows, "icons": "pencil",
+            "fonts": fonts, "own": {}, "on": null, "paint": nothing }),
+        )
+    };
+    let all = [
+        ("look.theme", json!("madder")),
+        ("look.mode", json!("dark")),
+        ("look.font", json!("literata")),
+        ("look.rows", json!("compact")),
+    ];
+    let literata = json!({ "app": { "built": "literata" } });
+    assert_eq!(
+        look_after(&all),
+        look("madder", "dark", "compact", literata)
+    );
+    let odd = [
+        ("look.mode", json!(["dark"])),
+        ("look.font", json!("atkinson")),
+    ];
+    assert_eq!(look_after(&odd), look("fleece", "mac", "roomy", json!({})));
+    assert_eq!(look_after(&[("list.height", json!("usual"))]), None);
+}

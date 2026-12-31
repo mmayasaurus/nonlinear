@@ -14,7 +14,7 @@ test('without a change of this window it is the newest of the owner’s that can
   expect(decide([], all([]))).toEqual({ last: null, needsMore: false })
   expect(decide([], all([line(4)])).last).toEqual({ event: 4, words: 'TST-1, you changed the priority', values: ['None', 'High'], others: 0, issues: ['TST-1'], isMine: false })
   const taken = [line(6, { undoes: 5 }), line(5, undone), line(4, { what: 'issue.trash', before: 'Dye', after: null })]
-  expect(decide([], all(taken)).last).toMatchObject({ event: 4, words: 'TST-1, you put it in the trash', others: 0 })
+  expect(decide([], all(taken)).last).toMatchObject({ event: 4, words: 'TST-1, you moved it to Trash', others: 0 })
   expect(decide([], all([line(5, { can_undo: false, why_not: 'No.' }), line(4, { by: 'agent-a' })])).last).toBeNull()
 })
 

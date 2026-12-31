@@ -45,6 +45,8 @@ export interface Sending {
   refused: string | undefined
   /** Lets go of what was refused. */
   forget?: () => void
+  /** Clears a refusal on edit unless the call may have succeeded. */
+  changed?: () => void
 }
 
 /** A no goes away with the next letter: it was said of the words before. What is on its way is

@@ -49,7 +49,7 @@ export interface FormFillProps {
   off?: string | undefined
 }
 
-const FILING = 'Not while this is being filed'
+const FILING = 'Creating issue…'
 const keyOf = (template: number, name: string) => JSON.stringify([template, name])
 const ofKey = (key: string) => JSON.parse(key) as [number, string]
 
@@ -71,7 +71,7 @@ export function FormFill(props: FormFillProps) {
       onClose={props.onClose}
       // A press that goes beside it by mistake shouldn't end the writing.
       stays
-      close="Close, and keep the draft"
+      close="Close and keep draft"
     >
       <Filling {...props} />
     </Dialog>
@@ -141,27 +141,27 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
         <Heading slot="title"><Words>{form.name}</Words></Heading>
         {templates.length > 1 && (
           <Menu
-            label="Another template"
+            label="Change template"
             side="bottom start"
             width={240}
             returnTo={() => body.current?.querySelector<HTMLElement>('input, textarea, button')}
             button={
               <Button look="quiet" size="small" off={rests}>
-                Another template
+                Change template
                 <span className="form-fill-caret"><Icon name="chevron" size={11} /></span>
               </Button>
             }
           >
-            <MenuSection label="Another template" value={form.id} onChange={onTemplate}>
+            <MenuSection label="Change template" value={form.id} onChange={onTemplate}>
               {templates.map(({ id, name }) => <MenuItem key={id} id={id} text={name}><Words>{name}</Words></MenuItem>)}
             </MenuSection>
           </Menu>
         )}
         <span className="form-fill-kept" role="status">
           {isCreating
-            ? 'It is being filed. Write on once Nonlinear has answered.'
+            ? 'Creating the issue. You can continue writing when Nonlinear responds.'
             : isOnlyHere
-              ? kept.state === 'refused' ? <Words>{`Kept only in this window. ${kept.says}`}</Words> : 'Kept only in this window until Nonlinear answers'
+              ? kept.state === 'refused' ? <Words>{`Only in this window. ${kept.says}`}</Words> : 'Only in this window until Nonlinear responds'
               : kept.state === 'saved' && asks.some((ask) => isAnswered(answers, ask)) ? 'Draft saved' : ''}
         </span>
       </header>
@@ -243,7 +243,7 @@ function One({ ask, answers, isMissing, onAnswer }: OneProps) {
     <div className="form-ask" data-ask={name} data-missing={isMissing || undefined} data-empty={(text === '' && some.length === 0) || undefined} role="group" aria-labelledby={id}>
       <div>
         <h3 id={id}><Words>{name}</Words></h3>
-        {isMissing ? <strong>Still missing</strong> : !needed && <span>Only if you know it</span>}
+        {isMissing ? <strong>Required fields</strong> : !needed && <span>Only if you know it</span>}
       </div>
       {(kind === 'text' || kind === 'long_text') && (
         <Field label={said} hideLabel placeholder={help} value={text} onChange={onAnswer} {...(kind === 'long_text' && { lines: 2 })} />

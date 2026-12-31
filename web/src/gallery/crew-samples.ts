@@ -40,7 +40,7 @@ function row(number: number, title: string, status_kind: string, some: Partial<I
   return {
     id: `TST-${String(number)}`, team: 'TST', title, status: 1, status_kind, priority: 0, type: null, area: null,
     project: null, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0],
-    files: 0, comments: 0, due_on: null, order: number, outside: false, created_at: before(9000), status_since: before(9000),
+    files: 0, comments: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null, order: number, outside: false, created_at: before(9000), status_since: before(9000),
     updated_at: before(3), created_by: 'owner', finished_at: null, ...some, ...pullsOf(`TST-${String(number)}`),
   }
 }

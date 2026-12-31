@@ -30,7 +30,7 @@ export function FolderFacts({ folder: { name, folder, repo } }: { folder: NameFo
   return (
     <dl className="folder-facts">
       <div>
-        <dt>Name in the file</dt>
+        <dt>Agent name in file</dt>
         <dd className="folder-facts-name"><AsNamed>{name}</AsNamed></dd>
       </div>
       <div>
@@ -38,13 +38,13 @@ export function FolderFacts({ folder: { name, folder, repo } }: { folder: NameFo
         <dd><FolderPath>{folder}</FolderPath></dd>
       </div>
       <div>
-        <dt>Your answer counts for</dt>
+        <dt>Your answer applies to</dt>
         <dd>
-          {repo === null ? 'This folder, and folders in it without such a file' : (
+          {repo === null ? 'This folder and subfolders without their own name file' : (
             <>
-              This folder, every worktree of its project, and folders in them without such a file
-              <About what="What a worktree is">
-                A worktree is one more folder with the files of the same project. Git makes it, so that two agents can work side by side. With the same name in its file, your answer counts there too.
+              This folder, all worktrees for this project, and their subfolders without a name file
+              <About what="About worktrees">
+                A Git worktree is another folder for the same project. It lets two agents work in parallel. Your answer applies there too if the file lists the same name.
               </About>
             </>
           )}

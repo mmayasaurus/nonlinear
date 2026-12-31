@@ -277,7 +277,7 @@ export function SettingsSide({
                     <li key={hit.key}>
                       <RovingLink
                         id={hitId(index)}
-                        href={hit.href}
+                        href={hit.href + (hit.choices ?? '')}
                         className="set-side-hit"
                         data-active={isActive || undefined}
                         aria-current={isActive ? 'true' : undefined}

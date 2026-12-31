@@ -203,7 +203,7 @@ export function Words() {
             onPress={() => {
               toast({
                 text: 'The label “Database” is off again.',
-                action: { name: 'Undo that', icon: 'undo', onPress: () => toast({ text: 'It is back.' }) },
+                action: { name: 'Undo', icon: 'undo', onPress: () => toast({ text: 'It is back.' }) },
               })
             }}
           >

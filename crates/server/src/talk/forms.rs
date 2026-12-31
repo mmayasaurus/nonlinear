@@ -81,7 +81,7 @@ pub(crate) const LONGEST_ANSWER: &str = "max_tokens";
 pub(crate) fn longest_answer() -> nonlinear_wire::ChatSetting {
     nonlinear_wire::ChatSetting::Number {
         name: LONGEST_ANSWER.into(),
-        label: "Longest answer".into(),
+        label: "Reply limit".into(),
         says: "In tokens.".into(),
         from: 1.0,
         to: 1e9,

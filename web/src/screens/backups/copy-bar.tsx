@@ -36,13 +36,13 @@ export function CopyBar({ copy, onGoBack, onClose, off }: CopyBarProps) {
         actions={
           <>
             <Button size="small" onPress={onGoBack} off={off}>
-              Go back to this backup…
+              Restore this backup…
             </Button>
             {close}
           </>
         }
       >
-        You can look at everything in it, and change nothing.
+        You can view everything in this backup. It’s read-only.
       </Bar>
     )
   }
@@ -53,7 +53,7 @@ export function CopyBar({ copy, onGoBack, onClose, off }: CopyBarProps) {
       name={<>Practice copy of Linear, from <When at={copy.practice.since} form="at" /></>}
       actions={close}
     >
-      Try anything you like. Linear and your real board never notice, and agents can only look.
+      Try making changes here. They won’t affect Linear or your real board. Agents have read-only access.
     </Bar>
   )
 }
@@ -68,7 +68,7 @@ interface BarProps {
 
 function Bar({ kind, icon, name, children, actions }: BarProps) {
   return (
-    <section className={`copy-bar copy-bar-${kind}`} aria-label="Which copy this is">
+    <section className={`copy-bar copy-bar-${kind}`} aria-label="Copy type">
       <Icon name={icon} />
       <p>
         <strong>{name}</strong> <span>{children}</span>

@@ -14,23 +14,23 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
             explained,
         });
         let what = format!("backup: {backup}, copy: {copy}, text: {explained}: {said}");
-        let in_the_app = said.find("Otherwise go back to a backup: in Nonlinear, open");
+        let in_the_app = said.find("Otherwise, restore a backup: in Nonlinear, open");
         assert_eq!(in_the_app.is_some(), backup, "{what}");
         // Stopping comes first for everybody who has no backup, and then nobody does both of the
         // rest. Somebody with nothing to go back to may be looking at their work for the last time.
         let look = if backup || copy {
             ""
         } else {
-            "Once you stop Nonlinear, it may not start again, so if you still see something in it \
-             that you need, copy that out first. "
+            "Nonlinear may not restart. Before you stop it, copy any work you still need from the \
+             window. "
         };
         let first = if backup {
-            "If Nonlinear doesn't start any more, or if that doesn't work, do it by hand: stop \
+            "If Nonlinear won’t start or the restore fails, restore the backup manually: stop \
              Nonlinear, then "
                 .to_owned()
         } else {
             format!(
-                "Stop work now, so that nothing more is lost. {look}Then stop Nonlinear. If \
+                "Stop work now to prevent further data loss. {look}Then stop Nonlinear. If \
                  somebody replaced nonlinear.db and you still have the right one, put that in \
                  its place, alone. Otherwise, "
             )
@@ -38,16 +38,19 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
         assert!(!backup || in_the_app < said.find(&first), "{what}");
         let (_, then) = said.split_once(&first).expect(&what);
         let otherwise = match (backup, copy) {
-            (_, true) if explained => "in Nonlinear's data folder, take what was created last",
-            (true, _) => "go back to the newest backup in the folder \"backups\" in Nonlinear's",
-            (false, true) => "go back to the newest folder in \"before-start\" in Nonlinear's",
-            (false, false) => "there is nothing to go back to that Nonlinear can find: no backup, ",
+            (_, true) if explained => "in Nonlinear's data folder, compare creation times",
+            (true, _) => "restore the newest backup in the folder \"backups\" in Nonlinear's",
+            (false, true) => "restore the newest folder in \"before-start\" in Nonlinear's",
+            (false, false) => "Nonlinear couldn't find a backup or a database copy",
         };
         assert!(then.starts_with(otherwise), "{what}");
         if said.contains("nonlinear.db from the newest backup") {
-            assert!(said.contains("folder \"files\""), "{what}");
+            assert!(
+                said.contains("folder \"files\"") || said.contains("\"files\" folder"),
+                "{what}"
+            );
         }
-        assert!(!said.contains("restore"), "{what}");
+        assert!(!said.contains("go back"), "{what}");
         assert_eq!(said.contains("READ ME.txt"), copy && explained, "{what}");
         assert_eq!(
             said.contains("before-start"),
@@ -59,7 +62,7 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
             !(copy && explained),
             "{what}"
         );
-        let has_one = said.contains("Your earlier backups are still there.");
+        let has_one = said.contains("Your previous backups are still available.");
         assert_eq!(has_one, backup, "{what}");
         let elsewhere = said.contains("second backup folder");
         assert_eq!(elsewhere, !backup && (explained || !copy), "{what}");

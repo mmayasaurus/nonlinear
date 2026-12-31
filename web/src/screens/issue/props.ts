@@ -217,6 +217,7 @@ export interface StatusTimes {
 
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
+  tabs?: ReactNode
   issue: IssueView
   /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
   name?: string
@@ -254,6 +255,8 @@ export interface IssuePageProps {
   talkHref?: (talk: PairView) => string
   /** Below a comment: its player, or how far it got for whoever is named in it. */
   underComment?: (comment: CommentView) => ReactNode
+  /** The canvases of the issue. */
+  canvases?: ReactNode
 
   /** What planning adds, if the team has it on. */
   planning?: PlanningOfIssue | undefined
@@ -287,6 +290,7 @@ export interface IssuePageProps {
   moreMentions?: { problem: string | undefined; loading: boolean; again: () => void } | undefined
   /** Without it there is no other team. */
   onMoveTeam?: (() => void) | undefined
+  onSaveTemplate?: ((name: string) => Promise<unknown>) | undefined
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void

@@ -302,12 +302,12 @@ impl Store {
             find_issue(conn, &issue)?;
             if removed {
                 return Err(CoreError::NotFound(format!(
-                    "File number {id} was removed for good."
+                    "File number {id} was permanently removed."
                 )));
             }
             if trashed {
                 return Err(CoreError::NotFound(format!(
-                    "File number {id} is in the trash."
+                    "File number {id} is in Trash."
                 )));
             }
             let newest: Option<u32> = conn.query_row(
@@ -342,8 +342,8 @@ impl Store {
         })
     }
 
-    /// Only the window may fetch a file kept just for a chat. A sender may
-    /// attach their own upload even when a chat already has those bytes.
+    /// Only the window may fetch a file kept just for a chat, canvas or font.
+    /// A sender may still attach their own upload of the same bytes.
     /// Even somebody who knows the hash learns nothing about whether it is here.
     pub fn outside_chats(
         &self,
@@ -353,7 +353,9 @@ impl Store {
         let sender = attaching.map(crate::Actor::author).transpose()?;
         let since = self.now() - crate::sent::UNATTACHED;
         self.read(|conn| {
-            let sql = "SELECT EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
+            let sql = "SELECT (EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
+                       OR EXISTS(SELECT 1 FROM canvas_files WHERE sha = ?1)
+                       OR EXISTS(SELECT 1 FROM font_files WHERE sha = ?1))
                        AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
                        AND NOT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND sender=?2 AND at>?3)";
             if conn.query_row(sql, params![sha.to_ascii_lowercase(),sender,since], |r| r.get::<_, bool>(0))? {
@@ -1422,7 +1424,7 @@ fn copy_and_hash(
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(_) => {
                 return Err(CoreError::Invalid(
-                    "The file couldn't be read to its end, so nothing was saved. Try again.".into(),
+                    "Couldn't read the entire file. Nothing was saved. Try again.".into(),
                 ));
             }
         };
@@ -1612,6 +1614,8 @@ pub(crate) fn take_away<'a>(
 pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
+    Canvas(i64),
+    Font(i64),
     Draft,
     /// Something in a draft that looks like the hash of a file. If there is no such file,
     /// nothing is missing: it was something else.
@@ -1636,36 +1640,53 @@ pub(crate) struct StoredFile {
 pub(crate) enum FileTable {
     Versions,
     Chats,
+    Canvases,
+    Fonts,
 }
+
+/// The first version of the database that has fonts: the number of the table file that makes them.
+pub(crate) const FONTS_SINCE: i64 = 6;
 
 impl FileTable {
     pub(crate) fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Versions => ("attachment_versions", "versions_by_sha"),
+            Self::Canvases => ("canvas_files", "canvas_files_by_sha"),
             Self::Chats => ("chat_files", "chat_files_by_sha"),
+            Self::Fonts => ("font_files", "fonts_by_sha"),
         }
     }
 }
 
-pub(crate) const FILE_TABLES: &[FileTable] = &[FileTable::Versions, FileTable::Chats];
+pub(crate) const FILE_TABLES: &[FileTable] = &[
+    FileTable::Versions,
+    FileTable::Chats,
+    FileTable::Canvases,
+    FileTable::Fonts,
+];
 
-/// Only the first version had no chats. If the table is there, read it even if
-/// the version says otherwise. A wrong version must never hide a file.
+/// Read a table even if the version says it shouldn't be there. A wrong version must never hide a file.
 pub(crate) fn file_tables(
     conn: &Connection,
     version: i64,
 ) -> rusqlite::Result<&'static [FileTable]> {
-    if version == 1 {
-        let has_chats: bool = conn.query_row(
+    let has = |table: FileTable| {
+        conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1)",
-            [FileTable::Chats.names().0],
-            |row| row.get(0),
-        )?;
-        if !has_chats {
-            return Ok(&[FileTable::Versions]);
-        }
+            [table.names().0],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if version >= FONTS_SINCE || has(FileTable::Fonts)? {
+        return Ok(FILE_TABLES);
     }
-    Ok(FILE_TABLES)
+    if version >= 4 || has(FileTable::Canvases)? {
+        return Ok(&FILE_TABLES[..3]);
+    }
+    if version >= 2 || has(FileTable::Chats)? {
+        return Ok(&FILE_TABLES[..2]);
+    }
+    Ok(&FILE_TABLES[..1])
 }
 
 /// Every version of every attachment and every file of a chat, in the trash or not, and every
@@ -1682,10 +1703,16 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                  FROM {table} v JOIN attachments a ON a.id = v.attachment_id
                  WHERE a.emptied_at IS NULL ORDER BY a.id, v.version"
             ),
+            FileTable::Canvases => {
+                format!("SELECT canvas_id,sha,size FROM {table} ORDER BY canvas_id,note_id,sha")
+            }
             FileTable::Chats => format!(
                 "SELECT s.chat_id, f.sha, f.size FROM {table} f JOIN chat_said s ON s.id = f.said_id
                  ORDER BY s.chat_id, f.id"
             ),
+            FileTable::Fonts => {
+                format!("SELECT font_id, sha, size FROM {table} ORDER BY font_id, id")
+            }
         };
         let mut rows = conn.prepare(&sql)?;
         let mut rows = rows.query([])?;
@@ -1693,7 +1720,9 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
             let id = row.get(0)?;
             let (of, name) = match source {
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
+                FileTable::Canvases => (Of::Canvas(id), file_of_canvas(id)),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
+                FileTable::Fonts => (Of::Font(id), file_of_font(id)),
             };
             files.push(StoredFile {
                 of,
@@ -1718,6 +1747,14 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
 /// What a file that a draft names is called where others than the owner may read.
 pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
 
+pub(crate) fn file_of_canvas(id: i64) -> String {
+    format!("a picture on canvas {id}")
+}
+
+pub(crate) fn file_of_font(id: i64) -> String {
+    format!("a file for font {id}")
+}
+
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {
     format!("a file of chat number {chat}")
@@ -1734,7 +1771,7 @@ pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
         return refuse("A file needs a name, and \".\" and \"..\" aren't names.");
     }
     if name.len() > NAME_LIMIT {
-        return refuse("A file name can be 255 bytes at most. Give the file a shorter one.");
+        return refuse("Choose a shorter filename. The limit is 255 bytes.");
     }
     one_line(&name, "A file name")?;
     if name.chars().any(is_hidden) {
@@ -1771,11 +1808,11 @@ fn by_number(tx: &Tx, issue: &Found, file: i64) -> Result<Under, CoreError> {
     Err(CoreError::NotFound(match found {
         Some((name, false, false)) => return Ok(Under::File(file, name)),
         Some((_, _, true)) => {
-            format!("File number {file} was removed for good, so it got no new version.")
+            format!("File {file} was permanently removed. No new version was added.")
         }
-        Some(_) => format!(
-            "File number {file} is in the trash, so it got no new version. Put it back first."
-        ),
+        Some(_) => {
+            format!("File {file} is in Trash. No new version was added. Restore the file first.")
+        }
         None => format!("There is no file number {file} on {}.", issue.name),
     }))
 }
@@ -1804,7 +1841,9 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
-               UNION ALL SELECT size FROM chat_files WHERE sha = ?1)",
+               UNION ALL SELECT size FROM chat_files WHERE sha = ?1
+               UNION ALL SELECT size FROM canvas_files WHERE sha = ?1
+               UNION ALL SELECT size FROM font_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),
     )?)

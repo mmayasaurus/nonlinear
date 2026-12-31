@@ -9,6 +9,7 @@
     white-space: nowrap;
   }
   .timeline-place {
+    font-family: var(--font-list);
     --names: 375px;
     min-height: 0;
   }

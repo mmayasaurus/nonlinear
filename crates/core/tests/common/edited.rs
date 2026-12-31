@@ -88,6 +88,14 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
             "2.5",
         ),
         (
+            Field::StartsOn,
+            null(),
+            json!("2026-12-01"),
+            "issue.starts_on",
+            "",
+            "2026-12-01",
+        ),
+        (
             Field::DueOn,
             null(),
             json!("2027-01-31"),
@@ -318,7 +326,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     let rules = json!({ "*": "agent", "chore": "checks", "docs": "checks" });
     let named = "everything else: agent, chore: checks, docs: checks";
     let (yes, no) = (|| json!(true), || json!(false));
-    let agents = "Another kind of model";
+    let agents = "Different model if available";
     #[rustfmt::skip]
     let team = vec![
         (Field::Name, json!("Test"), json!("Tests"), "team.name", "Test", "Tests"),
@@ -403,6 +411,33 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     says(&call, &[("owner", "owner.name", "", "Skipper")]);
     let limit = || drop(b.store.set_waits_for_me(&owner(), Some(6)).unwrap());
     says(&limit, &[("owner", "owner.waits_for_me", "No limit", "6")]);
+    // How the window looks.
+    let mut look = super::plain_look();
+    look.mode = nonlinear_wire::LookMode::Dark;
+    says(
+        &|| drop(b.store.set_look(&owner(), &look).unwrap()),
+        &[("owner", "look.wear", "Built-in look", "Fleece, dark")],
+    );
+    says(
+        &|| {
+            b.store.save_look(&owner(), "Mine", &look).unwrap();
+        },
+        &[("owner", "look.add", "", "Mine")],
+    );
+    says(
+        &|| drop(b.store.rename_look(&owner(), 1, "Ours").unwrap()),
+        &[("owner", "look.name", "Mine", "Ours")],
+    );
+    says(
+        &|| {
+            super::own_font(b);
+        },
+        &[("owner", "font.add", "", "Lexend")],
+    );
+    says(
+        &|| drop(b.store.rename_font(&owner(), 1, "Round").unwrap()),
+        &[("owner", "font.name", "Lexend", "Round")],
+    );
     // Two labels become one, and are two again.
     let label = |name: &str| {
         let new = NewLabel {
@@ -675,7 +710,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
             (
                 "owner",
                 "issue.label",
-                "a label that was removed for good",
+                "a label that was permanently removed",
                 "",
             ),
             ("owner", "trash.empty", "", &names),

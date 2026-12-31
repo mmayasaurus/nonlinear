@@ -127,7 +127,7 @@ export function PlanFailed(props: PlanFailedProps) {
   )
 }
 
-const LOST = 'Whoever you chose isn’t in the crew any more. Choose again.'
+const LOST = 'That agent is no longer in your crew. Choose another agent.'
 const ways: readonly FailedWay[] = ['again', 'give', 'change', 'leave_out', 'myself']
 
 function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer }: PlanFailedProps) {
@@ -155,7 +155,7 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
         if (one === 'give') set('to', given ? String(given.id) : '')
         set('way', one)
       }}
-      first={chosen === 'give' && !given ? 'Choose somebody first' : undefined}
+      first={chosen === 'give' && !given ? 'Choose an agent first' : undefined}
       lost={isLost ? LOST : undefined}
       {...{ sending, off }}
       field={
@@ -178,13 +178,13 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
           ...(others.length > 0 && {
             end: (
               <Picker
-                label="Who gets it"
+                label="Assignment"
                 size="medium"
-                none="Choose somebody"
+                none="Choose an agent"
                 caret
                 off={off}
                 isDisabled={isBusy}
-                search={others.length > 8 ? 'Find somebody' : undefined}
+                search={others.length > 8 ? 'Find an agent' : undefined}
                 choices={others.map(({ id, name, strengths }) => ({ id, name, ...(strengths.trim() !== '' && { note: strengths }) }))}
                 value={given?.id ?? null}
                 says={given?.name}
@@ -196,7 +196,7 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
             ),
           }),
         },
-        { id: 'change', name: 'Change what is asked for', note: (instead === null ? '' : `For example: ${quoted(instead)}`) + would(lead, pick === 'change'), icon: <Sign name="write" /> },
+        { id: 'change', name: 'Change the requirements', note: (instead === null ? '' : `For example: ${quoted(instead)}`) + would(lead, pick === 'change'), icon: <Sign name="write" /> },
         { id: 'leave_out', name: 'Leave it out', note: (needed.length === 0 ? 'Nothing else needs it.' : `${listed(needed)} ${needed.length === 1 ? 'needs it, so it waits' : 'need it, so they wait'}.`) + would(lead, pick === 'leave_out'), icon: <Sign name="close" /> },
         { id: 'myself', name: 'I’ll look at it myself', note: `${issue} waits until you say so.${would(lead, pick === 'myself')}`, icon: <Sign name="person" /> },
       ]}
@@ -239,7 +239,7 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
   const all: readonly MainWay[] = ['mend', 'take_back', 'myself']
   const answers = [
     ...(mender !== null && mends !== undefined ? [{ id: 'mend' as const, name: `Let ${mends} mend it first`, note: `As one more step, before all others.${would(lead, pick === 'mend')}`, icon: <FaceOf who={mender} {...{ crew, ownerName }} size={30} /> }] : []),
-    ...(since !== null ? [{ id: 'take_back' as const, name: `Take pull request ${String(since.pull)} back`, note: `As one more step too, in a new pull request. Nothing is overwritten.${would(lead, pick === 'take_back')}`, icon: <Sign name="undo" /> }] : []),
+    ...(since !== null ? [{ id: 'take_back' as const, name: `Revert pull request ${String(since.pull)}`, note: `As one more step too, in a new pull request. Nothing is overwritten.${would(lead, pick === 'take_back')}`, icon: <Sign name="undo" /> }] : []),
     { id: 'myself' as const, name: 'I’ll look at it myself', note: `Nothing is merged until you say so.${would(lead, pick === 'myself')}`, icon: <Sign name="person" /> },
   ]
   // Whoever was chosen isn't there any more, or another one took their place. Nobody else takes it without a word.
@@ -251,7 +251,7 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
       about={
         <>
           All agents build on this branch.{since !== null && ` It has failed since pull request ${String(since.pull)} was merged ${time}.`}
-          <span>Nothing more is merged until this is mended.</span>
+          <span>Merges are paused until the checks pass.</span>
         </>
       }
       way={chosen}
@@ -271,12 +271,12 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
         })
       }}
     >
-      <ul className="lead-checks" aria-label="What fails">
+      <ul className="lead-checks" aria-label="Failing checks">
         {checks.map(({ name: check, says, href }) => (
           <li key={check}>
             <StatusMark kind="stuck" size={18} silent />
             <p><strong><Words>{check}</Words></strong> <span><Words>{says}</Words></span></p>
-            {href !== null && <TextLink href={href} look="words">See it on GitHub</TextLink>}
+            {href !== null && <TextLink href={href} look="words">View on GitHub</TextLink>}
           </li>
         ))}
       </ul>

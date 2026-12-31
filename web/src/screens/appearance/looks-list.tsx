@@ -48,7 +48,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
         setRenames(null)
       }}
       button={
-        <Button label={`${name}, your look`}>
+        <Button data-setting="saved-looks" label={`${name}, your look`}>
           <Title lines={1}>{name}</Title>
           <span className="looks-caret"><Icon name="chevron" size={14} /></span>
         </Button>
@@ -109,7 +109,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
                         })
                       }}
                     >
-                      Put it in the trash
+                      Move to Trash
                     </MenuItem>
                   </Menu>
                 </>
@@ -118,7 +118,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
           ))}
         </ul>
         {saved.length === 0 && <p className="looks-saved-none">You have saved none yet.</p>}
-        <p className="looks-saved-foot">A look keeps your colors, fonts, icons and the height of a row together.</p>
+        <p className="looks-saved-foot">A saved look includes your colors, fonts, icons and row height.</p>
         {save && <div className="looks-saved-save">{save}</div>}
       </div>
     </Popup>

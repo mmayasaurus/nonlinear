@@ -308,15 +308,18 @@ fn it_is_said_how_many_hooks_of_others_move() {
 #[test]
 fn what_cant_be_understood_is_left_alone_and_never_quoted() {
     for (text, says) in [
-        ("", "isn't valid JSON"),
+        ("", "Invalid JSON"),
         ("{\n  // a comment\n}", "line 2"),
-        ("{\"secret\": oops}", "isn't valid JSON"),
-        ("{\"a\":1,}", "isn't valid JSON"),
+        ("{\"secret\": oops}", "Invalid JSON"),
+        ("{\"a\":1,}", "Invalid JSON"),
         ("[]", "not settings"),
-        ("{\"hooks\": []}", "aren't written"),
-        ("{\"hooks\": {\"Stop\": {}}}", "aren't written"),
-        ("{\"hooks\": {}, \"hooks\": {}}", "twice"),
-        ("{\"hooks\": {\"Stop\": [], \"Stop\": []}}", "twice"),
+        ("{\"hooks\": []}", "format of these hooks"),
+        ("{\"hooks\": {\"Stop\": {}}}", "format of these hooks"),
+        ("{\"hooks\": {}, \"hooks\": {}}", "duplicate entry"),
+        (
+            "{\"hooks\": {\"Stop\": [], \"Stop\": []}}",
+            "duplicate entry",
+        ),
         ("\u{feff}{}", "byte order mark"),
     ] {
         let why = add(Some(text), CLAUDE, &groups()).unwrap_err().0;

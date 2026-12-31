@@ -17,20 +17,30 @@ interface NoWay {
   instead?: string
 }
 
-const isNew = (instead?: string): NoWay => ({ last: 'was added last.', why: 'What is new can’t be taken back.', ...(instead !== undefined && { instead }) })
-const wentOn = (instead: string): NoWay => ({ last: 'came last.', why: 'It can’t be taken back, because an agent went on from there.', instead })
-const isGone: NoWay = { last: 'came last.', why: 'It can’t be taken back.' }
+const isNew = (instead?: string): NoWay => ({ last: 'was added last.', why: 'You can’t undo creating it.', ...(instead !== undefined && { instead }) })
+const wentOn = (instead: string): NoWay => ({ last: 'came last.', why: 'You can’t undo this change because an agent has already continued the work.', instead })
+const isGone: NoWay = { last: 'came last.', why: 'You can’t undo this action.' }
 
 /** `goes back`: the core takes it back. `passed over`: ⌘Z is no way to it, and goes on to the change
     before. A setting is set back where it was set, and the rest are calls of agents. A call that
     is missing here doesn't compile. */
 export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' | NoWay>> = {
+  canvas_new: isNew('Move it to Trash instead.'),
+  canvas_draw: 'goes back',
+  canvas_undo: 'goes back',
+  add_note: isNew('Move it to Trash instead.'),
+  answer_note: { ...isGone, instead: 'Add another reply to correct it.' },
+  settle_note: 'passed over',
   edit: 'goes back',
   edit_issue: 'goes back',
   relate: 'goes back',
   unrelate: 'goes back',
   not_related: 'goes back',
   stuck: 'goes back',
+  submit: 'goes back',
+  judge: 'goes back',
+  save_template: 'goes back',
+  triage_rule: 'goes back',
   create: 'goes back',
   create_many: 'goes back',
   file_issue: 'goes back',
@@ -41,19 +51,29 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   put_back: 'goes back',
   call_owner: 'goes back',
   set_waits_for_me: 'goes back',
+  set_look: 'goes back',
+  rename_look: 'goes back',
+  rename_font: 'goes back',
   rename_crew: 'goes back',
   rename_account: 'goes back',
   move_crew: 'goes back',
   undo: 'goes back',
 
-  comment: isNew('Put it in the trash instead.'),
-  learn: isNew('Put it in the trash instead.'),
-  add_team: isNew('Put it in the trash instead.'),
+  say: { last: 'was sent last.', why: 'Someone may have read this message.', instead: 'Send a correction in the room.' },
+  read_new: 'passed over',
+  read_room: 'passed over',
+  seen_room: 'passed over',
+  list_room: 'passed over',
+  comment: isNew('Move it to Trash instead.'),
+  learn: isNew('Move it to Trash instead.'),
+  add_team: isNew('Move it to Trash instead.'),
   add_team_like: 'goes back',
-  add_project: isNew('Put it in the trash instead.'),
-  add_label_to_team: isNew('Put it in the trash instead.'),
+  add_project: isNew('Move it to Trash instead.'),
+  add_label_to_team: isNew('Move it to Trash instead.'),
   add_status: isNew('Hide it instead.'),
-  attach: isNew('Put it in the trash instead.'),
+  attach: isNew('Move it to Trash instead.'),
+  save_look: isNew('Move it to Trash instead.'),
+  add_font: isNew('Move it to Trash instead.'),
   // No page of this window shows the links of an issue yet.
   add_link: isNew(),
   resolve: isNew(),
@@ -66,7 +86,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   mark_done: wentOn('Give the issue another status instead.'),
   end_claim: wentOn('Give the issue to somebody instead.'),
   // A model may have read it, or begun to answer.
-  'chat new': isNew('Put it in the trash instead.'),
+  'chat new': isNew('Move it to Trash instead.'),
   // No page of this window shows the owner's own models yet.
   'chat mac_add': isNew(),
   'chat say': isGone,
@@ -113,7 +133,7 @@ export function saysNoWayBack(op: Op, basics: SharedBasics | undefined, calledNo
   const way = noWay(op)
   if (!way) return undefined
   // Nobody went on from a notice of Nonlinear's own.
-  if (insideOf(op)['answer'] === CLOSED) return 'You closed a notice last. There is nothing to take back.'
+  if (insideOf(op)['answer'] === CLOSED) return 'Your last action was closing a notice. There’s nothing to undo.'
   const { last, why, instead } = way
   return [basics && `${nameOfChange(op, basics, calledNow)} ${last}`, why, instead].filter((one) => one !== undefined).join(' ')
 }

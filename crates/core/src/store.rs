@@ -53,7 +53,13 @@ const TEMPORARY: &str = "MEMORY";
 pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0001_init.sql")),
     TableFile::new(include_str!("migrations/0002_chats.sql")),
-    TableFile::new(include_str!("migrations/0003_company_keys.sql")),
+    TableFile::new(include_str!("migrations/0003_issue_starts.sql")),
+    TableFile::new(include_str!("migrations/0004_canvas.sql")),
+    TableFile::new(include_str!("migrations/0005_rooms.sql")),
+    TableFile::new(include_str!("migrations/0006_looks.sql")),
+    TableFile::new(include_str!("migrations/0007_triage.sql")),
+    TableFile::new(include_str!("migrations/0008_templates.sql")),
+    TableFile::new(include_str!("migrations/0009_company_keys.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1344,7 +1350,7 @@ pub(crate) fn known_version(
             "The database in the folder below isn't built the way this version of Nonlinear \
              builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
              before the first release made it, or another program changed it. Start the \
-             Nonlinear that used it last, or put back a backup from before the change.",
+             Nonlinear that used it last, or restore a backup from before the change.",
             &home.dir,
         ))
     };

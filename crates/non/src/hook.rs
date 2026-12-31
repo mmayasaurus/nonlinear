@@ -357,6 +357,9 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
         }
         Ok(reply) => {
             let Reported { known, issues } = shaped(&reply.ok)?;
+            let notice = reply
+                .notice
+                .filter(|n| report != Report::Stopping || n.rooms.is_empty() || n.from_owner);
             // The notice is for another run of the same agent then.
             if !known || !heard {
                 return None;
@@ -378,12 +381,18 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
                     Some(started(&current, &issues))
                 }
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
-                // A notice by itself is no reason to go on, which uses some of the
-                // owner's plan. It comes with the next thing that is said.
+                // Only the owner's first delivery can ask for another turn.
+                Report::Stopping
+                    if notice
+                        .as_ref()
+                        .is_some_and(|n| n.from_owner && n.rooms.iter().any(|id| *id > 0)) =>
+                {
+                    None
+                }
                 Report::Stopping => return None,
                 _ => None,
             };
-            (text, reply.notice)
+            (text, notice)
         }
         Err(error) => (Some(refused(error, report)?), None),
     };

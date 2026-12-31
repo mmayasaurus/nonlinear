@@ -8,7 +8,7 @@ use nonlinear_wire::carry::{
 
 pub(crate) fn a_log_begins_at_each_door_and_only_the_home_writes(kit: &Kit) -> Seen {
     if !kit.has(CarrierPart::Log)? {
-        return not_looked_at("it has no logs");
+        return not_looked_at("the carrier doesn't support logs");
     }
     room(kit, 0, 5)?;
     let one = kit.open_kind(PlaceKind::Log, May::Both)?;

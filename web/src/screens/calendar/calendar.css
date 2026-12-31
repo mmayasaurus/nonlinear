@@ -28,6 +28,7 @@
   }
 
   .calendar-place {
+    font-family: var(--font-list);
     min-height: 0;
   }
   /* Nothing has a date yet. It stands in the middle, below the line of the bar. */
@@ -540,6 +541,7 @@
   }
   .calendar-card,
   .calendar-held {
+    font-family: var(--font-list);
     display: flex;
     align-items: flex-start;
     gap: 8px;

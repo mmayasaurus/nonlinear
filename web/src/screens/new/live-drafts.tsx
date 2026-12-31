@@ -38,7 +38,7 @@ export function LiveDrafts() {
       id, title: said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
-      gone: isGone ? (isIssue(about) ? `${about} is in the trash, or was removed. Your words are still here.` : 'What it belongs to isn’t there any more. Your words are still here.') : undefined,
+      gone: isGone ? (isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
       onOpen: to === undefined ? undefined : () => {
         if (isNew) its.openDraft(id)
         go.to(to)

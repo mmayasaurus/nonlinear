@@ -181,7 +181,7 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
+const withExpectations = new Set(['triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
 
 /** A pasted list has one number of its own, and goes under no other: by that the server knows it,
     whoever sends it again. A call that was refused has used nothing up. */
@@ -621,7 +621,9 @@ export class Line {
     const { key, at, op } = one
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
-    const repeat = mayBeDone && one.choice === undefined && !withExpectations.has(callName(op))
+    const updatesTemplate = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
+      && 'save_template' in op.owner && op.owner.save_template.from !== null
+    const repeat = mayBeDone && !updatesTemplate && one.choice === undefined && !withExpectations.has(callName(op))
     return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }), ...(keepsNumber(op) && { id: one.id }) }
   }
 

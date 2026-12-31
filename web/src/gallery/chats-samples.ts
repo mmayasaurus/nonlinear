@@ -44,17 +44,17 @@ const pick = (name: string, label: string, says: string, usual: string, ...label
 
 const claude = [effort('high', 'Low', 'Medium', 'High', 'Extra high', 'Max'), switched('fast_mode', 'Fast mode', 'Answers sooner.'), switched('credits', 'Paid credits', 'It goes on with them once your plan is used up.')]
 const own = [
-  pick('thinks', 'Thinks first', 'Thinking makes better answers, and slower ones.', 'a_little', 'Off', 'A little', 'Long'),
-  number('temperature', 'Imagination', 'Temperature. Low sticks to the likely, high surprises.', 0, 2, 0.7),
-  number('top_p', 'Only the likeliest words', 'Top-p. The share of likely words it picks from', 0, 1, 0.95),
-  number('top_k', 'How many words to pick from', 'Top-k', 0, 200, 64),
-  number('min_p', 'Leaves out the unlikely', 'Min-p', 0, 1, 0.05),
-  number('repeats', 'Avoids repeating itself', 'Repetition penalty', 0.9, 1.4, 1.05),
-  number('subjects', 'Looks for new subjects', 'Presence penalty', -2, 2, 0),
-  number('answer', 'Longest answer', 'In words, roughly', 0, 32_000, 32_000),
-  words('seed', 'The same answer again', 'Off. A number here makes it repeatable'),
-  words('stop', 'Stops at', 'Words that end the answer'),
-  words('else', 'Anything else it takes', 'name = value'),
+  pick('thinks', 'Reasoning effort', 'Thinking makes better answers, and slower ones.', 'a_little', 'Off', 'A little', 'Long'),
+  number('temperature', 'Temperature', 'At 0, the model always chooses the most likely token.', 0, 2, 0.7),
+  number('top_p', 'Top P', 'At 1, all tokens are eligible.', 0, 1, 0.95),
+  number('top_k', 'Top K', 'Number of top choices to consider. Use 0 for no limit.', 0, 200, 64),
+  number('min_p', 'Min P', 'Minimum probability relative to the top choice. Use 0 to allow all tokens.', 0, 1, 0.05),
+  number('repeats', 'Repetition penalty', 'Use 1 for no penalty.', 0.9, 1.4, 1.05),
+  number('subjects', 'Presence penalty', 'Values above 0 discourage tokens already used.', -2, 2, 0),
+  number('answer', 'Reply limit', 'In tokens. Leave blank to let the model finish.', 0, 32_000, 32_000),
+  words('seed', 'Random seed', 'Enter a number for repeatable results.'),
+  words('stop', 'Stops at', 'Enter up to 4 stop sequences, one per line.'),
+  words('else', 'Other Splash options', 'name = value'),
 ]
 const model = (id: number, name: string, place: ChatPlace, can: ChatSetting[], note: string | null = null): ModelView => ({ id, name, place, can, usual: {}, note })
 export const models: readonly ModelView[] = [
@@ -70,8 +70,8 @@ export const models: readonly ModelView[] = [
   ], 'It has one tool that tells the time, and no other.'),
   model(6, 'Gemma 27B', mac(1), own),
   model(7, 'Qwen 32B', mac(2), own.slice(0, 2)),
-  model(8, 'Qwen 80B', mac(3), [number('temperature', 'Imagination', 'Temperature. Low sticks to the likely, high surprises.', 0, 2, 0.7)]),
-  model(9, 'Qwen 480B', mac(4), [number('temperature', 'Imagination', 'Temperature. Low sticks to the likely, high surprises.', 0, 2, 0.7)]),
+  model(8, 'Qwen 80B', mac(3), [number('temperature', 'Temperature', 'At 0, the model always chooses the most likely token.', 0, 2, 0.7)]),
+  model(9, 'Qwen 480B', mac(4), [number('temperature', 'Temperature', 'At 0, the model always chooses the most likely token.', 0, 2, 0.7)]),
 ]
 
 export const more: MoreOfModels = {
@@ -155,7 +155,7 @@ export const samples: Readonly<Record<string, Sample>> = {
     state: { waits: { problem: 'Not enough memory is free. 3 agents are building and testing right now.' } }, tuning: { temperature: 1.2 }, used: 6 * DAY,
   }),
   missing: chat(9, 'Without its program', 5, [it('Yes.')], { state: { waits: 'no_program' }, used: 7 * DAY }),
-  failed: chat(10, 'One that failed', 1, [you('And now all of it?'), it('It begins with', { state: { failed: 'The answer is too long. Ask for a shorter one.' } })], { used: 8 * DAY }),
+  failed: chat(10, 'One that failed', 1, [you('And now all of it?'), it('It begins with', { state: { failed: 'The reply is too long. Ask for a shorter reply.' } })], { used: 8 * DAY }),
   unsent: chat(11, 'One that wasn’t sent', 1, [it('Good.'), you('Then the next one, please.', { state: 'waits' })], { used: 9 * DAY }),
   starts: chat(12, 'Names for yarns', 6, [you(green, { state: 'waits' })], { state: 'starts', moreOfChat: { startTook: 25 }, tuning: { temperature: 1.2 }, used: 10 * DAY }),
   checklist: chat(13, 'Release checklist', 8, [
@@ -185,7 +185,7 @@ export const samples: Readonly<Record<string, Sample>> = {
     typed: 'Which of them fits this one?', used: 15 * DAY, files: [{ key: 'a', name: 'yarn.jpg', size: 820_000, isPicture: true, state: 'here' }],
   }),
   money: chat(18, 'What the cloud costs', 9, [
-    said('note', 'This chat went on from Nonlinear’s copy.'), it('By use, and not by the month.'),
+    said('note', "This chat continued from Nonlinear's copy."), it('By use, and not by the month.'),
   ], { used: 16 * DAY }),
   gone: chat(19, 'With a model that has gone', 0, [it('I was here.')], { used: 17 * DAY }),
   paid: chat(23, 'With a paid switch on', 0, [it('I was here, too.')], { tuning: { effort: 'high', fast_mode: true }, used: 21 * DAY }),
@@ -217,9 +217,9 @@ export const setup: MacModelSetup = {
     {
       title: 'Memory',
       settings: [
-        number('mind', 'Keeps in mind', 'Words of a chat. More takes more memory', 0, 96_000, 32_000),
-        number('most', 'Takes at most, in GB', 'Of this Mac’s 64 GB, so that builds have room', 1, 48, 28),
-        pick('sleeps', 'Sleeps after', 'Then it gives the memory back', '10_minutes_without_a_word', '10 minutes without a word', '1 hour without a word', 'Never'),
+        number('mind', 'Context size', 'In tokens. Larger sizes use more memory.', 0, 96_000, 32_000),
+        number('most', 'Memory limit, in GB', 'Of this Mac’s 64 GB, so that builds have room', 1, 48, 28),
+        pick('sleeps', 'Release memory after', 'How long to keep the model in memory while idle.', '10_minutes_without_a_word', '10 minutes without a word', '1 hour without a word', 'Never'),
       ],
     },
     {
@@ -229,7 +229,7 @@ export const setup: MacModelSetup = {
         pick('helper', 'Helper model', 'A small one that guesses ahead, so it answers faster', 'the_one_it_came_with', 'The one it came with', 'None at all, only this one'),
       ],
     },
-    { title: 'Speed', settings: [words('else', 'Anything else it takes', '--option value')] },
+    { title: 'Speed', settings: [words('else', 'Other Splash options', '--option value')] },
   ],
 }
 

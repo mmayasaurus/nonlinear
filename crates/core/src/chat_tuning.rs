@@ -129,13 +129,13 @@ pub(crate) fn as_text(tuning: &Tuning) -> Result<String, CoreError> {
     let text = serde_json::to_string(tuning)?;
     if text.len() > TUNING {
         return Err(CoreError::Invalid(
-            "The settings of a chat can be 20,000 bytes at most. Leave some of them out.".into(),
+            "Chat settings can use up to 20,000 bytes. Remove some settings and try again.".into(),
         ));
     }
     let mut all = tuning.0.iter();
     if all.any(|(name, value)| is_called_like_a_key(name) || has_a_key(value)) {
         return Err(CoreError::Invalid(
-            "A key, a token or a password is never kept among the settings of a model.".into(),
+            "Nonlinear never stores keys, tokens or passwords in model settings.".into(),
         ));
     }
     Ok(text)

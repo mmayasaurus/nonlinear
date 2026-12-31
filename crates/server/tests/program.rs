@@ -585,8 +585,11 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
         let asked = place.owner(&add("CPY"));
         assert_eq!(asked.status.code(), Some(1), "{}", text(&asked.stdout));
         let said = text(&asked.stderr);
-        assert!(said.contains("a copy with hard links"), "{said}");
-        assert!(said.contains("Make that copy again"), "{said}");
+        assert!(said.contains("shared by multiple folders"), "{said}");
+        assert!(
+            said.contains("Copy the folder again without hard links"),
+            "{said}"
+        );
         assert_eq!(said.lines().count(), 1, "{said}");
     };
     let before = history();

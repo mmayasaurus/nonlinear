@@ -194,9 +194,9 @@ pub(crate) fn proofs_that_go(
             .map(|(name, trashed, emptied)| {
                 let version = &met["version"];
                 if emptied {
-                    format!("version {version} of a file that was removed for good")
+                    format!("version {version} of a file that was permanently removed")
                 } else if trashed {
-                    format!("version {version} of a file that is in the trash")
+                    format!("version {version} of a file that is in Trash")
                 } else {
                     format!("version {version} of the file \"{}\"", short(&name))
                 }

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Home};
+use nonlinear_core::{CoreError, Home, open_guarded};
 use nonlinear_wire::{
     CopyKind, PRACTICE_NOTE, PracticeLook, PracticeNote, WindowOp, practice_folder,
 };
@@ -37,7 +37,7 @@ impl App {
 }
 
 pub(crate) fn everyday_only() -> Refusal {
-    Refusal::forbidden("Use the everyday window for that. Nothing was changed.")
+    Refusal::forbidden("Use your regular Nonlinear window. Nothing changed.")
 }
 
 fn problem() -> CoreError {
@@ -60,7 +60,7 @@ fn expect_since(
 ) -> Result<(), Refusal> {
     if note.map(|n| n.since) != since {
         return Err(Refusal::invalid(
-            "The practice copy has changed. Look at it again before you decide.",
+            "The practice copy changed. Review it again before deciding.",
         ));
     }
     Ok(())
@@ -101,10 +101,7 @@ fn read_only(folder: &Path) -> Result<Connection, CoreError> {
     if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
         return Err(problem());
     }
-    Ok(Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?)
+    Ok(open_guarded(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
 
 fn look(folder: &Path, note: &PracticeNote, open: bool) -> Result<PracticeLook, CoreError> {
@@ -147,16 +144,18 @@ impl Practice {
             let _ = worker.recv_timeout(crate::CLOSING);
         }
         if let Some(desk) = desk {
-            // The app has already asked all editable windows to save.
+            // The server may be ending on its own. Ask once more while Practice can save.
             let _ = close(&mut self.open(), desk, false);
         }
     }
 }
 
-fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>, ask: bool) -> Result<(), Refusal> {
-    if ask && let Some(server) = open.as_ref() {
-        desk.before_closing_practice(server.port)
-            .map_err(Refusal::invalid)?;
+fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>, must_save: bool) -> Result<(), Refusal> {
+    if let Some(server) = open.as_ref() {
+        let saved = desk.before_closing_practice(server.port);
+        if must_save {
+            saved.map_err(Refusal::invalid)?;
+        }
     }
     if let Some(server) = open.take() {
         desk.close_copy(server.port);
@@ -210,7 +209,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
         expect_since(current.as_ref(), Some(since))?;
         if app.practice.running() {
             return Err(Refusal::invalid(
-                "Practice is being filled. Stop the copy first.",
+                "Data is being copied into Practice. Stop the transfer first.",
             ));
         }
     }
@@ -219,7 +218,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
             return Ok(Value::Null);
         }
         return Err(Refusal::invalid(
-            "There is no practice copy. Fill it first in Preferences.",
+            "Create a practice copy in Preferences first.",
         ));
     };
     match op {
@@ -227,7 +226,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
         WindowOp::PracticeOpen => {
             if open.is_some() {
                 return Err(Refusal::invalid(
-                    "Practice is open already. Use its window.",
+                    "Practice is already open. Use its window.",
                 ));
             }
             let copy = CopyKind::Practice {

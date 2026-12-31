@@ -1011,7 +1011,7 @@ fn an_answer_has_its_line_in_the_history() {
         assert!(!line.can_undo);
         assert_eq!(
             invalid(undo(&b, line.event)),
-            "This can't be taken back. Give the folder the other answer instead."
+            "This can't be undone. Give the folder the other answer instead."
         );
     }
 }

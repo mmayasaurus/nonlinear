@@ -32,4 +32,4 @@ orchestrator: string | null,
 /**
  * What that crew member is called in this project only.
  */
-shown_name: string | null, };
+shown_name: string | null, partner_teams?: Array<string>, };

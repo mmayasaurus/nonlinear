@@ -12,7 +12,7 @@ tried: not yet
 ## Connecting your agents
 
 - When you add your first agent, a box offers to put a link to `non` at `~/.local/bin/non`, so that agents can find it. Later you can do that at any time from the Mac menu bar, under **Nonlinear → Let your agents find Nonlinear…**.
-- When you [add an agent](guide:add-an-agent) on `screen:/crew/crew`, **Show how to sign on** gives you a short message to paste into a new `word:session`—or, when the program needs to start in Terminal, a `non:run` command to start that program in Terminal without paid keys (pay-per-request keys).
+- When you [add an agent](guide:add-an-agent) on `screen:/crew/crew`, **Sign-on instructions** gives you a short message to paste into a new `word:session`—or, when the program needs to start in Terminal, a `non:run` command to start that program in Terminal without paid keys (pay-per-request keys).
 - Adding [hooks](guide:let-programs-report) on `screen:/crew/hooks` lets supported programs report automatically whenever an agent starts, finishes a step, stops, or leaves.
 
 ## What happens during an agent’s shift
@@ -25,5 +25,5 @@ tried: not yet
 ## Safety built in
 
 - `non` never touches git (the tool that tracks code history). Your agents handle `word:branch|branches` and commits (saved snapshots of code changes) according to your project rules.
-- `non:run` removes paid keys before starting an AI program so sessions stay on your plan.
+- `non:run` removes paid keys from the environment before starting an AI program. Check the program’s own settings for saved keys that could still cost money.
 - Hooks finish right away without holding an agent up. When Nonlinear is stopped or busy, `non` stops trying so the agent can carry on; when told to stand down, the agent picks something else or stops if retired.

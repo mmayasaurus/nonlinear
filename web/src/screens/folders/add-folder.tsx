@@ -72,7 +72,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, docs
             </div>
             {choosing.problem !== undefined && <Refused what="No other folder was chosen.">{choosing.problem}</Refused>}
             <Choices<'look' | 'write'>
-              label="May Nonlinear write here?"
+              label="Allow Nonlinear to edit files?"
               look="beside"
               value={write ? 'write' : 'look'}
               onChange={(to) => {
@@ -81,37 +81,37 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, docs
                 if (to === 'look' && agents === 'write') setAgents('read')
               }}
               choices={[
-                { id: 'look', name: 'Only look', note: 'You read your notes here. No file is changed, and Nonlinear keeps no copy.' },
-                { id: 'write', name: 'Read and write', note: 'Before a file is changed, Nonlinear keeps it as it was. You can always put it back.' },
+                { id: 'look', name: 'Read only', note: 'You can read your notes here. Nonlinear won’t change files or keep copies.' },
+                { id: 'write', name: 'Read and write', note: 'Nonlinear saves a copy before editing a file. You can always restore it.' },
               ]}
             />
             <div className="folder-agents">
               <Choices<Agents>
-                label="May agents see it?"
+                label="Allow agents to access this folder?"
                 look="beside"
                 value={agents}
                 onChange={setAgents}
                 choices={[
-                  { id: 'no', name: 'No', note: 'For an agent, this folder isn’t there.' },
-                  { id: 'read', name: 'They can read it', note: 'What an agent reads goes to the company behind it.' },
+                  { id: 'no', name: 'No', note: 'Agents can’t see this folder.' },
+                  { id: 'read', name: 'Agents can read', note: 'Agents send what they read to their AI provider.' },
                   {
-                    id: 'write', name: 'They can read and write', isDisabled: !write,
-                    note: write ? 'What an agent reads goes to the company behind it.' : 'First let Nonlinear write here.',
+                    id: 'write', name: 'Agents can read and write', isDisabled: !write,
+                    note: write ? 'Agents send what they read to their AI provider.' : 'Allow Nonlinear to edit files first.',
                   },
                 ]}
               />
               {agents !== 'no' && (
                 <div className="folder-keys-switch">
-                  <Switch label="They see files that may hold passwords, too" isSelected={agentsSeeKeys} onChange={setAgentsSeeKeys} />
-                  <small>What is in there goes to their company, too.</small>
+                  <Switch label="Include files that may contain passwords" isSelected={agentsSeeKeys} onChange={setAgentsSeeKeys} />
+                  <small>Their contents also go to the agents’ AI provider.</small>
                 </div>
               )}
             </div>
-            <Fold name="More options" count={2} about="Which project it belongs to, and hidden files. You don’t need these.">
+            <Fold name="More options" count={2} about="Project and hidden file settings are optional.">
               <div className="folder-option">
-                <span>Which project it belongs to</span>
+                <span>Project</span>
                 <Picker<string | number>
-                  label="Which project it belongs to"
+                  label="Project"
                   none="All projects"
                   caret
                   value={project ?? ALL}
@@ -124,7 +124,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, docs
               <div className="folder-option">
                 <span>
                   Hidden files
-                  <small>Some of them steer other programs.</small>
+                  <small>Some hidden files control how other programs work.</small>
                 </span>
                 <Switch label="Show hidden files" isSelected={hidden} onChange={setHidden}>{hidden ? 'Show' : 'Hide'}</Switch>
               </div>

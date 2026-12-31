@@ -13,6 +13,8 @@ import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
+import type { TriageNeed } from '../../wire/TriageNeed.ts'
+import type { TriageRule } from '../../wire/TriageRule.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName, stepsOf } from '../estimates/scale.ts'
 import { Steps } from '../estimates/size.tsx'
@@ -93,7 +95,21 @@ function OnlyWhileOn({ row = false, children }: { row?: boolean; children: React
   return <WhileHere className={row ? 'team-row' : 'team-while-on'} returnTo={turnsItOn}>{children}</WhileHere>
 }
 
-function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
+const fields: { id: TriageNeed; name: string }[] = [
+  { id: 'priority', name: 'Priority' }, { id: 'type', name: 'Type' }, { id: 'project', name: 'Project' }, { id: 'done_means', name: 'Done means' },
+]
+
+export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
+  const { now, set, no } = useSet(of)
+  return <section>
+    <h2>Triage</h2>
+    <Picker label="Required before moving to To do" showLabel look="field" several none="No required fields"
+      choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
+    {no}
+  </section>
+}
+
+export function TriageLine({ crew, off, unavailable, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: string | undefined }) {
   const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
   const isShared = sorted_by !== null || isChoosing
@@ -104,7 +120,7 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
         {on && (
           <>
             <OnlyWhileOn row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></OnlyWhileOn>
-            <OnlyWhileOn row>
+            {(crew.length > 0 || isShared) && <OnlyWhileOn row>
               <span className="team-word">Who sorts it</span>
               <Segments
                 label="Who sorts it"
@@ -122,6 +138,7 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
                     returnTo={back}
                     label="Which agent"
                     none="Choose one"
+                    says={sorted_by === unavailable ? unavailable : undefined}
                     caret
                     off={off}
                     choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
@@ -133,8 +150,10 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
                   />
                 )}</OnlyWhileOn>
               )}
-            </OnlyWhileOn>
-            {isShared && <p className="plan-quiet">It can take something in that you would have declined.</p>}
+            </OnlyWhileOn>}
+            {isShared && <p className="plan-quiet">{unavailable && sorted_by === unavailable
+              ? 'This reviewer is unavailable. Choose another agent or select “Only me” to prevent review if they return.'
+              : 'The agent may accept an issue you would have declined.'}</p>}
           </>
         )}
         {no}
@@ -161,7 +180,7 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
   return (
     <SettingsLine
       name="Estimates"
-      beside={<About what="What an estimate is">An estimate says how big an issue is beside the others. It says nothing about hours.</About>}
+      beside={<About what="What an estimate is">Estimates compare the size of issues. They don’t measure hours.</About>}
     >
       <Segments label="Estimates" off={off} choices={scales} value={scale} onChange={(to) => { set({ scale: to }) }} />
       {scale !== 'off' && (
@@ -237,7 +256,7 @@ function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
 /** "6, one of them for your agents" */
 const templatesSaid = (count: number, forAgents: number) => `${number(count)}${forAgents === 0 ? '' : forAgents === count ? ', for your agents' : `, ${forAgents === 1 ? 'one' : number(forAgents)} of them for your agents`}`
 
-function More({ templates, rules, repeats, claim, trash }: TeamMore) {
+export function More({ templates, rules, repeats, claim, trash }: TeamMore) {
   const all: { name: string; says: ReactNode; href: string }[] = [
     ...(templates ? [{ name: 'Templates', says: templatesSaid(templates.count, templates.for_agents), href: templates.href }] : []),
     ...(rules ? [{
@@ -246,8 +265,8 @@ function More({ templates, rules, repeats, claim, trash }: TeamMore) {
       href: rules.href,
     }] : []),
     ...(repeats ? [{ name: 'Recurring issues', says: number(repeats.count), href: repeats.href }] : []),
-    ...(claim ? [{ name: 'A claim ends after', says: `${number(claim.quiet_minutes)} quiet ${claim.quiet_minutes === 1 ? 'minute' : 'minutes'}`, href: claim.href }] : []),
-    ...(trash ? [{ name: 'Trash', says: 'Put this team in the trash…', href: trash.href }] : []),
+    ...(claim ? [{ name: 'Claim timeout with activity updates', says: `${number(claim.quiet_minutes)} quiet ${claim.quiet_minutes === 1 ? 'minute' : 'minutes'}`, href: claim.href }] : []),
+    ...(trash ? [{ name: 'Trash', says: 'Move team to Trash…', href: trash.href }] : []),
   ]
   if (all.length === 0) return null
   return (

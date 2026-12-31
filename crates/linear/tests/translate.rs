@@ -564,13 +564,14 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
     )
     .unwrap();
     assert_eq!(batches.get(), 1);
-    for (kind, expected) in [(Kind::Issue, 2), (Kind::Project, 1)] {
+    for (kind, what, expected) in [(Kind::Issue, "issue", 2), (Kind::Project, "project", 1)] {
         let omitted: Vec<_> = report
             .odd
             .iter()
-            .filter(|note| note.kind == kind && note.why.contains("trash"))
+            .filter(|note| note.kind == kind && note.what == what && note.incomplete)
             .collect();
-        assert_eq!(omitted.len(), expected);
+        assert_eq!(omitted.len(), expected, "{:?}", report.odd);
+        assert!(omitted.iter().all(|note| note.why.contains("in Trash")));
         assert!(omitted.iter().all(|note| note.count == 1));
     }
     assert_eq!(

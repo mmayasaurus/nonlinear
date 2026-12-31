@@ -1,5 +1,6 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
@@ -23,10 +24,10 @@ const fields: Record<Field, string> = {
   project: 'project',
   parent: 'parent issue',
   proof_level: 'level of proof',
-  touches: 'list of files it changes',
+  touches: 'list of affected files',
   owners: 'list of owners',
   labels: 'list of labels',
-  done_means: 'list of what done means',
+  done_means: 'requirements under “Done means”',
   order: 'place in its column',
   flagged: 'flag',
   not_stuck: 'stuck mark',
@@ -35,7 +36,7 @@ const fields: Record<Field, string> = {
   // With quotes, because it is no style: eslint.config.js looks for those.
   'color': 'color',
   lead: 'lead',
-  starts_on: 'first day',
+  starts_on: 'start date',
   health: 'health',
   agreement: 'text “How to work here”',
   orchestrator: 'orchestrator',
@@ -85,7 +86,7 @@ function nameOfRetiring(op: Op, { crew, retired }: Named): string | undefined {
   const [one, ...more] = goes ?? ('put_back' in op.owner ? op.owner.put_back : [])
   if (one?.kind !== 'crew' || more.length > 0) return undefined
   const name = [...crew, ...retired].find(({ id }) => String(id) === one.id)?.name ?? 'a crew member'
-  return goes ? `Retiring ${name}` : `Bringing back ${name}`
+  return goes ? `Retiring ${name}` : `Reactivating ${name}`
 }
 
 const nameOfStatus = (status: number, teams: Named['teams']) =>
@@ -93,21 +94,38 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 
 /** The rest, by the name of the call. `id` is the issue that it names. */
 const calls: Record<string, (id: string) => string> = {
+  say: () => 'A message in Rooms',
+  seen_room: () => 'Mark messages as read',
+  list_room: () => 'Show an issue in Rooms',
   comment: (id) => `A comment on ${id}`,
+  submit: () => 'A new issue',
+  judge: () => 'A Triage decision',
+  save_template: () => 'An issue template',
+  triage_rule: () => 'Triage settings',
   create: () => 'A new issue',
   create_many: () => 'New issues',
   file_issue: () => 'A new issue',
-  join_labels: () => 'Joining two labels',
-  empty_trash: () => 'Emptying the trash',
+  join_labels: () => 'Merging labels',
+  empty_trash: () => 'Emptying Trash',
   call_owner: () => 'Your name',
   set_waits_for_me: () => 'The limit on new work',
+  save_look: () => 'A look of your own',
+  rename_look: () => 'The name of a look',
+  add_font: () => 'A font of your own',
+  rename_font: () => 'The name of a font',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
   check: (id) => `The check of ${id}`,
   ask: (id) => `A question about ${id}`,
-  stuck: (id) => `The word that ${id} is stuck`,
+  stuck: (id) => `Stuck flag on ${id}`,
   resolve: (id) => `What was found out about ${id}`,
+  canvas_new: () => 'A new canvas',
+  canvas_draw: () => 'A drawing change',
+  canvas_undo: () => 'Undo a drawing change',
+  add_note: () => 'A new note',
+  answer_note: () => 'A reply to a note',
+  settle_note: () => 'A note’s status',
   learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
   add_team_like: () => 'A new team',
@@ -131,7 +149,7 @@ const calls: Record<string, (id: string) => string> = {
   remove_account: () => 'Removing an account',
   end_claim: (id) => `The end of the work on ${id}`,
   mark_done: (id) => `The word that ${id} is done`,
-  set_second_backup_folder: () => 'The second folder for backups',
+  set_second_backup_folder: () => 'Second backup folder',
   answer_name_folder: () => 'Your answer about a name in a folder',
   ask_about_folders: () => 'Whether you are asked about new folders',
   count_tokens: () => 'Whether tokens are counted',
@@ -141,7 +159,7 @@ const calls: Record<string, (id: string) => string> = {
 const ofNew: Partial<Record<string, string>> = {
   title: 'the title of a new issue',
   description: 'the description of a new issue',
-  done_means: 'what done means for a new issue',
+  done_means: 'requirements for a new issue',
   picks: 'what you picked for a new issue',
 }
 
@@ -149,6 +167,7 @@ const ofNew: Partial<Record<string, string>> = {
 export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string {
   const pref = prefOf(op)
   if (pref) {
+    if (pref.key === lookPref) return 'How Nonlinear looks'
     if (!isDraftKey(pref.key)) return 'One of your settings'
     const { about, name } = draftPlace(pref.key)
     const what = about.startsWith('new-') && ofNew[name] !== undefined ? ofNew[name] : /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${calledNow(about)}` : 'what you began to write'
@@ -169,13 +188,13 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
   const { id: number, issue, team, ask, from, to, line, does } = insideOf(op)
   if (typeof from === 'string' && typeof to === 'string') {
     if (name === 'relate') return `Linking ${calledNow(from)} and ${calledNow(to)}`
-    if (name === 'not_related') return `Taking away the tie from ${calledNow(to)} to ${calledNow(from)}`
+    if (name === 'not_related') return `Removing the link from ${calledNow(to)} to ${calledNow(from)}`
     if (name === 'unrelate') return `Removing the link between ${calledNow(from)} and ${calledNow(to)}`
   }
   if (name === 'change_hooks') return does === 'add' ? 'Adding hooks' : 'Removing hooks'
-  if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `The proof for line ${String(line)} of ${calledNow(number)}`
+  if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `Proof for requirement ${String(line)} of ${calledNow(number)}`
   if (name === 'answer' && typeof ask === 'number') return `Your answer to question ${String(ask)}`
-  if (name === 'reject_report' && typeof ask === 'number') return `Turning down the reported answer to question ${String(ask)}`
+  if (name === 'reject_report' && typeof ask === 'number') return `Disputing the relayed answer to question ${String(ask)}`
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const issued = [number, issue].find((one) => typeof one === 'string')
   const id = issued === undefined ? undefined : calledNow(issued)

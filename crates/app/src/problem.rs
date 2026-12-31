@@ -111,9 +111,9 @@ impl WayOut {
     pub fn label(self) -> &'static str {
         match self {
             WayOut::TryAgain => "Try again",
-            WayOut::ShowFolder => "Show the folder in the Finder",
-            WayOut::ShowPlace => "Show where it was in the Finder",
-            WayOut::BeginAnew => "Start over with an empty Nonlinear…",
+            WayOut::ShowFolder => "Show folder in Finder",
+            WayOut::ShowPlace => "Show previous location in Finder",
+            WayOut::BeginAnew => "Start over with an empty database…",
             WayOut::Quit => "Quit",
         }
     }

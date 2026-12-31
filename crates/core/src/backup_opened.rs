@@ -147,8 +147,8 @@ impl Store {
         let all = self.snapshots()?;
         let Some(found) = all.iter().find(|one| one.dir == snapshot) else {
             return Err(CoreError::NotFound(
-                "That isn't one of the backups in Nonlinear's data folder, so nothing was opened. \
-                 Choose one from the list of backups."
+                "That backup isn't in Nonlinear's data folder. Nothing was opened. Choose a backup \
+                 from the list."
                     .into(),
             ));
         };
@@ -372,8 +372,8 @@ pub fn others_in_copy(folder: &Path) -> usize {
 pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
     let Some(note) = note_in(folder) else {
         return Err(CoreError::Invalid(about_path(
-            "The folder below isn't a copy that Nonlinear made to look into a backup, so nothing \
-             in it was taken away.",
+            "The folder below isn't a copy that Nonlinear made to look into a backup, so Nothing \
+             was removed from it.",
             folder,
         )));
     };

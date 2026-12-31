@@ -17,7 +17,7 @@ import type { DraftState } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { useNextLine } from '../../parts/lines.ts'
+import { useLines, useNextLine } from '../../parts/lines.ts'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -36,7 +36,7 @@ import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import type { Added, Landed } from './filing.ts'
-import { addedWords, countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
+import { addedWords, countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, lineKeys, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
 import { useThrownDrafts } from './thrown-drafts.ts'
 import './new-issue.css'
 
@@ -56,6 +56,10 @@ export interface ListViewState {
 }
 
 export interface NewIssueProps {
+  beginWithTemplate?: boolean
+  previewingTemplate?: boolean
+  templates?: readonly import('../../wire/IssueTemplate.ts').IssueTemplate[] | undefined
+  onTemplate?: ((one: import('../../wire/IssueTemplate.ts').IssueTemplate) => void) | undefined
   isOpen: boolean
   /** By Esc or the cross. The draft stays, so nothing is asked. */
   onClose: () => void
@@ -141,7 +145,7 @@ export interface NewIssueProps {
   off?: string | undefined
 }
 
-const FILING = 'Not while this is being filed'
+const FILING = 'Creating issue…'
 const NO_LINES: readonly ListPreview[] = []
 const NO_TICKS: readonly boolean[] = []
 const NO_TITLES: Readonly<Record<string, string>> = {}
@@ -212,7 +216,7 @@ export function NewIssue(props: NewIssueProps) {
       onClose={onClose}
       // A press that goes beside it by mistake shouldn't end the writing.
       stays
-      close="Close, and keep the draft"
+      close="Close and keep draft"
     >
       <Writing {...props} onClose={onClose} onChange={onChange} onCreate={onCreate} onCreateMany={onCreateMany} closedHere={closedHere} />
     </Dialog>
@@ -230,7 +234,7 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
@@ -241,6 +245,8 @@ function Writing({
   const addButton = useRef<HTMLButtonElement>(null)
   const putAway = useRef<HTMLButtonElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
+  const [choosing, setChoosing] = useState(beginWithTemplate === true)
+  if (choosing && templates?.length === 0) setChoosing(false)
   const [isPreview, setIsPreview] = useState(false)
   const [loaded, setLoaded] = useState<LoadedList | null>(null)
   const [readError, setReadError] = useState<{ key: string; says: string } | null>(null)
@@ -456,16 +462,21 @@ function Writing({
     set({ listTicks: ticksToSaved(lines, next) })
   }
 
+  // By its words, and not by where it stands: another window can change the list meanwhile.
+  const keys = useMemo(() => lineKeys(lines), [lines])
+  const shownLines = useMemo(() => [{ id: 'new issues', keys }], [keys])
+  useLines({ around: listBox, shown: shownLines, isOwn: () => false })
+
   const selectedKeys = useMemo(
-    () => new Set(ticks.flatMap((on, i) => (on ? [String(i)] : []))),
-    [ticks],
+    () => new Set(keys.filter((_, i) => ticks[i])),
+    [keys, ticks],
   )
   const tickedCount = selectedKeys.size
   const addLabel = tickedCount === 0 ? 'Add issues' : `Add ${countedIssues(tickedCount)}`
   const addOff = off
     ?? (isReading ? 'Reading the list…' : undefined)
     ?? (readProblem !== undefined ? 'The list couldn’t be read' : undefined)
-    ?? (tickedCount === 0 ? 'Tick at least one line to add' : undefined)
+    ?? (tickedCount === 0 ? 'Select at least one line to add' : undefined)
 
   const onListSelection = (next: Selection) => {
     if (rests !== undefined || lines.length === 0) return
@@ -476,11 +487,11 @@ function Writing({
     const added = [...next].map(String).filter((key) => !selectedKeys.has(key))
     const removed = [...selectedKeys].filter((key) => !next.has(key))
     if (added.length === 1 && removed.length === 0) {
-      updateTicks(toggleTick(lines, ticks, Number(added[0]), true))
+      updateTicks(toggleTick(lines, ticks, keys.indexOf(added[0] ?? ''), true))
     } else if (removed.length === 1 && added.length === 0) {
-      updateTicks(toggleTick(lines, ticks, Number(removed[0]), false))
+      updateTicks(toggleTick(lines, ticks, keys.indexOf(removed[0] ?? ''), false))
     } else {
-      let result = lines.map((_, i) => next.has(String(i)))
+      let result = keys.map((key) => next.has(key))
       for (let i = 0; i < lines.length; i += 1) {
         if (result[i] === true) result = toggleTick(lines, result, i, true)
       }
@@ -522,8 +533,8 @@ function Writing({
   }
 
   const listItems = useMemo(
-    () => lines.map((preview, index) => ({ id: String(index), index, preview, depth: depthOf(lines, index) })),
-    [lines],
+    () => lines.map((preview, index) => ({ id: keys[index] ?? '', index, preview, depth: depthOf(lines, index) })),
+    [keys, lines],
   )
 
   return (
@@ -546,15 +557,25 @@ function Writing({
             if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
         />
+        {!isList && templates && templates.length > 0 && onTemplate && (
+          <Picker label="Use a template" none="Use a template" caret off={rests}
+            isOpen={choosing} onOpenChange={setChoosing}
+            choices={templates.map(({ id, name, team }) => ({ id, name, right: team ?? 'All teams' }))}
+            value={templates.find((one) => one.id === draft.template)?.id ?? null}
+            onChange={(id) => {
+              const one = templates.find((one) => one.id === id)
+              if (one) onTemplate(one)
+            }} />
+        )}
         <span className="new-issue-kept">
           <span role="status">
             {rests !== undefined ? (
-              'It is being filed. Write on once Nonlinear has answered.'
+              'Creating the issue. You can continue writing when Nonlinear responds.'
             ) : (
               isOnlyHere && (
                 <>
                   <Icon name="away" size={15} />
-                  {kept.state === 'refused' ? <Words>{`Kept only in this window. ${kept.says}`}</Words> : 'Kept only in this window until Nonlinear answers'}
+                  {kept.state === 'refused' ? <Words>{`Kept only in this window. ${kept.says}`}</Words> : 'Only in this window until Nonlinear responds'}
                 </>
               )
             )}
@@ -571,7 +592,7 @@ function Writing({
               onPutBack={onPutBack}
               onForget={onForget}
               returnTo={toTitle}
-              alone={kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
+              alone={previewingTemplate ? 'Template preview' : kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
               allHref={allDraftsHref}
               otherCount={otherDrafts}
             />
@@ -683,7 +704,7 @@ function Writing({
                     set({ doneMeans })
                   }}
                 />
-                <p className="new-issue-list-shared">Added to every ticked issue.</p>
+                <p className="new-issue-list-shared">Added to every selected issue.</p>
               </div>
             )}
             {draft.files.length > 0 && (
@@ -708,7 +729,7 @@ function Writing({
                     </li>
                   ))}
                 </ul>
-                <p className="new-issue-list-shared">Attached to every ticked issue.</p>
+                <p className="new-issue-list-shared">Attached to every selected issue.</p>
               </div>
             )}
             {coming}
@@ -719,7 +740,7 @@ function Writing({
             {added && (
               <div className="new-issue-list-added">
                 <p key={added.times} role="alert">
-                  <strong>This list was added already.</strong> <Words>{addedWords(added.made)}</Words>
+                  <strong>This list was already added.</strong> <Words>{addedWords(added.made)}</Words>
                 </p>
                 <div>
                   <Button
@@ -733,7 +754,7 @@ function Writing({
                     Put the draft away
                   </Button>
                   <Button size="small" off={rests ?? addOff} onPress={() => { createMany(true) }}>
-                    Add the ticked ones as new issues
+                    Create issues from selected lines
                   </Button>
                 </div>
               </div>
@@ -759,7 +780,7 @@ function Writing({
               <StatusMark kind="done" silent />
               <span>
                 <strong>{filed.id} is filed{filed.hasOwner ? '.' : ','}</strong>
-                {!filed.hasOwner && ' and nobody has it yet.'}
+                {!filed.hasOwner && ' and has no owner yet.'}
               </span>
               {onOpenIssue && (
                 <Button
@@ -782,7 +803,7 @@ function Writing({
             look="bare"
             lines={1}
             autoFocus
-            placeholder="What needs doing?"
+            placeholder="Issue title"
             inputRef={title}
             value={draft.title}
             onChange={(now) => {
@@ -816,7 +837,7 @@ function Writing({
               hideLabel
               look="bare"
               lines={2}
-              placeholder="Say more, if it helps"
+              placeholder="Add a description"
               inputRef={text}
               value={draft.description}
               onChange={(now) => {
@@ -942,14 +963,14 @@ function Alike({ issues, crew, onOpen, returnTo }: { issues: readonly IssueRow[]
         <div className="new-issue-alike">
           <p className="new-issue-alike-head">
             <Icon name="same" size={18} color="acc" />
-            This looks like it is filed already
+            This issue may already exist
           </p>
           {issues.map((issue) => (
             // Another issue in its place is another button. So a press opens the one on
             // which it began, or none.
             <Same key={issue.id} issue={issue} crew={crew} onOpen={onOpen} returnTo={returnTo} />
           ))}
-          <p className="new-issue-alike-foot">If yours is different work, just carry on.</p>
+          <p className="new-issue-alike-foot">If yours is different, continue.</p>
         </div>
       )}
     </div>
@@ -1055,7 +1076,7 @@ function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps)
             <StatusMark kind="todo" size={16} silent />
             <Writes
               rests={rests}
-              label={`Done means, line ${String(at + 1)}`}
+              label={`Requirement ${String(at + 1)}`}
               hideLabel
               look="bare"
               lines={1}
@@ -1084,7 +1105,7 @@ function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps)
         }}
       >
         <Icon name="plus" size={16} />
-        {lines.length === 0 ? 'Add what has to be so for it to be done' : 'Add a line'}
+        {lines.length === 0 ? 'List the requirements for completing this issue' : 'Add requirement'}
       </MayBeOff>
     </section>
   )
@@ -1096,12 +1117,13 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more }: PicksProps) {
-  const { team, dueOn } = draft
+  const { team, startsOn, dueOn } = draft
+  const picks = useRef<HTMLDivElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
-    <div className="new-issue-picks">
+    <div className="new-issue-picks" ref={picks}>
       <Picker
         label="Project"
         none="Project"
@@ -1121,6 +1143,10 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           set({ status: now })
         }}
       />
+      {draft.kind && <Picker label="Type" none="Type" icon="shape" value={draft.kind}
+        returnTo={() => picks.current?.querySelector<HTMLElement>('button')}
+        choices={[{ id: '', name: 'No type' }, { id: draft.kind, name: draft.kind }]}
+        onChange={(kind) => { set({ kind: kind || undefined }) }} />}
       <Picker
         label="Priority"
         none="Priority"
@@ -1153,6 +1179,17 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         onChange={(owners) => {
           set({ owners })
         }}
+      />
+      <DayPick
+        label="Starts on"
+        side="bottom start"
+        value={startsOn}
+        onChange={(day) => { set({ startsOn: day }) }}
+        button={
+          <Button size="snug" icon="calendar" look={startsOn === null ? 'quiet' : 'secondary'}>
+            Starts{startsOn !== null && <> <Day on={startsOn} form="plain" /></>}
+          </Button>
+        }
       />
       <DayPick
         label="Due"

@@ -223,7 +223,7 @@ fn nothing_is_saved_into_the_data_folder() {
         fs::write(b.dir.path().join("data/nonlinear.db"), "work").unwrap();
         let from = b.copy("kept");
         let refused = b.mac.save_as("a.txt", &from).unwrap_err();
-        assert!(refused.contains("own folder"), "{refused}");
+        assert!(refused.contains("Nonlinear’s data folder"), "{refused}");
         let db = fs::read_to_string(b.dir.path().join("data/nonlinear.db")).unwrap();
         assert_eq!(db, "work");
         assert_eq!(fs::read_dir(b.dir.path().join("data")).unwrap().count(), 2);
@@ -436,7 +436,7 @@ fn only_the_button_that_says_yes_is_a_yes() {
     assert_eq!(b.did(), [asked, asked, asked]);
     let test = bench(false, None);
     assert!(!test.mac.yes("It opens something.", "Allow"));
-    assert!(test.did()[0].contains("a copy of Nonlinear for tests"));
+    assert!(test.did()[0].contains("a test copy of Nonlinear"));
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn what_is_about_notices_goes_to_the_mac() {
         b.mac.ask_for_notices().unwrap_err(),
         b.mac.tell(&one).unwrap_err(),
     ] {
-        assert!(why.starts_with("The Mac"), "{why}");
+        assert!(why.starts_with("Your Mac couldn’t"), "{why}");
         assert!(why.ends_with("Details: it hangs"), "{why}");
     }
 }

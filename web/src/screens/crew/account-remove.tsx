@@ -85,20 +85,20 @@ export function AccountRemove({
     ? `Your ${account.family} account stays as it is.`
     : `Your account at ${maker} stays as it is.`
   const sub = users.length === 0
-    ? 'No agent runs on it.'
+    ? 'No agents use this account.'
     : users.length === 1
-      ? 'One agent runs on it. Choose where it goes.'
-      : `${capital(inWords(users.length))} agents run on it. Choose where each of them goes.`
+      ? 'One agent uses this account. Choose another account for that agent.'
+      : `${capital(inWords(users.length))} agents use this account. Choose a new account for each.`
   const confirm = users.length === 0
-    ? 'Take out of Nonlinear'
-    : `Take out and move ${users.length === 1 ? '1 agent' : `${String(users.length)} agents`}`
+    ? 'Remove from Nonlinear'
+    : `Remove and reassign ${users.length === 1 ? '1 agent' : `${String(users.length)} agents`}`
 
   return (
     <Dialog
       isOpen
       stays
       width={620}
-      title={`Take “${account.label}” out of Nonlinear?`}
+      title={`Remove “${account.label}” from Nonlinear?`}
       sub={sub}
       onClose={close}
       note={
@@ -107,7 +107,7 @@ export function AccountRemove({
           : held !== null
             ? <span className="account-remove-held"><Words>{held}</Words></span>
             : account.id === null
-              ? 'You can bring it back with “Add an account”.'
+              ? 'You can add it again with “Add an account”.'
               : 'This can’t be undone.'
       }
       actions={
@@ -133,7 +133,7 @@ export function AccountRemove({
               Add another account first so you can move {users.length === 1 ? 'this agent' : 'these agents'} there.
             </p>
           ) : (
-            <ul className="account-remove-list" aria-label="Where these agents go">
+            <ul className="account-remove-list" aria-label="New accounts for these agents">
               {users.length > 1 && (
                 <li className="account-remove-all">
                   <span>All at once</span>
@@ -196,19 +196,18 @@ export function AccountRemove({
               {account.program === 'other' ? 'This removes the command from the list. Your program and its files stay where they are.' : account.own_folder ? (
                 account.own_key || !programs[account.program].sign_out ? (
                   <>
-                    <strong>This account’s folder goes to the Mac’s Trash.</strong> Its settings and old conversations
-                    are in it. {programs[account.program].sign_in && !account.own_key && 'Sign out in the program first.'}
+                    <strong>This account’s folder moves to your Mac’s Trash.</strong> The folder contains your settings and past conversations.
+                    Nonlinear deletes nothing. {programs[account.program].sign_in && !account.own_key && 'Sign out in the program first.'}
                   </>
                 ) : (
                   <>
                     <strong>{programName} signs out in this account’s folder, and the folder goes to the Mac’s Trash.</strong>{' '}
-                    This account’s old conversations are in it. Nonlinear deletes nothing.
+                    The folder contains your past conversations. Nonlinear deletes nothing.
                   </>
                 )
               ) : (
                 <>
-                  <strong>Its sign-in folder on this Mac isn’t touched, and nobody signs out of it.</strong> It only
-                  goes out of Nonlinear’s list.
+                  <strong>Removing this account leaves its sign-in folder untouched and keeps you signed in on this Mac.</strong> Only the entry in Nonlinear is removed.
                 </>
               )}
             </p>
@@ -221,7 +220,7 @@ export function AccountRemove({
           )}
           <div className="account-remove-fact">
             <Icon name="stats" size={20} color="mut" />
-            <p>{company} What it has used stays in your numbers.</p>
+            <p>{company} Past usage still counts toward your totals.</p>
           </div>
         </div>
       </div>

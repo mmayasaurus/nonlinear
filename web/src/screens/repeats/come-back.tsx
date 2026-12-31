@@ -53,10 +53,10 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
   const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
   const { every } = draft.repeat
   const missing =
-    'templates' in what && !what.templates.some(({ id }) => id === draft.template) ? 'Choose what comes back.'
-    : odd.length > 0 ? 'One of the numbers isn’t one yet.'
+    'templates' in what && !what.templates.some(({ id }) => id === draft.template) ? 'Choose an issue template.'
+    : odd.length > 0 ? 'Enter a valid number in each numeric field.'
     : typeof every !== 'string' && 'week' in every && every.week.length === 0 ? 'Choose at least one day of the week.'
-    : who !== 'free' && turns.length === 0 ? 'Choose who gets it.'
+    : who !== 'free' && turns.length === 0 ? 'Choose an assignee.'
     : null
   const save = () => {
     if (missing !== null || off !== undefined) return
@@ -64,18 +64,18 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
   }
   return (
     <Dialog
-      title="Make it come back"
+      title="Set up recurring issue"
       sub={'issue' in what ? what.issue : undefined}
       width={620}
       isOpen={isOpen}
       onClose={onClose}
       // All that was chosen would be gone.
       stays
-      note="As long as the last one is open, no new one is made."
+      note="No new issue is created while the previous one is open."
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPress={save}>{first && 'templates' in what ? 'Save' : 'Let it come back'}</Button>
+          <Button look="primary" off={off} isDisabled={missing !== null} isPending={isSending} onPress={save}>{first && 'templates' in what ? 'Save' : 'Schedule issue'}</Button>
         </>
       }
     >
@@ -89,19 +89,19 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
           <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} />
         </Line>
         <Line name="At"><TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} /></Line>
-        <Line name="From">
+        <Line name="Start date">
           <DayPick
-            label="From"
+            label="Start date"
             side="bottom start"
             today={today}
             value={draft.first_on}
             // It always begins on some day.
             onChange={(day) => { if (day !== null) setDraft((now) => beginOn(now, day)) }}
-            button={<Button size="snug" icon="calendar" off={off}><span className="unseen">From: </span>{dayInWords(draft.first_on, today, 'plain')}<Opens /></Button>}
+            button={<Button size="snug" icon="calendar" off={off}><span className="unseen">Start date: </span>{dayInWords(draft.first_on, today, 'plain')}<Opens /></Button>}
           />
         </Line>
-        <Line name="Due"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
-        <Line name="Who gets it">
+        <Line name="Due date"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
+        <Line name="Assignment">
           <WhoPick {...{ who, crew, off }} turns={draft.turns} onWho={setWho} onTurns={(now) => { change({ turns: now }) }} />
         </Line>
         <div className="repeat-next" role="status">
@@ -138,14 +138,14 @@ function NextThree({ repeat, first_on, today, turns, onLook }: Pick<ComeBackProp
     return () => { isGone = true }
   }, [])
   const gets = <Words>{turnWords(turns)}</Words>
-  if (days === null) return <p>Looking for the next three days…</p>
-  if (days === 'unknown') return <p>The next three days aren’t known now. {gets}</p>
+  if (days === null) return <p>Calculating the next three dates…</p>
+  if (days === 'unknown') return <p>The next three dates aren’t available yet. {gets}</p>
   const said = days.map((day) => dayInWords(day, today, 'plain'))
   const [next, ...others] = said
-  if (next === undefined) return <p>No day fits this.</p>
+  if (next === undefined) return <p>No dates match this schedule.</p>
   return (
     <p>
-      {others.length === 0 ? 'It comes next on ' : `The next ${others.length === 2 ? 'three' : others.length === 1 ? 'two' : String(said.length)} come on `}
+      {others.length === 0 ? 'Next issue on ' : `The next ${others.length === 2 ? 'three' : others.length === 1 ? 'two' : String(said.length)} come on `}
       <strong>{next}</strong>
       {others.map((day, i) => (i === others.length - 1 ? ` and ${day}` : `, ${day}`))}. {gets}
     </p>
@@ -227,7 +227,7 @@ function InMonth({ every, first_on, off, onEvery }: { every: Every; first_on: st
     </>
   )
 }
-const dates: PickerChoice<number>[] = Array.from({ length: 31 }, (_, i) => ({ id: i + 1, name: i === 30 ? 'last day' : shortOrdinal(i + 1), ...(i > 27 && i < 30 && { note: 'In a shorter month its last day' }) }))
+const dates: PickerChoice<number>[] = Array.from({ length: 31 }, (_, i) => ({ id: i + 1, name: i === 30 ? 'last day' : shortOrdinal(i + 1), ...(i > 27 && i < 30 && { note: 'Use the last day of shorter months' }) }))
 
 const half = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 === 0 ? '00' : '30'}`)
 
@@ -243,7 +243,7 @@ function TimePick({ value, off, onChange }: { value: string; off: string | undef
       search="Such as 8:10"
       filter={false}
       onSearch={setTyped}
-      nothing="That isn’t a time."
+      nothing="Enter a valid time."
       button={<Button size="snug" off={off}><span className="unseen">At: </span>{timeWords(value)}<Opens /></Button>}
     >
       <MenuSection label="At" value={value} onChange={onChange}>
@@ -262,7 +262,7 @@ function DuePick({ value, off, onChange, onOdd }: { value: number | null; off: s
   return (
     <>
       <Picker
-        label="Due"
+        label="Due date"
         none=""
         caret
         off={off}
@@ -334,10 +334,10 @@ function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
   }
   return (
     <>
-      <Segments<Who> label="Who gets it" off={off} choices={[{ id: 'free', name: 'Whoever is free' }, { id: 'same', name: 'Always the same' }, { id: 'turns', name: 'One after the other' }]} value={who} onChange={onWho} />
+      <Segments<Who> label="Assignment" off={off} choices={[{ id: 'free', name: 'Any available agent' }, { id: 'same', name: 'Same agent' }, { id: 'turns', name: 'In rotation' }]} value={who} onChange={onWho} />
       {who === 'same' && (
         <Picker
-          label="Always the same"
+          label="Same agent"
           none="Choose one"
           caret
           off={off}
@@ -348,7 +348,7 @@ function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
         />
       )}
       {who === 'turns' && (
-        <ol ref={list} tabIndex={-1} className="repeat-turns" aria-label="One after the other">
+        <ol ref={list} tabIndex={-1} className="repeat-turns" aria-label="In rotation">
           {turns.map((name, i) => (
             <li key={name}>
               <Menu

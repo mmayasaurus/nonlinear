@@ -10,7 +10,7 @@ import { nothingKnown } from './view.ts'
 const card = (id: string): IssueRow => ({
   id, team: 'TST', title: id, status: 3, status_kind: 'todo', priority: 0, type: null, area: null, project: null, parent: null,
   labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
-  comments: 0, due_on: null, order: 1, outside: false, created_by: 'owner', created_at: 0, status_since: 0, updated_at: 0, finished_at: null,
+  comments: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null, order: 1, outside: false, created_by: 'owner', created_at: 0, status_since: 0, updated_at: 0, finished_at: null,
 })
 
 const status = (kind: string, name: string, count = 0): Group => ({

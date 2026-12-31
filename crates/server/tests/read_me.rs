@@ -520,7 +520,7 @@ fn whoever_undoes_it_has_everything_since_then_again() {
     says("To undo this, do the same steps with the files that you moved out first.");
     says("If you moved out the folder \"files\" too, change it back in the same way.");
     // The older database doesn't know what the newer one needs of the attached files.
-    says("Don't empty the trash in Nonlinear until you know that you stay with what you see there");
+    says("Don’t empty Trash in Nonlinear until you’re sure you want to keep the restored data.");
     says(
         "The attached files are all in the one folder \"files\", whichever nonlinear.db is beside",
     );
@@ -806,8 +806,8 @@ fn whoever_is_refused_gets_on_with_the_words_of_the_refusal() {
         goes_wrong(&swapped.place);
         let said = swapped.is_refused();
         let (_, then) = said.split_once("gone for good, ").expect(&said);
-        let last = "take what was created last (not by a backup's name, the time in there is \
-                    UTC): what is in the newest folder in before-start, or nonlinear.db from the \
+        let last = "compare creation times. Backup names use UTC. Use the latest available copy: \
+                    the contents of the newest folder in before-start or nonlinear.db from the \
                     newest backup in backups. WHAT TO DO in before-start/READ ME.txt says how.";
         assert!(then.starts_with(last), "{said}");
         let copies = swapped.place.data.join("before-start");
@@ -844,9 +844,10 @@ fn attaches_a_file(place: &Place, issue: &str) {
 #[test]
 fn attached_files_that_are_gone_are_beside_the_backups() {
     says(
-        "If you took nonlinear.db from a backup, a notice in Nonlinear says from when the last \
-         thing in it is. No agent has an issue any more then, and each one signs on again before \
-         it goes on. If an attached file is missing after that, look into the folder \"backups\": the folder \"files\" in there has the attached files.",
+        "If you took nonlinear.db from a backup, Nonlinear shows the time of the last change in \
+         that backup. All claims have ended. Each agent must sign on again before resuming work. \
+         If an attached file is missing after that, look into the folder \"backups\": the folder \
+         \"files\" in there has the attached files.",
     );
     says("whose name begins with nonlinear-backup-");
     says("The next backup looks for missing files there and puts back good copies.");
@@ -925,8 +926,9 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     }
     fs::create_dir(backups[1].join("2020-01-01T00-00-00Z")).unwrap();
     says(
-        "If there is more than one of those, each has the time in its name at which it was made, and \
-         one without a time is older. Take the newest one that has a backup in it. Each backup is a folder that is named after its time.",
+        "If there are several folders, use the newest one that contains a backup. The name gives \
+         the creation time. Folders without a time are older. Each backup folder is named for the \
+         time it was created.",
     );
     let year = |name: &str| {
         name.split_once('-')
@@ -961,8 +963,8 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     assert_eq!(status, 404);
     drop(server);
     says(
-        "If they aren't, do this again with the backup before, or with an older folder: somebody may \
-         have begun with an empty database first.",
+        "If issues are missing, try the previous backup or an older folder. The database may have \
+         been empty when the backup was made.",
     );
     backups.retain(|folder| names(folder).iter().any(|name| year(name)));
     let backups = backups.into_iter().max().unwrap();
@@ -975,8 +977,8 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     fs::create_dir(&cut_off).unwrap();
     fs::write(cut_off.join(DATABASE), "half of it").unwrap();
     let before = content(&backups);
-    says("When they are sorted by name, the newest is the last one whose name begins with a year.");
-    says("Leave out any whose name ends in .partial: it was cut off.");
+    says("Sort the folders by name. The last one starting with a year is the newest.");
+    says("Skip folders ending in .partial. Those backups are incomplete.");
     let newest = latest(&backups);
 
     let new = Place::new();
@@ -984,20 +986,23 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     fs::create_dir(&new.data).unwrap();
     says("Copy nonlinear.db from the newest backup into the new folder. Nothing else from that");
     fs::copy(newest.join(DATABASE), new.data.join(DATABASE)).unwrap();
-    says("Copy the whole folder \"files\" too, which is beside the backups.");
+    says(
+        "Find the \"files\" folder next to the backups. Copy the entire folder into the new data \
+          folder.",
+    );
     copy_folder(&backups.join("files"), &new.data.join("files"));
-    says("5. Start Nonlinear, and look whether your issues are there.");
+    says("5. Start Nonlinear and check for your issues.");
     says("Open an attached file.");
     let mut server = Running::start(&new.top);
     server.is_quiet();
     says("what was done after that isn't in it.");
     assert_eq!(server.said_on(&id), ["the last before the backup"]);
-    says("6. If Nonlinear says that there is no second backup folder, choose it again.");
+    says("6. If Nonlinear reports that the second backup folder is missing, select it again.");
     let asks = server.asks();
     let says_so = |ask: &String| ask.starts_with("There's no second backup folder yet");
     assert!(asks.iter().any(says_so), "{asks:?}");
-    says("a notice in Nonlinear says from when the last thing in it is.");
-    let from_when = "put back from a backup. The last thing in it is from ";
+    says("Nonlinear shows the time of the last change in that backup.");
+    let from_when = "put back from a backup. The latest change was ";
     assert!(asks.iter().any(|ask| ask.contains(from_when)), "{asks:?}");
     server.stops();
     let home = Home::open(&new.data).unwrap();
@@ -1025,22 +1030,22 @@ fn the_page_of_the_project_says_the_same_about_a_new_folder() {
     for both in [
         "~/library/application support",
         "in the folder whose name begins with nonlinear-backup-",
-        "if there is more than one of those, each has the time in its name at which it was made, and \
-         one without a time is older. take the newest one that has a backup in it.",
-        "when they are sorted by name, the newest is the last one whose name begins with a year.",
-        "leave out any whose name ends in .partial: it was cut off.",
+        "if there are several folders, use the newest one that contains a backup. the name gives \
+         the creation time. folders without a time are older.",
+        "sort the folders by name. the last one starting with a year is the newest.",
+        "skip folders ending in .partial. those backups are incomplete.",
         "make a new, empty folder",
-        "if they aren't, do this again with the backup before, or with an older folder: somebody \
-         may have begun with an empty database first.",
-        "copy the whole folder files too, which is beside the backups.",
-        "it has the files of chats too.",
-        "says that there is no second backup folder, choose it again.",
+        "if issues are missing, try the previous backup or an older folder. the database may have \
+         been empty when the backup was made.",
+        "find the files folder next to the backups. copy the entire folder into the new data folder.",
+        "it also contains chat files.",
+        "reports that the second backup folder is missing, select it again.",
         "leave the backups where they are.",
     ] {
         assert!(page.contains(both), "the page no longer says: {both}");
         assert!(text.contains(both), "the text no longer says: {both}");
     }
-    assert!(page.contains("copy nonlinear.db out of the newest one into the new folder."));
+    assert!(page.contains("copy nonlinear.db from the newest backup into the new folder."));
 }
 
 /// There are no copies, so one sentence is all the help there is. It is about two folders with
@@ -1080,7 +1085,7 @@ fn without_copies_the_refusal_alone_leads_to_the_newest_backup() {
                 .unwrap_or_else(|| panic!("{words}: {said}"));
         };
         goes_on_with(
-            "go back to the newest backup in the folder \"backups\" in Nonlinear's data folder: ",
+            "restore the newest backup in the folder \"backups\" in Nonlinear's data folder: ",
         );
         let backup = swapped.newest_backup();
         goes_on_with(
@@ -1145,15 +1150,15 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
         let (code, said) = Running::begin(&place.top).ends();
         assert_eq!(code, Some(1), "{said}");
         let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-        let words = "gone for good, there is nothing to go back to that Nonlinear can find: no \
-                     backup, and no copy from before a start. Move every file whose name begins \
-                     with nonlinear.db from the data folder itself to another place, and keep \
-                     them: they may be all that is left of your work. If you ever chose a second \
-                     backup folder, look in it for the folder whose name begins with \
-                     nonlinear-backup-. After that, copy nonlinear.db from the newest backup in \
-                     there into the data folder, and the folder \"files\" too if the data folder \
-                     has none: it has the attached files. If you didn't, Nonlinear can only begin \
-                     again with an empty database after that, without issues and agents. ";
+        let words = "gone for good, Nonlinear couldn't find a backup or a database copy saved \
+                     before startup. Move every file whose name begins with nonlinear.db out of \
+                     the data folder. Keep those files. They may be the only copies of your work. \
+                     If you chose a second backup folder, look there for the folder whose name \
+                     begins with nonlinear-backup-. Copy nonlinear.db from the newest backup there \
+                     into the data folder. If the data folder has no \"files\" folder, copy that \
+                     too. It contains the attachments. If you never chose a second backup folder, \
+                     Nonlinear can only start over with an empty database, without issues or \
+                     agents. ";
         assert!(said.contains(words), "{said}");
         let kept = place.moves_the_database_out();
         if has_a_second {

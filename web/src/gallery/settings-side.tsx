@@ -45,7 +45,7 @@ const todayGroups: readonly SettingsGroup[] = [
       { id: 'crew', name: 'Crew', href: '/crew', ...crewSearch.crew },
       { id: 'accounts', name: 'AI accounts', href: '/crew/accounts', ...crewSearch.accounts },
       { id: 'hooks', name: 'Hooks', href: '/crew/hooks', ...crewSearch.hooks },
-      { id: 'folders', name: 'Names in folders', href: '/crew/folders', behind: { name: 'Crew', href: '/crew' }, ...crewSearch.folders },
+      { id: 'folders', name: 'Agent names in folders', href: '/crew/folders', behind: { name: 'Crew', href: '/crew' }, ...crewSearch.folders },
     ],
   },
 ]
@@ -93,7 +93,7 @@ const splitCrewGroups: readonly SettingsGroup[] = [
     title: 'Crew',
     pages: [
       { id: 'crew', name: 'Who is there', href: '/crew', ...crewSearch.crew },
-      { id: 'folders', name: 'Names in folders', href: '/crew/folders', behind: { name: 'Who is there', href: '/crew' }, ...crewSearch.folders },
+      { id: 'folders', name: 'Agent names in folders', href: '/crew/folders', behind: { name: 'Who is there', href: '/crew' }, ...crewSearch.folders },
       { id: 'does', name: 'Who does what', href: '/crew/does' },
       { id: 'ways', name: 'Ways of working', href: '/crew/ways' },
       { id: 'rules', name: 'Rules', href: '/crew/rules' },

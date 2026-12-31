@@ -32,6 +32,9 @@ const HANDOFFS_SHOWN: usize = 5;
 pub(crate) const BY_URGENCY: &str =
     "CASE i.priority WHEN 0 THEN 5 ELSE i.priority END, i.created_at, i.id";
 
+pub(crate) const FIRST_WORK: &str =
+    "(SELECT started_at FROM claims WHERE issue_id = i.id AND kind = 'work' ORDER BY id LIMIT 1)";
+
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
         self.read(|conn| self.view_in(conn, id, None))
@@ -67,11 +70,21 @@ impl Store {
     /// The window puts a name from the history beside this answer only at the same event.
     pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, Option<crate::Newest>), CoreError> {
         self.read(|conn| {
+            let view = self.view_in(conn, id, None).map_err(|error| {
+                // An old link can name an issue that changed teams before it went to Trash.
+                if let CoreError::NotFound(message) = error {
+                    if let Ok((found, false)) = crate::issues::known_issue(conn, id) {
+                        return CoreError::HiddenIssue {
+                            id: found.name,
+                            message,
+                        };
+                    }
+                    return CoreError::NotFound(message);
+                }
+                error
+            })?;
             // A damaged history must leave the issue readable.
-            Ok((
-                self.view_in(conn, id, None)?,
-                crate::changes::newest(conn).ok(),
-            ))
+            Ok((view, crate::changes::newest(conn).ok()))
         })
     }
 
@@ -174,19 +187,21 @@ pub(crate) fn issue_view_for(
         _ => None,
     };
     let (mut view, touches, created_by) = conn.query_row(
-        "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
+        &format!(
+            "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
              i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
-             i.status_since
+             i.status_since, i.starts_on, {FIRST_WORK}
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
          LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
-         WHERE i.id = ?1",
+         WHERE i.id = ?1"
+        ),
         [issue],
         |r| {
             let team: String = r.get(0)?;
@@ -217,6 +232,8 @@ pub(crate) fn issue_view_for(
                 updated_at: r.get(19)?,
                 finished_at: r.get(20)?,
                 status_since: r.get(25)?,
+                starts_on: r.get(26)?,
+                began_at: r.get(27)?,
                 labels: Vec::new(),
                 claim: None,
                 needs_owner: false,
@@ -682,7 +699,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
 
 /// The file in the five columns from `at`, its id, name, the version meant, its newest
 /// and whether its name is from outside, if there is one.
-fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
+pub(crate) fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
     row.get::<_, Option<i64>>(at)?
         .map(|id| {
             Ok(AttachmentView {

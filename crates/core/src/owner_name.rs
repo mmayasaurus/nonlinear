@@ -91,7 +91,7 @@ pub(crate) fn not_the_owners(conn: &Connection, name: &str) -> Result<(), CoreEr
     }
     let mut message = format!("The name \"{name}\" is what your agents call you. Choose another.");
     if as_seen(&owners) != as_seen(name) {
-        message.push_str(" Capital letters don't make a name different.");
+        message.push_str(" Names are case-insensitive.");
     }
     Err(CoreError::Invalid(message))
 }
@@ -109,7 +109,7 @@ fn not_of_the_crew(conn: &Connection, name: &str) -> Result<(), CoreError> {
     let mut message = format!("The name \"{name}\" is already used by \"{held}\"");
     message.push_str(if retired { ", who is retired." } else { "." });
     if as_seen(&held) != as_seen(name) {
-        message.push_str(" Capital letters don't make a name different.");
+        message.push_str(" Names are case-insensitive.");
     }
     Err(CoreError::Invalid(message))
 }

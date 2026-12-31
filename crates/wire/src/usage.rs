@@ -236,7 +236,7 @@ pub fn may_begin(
     let mut no_answer = None;
     for one in together.filter(|one| one.costs_money == paid) {
         if one.starts_anew.is_some_and(|at| at <= now) {
-            no_answer.get_or_insert("The allowance began again. Ask again.");
+            no_answer.get_or_insert("The allowance reset. Refresh usage.");
             continue;
         }
         if let AllowanceLeft::NotKnown(why) = &one.left {
@@ -246,9 +246,11 @@ pub fn may_begin(
                     continue;
                 }
                 NotKnownWhy::NoAnswer(why) => why,
-                NotKnownWhy::Stale => "The reading is out of date.",
-                NotKnownWhy::UsedModel => "Asking used a model, so Nonlinear stopped asking.",
-                NotKnownWhy::PaidKey => "This account runs on a paid key.",
+                NotKnownWhy::Stale => "Usage data is out of date.",
+                NotKnownWhy::UsedModel => {
+                    "Checking usage used a model, so Nonlinear stopped checking."
+                }
+                NotKnownWhy::PaidKey => "This account uses a paid key.",
             };
             no_answer.get_or_insert(reason);
             continue;
@@ -301,7 +303,7 @@ pub fn may_begin(
             costs_money: paid,
         },
         None if not_told => MayBegin::NotTold,
-        None => MayBegin::NoAnswer("No allowance is known for this model.".into()),
+        None => MayBegin::NoAnswer("This model's allowance is unknown.".into()),
     }
 }
 

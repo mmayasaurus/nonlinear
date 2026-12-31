@@ -13,15 +13,15 @@ test('a font that ends in .ttf or .otf is taken', () => {
 })
 
 test('a font for websites says so, whatever it is called', () => {
-  const says = 'It is a font for websites. Nonlinear takes fonts that end in .ttf or .otf. The place you got it from often has one of those, too.'
+  const says = 'This is a web font. Choose a .ttf or .otf file instead.'
   expect(problemOf('Handwriting.woff2', WOFF2)).toBe(says)
   expect(problemOf('Handwriting.woff', first(0x77, 0x4f, 0x46, 0x46))).toBe(says)
   expect(problemOf('Handwriting.ttf', WOFF2)).toBe(says)
 })
 
 test('several fonts in one file, something else, and nothing at all', () => {
-  expect(problemOf('All.ttc', first(0x74, 0x74, 0x63, 0x66))).toBe('It has several fonts in it. Nonlinear takes them one by one, in files that end in .ttf or .otf.')
-  expect(problemOf('notes.txt', first(0x48, 0x69, 0x21, 0x21))).toBe('It isn’t a font. Nonlinear takes fonts that end in .ttf or .otf.')
-  expect(problemOf('Hand.ttf', first(0x48, 0x69, 0x21, 0x21))).toBe('It is called a font, but there is none in it. It may be damaged. Try to get it again.')
-  expect(problemOf('Hand.ttf', first())).toBe('It is empty. Try to get it again.')
+  expect(problemOf('All.ttc', first(0x74, 0x74, 0x63, 0x66))).toBe('This file contains several fonts. Add each font as a separate .ttf or .otf file.')
+  expect(problemOf('notes.txt', first(0x48, 0x69, 0x21, 0x21))).toBe('Choose a .ttf or .otf font file.')
+  expect(problemOf('Hand.ttf', first(0x48, 0x69, 0x21, 0x21))).toBe('This font file may be damaged. Download it again and retry.')
+  expect(problemOf('Hand.ttf', first())).toBe('This file is empty. Download the font again.')
 })

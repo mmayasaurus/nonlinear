@@ -184,7 +184,7 @@ pub(crate) fn since(store: &Store, days: Option<u32>) -> Result<Ms, CoreError> {
         None => Ok(0),
         Some(days) if days <= MOST_DAYS => Ok(store.last_days(days)),
         Some(_) => Err(CoreError::Invalid(
-            "3,660 days are the most that can be asked for. Ask for all of them instead.".into(),
+            "The limit is 3,660 days. Request all days instead.".into(),
         )),
     }
 }

@@ -437,14 +437,14 @@ fn part(text: &str, node: &Node) -> Value {
 fn members(node: &Node) -> Result<&[Member], Odd> {
     match &node.kind {
         Kind::Object(members) => Ok(members),
-        _ => odd("Its hooks aren't written in the way that Nonlinear knows."),
+        _ => odd("Nonlinear doesn't recognize the format of these hooks."),
     }
 }
 
 fn list(member: &Member) -> Result<&[Node], Odd> {
     match &member.value.kind {
         Kind::Array(all) => Ok(all),
-        _ => odd("Its hooks aren't written in the way that Nonlinear knows."),
+        _ => odd("Nonlinear doesn't recognize the format of these hooks."),
     }
 }
 
@@ -452,9 +452,7 @@ fn member_of<'a>(node: &'a Node, name: &str) -> Result<Option<&'a Member>, Odd> 
     let mut found = members(node)?.iter().filter(|one| one.name == name);
     let first = found.next();
     if found.next().is_some() {
-        return odd(
-            "Something stands in it twice, so nobody can tell which one its program goes by.",
-        );
+        return odd("A duplicate entry makes it unclear which value the program uses.");
     }
     Ok(first)
 }
@@ -479,7 +477,7 @@ fn read(text: &str, program: AiProgram) -> Result<Node, Odd> {
     if let Err(why) = serde_json::from_str::<Value>(text) {
         // Only where: its own words could name something that is in there.
         return Err(Odd(format!(
-            "It isn't valid JSON. It goes wrong in line {}. Correct that, then look again.",
+            "Invalid JSON on line {}. Correct it and check again.",
             why.line()
         )));
     }

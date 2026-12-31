@@ -143,14 +143,14 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   await pictures(other, 5)
   await expect(other.getByRole('dialog')).toHaveCount(0)
   await expect(other.getByRole('heading', { name: 'Nothing is at this address' })).toBeVisible()
-  await expect(other.getByText('Nonlinear has no screen at /mine.')).toBeVisible()
+  await expect(other.getByText('No screen found at /mine.')).toBeVisible()
 })
 
 test('a window without any screen says so', async ({ openWindow }) => {
   for (const address of ['/', '/waiting']) {
     const page = await openWindow({ ...shell, path: `${address}?without=all` })
     await expect(heading(page, address === '/' ? 'Nonlinear' : 'Nothing here')).toBeVisible()
-    await expect(page.getByRole('heading', { name: address === '/' ? 'There are no screens here yet' : 'Nothing is at this address' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: address === '/' ? 'No screens available yet' : 'Nothing is at this address' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(0)
     await expect(page.getByRole('main').getByRole('link')).toHaveCount(0)
     await expectWellMade(page)
@@ -383,7 +383,7 @@ async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly st
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
-  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in the trash$/ })).toBeVisible()
+  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in Trash$/ })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
 }
 const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
@@ -560,7 +560,7 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
-  await expect(page.getByRole('heading', { name: 'TST-36 is in the trash' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-36 is in Trash' })).toBeVisible()
   // From something in that screen, which goes with it.
   await page.getByRole('main').getByRole('link', { name: /^Go to / }).focus()
   await page.goBack()
@@ -676,7 +676,7 @@ test('what a screen keeps for its place in the history is there again, and a new
 
 test('an address that leads nowhere says so in plain words, with a way on', async ({ openWindow }) => {
   for (const [address, title, says] of [
-    ['/nothing-here', 'Nothing is at this address', 'Nonlinear has no screen at /nothing-here.'],
+    ['/nothing-here', 'Nothing is at this address', 'No screen found at /nothing-here.'],
     ['/issue/TST-99999', 'There is no issue TST-99999', 'There is no issue TST-99999'],
   ] as const) {
     const page = await openWindow({ ...shell, path: address, mayComplain: true })
@@ -765,7 +765,7 @@ test('an issue that comes back from the trash has its name again', async ({ nonl
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
-  await expect(page.getByRole('heading', { name: 'TST-7 is in the trash' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-7 is in Trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
@@ -1056,7 +1056,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Crew and accounts',
     'Trash',
     'Preferences',
-    'Width of the sidebar',
+    'Sidebar width',
     'Change something',
   ])
   // Fold both lists by keyboard. Only the other projects go away.
@@ -1144,7 +1144,7 @@ test('the sidebar gets wider and narrower by the keyboard and by the pointer, an
   await nonlinear.call({ window: { set_pref: { key: 'shell.sidebar', value: 9_000 } } })
   const page = await openWindow({ ...shell, path: '/waiting' })
   const side = page.getByRole('navigation', { name: 'Main' })
-  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const edge = page.getByRole('separator', { name: 'Sidebar width' })
   const width = () => side.evaluate((nav) => nav.getBoundingClientRect().width)
   expect(await width()).toBe(236)
   await expect(edge).toHaveAttribute('aria-valuetext', '236 pixels, the usual width')
@@ -1201,7 +1201,7 @@ test('the sidebar gets wider and narrower by the keyboard and by the pointer, an
 test('the edge of the sidebar stays in the hand, also where words are marked', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
   const side = page.getByRole('navigation', { name: 'Main' })
-  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const edge = page.getByRole('separator', { name: 'Sidebar width' })
   const words = heading(page, 'Waiting on you')
   await expect(words).toBeVisible()
   const width = () => side.evaluate((nav) => nav.getBoundingClientRect().width)
@@ -1240,7 +1240,7 @@ test('the edge of the sidebar stays in the hand, also where words are marked', a
 test('the sidebar is pulled beside a long list, and the browser has nothing to complain of', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/team/TST/issues' })
   await expect(page.getByRole('row').first()).toBeVisible()
-  const box = await page.getByRole('separator', { name: 'Width of the sidebar' }).boundingBox()
+  const box = await page.getByRole('separator', { name: 'Sidebar width' }).boundingBox()
   if (!box) throw new Error('the edge of the sidebar is not there')
   const x = box.x + box.width / 2
   await page.mouse.move(x, 300)
@@ -1255,7 +1255,7 @@ test('the sidebar is pulled beside a long list, and the browser has nothing to c
 
 test('the window is drawn while the browser tells sizes, and the place of the messages isn’t watched anew', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
-  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const edge = page.getByRole('separator', { name: 'Sidebar width' })
   await expect(edge).toHaveAttribute('aria-valuenow', '236')
   // Something deep in the page gets another size, and whoever hears it makes the window draw at
   // once, as React Aria's long lists do.
@@ -1286,7 +1286,7 @@ test('the window is drawn while the browser tells sizes, and the place of the me
 test('in the smallest window nothing is cut off, however wide the sidebar is', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/team/TST/issues', size: 'least', font: 'lexend' })
   const side = page.getByRole('navigation', { name: 'Main' })
-  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const edge = page.getByRole('separator', { name: 'Sidebar width' })
   await expect(page.getByRole('row').first()).toBeVisible()
   // As the drawing of the smallest window has it.
   expect(await side.evaluate((nav) => nav.getBoundingClientRect().width)).toBe(224)
@@ -1401,7 +1401,7 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
   await expect(menu.getByRole('menuitemradio', { name: /Website/ })).toContainText('1 open')
   await expect(menu.getByRole('menuitemradio', { name: /Test/ })).toContainText(/\d+ open, \d+ wait for you/)
   // Only what has a screen: the settings have one here, and adding a team has none.
-  await expect(menu.getByRole('menuitem', { name: 'Settings of this team' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Team settings' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Add a team' })).toHaveCount(0)
   await expectNoBarriers(page, '.pop')
   await expectNothingCutOff(page)
@@ -1479,7 +1479,7 @@ test('the team’s menu leads to another team, and the sidebar shows what that o
 
   // The settings of the team, from its menu.
   await page.getByRole('button', { name: 'Test, go to another team' }).click()
-  await page.getByRole('menuitem', { name: 'Settings of this team' }).click()
+  await page.getByRole('menuitem', { name: 'Team settings' }).click()
   await expect(heading(page, 'Settings of Test')).toBeVisible()
   expect(path(page)).toBe('/team/TST/settings')
 })
@@ -1762,15 +1762,15 @@ test('a link to a page elsewhere is opened outside of the window, and a no is sa
 test('when Nonlinear doesn’t answer, a bar says since when, everything can be read, and it comes back by itself', async ({ nonlinear, openWindow }, testInfo) => {
   const page = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
   await expect(heading(page, 'Waiting on you')).toBeVisible()
-  const bar = page.getByRole('status', { name: 'Nonlinear doesn’t answer' })
+  const bar = page.getByRole('status', { name: 'Nonlinear isn’t responding' })
   await expect(bar).toHaveCount(0)
   await nonlinear.kill()
   await expect(bar).toBeVisible()
-  await expect(bar).toContainText(/You see everything as it was at \d{1,2}:\d\d (AM|PM), but nothing can be changed\. It tries again by itself\./)
+  await expect(bar).toContainText(/Showing data as of \d{1,2}:\d\d (AM|PM)\. You can’t make changes\. Nonlinear retries automatically\./)
   // What would change something is off and says why. Going elsewhere changes nothing.
   const change = page.getByRole('button', { name: 'Change something' })
   await expect(change).toHaveAttribute('data-off')
-  await expect(change).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+  await expect(change).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')
   await expectWellMade(page)
   await picture(page, testInfo.outputPath('away.png'))
   await entry(page, 'All issues').click()
@@ -1778,7 +1778,7 @@ test('when Nonlinear doesn’t answer, a bar says since when, everything can be 
   await expect(bar).toBeVisible()
 
   // The width of the sidebar can't be kept now, so it is only so in this window.
-  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const edge = page.getByRole('separator', { name: 'Sidebar width' })
   await edge.focus()
   await keys(page, 'ArrowRight')
   expect(await page.getByRole('navigation', { name: 'Main' }).evaluate((nav) => nav.getBoundingClientRect().width)).toBe(252)
@@ -1796,12 +1796,12 @@ test('a window whose Nonlinear was started again says itself that it is over', a
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   await nonlinear.kill()
   await nonlinear.startAgain({ key: `nlw_${'b'.repeat(43)}` })
-  const bar = page.getByRole('status', { name: 'This window can’t save anything any more' })
+  const bar = page.getByRole('status', { name: 'This window can no longer save changes' })
   await expect(bar).toBeVisible()
   await expect(bar).toContainText('Nonlinear was started again since this window was opened')
   await expect(bar).toContainText('close the window and open a new one.')
-  await expect(bar).toContainText(/You see everything as it was at \d{1,2}:\d\d (AM|PM)\./)
-  await expect(page.getByRole('button', { name: 'Change something' })).toHaveAccessibleDescription('Not in this window. Open a new one')
+  await expect(bar).toContainText(/Showing data as of \d{1,2}:\d\d (AM|PM)\./)
+  await expect(page.getByRole('button', { name: 'Change something' })).toHaveAccessibleDescription('Open a new window to make changes')
   // What is there can still be read, and the sidebar leads to it.
   await entry(page, 'All issues').click()
   await expect(page.getByRole('row').first()).toBeVisible()
@@ -1816,7 +1816,7 @@ test('a copy says which kind it is, and the everyday one says nothing', async ({
   await expect(bar(page)).toHaveText('Test copy Nothing in here is real. Try anything you like.')
 
   const backup = await openWindow({ ...shell, path: '/waiting?copy=backup', size: 'least', font: 'lexend' })
-  await expect(bar(backup)).toHaveText('Backup from today, 1:10 PM You can look at everything in it, and change nothing.Go back to this backup…Close')
+  await expect(bar(backup)).toHaveText('Backup from today, 1:10 PM You can view everything in this backup. It’s read-only.Restore this backup…Close')
   await expectWellMade(backup)
   // Nothing can be made in it, so nothing offers to: no "New issue", and no key for it.
   await expect(entry(page, 'New issue')).toBeVisible()
@@ -1828,7 +1828,7 @@ test('a copy says which kind it is, and the everyday one says nothing', async ({
   await expect(heading(backup, 'Inbox')).toBeVisible()
   await expect(backup.getByRole('dialog')).toHaveCount(0)
   const practice = await openWindow({ ...shell, path: '/waiting?copy=practice', size: 'least', font: 'lexend' })
-  await expect(bar(practice)).toHaveText('Practice copy, from today, 1:10 PM Try anything you like. Your real board never notices.')
+  await expect(bar(practice)).toHaveText('Practice copy, from today, 1:10 PM Changes here won’t affect your real board.')
   await expectWellMade(practice)
   const everyday = await openWindow({ ...shell, path: '/waiting?copy=everyday' })
   await expect(heading(everyday, 'Waiting on you')).toBeVisible()
@@ -1890,10 +1890,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await entry(page, 'All issues').click()
       await expect(page.getByRole('row').first()).toBeVisible()
       await nonlinear.kill()
-      await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
+      await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
       await picture(page, file('bar-nonlinear-doesnt-answer'))
       await nonlinear.startAgain({ key: `nlw_${'c'.repeat(43)}` })
-      await expect(page.getByRole('status', { name: 'This window can’t save anything any more' })).toBeVisible()
+      await expect(page.getByRole('status', { name: 'This window can no longer save changes' })).toBeVisible()
       await picture(page, file('bar-this-window-is-over'))
     })
   }

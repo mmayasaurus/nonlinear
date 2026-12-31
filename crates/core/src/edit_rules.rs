@@ -139,6 +139,7 @@ const RULES: &[Rule] = &[
     ),
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
+    rule(Kind::Issue, Field::StartsOn, "issue.starts_on", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
     rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
@@ -175,7 +176,7 @@ const RULES: &[Rule] = &[
         Field::Order,
         "issue.order",
         May::Owner(
-            "Only the owner puts issues in order. Set the priority instead, or leave a comment.",
+            "Only the owner can reorder issues. Set the priority instead, or leave a comment.",
         ),
     ),
     rule(

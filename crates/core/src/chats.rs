@@ -320,7 +320,7 @@ pub(crate) fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner has chats. They are no part of an agent's work.".into(),
+        "Only the owner can use chats. Agents can't access them.".into(),
     ))
 }
 
@@ -427,7 +427,7 @@ pub(crate) fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
         found.ok_or_else(|| CoreError::NotFound(format!("There is no chat number {id}.")))?;
     if chat.emptied.is_some() {
         return Err(CoreError::NotFound(format!(
-            "Chat number {id} was removed for good."
+            "Chat number {id} was permanently removed."
         )));
     }
     Ok(chat)
@@ -438,7 +438,7 @@ pub(crate) fn there(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let chat = kept(conn, id)?;
     if chat.trashed.is_some() {
         return Err(CoreError::NotFound(format!(
-            "Chat number {id} is in the trash."
+            "Chat number {id} is in Trash."
         )));
     }
     Ok(chat)

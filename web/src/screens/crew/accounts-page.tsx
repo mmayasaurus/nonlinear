@@ -61,12 +61,12 @@ export function AccountsPage({
   const plansEmpty = (
     <div className="crew-empty">
       {askedAt === null ? (
-        <Empty icon="key" title="Asking your AI programs">
-          Each one says itself how it is signed in. That can take a few seconds.
+        <Empty icon="key" title="Checking your AI programs">
+          Each program reports its own sign-in status. This can take a few seconds.
         </Empty>
       ) : (
-        <Empty icon="key" title="No account yet">
-          Add the first account, and sign in with the program itself.
+        <Empty icon="key" title="No accounts yet">
+          Add your first account and sign in through the program.
         </Empty>
       )}
     </div>
@@ -76,7 +76,7 @@ export function AccountsPage({
       page="accounts"
       isLoading={isLoading}
       action={isWritingAnAccount(writing.drafts)
-        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={offToWrite(off)} label="Go on writing about a new account">Go on writing</Button>
+        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={offToWrite(off)} label="Resume account setup">Resume draft</Button>
         : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={offToWrite(off)}>Add an account</Button>}
     >
       {keys === undefined ? (
@@ -84,11 +84,11 @@ export function AccountsPage({
           <Settings
             label="AI accounts"
             place="accounts"
-            intro="Your agents run on these. You sign in with each program itself. Nonlinear never sees your password."
+            intro="Your agents use these accounts. Sign in through each program. Nonlinear never sees your password."
             foot={
               <span className="settings-asked">
-                {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
-                <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+                {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
+                <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
               </span>
             }
           >
@@ -110,7 +110,7 @@ export function AccountsPage({
             {accounts.length === 0 ? plansEmpty : (
               <>
                 <p className="settings-intro">
-                  Your agents run on these. You sign in with each program itself. Nonlinear never sees your password.
+                  Your agents use these accounts. Sign in through each program. Nonlinear never sees your password.
                 </p>
                 <ul className="settings-list" aria-label="AI accounts">
                   <AccountLines
@@ -126,8 +126,8 @@ export function AccountsPage({
                 </ul>
                 <div className="settings-foot">
                   <span className="settings-asked">
-                    {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
-                    <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+                    {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
+                    <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
                   </span>
                 </div>
               </>
@@ -174,7 +174,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
   const { name, maker } = programs[program]
   const { is, words } = stateOf(account)
   // Some programs can open a sign-in but never confirm a plan. Keep the way back
-  // to Terminal for those. A failed check on a known program still needs “Ask again”.
+  // to Terminal for those. A failed check on a known program still needs “Refresh”.
   const canSignIn = programs[program].sign_in !== null && !account.folder_problem
   const isOpen = isSigningIn && canSignIn && (is === 'paid' || is === 'out' || (is === 'unknown' && !programs[program].tried))
   useRestsWhenItChanges(`${is} ${String(isOpen)}`)
@@ -204,9 +204,9 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
   const hasManage = onRename !== undefined || onRemove !== undefined
   const manageItems = hasManage && (
     <>
-      {onRename && <MenuItem icon="write" off={off} onAction={() => { onRename(account) }}>{isRenaming ? 'Go on renaming…' : 'Rename…'}</MenuItem>}
+      {onRename && <MenuItem icon="write" off={off} onAction={() => { onRename(account) }}>{isRenaming ? 'Resume renaming…' : 'Rename…'}</MenuItem>}
       {onRemove && <MenuRule />}
-      {onRemove && <MenuItem icon="trash" off={off} onAction={() => { onRemove(account) }}>Take out of Nonlinear…</MenuItem>}
+      {onRemove && <MenuItem icon="trash" off={off} onAction={() => { onRemove(account) }}>Remove from Nonlinear…</MenuItem>}
     </>
   )
   const manageMenu = hasManage && (
@@ -221,7 +221,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
     </Menu>
   )
   // The words before the name of the account are those of the button.
-  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>, manageMenu)
+  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Refresh ${label}`}>Refresh</Button>, manageMenu)
   const signIn = (look: 'primary' | 'secondary', said: string) => (
     <Button key="sign-in" look={look} onPress={() => { onSignIn(account) }} off={off} label={`${said} ${label}`}>{said}</Button>
   )
@@ -241,7 +241,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
       >
         {manage && (
           <p>
-            Follow the instructions in Terminal. {programs[program].who ? 'This status updates automatically.' : 'When you finish, close this notice.'}
+            Follow the instructions in Terminal. {programs[program].who ? 'This status updates automatically.' : 'When you finish, choose Never mind to stop waiting.'}
             {is === 'paid' && ' Until then each request still costs money.'}
           </p>
         )}
@@ -265,7 +265,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
               button={<IconButton icon="more" label={`More about ${label}`} size={32} iconSize={18} />}
               returnTo={mainOne}
             >
-              <MenuItem icon="undo" off={off} onAction={onAskAgain}>Ask again</MenuItem>
+              <MenuItem icon="undo" off={off} onAction={onAskAgain}>Refresh</MenuItem>
               <MenuItem icon="key" off={off} onAction={() => { onSignIn(account) }} note={`Opens ${maker}’s own sign-in in Terminal`}>
                 Sign in again…
               </MenuItem>
@@ -282,16 +282,16 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           {...line}
           mark={<KeyMark />}
           state={words}
-          action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
+          action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Provider’s guide for ${label}`}>Provider’s guide</Button>, manageMenu)}
         >
-          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : 'Set up your GLM Coding Plan key in this account’s settings.'}</Words></p>}
+          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : 'Enter the key yourself in the program’s settings. Nonlinear can’t verify it.'}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
     case 'paid':
       return (
         <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={act(signIn('primary', 'Sign in…'), manageMenu)}>
-          <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>
+          <p>Each request costs money and doesn’t use your plan. Sign in with your plan instead.</p>
         </SettingsLine>
       )
     case 'out':
@@ -303,7 +303,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
     case 'missing':
       return (
         <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={again}>
-          {manage && <p>{who && `${who} can’t start without it. `}Install {name} first, and then ask again.</p>}
+          {manage && <p>{who && `${who} can’t start without it. `}Install {name} first, then choose Refresh.</p>}
         </SettingsLine>
       )
     case 'unknown':

@@ -50,11 +50,11 @@ test('all that planning brings stands there, and what hardly anybody needs is fo
   await expect(page.getByRole('link', { name: /Templates/ })).toHaveCount(0)
   await enter(page, /^More options/)
   await expect(page.locator('.team-more-line')).toHaveText([
-    'Templates6, one of them for your agents', 'Triage rules4 · 1 is turned off', 'Recurring issues4', 'A claim ends after30 quiet minutes', 'TrashPut this team in the trash…',
+    'Templates6, one of them for your agents', 'Triage rules4 · 1 is turned off', 'Recurring issues4', 'Claim timeout with activity updates30 quiet minutes', 'TrashMove team to Trash…',
   ])
   await expect(page.getByRole('link', { name: /Recurring issues/ })).toHaveAttribute('href', '#recurring')
   await enter(page, 'What an estimate is')
-  await expect(page.getByRole('dialog', { name: 'What an estimate is' })).toContainText('It says nothing about hours.')
+  await expect(page.getByRole('dialog', { name: 'What an estimate is' })).toContainText('They don’t measure hours.')
 })
 
 test('what is off takes no room, and comes with one press', async ({ page }) => {
@@ -106,7 +106,7 @@ test('an agent may sort only after it was chosen, and then it says what that mea
   await open(page, 'TeamPlanning')
   await page.getByRole('radio', { name: 'One agent, too…' }).focus()
   await page.keyboard.press('Space')
-  await expect(part(page, 'Triage')).toContainText('It can take something in that you would have declined.')
+  await expect(part(page, 'Triage')).toContainText('The agent may accept an issue you would have declined.')
   expect(await called(page)).toEqual([])
   await pick(page, /Which agent$/, 'agent-b')
   await expect(button(page, /Which agent$/)).toContainText('agent-b')
@@ -165,9 +165,9 @@ test('when Nonlinear stops answering while "Split it above" is open, Enter does 
   const field = dialog.getByRole('textbox', { name: 'Split it above' })
   await field.fill('20')
 
-  await others(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await others(page, { off: 'Unavailable while Nonlinear isn’t responding' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+  await expect(dialog.getByRole('button', { name: 'Set estimate' })).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')
   // It goes on taking letters, and only sending waits.
   await field.press('End')
   await page.keyboard.type('0')
@@ -177,7 +177,7 @@ test('when Nonlinear stops answering while "Split it above" is open, Enter does 
   expect(await saved(page)).toMatchObject([['estimates', { scale: 'any', split_above: 8 }]])
 
   await others(page, { off: null })
-  await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('')
+  await expect(dialog.getByRole('button', { name: 'Set estimate' })).toHaveAccessibleDescription('')
   await field.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)
