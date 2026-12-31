@@ -28,6 +28,8 @@ interface There {
 /** The one who asks: an agent, or the owner through a window. */
 export interface Asks {
   call: <O extends Op>(op: O) => Promise<AnswerTo<O>>
+  /** What an agent's program sends along. The window has a key of its own. */
+  key?: string
 }
 
 export class Nonlinear implements Asks {
@@ -134,7 +136,7 @@ export class Nonlinear implements Asks {
     const { crew } = await this.call({ window: 'basics' })
     const id = crew.find((one) => one.name === name)?.id
     if (key === undefined || id === undefined) throw new Error(`there is no ${name} in the crew`)
-    return { call: (op) => this.#ask(key, join(this.folder, `crew-${String(id)}`), op) }
+    return { key, call: (op) => this.#ask(key, join(this.folder, `crew-${String(id)}`), op) }
   }
 
   async #ask<O extends Op>(key: string, folder: string, op: O): Promise<AnswerTo<O>> {
