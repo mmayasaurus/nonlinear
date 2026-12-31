@@ -407,6 +407,30 @@ Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the fou
 
 Tests on top of Task 14's: `everything_with_an_address_opens_in_a_tab` (walks `addresses.txt`), `there_is_one_row_of_tabs`, `a_conversation_beside_a_page_keeps_both_drafts`, `a_favorite_from_before_is_pinned`, `each_menu_has_the_same_four_lines`.
 
+### Task 14c: A sidebar of your own *(asked for on 2026-12-31, after Task 14b)*
+
+*The owner: "so that the sidebar can be customized, and you can name and move around the different sections", with wiki pages and other screens pinned there, "PLEASE push back on anything that's a bad idea".*
+
+**What is there already:** the star at the head of a screen puts it into "Favorites", with folders that have a name, can be moved by mouse and keys, and fold. What can't be changed yet are the lines and sections that Nonlinear puts there by itself.
+
+**The sidebar has three parts.**
+
+| | What stands there | What you can do |
+|---|---|---|
+| **Places** | Waiting on you, Inbox, My issues, Chats, Docs and the others | Put them in your own order, hide them, or drag them into a section |
+| **Sections** | Yours, with your names: "Every morning", "Wool shop". And "Projects", which fills itself | Name, move, fold and remove them. Anything with an address goes in: a wiki page, a conversation, a room, a canvas, an issue, a project, a saved view, a place |
+| **The foot** | Usage and stats, Crew and accounts, Trash, Preferences | It stays |
+
+1. **A folder of favorites becomes a section.** They are the same thing, so there is one of them. What was pinned without a folder stands in the section "Pinned". Nothing has to be sorted again.
+2. **Each thing stands in the sidebar once.** Dragging Docs into a section moves it there. A pinned project leaves the list under "Projects"; the page Projects still has all of them.
+3. **Sections hold things and never other sections.** Two levels are quick to read. Docs has its own tree for more.
+4. **"Waiting on you" can be moved but not hidden,** because agents stop there until they get an answer. The same for the foot: it is the way back when everything else is hidden.
+5. **No page of settings for it.** You drag, or right-click: "Move up", "Move down", "Move to section", "Hide from sidebar", and at a section "Rename", "New section" and "Remove section", which only unpins what is in it. "Hidden places" in the same menu brings them back, each by itself, and "Reset sidebar" brings back the order from the first day and keeps your sections.
+6. **Tabs and pins stay two things.** A tab is what you are working on now. A pin is where you come back every day. Neither makes the other by itself.
+7. **It is yours alone.** No agent and no import changes it. When there are other people, each has their own. The phone keeps its own bar at the foot.
+
+Tests: `a_folder_of_favorites_is_a_section_with_the_same_things`, `each_thing_stands_once`, `waiting_on_you_cant_be_hidden`, `everything_a_drag_does_a_menu_does_too`, `reset_keeps_the_sections`, `a_new_part_of_nonlinear_shows_up_even_in_an_order_of_ones_own`.
+
 ### Task 15: The menu bar's list
 **Files:** Create: `crates/app/src/waiting_menu.rs`. Modify: `crates/app/src/menu.rs`. Test: in `waiting_menu.rs`
 **Interfaces — Consumes:** `Bar` and `Entry` in `menu.rs`: the menu has a line "Waiting on you" with a number already. **Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
