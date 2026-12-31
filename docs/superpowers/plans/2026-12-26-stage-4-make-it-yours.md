@@ -446,7 +446,7 @@ Tests: `a_folder_of_favorites_is_a_section_with_the_same_things`, `each_thing_st
 
 **The rule: one list of actions for each kind of thing, and four ways to it.** The list is written once, in `web/src/parts/actions/`. The right-click, the "…" button, `⇧F10` and `⌘K` with that thing chosen show the same lines with the same words. On the phone it is a long press. So nothing can be found only by a right-click, and no menu falls behind another.
 
-**The order is always the same:** 1. where to: *Open in new tab*, *Open beside*, *Pin to sidebar*, *Copy link*. 2. What this kind of thing can do, the most used first. 3. *Move to Trash* or the like, alone at the end. At most about ten lines; more goes into a line that opens ("Status", "Priority", "Move to").
+**The order is always the same:** 1. where to: *Open in new tab*, *Open beside*, *Pin to sidebar*, *Copy link*. (In the sidebar itself the third is left out: what stands there can be hidden or moved.) 2. What this kind of thing can do, the most used first. 3. *Move to Trash* or the like, alone at the end. At most about ten lines; more goes into a line that opens ("Status", "Priority", "Move to").
 
 | A right-click on | Shows, after the first four |
 |---|---|

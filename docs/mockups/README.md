@@ -687,7 +687,7 @@ These drawings take the place of the older ones where the plans changed on Decem
 | Plan | Drawings |
 | --- | --- |
 | Stage 9f, One kind of team | `ProjectWho`, `ProjectWhoDark`, `ProjectWhoSmall`, `TeamBothKinds`, `PersonNoProject` |
-| Watching agents, Every agent beside the chat that started it | `LeadAgents`, `LeadAgentsDark`, `LeadAgentOpen`, `LeadHelperOpen`, `LeadSideBySide` |
+| Watching agents, Every agent beside the chat that started it | `LeadAgents`, `LeadAgentsDark`, `LeadAgentOpen`, `LeadHelperOpen`, `LeadAgentAsk`, `LeadSideBySide` |
 | Stage 12, Task 13c | `ProjectCode`, `ChatNewCode` |
 | Stage 4, Task 14b | `TabsEverything`, `TabsEverythingDark`, `TabsEverythingSmall`, `TabsRightClick`, `TabsBeside` |
 | Stage 4, Task 14b, arranging tabs | `TabsLayout`, `TabsLayoutDark`, `TabsLayoutSmall`, `TabsDrop`, `LayoutSave` |

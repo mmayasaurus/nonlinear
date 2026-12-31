@@ -50,8 +50,10 @@ def window(title, p, side, tabs, body, small=False, mode="Light", menu="", over=
         row = row.replace("flex: 0 1 226px", f"flex: {size}", 1)
         beside = "How claims work and NON-14" if three else "How claims work"
         row = row.replace('aria-label="Merino needs you"', f'aria-label="Merino needs you, beside {beside}"')
+    row = row.replace('aria-selected="true"', 'aria-selected="true" tabindex="0"').replace(
+        'aria-selected="false"', 'aria-selected="false" tabindex="-1"')
     if dragging:
-        row = row.replace('aria-selected="false" style="', 'aria-selected="false" style="border: 1.5px dashed var(--line); ', 1)
+        row = row.replace('aria-selected="false" tabindex="-1" style="', 'aria-selected="false" tabindex="-1" style="border: 1.5px dashed var(--line); ', 1)
     if small:
         row = row.replace('padding: 0 6px 0 11px', 'padding: 0 8px').replace('; opacity: 0', '; display: none')
         if len(tabs) > 1 and 'aria-label="Joined tabs"' not in row:
@@ -84,7 +86,8 @@ def popup(items, place, width=216, selected=0):
     return (
         f'<span role="menu" style="{POP}; position: absolute; z-index: 4; {place}; width: {width}px; '
         f'font-size: 14px; line-height: 1.4; color: var(--ink)">'
-        + "".join(menuline(*item, on=i == selected) if item else rule for i, item in enumerate(items)) + '</span>'
+        + "".join(menuline(*item, on=i == selected).replace("<button ", '<button role="menuitem" ', 1) if item else rule
+                  for i, item in enumerate(items)) + '</span>'
     )
 
 
@@ -106,7 +109,8 @@ def project(p, on, inner, small=False, mode="Light"):
 
 def ProjectWho(small=False, mode="Light"):
     p = Page()
-    choices = [("Only me", 1), ("The people on it", 7), ("Its team", 12),
+    # Each takes in the one before it: the owner, Tomas and Emeka by name, then the four of Design.
+    choices = [("Only me", 1), ("The people on it", 3), ("Its team", 7),
                ("Everybody in the workspace", len(profiles.EVERYBODY))]
     rows = []
     for label, count in choices:
@@ -264,7 +268,7 @@ def LeadAgents(mode="Light"):
     p = Page()
     weld, bobbin, niddy, romney = AGENTS
     groups = [
-        ("Needs you", [agent_row(p, weld, "Keep the authors’ names?", True)]),
+        ("Needs you", [agent_row(p, weld, "Keep the authors’ names?", True, to="LeadAgentAsk")]),
         ("Working", [agent_row(p, bobbin, "Closed issues · 6 min", True, to="LeadAgentOpen"),
                      agent_row(p, weld, "1 min 14 sec", False, HELPER, "LeadHelperOpen"),
                      agent_row(p, bobbin, "38 sec", False, "Check the dates")]),
@@ -287,7 +291,7 @@ def back(p, end=""):
     )
 
 
-def agent_chat(p, agent, full=False):
+def agent_chat(p, agent, full=False, text=""):
     name, issue, state, question, answer = agent
     color = "color: var(--ask); font-weight: 600" if state == "Needs you" else MUT
     head = (
@@ -301,18 +305,24 @@ def agent_chat(p, agent, full=False):
         menu = (
             f'<div style="position: relative">{tool(p, "more", "More for Bobbin", True)}'
             f'<div role="menu" style="{POP}; position: absolute; top: 33px; right: 0; width: 182px; z-index: 2">'
-            f'{menuline(p.ic("plus", 17), "Open as a tab", on=True)}</div></div>'
+            f'{menuline(p.ic("plus", 17), "Open as a tab", on=True).replace("<button ", '<button role="menuitem" ', 1)}</div></div>'
         )
         work = work.removesuffix("</div>") + menu + "</div>"
         items.extend([step(p, "pr", "Opened pull request 41"),
                       said(p, "you", "What about the other 12?"),
                       said(p, "it", "They’re archived. I’m checking that they stay out of the open issues when I bring them over.")])
-    return head + work + rooms.talk(p, items, f"Write to {name}", "", small=True, gap=13)
+    return head + work + rooms.talk(p, items, f"Write to {name}", "", small=True, gap=13, text=text)
 
 
 def LeadAgentOpen():
     p = Page()
     return lead("Bobbin’s conversation", p, back(p) + agent_chat(p, AGENTS[1], True), 59)
+
+
+def LeadAgentAsk():
+    """Where "Write to Weld about it" leads: the agent's own text field, with the helper named in it."""
+    p = Page()
+    return lead("Weld’s conversation", p, back(p) + agent_chat(p, AGENTS[0], text=f"About “{HELPER}”: "), 59)
 
 
 def LeadHelperOpen():
@@ -340,7 +350,7 @@ def LeadHelperOpen():
     foot = (
         f'<footer style="display: flex; align-items: center; gap: 8px; padding: 15px 16px; '
         f'background: var(--well); border-top: 1px solid var(--line)">{p.ic("comment", 16, MUT)}'
-        f'<button style="{LINK}">Write to Weld about it</button></footer>'
+        f'<a href="LeadAgentAsk.dc.html" style="{LINK}">Write to Weld about it</a></footer>'
     )
     return lead("What Weld’s helper found", p, back(p, stop) + ident + told + answers + foot, 59)
 
@@ -395,10 +405,10 @@ def sidebar_menu(p, section=False):
                  (p.ic("close", 17), "Remove section"), None,
                  (p.ic("list", 17), "Hidden places", far(p)), (p.ic("undo", 17), "Reset sidebar")]
     else:
-        items = actions(p)[:2] + [None, (p.ic("chevron", 17, "transform: rotate(-90deg)"), "Move up"),
+        items = actions(p, pin=False) + [None, (p.ic("chevron", 17, "transform: rotate(-90deg)"), "Move up"),
                                  (p.ic("chevron", 17, "transform: rotate(90deg)"), "Move down"),
                                  (p.ic("folder", 17), "Move to section", far(p)), (p.ic("close", 17), "Hide from sidebar")]
-    return popup(items, "left: calc(100% - 6px); top: 6px", selected=0 if section else 5)
+    return popup(items, "left: calc(100% - 6px); top: 6px", selected=0 if section else 6)
 
 
 def drop_here(p):
@@ -735,7 +745,7 @@ def BringOtherAi():
         rows.append(teams.row(text, 60, not rows))
     choices = people._sec_title("What to bring in", top_m=22) + card(rows, "What to bring in")
     bar = bring_bar("You’ll review everything before it’s saved.",
-                    f'<a href="ChatsBringIn.dc.html" style="{PRIM}">Continue</a>')
+                    f'<a href="BringRemembers.dc.html" style="{PRIM}">Continue</a>')
     return bring_page(p, source + choices + bar)
 
 
@@ -806,6 +816,7 @@ teams31 = [
      ("LeadAgentsDark", "Agents beside the conversation, dark", lambda: LeadAgents("Dark"), False)],
     [("LeadAgentOpen", "An agent’s conversation", LeadAgentOpen, False),
      ("LeadHelperOpen", "What a helper was told and what it says", LeadHelperOpen, False),
+     ("LeadAgentAsk", "Writing to an agent about its helper", LeadAgentAsk, False),
      ("LeadSideBySide", "Four agents beside the conversation", LeadSideBySide, False)],
     [("ProjectCode", "A project’s folders and repositories", ProjectCode, False),
      ("ChatNewCode", "Code for a new conversation", ChatNewCode, False)],

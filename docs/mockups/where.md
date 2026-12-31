@@ -446,6 +446,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LeadAgents`, `LeadAgentsDark` | Goal and agents beside the main conversation | not built | talk.tsx | Needs you, Working, Waiting with reasons, Finished folded. |
 | `LeadAgentOpen` | An agent’s conversation in the panel | not built | talk.tsx | Issue, pull request, Open as a tab and a field to write in. |
 | `LeadHelperOpen` | A helper’s instructions and answer | not built | talk.tsx | Read only. Write to the agent that started it. |
+| `LeadAgentAsk` | Writing to an agent about its helper | not built | talk.tsx | The agent’s own text field, with the helper named in it. |
 | `LeadSideBySide` | Four agents beside the main conversation | not built | talk.tsx | Two rows of two conversations under one row of window tabs. |
 | `LeadMay` | Orchestrator permissions page ("What it may do") | `not built` | | Entire permissions page missing |
 | `GoalPlan`, `GoalPlanSmall` | Proposed goal plan awaiting approval beside chat | `page ready` | plan-waits.tsx | |

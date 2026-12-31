@@ -11832,8 +11832,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "LeadSideBySide.dc.html": {
+  "LeadAgentAsk.dc.html": {
    "x": 3040,
+   "y": 223760,
+   "w": 1440,
+   "h": 900,
+   "title": "Writing to an agent about its helper",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadSideBySide.dc.html": {
+   "x": 4560,
    "y": 223760,
    "w": 1440,
    "h": 900,
@@ -14067,6 +14077,7 @@
   "LeadAgentsDark.dc.html",
   "LeadAgentOpen.dc.html",
   "LeadHelperOpen.dc.html",
+  "LeadAgentAsk.dc.html",
   "LeadSideBySide.dc.html",
   "ProjectCode.dc.html",
   "ChatNewCode.dc.html",
