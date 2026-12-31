@@ -477,7 +477,8 @@ const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
-    mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
+    mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open
+    code.save code.heard";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]

@@ -4,13 +4,13 @@ import { isComposing } from './parts/composing.ts'
 
 /** A key counts in one of these. `go` is what comes after G. `board`: only where the issues of a team
     or a project stand, and not in "My issues". The guide lists the keys of a screen by these. */
-type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat'
+type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat' | 'code'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
     `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
     page of the chats. `dialog`: a dialog, a menu or anything else is open over the page. `page`:
     anywhere else. */
-export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
+export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'code' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -21,6 +21,7 @@ export const areas: Record<Where, readonly Area[]> = {
   triage: ['anywhere', 'triage'],
   chat: ['anywhere', 'chat'],
   dialog: [],
+  code: ['anywhere', 'code'],
 }
 
 interface Binding<Id extends string> {
@@ -154,6 +155,14 @@ const all = [
       },
     ],
   },
+  {
+    title: 'In the Code tab',
+    side: 'right',
+    lines: [
+      { words: 'Save the file', does: [{ id: 'save-code', area: 'code', keys: ['⌘S'], typing: true }] },
+      { words: 'Find files and code', does: [{ id: 'find-code', area: 'code', keys: ['⌘P'], typing: true }] },
+    ],
+  },
 ] as const satisfies readonly Group<string>[]
 
 /** What a shortcut does. */
@@ -169,7 +178,7 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
   '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
+  '⌘N', '⌘T', '⌘O', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
 /** How long G waits for its letter, in milliseconds. */

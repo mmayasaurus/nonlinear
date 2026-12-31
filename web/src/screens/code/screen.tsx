@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Refused } from '../../store/carrier.ts'
@@ -7,7 +7,13 @@ import type { Against } from '../../wire/Against.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
-import { useKept } from '../shell/around.ts'
+import { Picker } from '../../parts/picker.tsx'
+import { asOneLine } from '../said/folders.ts'
+import { copyLater } from '../copying.ts'
+import { Editor, type Writing } from './writing.tsx'
+import { Find } from './Find.tsx'
+import { useCodeDrafts } from './drafts.ts'
+import { useKept, useScreenKeys } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
@@ -26,12 +32,21 @@ export default function Code({ id }: { id: string }) {
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
-  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-  if (!folder) return <NoFolder issue={id} />
+  if (!answer) return problem === undefined ? null : <WithoutFolder key={key} id={id} problem={problem} />
+  if (!folder) return <WithoutFolder key={key} id={id} />
   return (
     <Work key={key} {...{ id, folder, against }}
       folders={answer} onFolder={choose} onAgainst={compare} />
   )
+}
+
+function WithoutFolder({ id, problem }: { id: string; problem?: string }) {
+  const { drafts, book } = useCodeDrafts(id)
+  return <>
+    {problem ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty> : <NoFolder issue={id} />}
+    {book.problem && <p role="alert">{book.problem}</p>}
+    {drafts.map(({ key, path, edit }) => <Button key={key} onPress={() => { copyLater('the draft', Promise.resolve(edit.to)) }}>Copy draft of {asOneLine(path)}</Button>)}
+  </>
 }
 
 interface WorkProps {
@@ -45,6 +60,21 @@ interface WorkProps {
 
 function Work({ id, folder, against, ...rest }: WorkProps) {
   const { crew } = useBasics()
+  const { drafts, book } = useCodeDrafts(id)
+  const [writing, write] = useState<Writing>()
+  const [finding, find] = useState(false)
+  const save = useRef<() => void>(null)
+  useScreenKeys(() => 'code', (does) => {
+    if (does === 'find-code') {
+      find(true)
+      return true
+    }
+    if (does === 'save-code' && writing) {
+      save.current?.()
+      return true
+    }
+    return false
+  })
   const { issue } = useIssue(id)
   const { look, problem } = useLooks(id, folder.n, against)
   const [path, open] = useKept<string | undefined>(`code-file-${folder.n}`, undefined)
@@ -60,9 +90,20 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
     openThere(undefined)
     open(there.path)
   }
+  const begin = (to: string, line?: number, key?: string) => {
+    const draft = drafts.find((item) => key ? item.key === key : item.folder === folder.n && item.path === to)
+    const n = draft?.folder ?? folder.n
+    follow(false)
+    if (n !== folder.n && rest.folders.some((item) => item.n === n)) {
+      rest.onFolder(n)
+      openThere({ n, path: to })
+    } else open(to)
+    write({ key: crypto.randomUUID(), folder: n, path: to, line, draft })
+  }
   const notes = useCodeNotes({
     id, issue, folder, look,
     goTo: (to, n) => {
+      write(undefined)
       follow(false)
       // Each folder remembers its own open file.
       if (n === folder.n || !rest.folders.some((one) => one.n === n)) open(to)
@@ -75,14 +116,28 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
   return (
     <CodeTab {...{ crew, issue, folder, against, look, problem, path, follows, notes, ...rest }}
       onOpen={(to) => {
+        write(undefined)
         // Whoever chooses a file wants to stay there.
         follow(false)
         open(to)
       }}
-      onFollow={follow}
-      openIn={<OpenIn id={id} folder={folder.n} />}
+      onFolder={(n) => { write(undefined); rest.onFolder(n) }}
+      onFollow={(on) => { write(undefined); follow(on) }}
+      editor={writing && <Editor key={writing.key} {...{ id, writing, book, look }} close={() => { write(undefined) }} saveRef={save} />}
+      openIn={<>
+        <Button size="snug" icon="search" keys="⌘P" onPress={() => { find(true) }}>Find files</Button>
+        {finding && <Find id={id} folder={folder.n} onClose={() => { find(false) }} open={begin} />}
+        {book.problem && <span role="alert">{book.problem}</span>}
+        {drafts.length > 0 && <Picker label="Code drafts" none={`Drafts (${String(drafts.length)})`} caret value={null}
+          choices={drafts.map((draft) => ({ id: draft.key, name: asOneLine(draft.path) }))}
+          onChange={(key) => {
+            const draft = drafts.find((item) => item.key === key)
+            if (draft) begin(draft.path, undefined, draft.key)
+          }} />}
+        <OpenIn id={id} folder={folder.n} />
+      </>}
       open={(change, details) => look && (
-        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} notesOf={notes.forFile} />
+        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} onEdit={() => { begin(change.path) }} notesOf={notes.forFile} />
       )} />
   )
 }

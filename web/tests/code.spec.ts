@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expectNoBarriers, openGallery } from './gallery.ts'
-import { expect, expectBigEnough, expectNothingCutOff, looks, test } from './nonlinear.ts'
+import { expect, expectBigEnough, expectNothingCutOff, looks, test, type Nonlinear } from './nonlinear.ts'
 import { file, statusNamed } from './real-parts.ts'
 
-test('a saved file shows at once, whoever reads keeps their place, and a file with passwords stays closed', async ({ nonlinear, openWindow }) => {
+async function worktree(nonlinear: Nonlinear) {
   const id = await file(nonlinear.call, 'See what changed', { status: await statusNamed(nonlinear, 'To do') })
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id, anyway: false, with: [] } })
@@ -19,9 +19,16 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   })
   const save = (name: string, text: string) => { writeFileSync(join(cwd, name), text) }
   git(main, 'init', '-q', '-b', 'main')
+  writeFileSync(join(main, 'unchanged.txt'), 'first\nsecond\nthird\n')
+  git(main, 'add', 'unchanged.txt')
   git(main, 'commit', '--allow-empty', '-qm', 'Start')
   git(main, 'worktree', 'add', '-qb', 'work', cwd)
   save('.env', 'leave this closed')
+  return { save, id, cwd, git }
+}
+
+test('a saved file shows at once, whoever reads keeps their place, and a file with passwords stays closed', async ({ nonlinear, openWindow }) => {
+  const { id, save, cwd, git } = await worktree(nonlinear)
   save('one.txt', '<img src="missing">\n')
   const lines = Array.from({ length: 300 }, (_, i) => `line ${String(i + 1)}\n`)
   save('two.txt', lines.join(''))
@@ -72,6 +79,68 @@ test('a saved file shows at once, whoever reads keeps their place, and a file wi
   git(cwd, 'add', '-A')
   git(cwd, 'commit', '-qm', 'Done')
   await expect(page.getByRole('heading', { name: 'No changes yet' })).toBeVisible()
+})
+
+test('find unchanged code, recover a draft, join another write and resolve a conflict before saving', async ({ nonlinear, openWindow }) => {
+  const { id, save, cwd } = await worktree(nonlinear)
+  const disk = () => readFileSync(join(cwd, 'unchanged.txt'), 'utf8')
+  const page = await openWindow({ path: `/issue/${id}?view=code` })
+  const editor = page.getByRole('textbox', { name: 'File contents' })
+  await expect(page.getByRole('button', { name: /Find files/ })).toBeVisible()
+  const find = async () => {
+    await page.keyboard.press('Meta+p')
+    const dialog = page.getByRole('dialog', { name: 'Find files and code' })
+    await dialog.getByRole('searchbox').fill('second')
+    await expect(dialog.getByRole('menuitem')).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    await expect(editor).toBeVisible()
+  }
+  await find()
+  await page.keyboard.type('my ')
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+  expect(disk()).toBe('first\nsecond\nthird\n')
+  await page.reload()
+  await expect(page.getByText('Drafts (1)', { exact: true })).toBeVisible()
+  save('unchanged.txt', 'first\nsecond\nthird\nmore\n')
+  await find()
+  await expect(editor).toContainText('my second')
+  await expect(editor).toContainText('more')
+  await page.keyboard.press('Meta+s')
+  await expect.poll(disk).toBe('first\nmy second\nthird\nmore\n')
+  await expect(page.getByRole('button', { name: 'Earlier versions' })).toBeVisible()
+  await editor.press('Control+Home')
+  await page.keyboard.type('ours ')
+  save('unchanged.txt', 'theirs\nmy second\nthird\nmore\n')
+  await expect(page.getByRole('button', { name: 'Take both' })).toBeVisible()
+  await page.getByRole('button', { name: 'Take mine' }).click()
+  expect(disk()).toMatch(/^theirs/)
+  await page.getByRole('button', { name: /^Save( |$)/ }).click()
+  await expect.poll(disk).toBe('ours first\nmy second\nthird\nmore\n')
+})
+
+test('undo keeps incoming lines, and a removed file leaves a draft to copy', async ({ nonlinear, openWindow }) => {
+  const { id, save, cwd } = await worktree(nonlinear)
+  save('notes.txt', 'top\nmiddle\nbottom\n')
+  const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^error: Failed to load resource: .* 400 /] })
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const editor = page.getByRole('textbox', { name: 'File contents' })
+  await expect(editor).toBeFocused()
+  await page.keyboard.type('my ')
+  save('notes.txt', 'top\nmiddle\nbottom\nadded\n')
+  await expect(editor).toContainText('added')
+  await page.keyboard.press('Meta+z')
+  await expect(editor).not.toContainText('my top')
+  await expect(editor).toContainText('added')
+  await page.keyboard.type('kept ')
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+  renameSync(join(cwd, 'notes.txt'), join(cwd, 'moved.txt'))
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible()
+  await expect(editor).toContainText('kept ')
+  await expect(page.getByRole('button', { name: 'Copy draft' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.reload()
+  await expect(page.getByText('Drafts (1)', { exact: true })).toBeVisible()
+  expect(readFileSync(join(cwd, 'moved.txt'), 'utf8')).toBe('top\nmiddle\nbottom\nadded\n')
 })
 
 test('a note on lines reaches the agent, stays at its lines, and is answered there', async ({ nonlinear, openWindow }) => {

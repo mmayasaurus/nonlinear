@@ -725,6 +725,7 @@ fn a_long_answer_is_read_to_its_end() {
 fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
+        code: vec![3],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -755,6 +756,7 @@ fn what_was_told_is_said_once_and_briefly() {
         let calls = calls(&fake.asked());
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["op"]["told"]["notice"]["asks"][0]["ask"], 1);
+        assert_eq!(calls[0]["op"]["told"]["notice"]["code"][0], 3);
     }
 }
 

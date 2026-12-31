@@ -1,0 +1,102 @@
+import { history, undo } from '@codemirror/commands'
+import { EditorState } from '@codemirror/state'
+import { expect, test } from 'vitest'
+import { Lost, Refused } from '../../store/carrier.ts'
+import type { Store } from '../../store/store.ts'
+import type { CodeDraft } from '../../wire/CodeDraft.ts'
+import { chosen } from './Both.tsx'
+import { Drafts } from './drafts.ts'
+import { showText, withChanges } from './editor.ts'
+
+test('undo follows my typing when another writer inserts lines before it', () => {
+  let state = EditorState.create({ doc: 'first\nsecond\n', extensions: [history()] })
+  state = state.update({ changes: { from: 6, insert: 'my ' }, selection: { anchor: 9 } }).state
+  state = state.update(showText(state.doc.toString(), 'new\nfirst\nmy second\n', false)).state
+  expect(state.selection.main.head).toBe(13)
+  expect(undo({ state, dispatch: (tr) => { state = tr.state } })).toBe(true)
+  expect(state.doc.toString()).toBe('new\nfirst\nsecond\n')
+})
+
+test('several carets leave the byte order mark and other line ends alone', () => {
+  expect(withChanges('\uFEFFone\r\ntwo\nthree', [{ from: 2, to: 3, insert: 'E\n' }, { from: 8, to: 13, insert: 'last' }])).toBe('\uFEFFonE\r\n\r\ntwo\nlast')
+  expect(withChanges('a\r\nb', [{ from: 1, to: 2, insert: '' }])).toBe('ab')
+})
+
+test('typing after a lost draft reply waits for that exact revision to be confirmed', async () => {
+  const sent: { seen: string | null; draft: CodeDraft | null }[] = []
+  let unsaved = false
+  const store = {
+    whichData: () => 1,
+    keepsBeside: () => ({ is: (state: unknown) => { unsaved = !!state } }),
+    call: ({ window }: { window: { code_draft: typeof sent[number] } }) => {
+      sent.push(window.code_draft)
+      return sent.length === 1 ? Promise.reject(new Lost('No answer')) : Promise.resolve(null)
+    },
+  }
+  const book = new Drafts(store as unknown as Store, 'TST-1')
+  const draft = (to: string) => ({
+    key: 'one', revision: to, path: 'lines', folder: 'work', place: 0,
+    edit: { stamp: 'branch', from: 'before', to },
+  })
+  const open = book.open('one', null)
+  book.write(open, draft('first'))
+  book.flushAll()
+  book.write(open, draft('second'))
+  await Promise.resolve()
+  expect(unsaved).toBe(true)
+  expect(book.list()).toEqual([draft('second')])
+  book.flushAll()
+  await Promise.resolve()
+  expect(sent[1]).toEqual(sent[0])
+  expect(sent[2]).toMatchObject({ seen: 'first', draft: draft('second') })
+  await Promise.resolve()
+  expect(unsaved).toBe(false)
+})
+
+test('two windows resuming the same draft keep both revisions, including after a refresh', async () => {
+  const draft = (to: string) => ({
+    key: 'one', revision: to, path: 'lines', folder: 'work', place: 0,
+    edit: { stamp: 'branch', from: 'before', to },
+  })
+  const sent: { seen: string | null; draft: CodeDraft }[] = []
+  const store = {
+    whichData: () => 1,
+    keepsBeside: () => ({ is: () => undefined }),
+    call: ({ window }: { window: { code_draft?: typeof sent[number] } }) => {
+      if (!window.code_draft) return Promise.resolve([draft('theirs')])
+      sent.push(window.code_draft)
+      return sent.length === 1
+        ? Promise.reject(new Refused(400, { message: 'Changed', detail: null, life: null }))
+        : Promise.resolve(null)
+    },
+  }
+  const book = new Drafts(store as unknown as Store, 'TST-1')
+  const open = book.open('one', 'shared')
+  book.load()
+  await Promise.resolve()
+  book.write(open, draft('mine'))
+  book.flushAll()
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(sent[0]?.seen).toBe('shared')
+  expect(open.key).not.toBe('one')
+  expect(sent[1]).toMatchObject({ seen: null, draft: { key: open.key, revision: 'mine' } })
+  await Promise.resolve()
+  expect(book.list().map((one) => one.edit.to)).toEqual(['mine', 'theirs'])
+  book.write(open, null)
+  expect(sent[2]).toMatchObject({ key: open.key, seen: 'mine', draft: null })
+  expect(book.list()).toEqual([draft('theirs')])
+})
+
+test('resolving several places preserves everything between and after them', () => {
+  const buffer = {
+    stamp: '', text: 'theirs\r\n', read_only: null, versions: [], late: [],
+    places: [
+      { line: 2, above: 'first\r\n', yours: '', theirs: 'remove this\r\n' },
+      { line: 4, above: 'in between\r\n', yours: 'mine', theirs: 'theirs' },
+    ],
+    tail: '',
+  }
+  expect(chosen(buffer, { 0: 'yours' })).toBeUndefined()
+  expect(chosen(buffer, { 0: 'yours', 1: 'both' })).toBe('first\r\nin between\r\ntheirs\r\nmine')
+})

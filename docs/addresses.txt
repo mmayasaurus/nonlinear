@@ -175,3 +175,9 @@ http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd* | only text, never called (html5ev
 # Libraries: urlpattern (only text, never called)
 
 http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)
+
+# Libraries: CodeMirror (only text, never called)
+
+POOO1G.i1G.iO | only text, never called (Lezer’s Rust parser table in web/dist)
+SOOQO1G.i1G.iO | only text, never called (Lezer’s Java parser table in web/dist)
+vOOQO-E9Y-E9YOOQS1G.i1G.iO | only text, never called (Lezer’s CSS parser table in web/dist)

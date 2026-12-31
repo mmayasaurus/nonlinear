@@ -254,7 +254,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
-            | WindowOp::CodeTree { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
@@ -1822,6 +1823,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),

@@ -166,6 +166,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "milestone.trash" | "milestone.put_back" => {
             (&[Part::Projects, Part::Trash], Others::OfMilestone)
         }
+        "code.save" | "code.heard" => (&[], Others::None),
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.

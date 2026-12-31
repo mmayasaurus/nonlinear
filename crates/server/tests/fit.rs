@@ -944,6 +944,14 @@ async fn code_opens_nothing_outside_of_the_work_folder_and_nothing_for_an_agent(
         code.file(id, "sub/file", None, false).await.unwrap()["now"],
         "mine"
     );
+    let open = json!({"window":{"code_open":{"id":id,"folder":code.folder,"path":"sub/file","edit":null}}});
+    let main = code.s.call(&code.window, open).await.ok();
+    assert!(main["read_only"].is_string());
+    let save = json!({"window":{"code_save":{"id":id,"folder":code.folder,"path":"sub/file",
+        "edit":{"stamp":main["stamp"],"from":"mine","to":"new"}}}});
+    assert_eq!(code.s.call(&code.window, save.clone()).await.status, 403);
+    assert_eq!(code.s.call(&code.agent, save).await.status, 403);
+    assert_eq!(fs::read_to_string(tree.join("sub/file")).unwrap(), "mine");
     for path in [
         "../elsewhere/file",
         "/etc/passwd",
@@ -1306,4 +1314,285 @@ async fn code_shows_what_this_work_changed_and_nothing_else() {
     assert_eq!(renamed["before"], "a\n");
     fs::rename(tree.join("b"), tree.join("c")).unwrap();
     assert_eq!(found().await, ["gone a", "new c", "new saved", &new]);
+}
+
+#[tokio::test]
+async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
+    let (s, window, _) = talking();
+    let main = repository(&s);
+    let original = "\u{feff}first\r\nsecond\r\nthird";
+    fs::write(main.join("lines"), original).unwrap();
+    commit(&main);
+    let work = s.folder("linked");
+    git(
+        &main,
+        &["worktree", "add", "-qb", "work", work.to_str().unwrap()],
+    );
+    let code = Code::at(s, window, &work).await;
+    let op = |name: &str, extra: Value| {
+        let mut ask = json!({"id":code.id,"folder":code.folder,"path":"lines"});
+        ask.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({"window":{(name):ask}})
+    };
+    let opened = code
+        .s
+        .call(&code.window, op("code_open", json!({})))
+        .await
+        .ok();
+    assert_eq!(opened["text"], original);
+    assert_eq!(opened["read_only"], Value::Null);
+    // The window cannot grant itself permission for a file which runs code.
+    fs::write(work.join("Makefile"), original).unwrap();
+    let makefile = code
+        .s
+        .call(&code.window, op("code_open", json!({"path":"Makefile"})))
+        .await
+        .ok();
+    let refused = op(
+        "code_save",
+        json!({"path":"Makefile","edit":{"from":original,"to":"other","stamp":makefile["stamp"]}}),
+    );
+    assert!(
+        code.s
+            .call(&code.window, refused)
+            .await
+            .refused(400)
+            .contains("wasn’t saved")
+    );
+    assert_eq!(fs::read_to_string(work.join("Makefile")).unwrap(), original);
+    let edit =
+        json!({"from":original,"to":original.replace("first","mine"),"stamp":opened["stamp"]});
+    let save = op("code_save", json!({"edit":edit}));
+    let path = work.join("lines");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    assert_eq!(code.s.call(&code.window, save.clone()).await.status, 403);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&path, original.replace("first", "someone else")).unwrap();
+    let refused = code.s.call(&code.window, save.clone()).await.ok();
+    assert_eq!(refused["places"][0]["yours"], "\u{feff}mine\r\n");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        original.replace("first", "someone else")
+    );
+    let theirs = original.replace("third", "theirs");
+    fs::write(&path, &theirs).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+    let mut held = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let attribute = "user.non_test";
+    let marked =
+        rustix::fs::fsetxattr(&held, attribute, b"kept", rustix::fs::XattrFlags::empty()).is_ok();
+    let saved = code.s.call(&code.window, save.clone()).await.ok();
+    assert_eq!(saved["text"], theirs.replace("first", "mine"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved["text"]);
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o750
+    );
+    if marked {
+        let mut bytes = [0_u8; 4];
+        rustix::fs::fgetxattr(fs::File::open(&path).unwrap(), attribute, &mut bytes[..]).unwrap();
+        assert_eq!(&bytes, b"kept");
+    }
+    assert_eq!(saved["versions"].as_array().unwrap().len(), 1);
+    let events: i64 = code
+        .s
+        .one("SELECT count(*) FROM events WHERE kind='code.save' AND instr(after,'mine')=0");
+    assert_eq!(events, 1);
+    let news = code.s.call(&code.agent, json!("whoami")).await;
+    let words = news.notice().unwrap_or_default();
+    assert!(
+        words.contains("Line 1") && words.contains("> lines"),
+        "{words}"
+    );
+    code.s
+        .call(&code.agent, json!({"told":{"notice": news.body["notice"]}}))
+        .await
+        .ok();
+    assert!(
+        !code
+            .s
+            .call(&code.agent, json!("whoami"))
+            .await
+            .notice()
+            .unwrap_or_default()
+            .contains("Line 1")
+    );
+    std::io::Write::write_all(&mut held, b" later").unwrap();
+    let late = code
+        .s
+        .call(&code.window, op("code_open", json!({})))
+        .await
+        .ok();
+    assert_eq!(late["late"][0]["text"], format!("{theirs} later"));
+    // Make SQLite run out of room before the exchange. A previously
+    // acknowledged draft and the working file must both survive.
+    let key = uuid::Uuid::new_v4();
+    let draft = nonlinear_wire::CodeDraft {
+        key,
+        revision: uuid::Uuid::new_v4(),
+        folder: code.folder.as_str().unwrap().into(),
+        path: "lines".into(),
+        place: 0,
+        edit: nonlinear_wire::CodeEdit {
+            stamp: opened["stamp"].as_str().unwrap().into(),
+            from: fs::read_to_string(&path).unwrap(),
+            to: "next".into(),
+        },
+    };
+    let kept = json!({"window":{"code_draft":{"id":code.id,"key":key,"seen":null,"draft":draft}}});
+    code.s.call(&code.window, kept).await.ok();
+    let store = &code.s.store;
+    let pages = |count| {
+        store
+            .with_writer(|c| {
+                Ok(
+                    c.query_row(&format!("PRAGMA max_page_count = {count}"), [], |r| {
+                        r.get::<_, i64>(0)
+                    })?,
+                )
+            })
+            .unwrap()
+    };
+    pages(1);
+    let mut larger = draft.edit.clone();
+    larger.to = "x".repeat(400_000);
+    let failed = code
+        .s
+        .call(&code.window, op("code_save", json!({"edit":larger})))
+        .await;
+    assert!(
+        failed.body["message"]
+            .as_str()
+            .is_some_and(|why| why.contains("disk is full")),
+        "{}",
+        failed.body["message"]
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), draft.edit.from);
+    assert_eq!(
+        store.code_drafts(&code.id).unwrap(),
+        std::slice::from_ref(&draft)
+    );
+    pages(1_000_000);
+    let clear = json!({"window":{"code_draft":{"id":code.id,"key":key,"seen":draft.revision,"draft":null}}});
+    code.s.call(&code.window, clear).await.ok();
+
+    // Fail just the history transaction *after* the real file exchange.
+    // Another program writes before recovery. Opening twice must leave
+    // its work alone and finish the interrupted save exactly once.
+    let sql = |query: &str| {
+        let ctx = nonlinear_core::Ctx {
+            request_id: None,
+            ..nonlinear_core::testing::owner_ctx()
+        };
+        store
+            .write(&ctx, "change", &query, |tx| {
+                tx.conn.execute_batch(query)?;
+                tx.event("change", None, Value::Null, Value::Null)
+            })
+            .unwrap()
+    };
+    sql("CREATE TRIGGER no_history BEFORE INSERT ON code_saves
+         BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+    let failed = code
+        .s
+        .call(&code.window, op("code_save", json!({"edit":draft.edit})))
+        .await;
+    assert_ne!(failed.status, 200);
+    assert_eq!(fs::read_to_string(&path).unwrap(), draft.edit.to);
+    assert_eq!(store.code_drafts(&code.id).unwrap()[0].edit, draft.edit);
+    assert_eq!(store.pending_code().unwrap().len(), 1);
+    sql("DROP TRIGGER no_history");
+    let read = || code.s.call(&code.window, op("code_open", json!({})));
+    fs::write(&path, "after the restart").unwrap();
+    for _ in 0..2 {
+        let recovered = read().await.ok();
+        assert_eq!(recovered["versions"].as_array().unwrap().len(), 2);
+        assert_eq!(recovered["text"], "after the restart");
+    }
+    assert!(code.s.store.code_drafts(&code.id).unwrap().is_empty());
+    git(&work, &["switch", "-qc", "another"]);
+    let before = fs::read(&path).unwrap();
+    assert_ne!(code.s.call(&code.window, save.clone()).await.status, 200);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::rename(&path, work.join("away")).unwrap();
+    assert_ne!(code.s.call(&code.window, save).await.status, 200);
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn code_find_leaves_out_private_ignored_and_linked_files_and_cuts_near_the_hit() {
+    let (s, window, _) = talking();
+    let tree = repository(&s);
+    fs::write(tree.join(".gitignore"), "*.log\n").unwrap();
+    fs::write(tree.join("answer"), "a\nmarker\n").unwrap();
+    commit(&tree);
+    let outside = s.folder("outside");
+    fs::write(outside.join("one"), "marker").unwrap();
+    symlink(outside.join("one"), tree.join("linked")).unwrap();
+    for file in [".env", "private.log", ".git/marker"] {
+        fs::write(tree.join(file), "marker").unwrap();
+    }
+    fs::write(tree.join("bytes"), "marker\0").unwrap();
+    fs::write(
+        tree.join("large"),
+        format!("marker{}", "a".repeat(5 * 1024 * 1024)),
+    )
+    .unwrap();
+    fs::write(
+        tree.join("changed"),
+        format!("{}🌙MARKER", "a".repeat(1024 * 1024)),
+    )
+    .unwrap();
+    let code = Code::at(s, window, &tree).await;
+    let ask = |words: &str, next: Value| {
+        json!({"window":{"code_find":{"id":code.id,"folder":code.folder,"query":{
+        "words":words,"pattern":true,"case":false,"changed":false,"only":null},"next":next}}})
+    };
+    let mut next = Value::Null;
+    let mut hits = Vec::new();
+    loop {
+        let page = code.s.call(&code.window, ask("mar.er", next)).await.ok();
+        assert_eq!(page["hidden"], 1);
+        hits.extend_from_slice(page["hits"].as_array().unwrap());
+        next = page["next"].clone();
+        if next.is_null() {
+            break;
+        }
+    }
+    assert_eq!(hits.len(), 2, "{hits:?}");
+    assert_eq!(hits[0]["path"], "changed");
+    let text = hits[0]["text"].as_str().unwrap();
+    assert!(text.len() < 512 && text.ends_with("🌙MARKER"));
+    assert_eq!(hits[0]["at"][0][1], text.encode_utf16().count());
+    assert_eq!(hits[1]["path"], "answer");
+    fs::write(tree.join("a.txt.bak"), "item").unwrap();
+    fs::write(tree.join("many.txt"), "item\n".repeat(2001)).unwrap();
+    let mut limited = ask("item", Value::Null);
+    limited["window"]["code_find"]["query"]["only"] = json!("*.txt");
+    let page = code.s.call(&code.window, limited).await.ok();
+    assert_eq!(page["cut"], true);
+    assert_eq!(page["next"], Value::Null);
+    let shown = page["hits"].as_array().unwrap();
+    assert_eq!(shown.len(), 2000);
+    assert_eq!(shown[0]["path"], "many.txt");
+    assert_eq!(shown[1999]["line"], 2000);
+    assert_eq!(hits[1]["line"], 2);
+    assert_eq!(
+        code.s
+            .call(&code.window, ask("[", Value::Null))
+            .await
+            .status,
+        400
+    );
+    assert_ne!(
+        code.s
+            .call(&code.agent, ask("marker", Value::Null))
+            .await
+            .status,
+        200
+    );
 }

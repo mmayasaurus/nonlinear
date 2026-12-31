@@ -13,8 +13,12 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::{CoreError, Store, issues::find_issue};
 
+mod find;
 mod lines;
+mod saves;
+pub use find::CodePattern;
 pub use lines::{find_lines, may_be_quoted, quote, side};
+pub use saves::{CodeSave, join_code};
 
 impl Store {
     /// Where an issue was worked on, the newest work first.

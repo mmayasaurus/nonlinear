@@ -1,4 +1,4 @@
-//! Read-only comparisons. Git supplies names and committed blobs. The only
+//! Worktree comparisons and edits. Git supplies names and committed blobs. The only
 //! working files we read ourselves come through the issue's fence.
 
 use std::collections::{BTreeMap, HashSet};
@@ -578,3 +578,6 @@ pub(crate) use notes::{find_all, lines_of};
 
 mod live;
 pub(crate) use live::follow;
+
+pub(crate) mod find;
+pub(crate) mod save;

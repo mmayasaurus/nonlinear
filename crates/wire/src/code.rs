@@ -1,4 +1,4 @@
-//! Read-only views of an issue's work. Only a window can ask for them.
+//! Views and edits of an issue's work. Only a window can ask for them.
 
 use serde::{Deserialize, Serialize};
 
@@ -89,4 +89,103 @@ pub struct NotePlace {
     pub from: u32,
     pub to: u32,
     pub found: crate::Found,
+}
+
+/// The starting text and the owner's text, including the original line endings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CodeEdit {
+    pub stamp: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// Each window keeps a separate draft. A revision can only replace the one it saw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CodeDraft {
+    pub key: uuid::Uuid,
+    pub revision: uuid::Uuid,
+    pub folder: String,
+    pub path: String,
+    pub edit: CodeEdit,
+    pub place: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeVersion {
+    pub at: crate::Ms,
+    pub before: String,
+    pub after: String,
+    /// A file still open in another program keeps receiving writes under this name.
+    #[serde(skip)]
+    #[cfg_attr(feature = "types", ts(skip))]
+    pub kept: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeLate {
+    pub before: String,
+    pub text: String,
+}
+
+/// The unchanged and automatically joined text before this place goes with it.
+/// The rest follows the last place in CodeBuffer.tail.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeConflict {
+    pub above: String,
+    pub line: u32,
+    pub yours: String,
+    pub theirs: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeBuffer {
+    pub stamp: String,
+    /// What is actually on disk, including after a successful save.
+    pub text: String,
+    pub read_only: Option<String>,
+    pub versions: Vec<CodeVersion>,
+    pub late: Vec<CodeLate>,
+    pub places: Vec<CodeConflict>,
+    /// The entire joined text if there are no conflicts.
+    pub tail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CodeQuery {
+    pub words: String,
+    pub pattern: bool,
+    pub case: bool,
+    pub only: Option<String>,
+    pub changed: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeHit {
+    pub path: String,
+    /// A file name has no line.
+    pub line: Option<u32>,
+    pub text: String,
+    /// UTF-16 positions in the text shown by the window.
+    pub at: Vec<(u32, u32)>,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CodeHits {
+    pub hits: Vec<CodeHit>,
+    pub hidden: u32,
+    pub cut: bool,
+    /// Stop asking for the next part to cancel a search.
+    pub next: Option<uuid::Uuid>,
 }

@@ -22,6 +22,21 @@ use crate::programs::ask;
 /// A busy Mac can take seconds for it.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The server has the file open throughout this question. No answer,
+/// an incomplete answer, or even an empty list cannot establish that
+/// everybody else closed it. Ask for process numbers only.
+#[cfg(target_os = "macos")]
+pub(crate) fn only_our_handle(program: &Path, path: &Path) -> bool {
+    let mut command = Command::new(program);
+    command.args(["-nP", "-Fp", "--"]).arg(path).env_clear();
+    let Ok(said) = ask(command, PATIENCE, &AtomicBool::new(false)) else {
+        return false;
+    };
+    said.code == Some(0)
+        && said.err.is_empty()
+        && said.out.trim() == format!("p{}", std::process::id())
+}
+
 /// A child can keep the note open after its group's leader has gone. Nothing if the Mac gave no
 /// answer in time: that is no word about it, and never a no.
 pub(super) fn group_has_note(group: Pid, path: &Path) -> Option<bool> {

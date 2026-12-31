@@ -189,6 +189,8 @@ const deeds: Record<string, string> = {
   'docs_folder.trash': 'removed a folder from Docs',
   'docs_folder.put_back': 'restored a folder in Docs',
   'page.new': 'created a page',
+  'code.save': 'saved a file in the Code tab',
+  'code.heard': 'told an agent about a saved file',
   'page.version': 'saved a page version',
   'page.change': 'changed a page',
   'page.move': 'moved a page',

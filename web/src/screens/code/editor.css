@@ -1,0 +1,45 @@
+@layer screens {
+  .code-hit {
+    font-family: var(--font-code);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .code-writing, .code-both {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .code-dirty, .code-notice {
+    color: var(--acc);
+    font-size: 13px;
+  }
+  .code-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--sel);
+  }
+  .code-both {
+    padding: 14px;
+    font-size: 13px;
+    section {
+      margin-block: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+  }
+  .code-each {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    > div { padding: 12px; }
+    > div + div { border-left: 1px solid var(--line); }
+    pre {
+      font-family: var(--font-code);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin-top: 8px;
+    }
+  }
+}

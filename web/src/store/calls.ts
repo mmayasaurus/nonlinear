@@ -1,3 +1,6 @@
+import type { CodeBuffer } from '../wire/CodeBuffer.ts'
+import type { CodeDraft } from '../wire/CodeDraft.ts'
+import type { CodeHits } from '../wire/CodeHits.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
@@ -463,6 +466,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   go_back: null
   keep_lately: null
   lately: string[]
+  code_open: CodeBuffer
+  code_save: CodeBuffer
+  code_drafts: CodeDraft[]
+  code_draft: null
+  code_find: CodeHits
 }
 
 /** What a call answers. */
@@ -815,6 +823,11 @@ const windowKinds = {
   go_back: 'once',
   keep_lately: 'once',
   lately: 'looks',
+  code_open: 'looks',
+  code_save: 'once',
+  code_drafts: 'looks',
+  code_draft: 'once',
+  code_find: 'looks',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
@@ -830,7 +843,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder',
+  'show_docs_item', 'pick_docs_folder', 'code_save',
   'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
@@ -847,7 +860,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
-  'code_look', 'code_file', 'code_tree', 'open_tool',
+  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])

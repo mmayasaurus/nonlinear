@@ -764,6 +764,33 @@ pub enum WindowOp {
         since: crate::Ms,
         before: Option<i64>,
     },
+    CodeOpen {
+        id: String,
+        folder: String,
+        path: String,
+        edit: Option<crate::CodeEdit>,
+    },
+    CodeSave {
+        id: String,
+        folder: String,
+        path: String,
+        edit: crate::CodeEdit,
+    },
+    CodeDrafts {
+        id: String,
+    },
+    CodeDraft {
+        id: String,
+        key: Uuid,
+        seen: Option<Uuid>,
+        draft: Option<crate::CodeDraft>,
+    },
+    CodeFind {
+        id: String,
+        folder: String,
+        query: crate::CodeQuery,
+        next: Option<Uuid>,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.
