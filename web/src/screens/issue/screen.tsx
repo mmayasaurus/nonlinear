@@ -257,7 +257,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const pageOf = useIssuePages(id)
   const linksCall = { links: { id } }
   const webLinks = useAnswer(linksCall, { issues: [id], parts: ['trash'] })
-  const links = useLast(webLinks.answer, name)
+  const links = useLast(webLinks.answer, `${name} ${String(data)}`)
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -431,18 +431,22 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           onAdd={(address, close) => {
             const url = textOf(writing, 'web link')
             const title = textOf(writing, 'link title')
-            const link = { id, url: address.href, title: title.trim() || address.hostname }
-            send('web link', url, { window: { add_link: link } }, () => {
+            const link = { id, url: url.trim(), title: title.trim() || address.hostname }
+            once('web link', () => send('web link', url, { window: { add_link: link } }, () => {
               // The two fields belong together, even if only one changed while saving.
               const now = store.drafts(id)
               if (textOf(now, 'web link') !== url || textOf(now, 'link title') !== title) return
               writing.putAway('web link', url)
               writing.putAway('link title', title)
               close()
-            })
+            }).answer)
           }}
           onRemove={(link) => {
             const place = placeOf('link', link)
+            if (saving[place]?.state === 'refused') {
+              onAgain(place)
+              return
+            }
             once(place, () => {
               const { answer } = send(place, null, { owner: { trash: [{ kind: 'link', id: String(link) }] } }, saved(nothing))
               undoing.sent(answer)

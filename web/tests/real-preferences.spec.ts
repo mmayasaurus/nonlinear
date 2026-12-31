@@ -2193,6 +2193,7 @@ test.describe('the first start', () => {
 
   test('left for later, it doesn’t lead in a circle, also without a team', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', 'if [ "$1" = --version ]; then echo 2.1.0; else exit 2; fi')
     await nonlinear.call({ owner: { call_owner: { name: 'Skipper' } } })
     const page = await openWindow()
     await expect(field(page, you)).toHaveValue('Skipper')
@@ -2210,6 +2211,8 @@ test.describe('the first start', () => {
     const general = await openWindow({ path: '/preferences' })
     const left = general.getByRole('region', { name: 'Left for later' })
     await expect(left.getByRole('link', { name: 'Set up your first team' })).toHaveAttribute('href', '/teams/new')
+    await expect(left.getByText('Your AI accounts')).toBeVisible()
+    await pref(nonlinear, 'welcome.later.accounts').toBe(true)
     await pref(nonlinear, 'welcome.later.agent').toBe(true)
     // The test copy already has a crew.
     await expect(left.getByText('Your first agent')).toHaveCount(0)

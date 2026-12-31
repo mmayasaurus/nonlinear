@@ -5,13 +5,13 @@ import { useAnswer, useBasics, useNotNow, useStore } from '../../store/hooks.tsx
 import { BACKUPS } from '../backups/second-folder.ts'
 import { stateOf } from '../crew/account-state.tsx'
 import { ACCOUNTS, byCrew, useAskedOnReturn } from '../crew/live-asks.ts'
+import { programs } from '../crew/words.ts'
 import { BY_KEYS, COMPANY_KEYS_OP } from '../keys/live-keys.tsx'
 import { Setting } from '../preferences/head.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { laterOf, useHowFar, useLeft, type Left } from './how-far.ts'
 import { steps } from './step.tsx'
-import { firstToTry } from './welcome.tsx'
 
 const places: Record<Left, [address: string, page?: string]> = {
   team: ['/teams/new'],
@@ -35,8 +35,12 @@ export function LeftForLater() {
   const off = useNotNow()
   const list = useNextLine()
   const hasBackup = !!backups?.second
-  const hasAccount = !!(plans && (firstToTry(plans.accounts) || plans.accounts.some((one) => !one.folder_problem && stateOf(one).is === 'paid')))
-    || !!keys?.keys.some(({ state }) => state === 'saved')
+  const hasAccount = !!keys?.keys.some(({ state }) => state === 'saved') || (plans?.going === null && plans.accounts.some((one) => {
+    if (one.folder_problem) return false
+    const { is } = stateOf(one)
+    // A program with a sign-in check can also say “unknown” when the check failed.
+    return is === 'plan' || is === 'own' || is === 'paid' || (is === 'unknown' && programs[one.program].who === null)
+  }))
   // Once done, opening General needn't ask the programs about sign-ins again.
   useEffect(() => {
     if (off) return
@@ -46,7 +50,7 @@ export function LeftForLater() {
   const skipped = left.filter((id) => {
     if (!isBuilt(...places[id])) return false
     if (id === 'backup') return backups !== undefined && !hasBackup
-    if (id === 'accounts') return plans !== undefined && keys !== undefined && !hasAccount
+    if (id === 'accounts') return plans?.going === null && keys !== undefined && !hasAccount
     return true
   })
   if (!here || skipped.length === 0) return null
