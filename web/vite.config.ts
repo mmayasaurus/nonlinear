@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { canvasParts } from './scripts/canvas-parts.ts'
 import { guide } from './scripts/guide/plugin.ts'
 import { POLICY } from './scripts/policy.ts'
 
@@ -57,7 +58,7 @@ const writeParts = (): Plugin => ({
 })
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), guide(), noteParts(), writeParts()],
+  plugins: [react(), guide(), noteParts(), canvasParts((part) => parts.add(part)), writeParts()],
   worker: { plugins: () => [noteParts()] },
   build: {
     // A small file stays a file. Put into the code as text, it would be in no list.
@@ -92,5 +93,7 @@ export default defineConfig(({ mode }) => ({
     include: ['{src,scripts}/**/*.test.{ts,tsx}'],
     // Vitest hands out empty style sheets, also where the page takes one as a text.
     css: { include: [/\.css\?raw$/] },
+    // It names files of others without their ending, which Vite finds and Node doesn't.
+    server: { deps: { inline: [/@excalidraw\/excalidraw/] } },
   },
 }))

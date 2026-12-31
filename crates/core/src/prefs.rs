@@ -409,6 +409,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         }
         // A page can't be put in the trash yet. The piece that lets it gives it a kind here.
         "page" => return Ok(Absent),
+        "canvas" => TrashKind::Canvas,
+        "note" => TrashKind::Note,
         "comment" => TrashKind::Comment,
         "fact" => TrashKind::Fact,
         "label" => TrashKind::Label,
@@ -555,6 +557,15 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
         (Item(Label, 4), &["draft.label-4.name"]),
         (Item(Chat, 5), &["draft.chat.5", "draft.chat.5-2"]),
+        (
+            Item(Canvas, 99),
+            &[
+                "draft.canvas-99.note",
+                "draft.canvas-99.note place",
+                "draft.canvas-99.note for",
+            ],
+        ),
+        (Item(Note, 99), &["draft.note-99.answer"]),
         (
             Absent,
             &[

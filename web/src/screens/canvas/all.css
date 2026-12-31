@@ -1,0 +1,57 @@
+/* The lists of canvases. They stand apart from canvas.css, so that a project and an issue don't load that. */
+@layer screens {
+  .canvas-all {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 18px 22px calc(24px + var(--stays-below, 0px));
+  }
+  .canvas-all-head,
+  .canvas-of-issue-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    p {
+      margin: 0;
+      color: var(--mut);
+    }
+  }
+  .canvas-of-issue-head h2 {
+    font-size: 15px;
+  }
+  .canvas-rows {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .canvas-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .canvas-row-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+  }
+  .canvas-row-from {
+    display: block;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .canvas-row-notes {
+    color: var(--stuck);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .canvas-row-much {
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

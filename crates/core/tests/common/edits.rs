@@ -406,6 +406,10 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("attachment_versions", &[], "id"),
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
+        ("canvases", &["change_no"], "id"),
+        ("notes", &[], "id"),
+        ("note_replies", &[], "id"),
+        ("note_seen", &[], "note_id, who"),
         ("chats", &[], "id"),
         ("chat_said", &[], "id"),
         ("chat_files", &[], "id"),
@@ -418,6 +422,12 @@ pub fn all_there_is(b: &Bench) -> Value {
     ] {
         all[name] = table(name, &columns(name, without), order);
     }
+    // Undo saves a new revision of the same shapes.
+    all["shapes"] = table(
+        "canvas_things WHERE gone=0",
+        "'canvas',canvas_id,'number',n,'body',json_remove(thing,'$.body.version','$.body.versionNonce','$.by','$.change')",
+        "canvas_id,n",
+    );
     all
 }
 

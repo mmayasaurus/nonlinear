@@ -59,12 +59,16 @@ export function whichIssues(count: number, { isWhole, isOfOne }: { isWhole: bool
   return isWhole ? `They are about ${counted(count, 'issue')}:` : 'On this page they are about:'
 }
 
-/** The lines that one call made, together, in their order. */
-export function inSteps<L extends Pick<PastLine, 'step' | 'by'>>(lines: readonly L[]): L[][] {
-  const steps: L[][] = []
+/** Keep a call together. A run of your edits on one canvas folds up for display only. */
+export function inSteps(lines: readonly PastLine[]): PastLine[][] {
+  const steps: PastLine[][] = []
   for (const line of lines) {
     const last = steps.at(-1)
-    if (line.step !== null && last?.[0]?.step === line.step && last[0].by === line.by) last.push(line)
+    const first = last?.[0]
+    const sameCall = line.step !== null && first?.step === line.step
+    const drawing = line.by === 'owner' && line.what === 'canvas.change' && line.after !== null
+      && first?.what === line.what && first.after === line.after
+    if (last && first?.by === line.by && (sameCall || drawing)) last.push(line)
     else steps.push([line])
   }
   return steps
@@ -124,7 +128,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat',
+  attachment: 'a file', link: 'a link', chat: 'a chat', canvas: 'a canvas', note: 'a note',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -188,6 +192,12 @@ const deeds: Record<string, string> = {
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'canvas.new': 'created a canvas',
+  'canvas.change': 'edited a canvas',
+  'note.add': 'added a note',
+  'note.answer': 'replied to a note',
+  'note.settle': 'changed the status of a note',
+  'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
   'chat.say': 'wrote in a chat',
   'chat.answer': 'kept the answer in a chat',

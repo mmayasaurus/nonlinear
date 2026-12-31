@@ -163,6 +163,18 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
     };
     let shown = |part| {
         match part {
+            Part::Canvases => format!(
+                "{:?}",
+                b.store
+                    .canvases(nonlinear_core::Actor::Owner, nonlinear_wire::CanvasOf::All)
+                    .unwrap()
+            ),
+            Part::Notes => format!(
+                "{:?}",
+                b.store
+                    .notes(nonlinear_core::Actor::Owner, nonlinear_wire::NotesOf::All)
+                    .unwrap()
+            ),
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),

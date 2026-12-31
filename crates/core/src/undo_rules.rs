@@ -19,6 +19,7 @@ use crate::label_join::{is_of_a_join, wears};
 pub(crate) enum Way {
     /// An edit that goes from what is after to what is before.
     Edit(Kind),
+    Canvas,
     /// Undo the warning with the edit that first marked the issue.
     Outside,
     /// Two issues are no longer tied to each other.
@@ -59,6 +60,18 @@ impl Way {
 
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
+    ("canvas_new", Err(NEW)),
+    ("canvas_draw", Ok(())),
+    ("canvas_undo", Ok(())),
+    ("add_note", Err(NEW)),
+    (
+        "answer_note",
+        Err("You can’t undo a reply. Add another reply to correct it."),
+    ),
+    (
+        "settle_note",
+        Err("Reopen or settle the note in its thread."),
+    ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
     (
@@ -299,6 +312,7 @@ pub(crate) fn way(kind: &str) -> Way {
         return Way::Edit(of);
     }
     match kind {
+        "canvas.change" => Way::Canvas,
         "issue.relate" => Way::Untie,
         "issue.not_related" => Way::NotRelated,
         "issue.unrelate" => Way::Tie,
@@ -310,11 +324,12 @@ pub(crate) fn way(kind: &str) -> Way {
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
         "issue.create" => Way::Trash,
-        "link.trash" | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash"
-        | "crew.retire" | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => {
-            Way::PutBack
-        }
-        "link.put_back"
+        "canvas.trash" | "note.trash" | "link.trash" | "attachment.trash" | "brain.trash"
+        | "chat.trash" | "comment.trash" | "crew.retire" | "issue.trash" | "label.trash"
+        | "project.trash" | "team.trash" => Way::PutBack,
+        "canvas.put_back"
+        | "note.put_back"
+        | "link.put_back"
         | "attachment.put_back"
         | "brain.put_back"
         | "chat.put_back"

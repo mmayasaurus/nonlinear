@@ -1,0 +1,448 @@
+/* A canvas. Excalidraw's own sheet lies in no layer, so what it draws around the drawing is set to our
+   colors by its own variables, below. Its bars, its menu and its library are not shown at all. */
+@layer screens {
+  .canvas-screen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .canvas-saved {
+    color: var(--mut);
+    font-size: 13px;
+
+    &[data-waits] {
+      color: var(--prog);
+      font-weight: 600;
+    }
+  }
+  .canvas-body {
+    position: relative;
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    border-top: 1px solid var(--line);
+  }
+  .canvas-ground {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: clip;
+    background: var(--well) radial-gradient(circle, var(--line) 1px, transparent 1.3px);
+    --ko: var(--well);
+    user-select: none;
+  }
+  .canvas-drawing {
+    position: absolute;
+    inset: 0;
+
+    &[data-hidden] {
+      visibility: hidden;
+    }
+  }
+  .canvas-says,
+  .canvas-hint {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+  }
+  .canvas-hint {
+    color: var(--mut);
+    pointer-events: none;
+
+    strong {
+      color: var(--ink);
+      font-size: 18px;
+    }
+    p {
+      max-width: 340px;
+      margin: 6px 0 0;
+      text-wrap: balance;
+    }
+  }
+
+  .canvas-tools {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    translate: -50%;
+  }
+  .canvas-bar,
+  .canvas-marking {
+    display: flex;
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    --ko: var(--card);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+  }
+  .canvas-tool {
+    display: flex;
+    border-radius: 8px;
+
+    &[data-on] {
+      background: var(--acc);
+      --ko: var(--acc);
+
+      .icon-button {
+        color: var(--onacc);
+      }
+      .icon-button[data-hovered] {
+        background: transparent;
+      }
+    }
+  }
+
+  .canvas-marks,
+  .canvas-marks svg,
+  .canvas-marker,
+  .canvas-marker svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .canvas-marks {
+    z-index: 3;
+    overflow: clip;
+    pointer-events: none;
+  }
+  .canvas-marker {
+    z-index: 4;
+    outline: none;
+    cursor: crosshair;
+  }
+  .canvas-marks path,
+  .canvas-marker path {
+    fill: none;
+    stroke: var(--stuck);
+    stroke-width: 2;
+    stroke-linejoin: round;
+
+    &[data-state='did'] {
+      stroke: var(--done);
+    }
+    &[data-state='settled'] {
+      stroke: var(--mut);
+    }
+    &[data-now] {
+      fill: color-mix(in srgb, var(--acc) 10%, transparent);
+      stroke-width: 2.5;
+    }
+  }
+  /* The sign shows, and the button over it takes the press. */
+  .canvas-pin {
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    translate: -4px -26px;
+    pointer-events: auto;
+
+    .icon-button {
+      position: absolute;
+      inset: 0;
+      border-radius: 50% 50% 50% 4px;
+      background: none;
+
+      svg {
+        opacity: 0;
+      }
+    }
+  }
+  .canvas-arrived {
+    position: absolute;
+    border: 2px solid var(--acc);
+    border-radius: 10px;
+    animation: canvas-arrived 4s forwards;
+
+    > span {
+      position: absolute;
+      top: 100%;
+      left: -2px;
+      margin-top: 4px;
+      padding: 2px 8px;
+      border-radius: 8px;
+      background: var(--acc);
+      color: var(--onacc);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+  }
+
+  .canvas-beside {
+    position: absolute;
+    z-index: 6;
+    max-height: min(460px, calc(100% - 96px));
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    --ko: var(--card);
+    box-shadow: 0 10px 34px color-mix(in srgb, var(--ink) 22%, transparent);
+    user-select: text;
+  }
+  .canvas-new-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+
+    > :first-child {
+      width: 100%;
+    }
+    p {
+      margin: 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .canvas-bars {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    z-index: 7;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .canvas-bar-says {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border: 1px solid var(--prog);
+    border-radius: 11px;
+    background: var(--card);
+    --ko: var(--card);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+    pointer-events: auto;
+
+    p {
+      margin: 0 6px 0 0;
+    }
+  }
+
+  .canvas-side {
+    flex: 0 0 318px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    --ko: var(--panel);
+    outline-offset: -2px;
+  }
+  .canvas-side-head {
+    flex: none;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .canvas-side-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-bottom: var(--stays-below, 0);
+
+    > .nothing {
+      margin: 20px 16px;
+    }
+  }
+  .canvas-changes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      display: flex;
+      gap: 11px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+    p {
+      margin: 0;
+    }
+    .canvas-change-by {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+
+      > span {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+    .canvas-change-gone {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .canvas-change-does {
+      display: flex;
+      gap: 14px;
+    }
+  }
+
+  .canvas-things {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .canvas-things-head {
+    flex: none;
+    display: flex;
+    gap: 8px;
+    padding: 11px 12px 8px;
+
+    > :first-child {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .canvas-things-list {
+    flex: 1;
+    min-height: 90px;
+    overflow: auto;
+    padding: 2px 8px 10px;
+  }
+  .canvas-thing {
+    display: block;
+    padding: 0 9px;
+    border-radius: 8px;
+    outline: none;
+
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    > [role='gridcell'] {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+    }
+  }
+  .canvas-thing-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .canvas-keys {
+    flex: none;
+    padding: 12px 16px 14px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+
+    h2 {
+      margin-bottom: 6px;
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 5px 12px;
+      margin: 0;
+    }
+    dd {
+      margin: 0;
+    }
+  }
+  .canvas-ask {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 14px;
+
+    > :first-child {
+      width: 100%;
+    }
+  }
+
+  @media (width < 1100px) {
+    .canvas-side {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 8;
+      width: 300px;
+      box-shadow: -8px 0 24px color-mix(in srgb, var(--ink) 12%, transparent);
+    }
+  }
+}
+
+@keyframes canvas-arrived {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.canvas-screen .excalidraw {
+  --ui-font: var(--font-app);
+  --color-primary: var(--acc);
+  --color-primary-darker: var(--acc);
+  --color-primary-darkest: var(--acc);
+  --color-primary-hover: var(--acc);
+  --color-primary-light: var(--sel);
+  --color-surface-primary-container: var(--sel);
+  --color-on-primary-container: var(--ink);
+  --color-surface-low: var(--well);
+  --color-surface-mid: var(--well);
+  --color-surface-lowest: var(--card);
+  --color-on-surface: var(--ink);
+  --island-bg-color: var(--card);
+  --default-bg-color: transparent;
+  --default-border-color: var(--line);
+  --text-primary-color: var(--ink);
+  --color-border-outline: var(--line);
+  --shadow-island: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+  --lg-button-size: 28px;
+  font-family: var(--font-app);
+
+  /* What a drawing doesn't need here, or what belongs to its makers. */
+  & .App-toolbar-container,
+  & .App-toolbar,
+  & .App-bottom-bar .App-toolbar-content,
+  & .main-menu-trigger,
+  & .layer-ui__wrapper__top-right,
+  & .layer-ui__wrapper__footer-right,
+  & .HintViewer,
+  & [data-testid='addToLibrary'],
+  & [data-testid='hyperlink'],
+  & [data-testid='copyAsSvg'],
+  & [data-testid='wrapSelectionInFrame'] {
+    display: none;
+  }
+}

@@ -525,6 +525,10 @@ fn owner_ops() -> Vec<OwnerOp> {
         id: "1".into(),
     };
     vec![
+        OwnerOp::SettleNote {
+            note: 1,
+            settled: true,
+        },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
             name: "Another".into(),
@@ -673,6 +677,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        notes: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
@@ -769,6 +774,61 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Told { notice }, false),
+        (
+            Op::CanvasNew(nonlinear_wire::NewCanvas {
+                of: nonlinear_wire::CanvasOf::Issue(id()),
+                title: text(),
+            }),
+            false,
+        ),
+        (Op::CanvasList(nonlinear_wire::CanvasOf::All), true),
+        (Op::Canvas { id: 1, at: None }, true),
+        (
+            Op::CanvasDraw(nonlinear_wire::Draw {
+                canvas: 1,
+                seen: 0,
+                say: text(),
+                note: None,
+                steps: vec![nonlinear_wire::CanvasStep::Add(
+                    json!({"type":"rectangle","x":1,"y":2}),
+                )],
+            }),
+            false,
+        ),
+        (
+            Op::CanvasUndo {
+                canvas: 1,
+                change: None,
+                anyway: None,
+            },
+            false,
+        ),
+        (
+            Op::AddNote(
+                serde_json::from_value(json!({"pin":{"canvas":{"canvas":1,
+            "spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":text()}))
+                .unwrap(),
+            ),
+            false,
+        ),
+        (
+            Op::AnswerNote {
+                note: 1,
+                text: text(),
+                did: true,
+                change_ref: Some("2".into()),
+            },
+            false,
+        ),
+        (Op::Notes(nonlinear_wire::NotesOf::All), true),
+        (
+            Op::Wait {
+                canvas: None,
+                after: None,
+                hold_ms: None,
+            },
+            true,
+        ),
         (
             Op::Comment {
                 outside: false,
@@ -960,6 +1020,8 @@ async fn the_read_only_key_can_read_but_not_change() {
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
+            // The read-only call to create it was refused.
+            (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -3313,7 +3375,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::BeforeJoin { .. }
+            WindowOp::CanvasSince { .. }
+            | WindowOp::FinishShapes { .. }
+            | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(ChatOp::Open { .. })
             | WindowOp::AnswerNameFolder { .. } => 404,
@@ -3365,7 +3429,8 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. } => true,
         },
-        WindowOp::SetPref { .. }
+        WindowOp::FinishShapes { .. }
+        | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
@@ -3393,7 +3458,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. }
         | WindowOp::KeepLately { .. } => true,
-        WindowOp::Rows(_)
+        WindowOp::CanvasSince { .. }
+        | WindowOp::Rows(_)
         | WindowOp::Waiting
         | WindowOp::Inbox { .. }
         | WindowOp::Numbers
@@ -3675,7 +3741,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::PracticeProgress
             | WindowOp::LinearKey => 403,
             WindowOp::NonLink => 400,
-            WindowOp::BeforeJoin { .. }
+            WindowOp::CanvasSince { .. }
+            | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
                 ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },

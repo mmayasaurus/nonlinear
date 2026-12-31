@@ -73,6 +73,7 @@ const isUndo = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 
 /** The events that a call gave, whichever way it says them. */
 function eventsIn(answer: JsonValue | undefined): readonly number[] {
+  if (typeof answer === 'object' && answer !== null && 'event' in answer && typeof answer['event'] === 'number') return [answer['event']]
   const events = typeof answer === 'object' && answer !== null && 'events' in answer ? answer['events'] : answer
   return Array.isArray(events) ? events.filter((one) => typeof one === 'number') : []
 }

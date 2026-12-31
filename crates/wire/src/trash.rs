@@ -12,6 +12,8 @@ use crate::{AiProgram, CrewName, Had, HeldIssue, Ms};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum TrashKind {
+    Canvas,
+    Note,
     Issue,
     Comment,
     File,
@@ -31,7 +33,9 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 10] = [
+    pub const ALL: [TrashKind; 12] = [
+        TrashKind::Canvas,
+        TrashKind::Note,
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
@@ -143,6 +147,10 @@ pub struct Holds {
     pub facts: u32,
     /// Of one chat: what was said in it. For everything else it is 0.
     pub messages: u32,
+    #[serde(default)]
+    pub canvases: u32,
+    #[serde(default)]
+    pub notes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub folder: Option<ChatFolder>,

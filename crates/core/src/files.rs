@@ -353,7 +353,8 @@ impl Store {
         let sender = attaching.map(crate::Actor::author).transpose()?;
         let since = self.now() - crate::sent::UNATTACHED;
         self.read(|conn| {
-            let sql = "SELECT EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
+            let sql = "SELECT (EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1)
+                       OR EXISTS(SELECT 1 FROM canvas_files WHERE sha = ?1))
                        AND NOT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
                        AND NOT EXISTS(SELECT 1 FROM file_senders WHERE sha=?1 AND sender=?2 AND at>?3)";
             if conn.query_row(sql, params![sha.to_ascii_lowercase(),sender,since], |r| r.get::<_, bool>(0))? {
@@ -1612,6 +1613,7 @@ pub(crate) fn take_away<'a>(
 pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
+    Canvas(i64),
     Draft,
     /// Something in a draft that looks like the hash of a file. If there is no such file,
     /// nothing is missing: it was something else.
@@ -1636,18 +1638,21 @@ pub(crate) struct StoredFile {
 pub(crate) enum FileTable {
     Versions,
     Chats,
+    Canvases,
 }
 
 impl FileTable {
     pub(crate) fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Versions => ("attachment_versions", "versions_by_sha"),
+            Self::Canvases => ("canvas_files", "canvas_files_by_sha"),
             Self::Chats => ("chat_files", "chat_files_by_sha"),
         }
     }
 }
 
-pub(crate) const FILE_TABLES: &[FileTable] = &[FileTable::Versions, FileTable::Chats];
+pub(crate) const FILE_TABLES: &[FileTable] =
+    &[FileTable::Versions, FileTable::Chats, FileTable::Canvases];
 
 /// Versions 2 and 3 name the same files. Only the first version had no chats.
 /// Read the chat table whenever it exists, even if the version says otherwise.
@@ -1656,6 +1661,15 @@ pub(crate) fn file_tables(
     conn: &Connection,
     version: i64,
 ) -> rusqlite::Result<&'static [FileTable]> {
+    if version < 4
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='canvas_files')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Ok(FILE_TABLES);
+    }
     if version == 1 {
         let has_chats: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1)",
@@ -1666,7 +1680,11 @@ pub(crate) fn file_tables(
             return Ok(&[FileTable::Versions]);
         }
     }
-    Ok(FILE_TABLES)
+    Ok(if version < 4 {
+        &FILE_TABLES[..2]
+    } else {
+        FILE_TABLES
+    })
 }
 
 /// Every version of every attachment and every file of a chat, in the trash or not, and every
@@ -1683,6 +1701,9 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                  FROM {table} v JOIN attachments a ON a.id = v.attachment_id
                  WHERE a.emptied_at IS NULL ORDER BY a.id, v.version"
             ),
+            FileTable::Canvases => {
+                format!("SELECT canvas_id,sha,size FROM {table} ORDER BY canvas_id,note_id,sha")
+            }
             FileTable::Chats => format!(
                 "SELECT s.chat_id, f.sha, f.size FROM {table} f JOIN chat_said s ON s.id = f.said_id
                  ORDER BY s.chat_id, f.id"
@@ -1694,6 +1715,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
             let id = row.get(0)?;
             let (of, name) = match source {
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
+                FileTable::Canvases => (Of::Canvas(id), file_of_canvas(id)),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
             };
             files.push(StoredFile {
@@ -1718,6 +1740,10 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
 
 /// What a file that a draft names is called where others than the owner may read.
 pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
+
+pub(crate) fn file_of_canvas(id: i64) -> String {
+    format!("a picture on canvas {id}")
+}
 
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {
@@ -1805,7 +1831,8 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
-               UNION ALL SELECT size FROM chat_files WHERE sha = ?1)",
+               UNION ALL SELECT size FROM chat_files WHERE sha = ?1
+               UNION ALL SELECT size FROM canvas_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),
     )?)

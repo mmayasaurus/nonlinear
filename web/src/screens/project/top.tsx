@@ -12,12 +12,13 @@ import './project.css'
 
 export interface ProjectScreenProps {
   project: ProjectView
-  tab: 'issues' | 'plan' | 'brain' | 'pages'
+  tab: 'issues' | 'plan' | 'brain' | 'pages' | 'canvases'
   issuesHref: string
   /** Without one of these, nothing on the page leads there. */
   planHref?: string | undefined
   brainHref?: string | undefined
   pagesHref?: string | undefined
+  canvasesHref?: string | undefined
   settingsHref?: string | undefined
   /** Asks first. */
   onTrash?: (() => void) | undefined
@@ -32,12 +33,13 @@ export interface ProjectScreenProps {
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, planHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
+  const { project, tab, issuesHref, planHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
     ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
     ...(pagesHref === undefined ? [] : [{ id: 'pages', name: 'Pages', href: pagesHref } as const]),
+    ...(canvasesHref === undefined ? [] : [{ id: 'canvases', name: 'Canvases', href: canvasesHref } as const]),
   ] as const
   const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
   return (

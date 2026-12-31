@@ -40,6 +40,15 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
+        Op::Wait { .. }
+        | Op::Canvas { .. }
+        | Op::CanvasList(_)
+        | Op::CanvasNew(_)
+        | Op::CanvasDraw(_)
+        | Op::CanvasUndo { .. }
+        | Op::Notes(_)
+        | Op::AddNote(_)
+        | Op::AnswerNote { .. } => a_drawing_in_two_places,
         Op::Whoami
         | Op::SignOn { .. }
         | Op::RunsAs { .. }
@@ -73,6 +82,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::SettleNote { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -96,6 +106,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::CanvasSince { .. } | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -1464,6 +1475,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        notes: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
@@ -2173,6 +2185,119 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
         run: None,
     };
     (s, window, desk)
+}
+
+#[tokio::test]
+async fn a_drawing_in_two_places() {
+    use nonlinear_wire::{
+        CanvasNews, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, NewCanvas, NoteView,
+        NotesOf,
+    };
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let of = CanvasOf::Issue(create(&s, plain("Sketch")).await);
+    let a = s.agent("agent-a").await;
+    let canvas: i64 = ask(
+        &s,
+        &a,
+        Op::CanvasNew(NewCanvas {
+            of: of.clone(),
+            title: "Diagram".into(),
+        }),
+    )
+    .await;
+    let list: Vec<CanvasRow> = ask(&s, &window, Op::CanvasList(of)).await;
+    assert_eq!(list[0].id, canvas);
+    let shape = json!({"type":"rectangle","id":"box","x":1,"y":2});
+    let draw = |step| {
+        Op::CanvasDraw(Draw {
+            canvas,
+            seen: 0,
+            say: "A box".into(),
+            note: None,
+            steps: vec![step],
+        })
+    };
+    refused(&s, &a, draw(CanvasStep::Whole(shape.clone()))).await;
+    let done: Drawn = ask(&s, &a, draw(CanvasStep::Add(shape.clone()))).await;
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::FinishShapes {
+            canvas,
+            seen: done.change,
+            whole: vec![shape],
+        }),
+    )
+    .await;
+    let read: CanvasView = ask(
+        &s,
+        &a,
+        Op::Canvas {
+            id: canvas,
+            at: None,
+        },
+    )
+    .await;
+    assert!(read.things[0].whole);
+    let pin = json!({"pin":{"canvas":{"canvas":canvas,"spot":{"change":1,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":"Move it","for_who":"agent-a"});
+    let note: i64 = ask(
+        &s,
+        &window,
+        Op::AddNote(serde_json::from_value(pin).unwrap()),
+    )
+    .await;
+    let news: CanvasNews = ask(
+        &s,
+        &a,
+        Op::Wait {
+            canvas: Some(canvas),
+            after: None,
+            hold_ms: None,
+        },
+    )
+    .await;
+    assert_eq!(news.note, Some(note));
+    let undone: Drawn = ask(
+        &s,
+        &a,
+        Op::CanvasUndo {
+            canvas,
+            change: None,
+            anyway: None,
+        },
+    )
+    .await;
+    let delta: CanvasView = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::CanvasSince {
+            canvas,
+            since: done.change,
+        }),
+    )
+    .await;
+    assert!(delta.things[0].gone);
+    let reply: i64 = ask(
+        &s,
+        &a,
+        Op::AnswerNote {
+            note,
+            text: "Removed.".into(),
+            did: true,
+            change_ref: Some(undone.change.to_string()),
+        },
+    )
+    .await;
+    let () = owner(
+        &s,
+        OwnerOp::SettleNote {
+            note,
+            settled: true,
+        },
+    )
+    .await;
+    let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
+    assert_eq!(notes[0].replies[0].id, reply);
 }
 
 #[tokio::test]

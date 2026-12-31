@@ -3,6 +3,7 @@
 
 mod asked;
 mod call;
+mod canvas;
 pub mod carry;
 mod chats;
 mod crew;
@@ -10,6 +11,7 @@ mod edit;
 mod folders;
 mod hooks;
 mod inbox;
+mod notes;
 mod own_models;
 mod paid;
 pub mod pasted;
@@ -45,6 +47,7 @@ pub use call::{
     BackedUp, CRASHED, Call, EmptyTrash, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, MadeLike, Newest,
     Op, OwnerOp, PLACE_HEADER, Place, Reply, RunsWith, Saved, SettingsOf, names_its_run,
 };
+pub use canvas::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
     ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
@@ -61,6 +64,7 @@ pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
     InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
 };
+pub use notes::*;
 pub use own_models::{
     CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,

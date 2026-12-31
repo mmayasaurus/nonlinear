@@ -251,6 +251,27 @@ fn json_is_valid_for_every_command() {
     let id = json(&a, &["create", "A new thing", "--done-means", "It works"]);
     assert_eq!(id, "TST-1");
     json(&a, &["claim", "TST-1"]);
+    let canvas = json(&a, &["canvas", "new", "TST-1", "Sketch"]).to_string();
+    json(
+        &a,
+        &[
+            "canvas",
+            "draw",
+            &canvas,
+            "--seen",
+            "0",
+            r#"[{"type":"rectangle","x":1,"y":2}]"#,
+        ],
+    );
+    assert_eq!(json(&a, &["canvas", &canvas])["canvas"]["change"], 1);
+    let note = json(
+        &a,
+        &["note", "new", "--canvas", &canvas, "--thing", "1", "Here"],
+    )
+    .to_string();
+    json(&a, &["note", &note, "Moved", "--did"]);
+    assert_eq!(json(&a, &["notes", "--canvas", &canvas])[0]["state"], "did");
+    json(&a, &["wait", &canvas, "--for", "0s"]);
     let events = json(&a, &["edit", "TST-1", "--priority", "2"]);
     assert_eq!(events.as_array().unwrap().len(), 1);
     json(&a, &["mine"]);
@@ -319,7 +340,7 @@ fn json_is_valid_for_every_command() {
     json(&b, &["claim", "TST-2"]);
     json(&b, &["unclaim", "TST-2"]);
     json(&b, &["sign-off"]);
-    assert_eq!(done.len(), 29, "{done:?}");
+    assert_eq!(done.len(), 33, "{done:?}");
 
     // Refusals, wrong command lines and help are documents too.
     let error = |code: i32, stand_down: Value, words: &[&str]| {

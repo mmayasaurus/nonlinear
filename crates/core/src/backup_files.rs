@@ -419,6 +419,13 @@ impl Lacking {
         for chat in chats {
             names.push((file_of_chat(chat?), false));
         }
+        let mut found = conn.prepare(
+            "SELECT DISTINCT f.canvas_id FROM json_each(?1) lacking
+             JOIN canvas_files f ON f.sha=lacking.value ORDER BY f.canvas_id",
+        )?;
+        for id in found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))? {
+            names.push((crate::files::file_of_canvas(id?), false));
+        }
         // The same goes for a file of a draft.
         let drafts = files_in_drafts(conn, "prefs")?;
         if hashes.iter().any(|sha| drafts.get(sha) == Some(&true)) {

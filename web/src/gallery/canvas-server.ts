@@ -1,0 +1,162 @@
+import type { CanvasChange } from '../wire/CanvasChange.ts'
+import type { CanvasRow } from '../wire/CanvasRow.ts'
+import type { CanvasThing } from '../wire/CanvasThing.ts'
+import type { CanvasView } from '../wire/CanvasView.ts'
+import type { Draw } from '../wire/Draw.ts'
+import type { Drawn } from '../wire/Drawn.ts'
+import type { NewNote } from '../wire/NewNote.ts'
+import type { NoteView } from '../wire/NoteView.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+
+type Body = Record<string, JsonValue>
+const wordsIn = (one: JsonValue | undefined) => (typeof one === 'string' ? one : '')
+
+/** A server for one canvas, made up, by the rules of the core as far as the page can tell: each save is
+    one change with a number, an agent that is late is refused, and the owner's hand wins. */
+export class CanvasServer {
+  readonly row: CanvasRow
+  things = new Map<string, CanvasThing>()
+  changes: CanvasChange[] = []
+  notes: NoteView[] = []
+  readonly files = new Map<string, Blob>()
+  /** Everything that the page sent, for the tests. */
+  readonly draws: Draw[] = []
+  /** Why it says no. */
+  says: string | null = null
+  #held: (() => void)[] | null = null
+  #last = 0
+  readonly #before = new Map<number, (CanvasThing | null)[]>()
+  readonly #hear: () => void
+
+  constructor(title: string, hear: () => void) {
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0 }
+    this.#hear = hear
+  }
+
+  view(since: number | null = null): CanvasView {
+    const things = [...this.things.values()].filter(({ change, gone }) => (since === null ? !gone : change > since))
+    return structuredClone({ canvas: this.row, things, changes: this.changes.filter(({ n }) => n > (since ?? 0)) })
+  }
+
+  /** While it holds, nobody gets an answer: it is away. */
+  hold(holds: boolean) {
+    if (holds) this.#held ??= []
+    else {
+      const all = this.#held ?? []
+      this.#held = null
+      for (const go of all) go()
+    }
+  }
+  async #turn() {
+    await new Promise((done) => { setTimeout(done, 20) })
+    if (this.#held) await new Promise<void>((go) => { this.#held?.push(go) })
+    if (this.says !== null) throw new Error(this.says)
+  }
+
+  async draw(draw: Draw): Promise<Drawn> {
+    this.draws.push(structuredClone(draw))
+    await this.#turn()
+    return this.save('owner', draw.seen, draw.say, draw.steps)
+  }
+
+  save(by: string, seen: number, say: string, steps: Draw['steps'], undoes: number | null = null): Drawn {
+    const change = this.row.change + 1
+    const overtook: Drawn['overtook'] = []
+    const before: (CanvasThing | null)[] = []
+    const next: CanvasThing[] = steps.map((step) => {
+      const body = 'whole' in step ? step.whole as Body : 'add' in step ? step.add as Body : null
+      const id = body ? wordsIn(body['id']) : ('change' in step ? step.change.thing : 'remove' in step ? step.remove.thing : '')
+      const old = this.things.get(id)
+      if (!body && (!old || old.gone)) throw new Error('That shape was removed. Refresh the canvas.')
+      if (old && old.change > seen) {
+        if (by !== 'owner') throw new Error('Someone changed that shape since.')
+        overtook.push({ thing: old.n, name: old.name, by: old.by, change: old.change })
+      }
+      before.push(old ?? null)
+      const now: Body = body ?? { ...(old?.body as Body), ...('change' in step ? step.change.to as Body : {}) }
+      if (now['type'] === 'image' && !this.files.has(wordsIn(now['fileId']))) throw new Error('Use the hash of an uploaded picture as the image’s fileId.')
+      const name = wordsIn(now['name'])
+      if (name !== '' && [...this.things.values()].some((one) => !one.gone && one.id !== id && one.name.toLowerCase() === name.toLowerCase())) throw new Error('Another shape already uses that name. Choose another.')
+      return {
+        id, n: old?.n ?? ++this.#last, name, by, change, gone: 'remove' in step, whole: 'whole' in step || (old?.whole ?? false),
+        body: { ...now, version: Number((old?.body as Body | undefined)?.['version'] ?? 0) + 1, versionNonce: change },
+      }
+    })
+    for (const thing of next) this.things.set(thing.id, thing)
+    this.row.change = change
+    this.#before.set(change, before)
+    this.changes = [...this.changes, { n: change, event: 100 + change, at: Date.now(), by, say, note: null, undoes, things: next.map(({ n }) => n) }]
+    this.#hear()
+    return { change, event: 100 + change, things: next.map(({ n }) => n), overtook }
+  }
+
+  takeBack(n: number) {
+    const before = this.#before.get(n) ?? []
+    const [was] = this.changes.filter((one) => one.n === n)
+    const steps: Draw['steps'] = (was?.things ?? []).flatMap((thing, i): Draw['steps'] => {
+      const old = before[i]
+      const now = [...this.things.values()].find((one) => one.n === thing)
+      return !now ? [] : old && !old.gone ? [{ whole: { ...(old.body as Body), id: old.id } }] : now.gone ? [] : [{ remove: { thing: now.id } }]
+    })
+    this.save('owner', this.row.change, '', steps, n)
+  }
+
+  async addFile(file: Blob): Promise<string> {
+    await this.#turn()
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
+    const sha = [...bytes].map((one) => one.toString(16).padStart(2, '0')).join('')
+    this.files.set(sha, file)
+    return sha
+  }
+
+  async note(note: NewNote, author = 'owner'): Promise<number> {
+    if (author === 'owner') await this.#turn()
+    const id = (this.notes.at(-1)?.id ?? 0) + 1
+    this.notes = [...this.notes, { id, ...note, for_who: note.for_who ?? 'agent-a', found: 'sure', state: 'open', author, at: Date.now(), replies: [], seen_by: [] }]
+    this.#hear()
+    return id
+  }
+  changeNote(id: number, to: (note: NoteView) => Partial<NoteView> | null) {
+    this.notes = this.notes.flatMap((note) => {
+      if (note.id !== id) return [note]
+      const now = to(note)
+      return now ? [{ ...note, ...now }] : []
+    })
+    this.#hear()
+  }
+  async reply(id: number, author: string, body: string, did = false, change: string | null = null) {
+    if (author === 'owner') await this.#turn()
+    this.changeNote(id, ({ replies }) => ({ state: did ? 'did' : 'open', replies: [...replies, { id: replies.length + 1, author, body, change_ref: change, at: Date.now() }] }))
+  }
+  async settle(id: number, settled: boolean) {
+    await this.#turn()
+    this.changeNote(id, () => ({ state: settled ? 'settled' : 'open' }))
+  }
+}
+
+/** A sketch of the owner's, and what an agent made of it. */
+export function fill(server: CanvasServer) {
+  const text = (id: string, x: number, y: number, words: string, more: Body = {}): Body => ({ type: 'text', id, x, y, text: words, fontSize: 20, ...more })
+  const add = (by: string, say: string, all: Body[]) => server.save(by, server.row.change, say, all.map((one) => ({ add: one })))
+  add('owner', 'Drew a phone', [
+    { type: 'rectangle', id: 'phone', name: 'My idea', x: 40, y: 60, width: 210, height: 400, roundness: { type: 3 }, strokeWidth: 2 },
+    text('title', 70, 90, 'It asks me'),
+    { type: 'rectangle', id: 'yes', x: 65, y: 250, width: 160, height: 60, label: 'yes', roundness: { type: 3 } },
+    { type: 'rectangle', id: 'no', x: 65, y: 330, width: 160, height: 60, label: 'no', roundness: { type: 3 } },
+  ])
+  add('owner', 'Wrote “big enough for my thumb!”', [text('thumb', 60, 480, 'big enough for my thumb!')])
+  add('agent-a', 'Added the steps after an answer', [
+    { type: 'rectangle', id: 'answer', name: 'Answer', x: 380, y: 90, width: 170, height: 70, label: 'Answer' },
+    { type: 'diamond', id: 'sure', name: 'Sure?', x: 375, y: 230, width: 180, height: 110, label: 'Sure?' },
+    { type: 'ellipse', id: 'saved', name: 'Saved', x: 380, y: 410, width: 170, height: 80, label: 'Saved' },
+    { type: 'arrow', id: 'a1', x: 465, y: 165, width: 0, height: 60, start: 'answer', end: 'sure' },
+    { type: 'arrow', id: 'a2', x: 465, y: 345, width: 0, height: 60, start: 'sure', end: 'saved' },
+  ])
+  const pin = (n: number, mark: NoteView['pin']['canvas']['spot']['mark'], within = { x: 0.5, y: 0.5, w: 0, h: 0 }): NewNote['pin'] => ({ canvas: { canvas: 7, spot: { change: 3, mark, on: [{ thing: n, within }] } } })
+  const began = Date.now()
+  server.notes = [
+    { id: 1, pin: pin(6, { box: { x: 372, y: 82, w: 186, h: 86 } }, { x: 0, y: 0, w: 1, h: 1 }), found: 'sure', state: 'did', body: 'Say who asked first. Then I know if it’s urgent.', author: 'owner', at: began - 9 * 60_000, for_who: 'agent-a', replies: [{ id: 1, author: 'agent-a', body: 'The first line names them now.', change_ref: '3', at: began - 60_000 }], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null },
+    { id: 2, pin: pin(4, { point: { x: 145, y: 360 } }), found: 'sure', state: 'open', body: 'Is this one easy to press by accident?', author: 'owner', at: began - 5 * 60_000, for_who: 'agent-a', replies: [], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null },
+    { id: 3, pin: pin(99, { point: { x: 300, y: 200 } }), found: 'lost', state: 'open', body: 'Keep this free.', author: 'owner', at: began - 50 * 60_000, for_who: 'agent-b', replies: [], seen_by: [], picture: null },
+  ]
+}

@@ -575,6 +575,8 @@ fn trashed_words(
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
         // By its number alone. Its name is made of the owner's words.
         "chat" => (id.map(chat_number), false),
+        "canvas" => (id.map(|n| format!("Canvas {n}")), false),
+        "note" => (id.map(|n| format!("Note {n}")), false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -771,6 +773,10 @@ fn words(
             format!("Nothing of it is left{but}")
         }),
         // ---- Chats with AI models: which one, and never a word of it. ----
+        "canvas.new" | "canvas.change" => number("canvas").map(|id| format!("Canvas {id}")),
+        "note.add" | "note.answer" | "note.settle" | "note.seen" => {
+            number("note").map(|id| format!("Note {id}"))
+        }
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
             number("chat").map(chat_number)
         }

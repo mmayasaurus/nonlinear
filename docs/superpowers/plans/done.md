@@ -111,7 +111,14 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/9 | begun | #152 | Docs, the page tree, the side panel and versions are built in the gallery with made-up data. Core and server support, the editor of Task 7 and real data are missing. |
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
-| 8/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
+| 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
+| 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. |
+| 8/3 | begun | #0 | Free and shape notes, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
+| 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. Picking, making issues, search, briefs and inbox entries remain open. |
+| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place. Frames, pointing, pictures and trying screens remain open. |
+| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
+| 8/7 | begun | #0 | The canvas, Things, Changes and project and issue lists use live data. Focused tests cover typing during updates, refused saves and bound text. Browser checks in `web/tests/canvas.spec.ts` are pending. Renaming a canvas, sharing it and pictures of canvases in the list are missing. |
+| 8/9 | begun | #0 | Notes on a spot, an area or a loop have threads. Cancel keeps the draft. Focus and draft recovery still need browser checks. "Yes, here", "Put it elsewhere" and who is listening right now need calls that the core doesn't have, and parts of a screen need 8/8. |
 
 ## Planning, and the rest of stage 9
 

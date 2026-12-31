@@ -17,6 +17,7 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
+import { IssueCanvases } from '../canvas/live.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -319,6 +320,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
+        canvases={<IssueCanvases issue={id} />}
         history={past}
         onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}

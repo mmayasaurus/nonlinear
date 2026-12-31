@@ -665,7 +665,16 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     // Adding a call means deciding here whether it may ever begin a chat.
     fn kind(op: &Op) -> &'static str {
         match op {
-            Op::Whoami
+            Op::Wait { .. }
+            | Op::Canvas { .. }
+            | Op::CanvasList(_)
+            | Op::CanvasNew(_)
+            | Op::CanvasDraw(_)
+            | Op::CanvasUndo { .. }
+            | Op::Notes(_)
+            | Op::AddNote(_)
+            | Op::AnswerNote { .. }
+            | Op::Whoami
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsAs { .. }
@@ -709,7 +718,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Told { .. }
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
-                OwnerOp::AddTeam { .. }
+                OwnerOp::SettleNote { .. }
+                | OwnerOp::AddTeam { .. }
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
                 | OwnerOp::AddProject(_)
@@ -736,7 +746,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::AddLink { .. }
+                WindowOp::CanvasSince { .. }
+                | WindowOp::FinishShapes { .. }
+                | WindowOp::AddLink { .. }
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }
                 | WindowOp::Numbers

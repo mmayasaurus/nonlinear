@@ -166,6 +166,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             since: Some(&since),
         };
         match way {
+            Way::Canvas => {
+                crate::canvas::undo_event(tx, *id, anyway)?;
+                said.also.push((None, "Undid the drawing change.".into()));
+            }
             Way::Edit(kind) => {
                 let mut back = way_back(tx.conn, *kind, &event)?;
                 let level = back
@@ -740,7 +744,7 @@ fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
 /// reason. No time says that, because a clock can go back.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
-fn mark_of(over: &[ChangedSince], step: Option<i64>, mut exact: Vec<String>) -> String {
+pub(crate) fn mark_of(over: &[ChangedSince], step: Option<i64>, mut exact: Vec<String>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
