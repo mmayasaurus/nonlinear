@@ -805,6 +805,30 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     s.canvas_was_sent(chat, id, None, 1).unwrap();
     let sent = s.canvases_of_chat(chat).unwrap();
     assert_eq!(sent.iter().map(|one| one.sent).collect::<Vec<_>>(), [1, 0]);
+    // What is drawn on that screen is in its picture too. What is drawn beside it isn't.
+    let screen = s.canvas(Actor::Owner, id, None).unwrap().things[0]
+        .id
+        .clone();
+    let mut now = 1;
+    for (on, gone, is_new) in [
+        (json!(null), false, false),
+        (json!(screen), false, true),
+        (json!(null), false, true),
+        (json!(screen), false, true),
+        (json!(screen), true, true),
+    ] {
+        s.canvas_was_sent(chat, id, Some(1), now).unwrap();
+        let waits = || s.canvases_of_chat(chat).unwrap()[1].pending;
+        assert_eq!(waits(), None);
+        let step = if gone {
+            json!([{"remove":{"thing":"mark"}}])
+        } else {
+            json!([{"whole":{"id":"mark","type":"rectangle","x":1,"y":1,"width":9,"height":9,
+                "frameId":on}}])
+        };
+        now = s.draw(&owner_ctx(), drawing(id, now, step)).unwrap().change;
+        assert_eq!(waits(), is_new.then_some(now), "{on} {gone}");
+    }
     s.undo(&owner_ctx(), one[0], None).unwrap();
 
     // Taking back one link leaves the others alone, also while the issue is in the trash.
