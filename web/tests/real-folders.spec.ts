@@ -141,7 +141,7 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await expect(both).toContainText('Another program wrote here.')
   await both.getByRole('button', { name: 'Cancel' }).click()
   await page.getByRole('button', { name: 'Back to changes' }).click()
-  await page.getByRole('checkbox', { name: /one.txt/ }).first().check()
+  await page.getByRole('checkbox', { name: /one.txt/ }).first().press('Space')
   await page.getByRole('button', { name: 'Restore 1 file' }).click()
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('one\r\ntwo\r\nTHREE\r\n')
 
@@ -192,7 +192,7 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await dialog.getByRole('button', { name: 'Move to Trash' }).click()
   await expect.poll(() => existsSync(join(nonlinear.folder, '../test-trash/three.txt'))).toBe(true)
   await page.getByRole('link', { name: 'Changes by Nonlinear' }).click()
-  await page.getByRole('checkbox', { name: /three.txt.*Trash/ }).check()
+  await page.getByRole('checkbox', { name: /three.txt.*Trash/ }).press('Space')
   await page.getByRole('button', { name: 'Restore 1 file' }).click()
   await expect.poll(() => existsSync(join(picked, 'three.txt'))).toBe(true)
   expect(readFileSync(file, 'utf8')).toBe('ONE\r\ntwo\r\nTHREE\r\n')
