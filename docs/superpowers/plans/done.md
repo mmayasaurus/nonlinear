@@ -78,8 +78,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
 | 4/3 | finished | #227, #0 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues. |
-| 4/4 | begun | #0 | Eight field types, issue values, search, undo, trash and agent commands. The large board timing is unmeasured. |
-| 4/5 | begun | #0 | Saved views, favorites, folders and reactions for owners and agents. The full filter comparison is open. |
+| 4/4 | begun | #0 | Eight field types, issue values, search with field authors, undo, trash and agent commands. The large board timing is unmeasured. |
+| 4/5 | begun | #0 | Saved views, favorites, folders and reactions for owners and agents. Views follow their team or project into Trash and keep agent filters through renames. Emptying labels and fields clears their filters and affected history. Issue room favorites follow team moves. The full filter comparison is open. |
 | 4/6 | begun | #0 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
@@ -98,10 +98,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 5/1 | begun | #39, #125, #171 | The drawings are there, including the missing room states. The trial with real programs and the owner's yes to the new drawings aren't done. |
-| 5/2 | begun | #0 | Issue rooms share comments, sources and attachments. Replies, receipts and individual message Trash work across rooms. Other rooms still lack attachments. |
+| 5/2 | begun | #0 | Issue rooms share comments, sources and attachments. Replies, receipts and individual message Trash work across rooms. Unread mentions of retired agents no longer keep issue rooms listed. Other rooms still lack attachments. |
 | 5/3 | begun | #0 | Holder delivery follows the round limit. Ordinary comments and restored notices skip repeat reminders. Defaults include 2,000 characters per agent message and 90% of a known allowance. The controls, account policies and full shift states are missing. |
 | 5/4 | begun | #0 | Room reads keep the first read time and show reply IDs and available context. Retries recheck access. The 10,000-message browser test passed before the wave merge. |
-| 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. Creating issues and facts, replacing a decision and setting review dates are still open. |
+| 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. A shared project keeps its decisions, rules and facts when it changes teams. Creating issues and facts, replacing a decision and setting review dates are still open. |
 | 5/6 | begun | #0 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
 | 5/7 | begun | #0 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
 | 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser tests passed before the wave merge. Files outside issues, settling and full circle controls remain. |
@@ -116,9 +116,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/1 | begun | #144 | What needs a person: reading the 40 joined pages, and ten minutes with VoiceOver, dictation and a Japanese keyboard. |
 | 7/2 | begun | #125, #171 | Pages, folders and their missing states are drawn. Reading the plan against the code, the 7c repository-file drawings and the owner's yes to the new drawings are missing. |
 | 7/3 | finished | #100, #127, #141, #158, #196 | |
-| 7/4 | begun | #0 | Saves, versions, merging, session reads, refused proposals, conflict resolution and retries use the database. Exact saves advance the session’s starting version. Conflicts follow the edited passage. Coalescing typing and notifying the owner about removals remain. |
-| 7/5 | begun | #0 | The page tree, project access, checks, links between pages, text search, trash and restore use real data. Trash counts pages, restore handles parents first and links can resolve later. Links in issues, Triage, room messages, canvas notes and replies follow renamed pages and show when a page is in Trash. The editor links to issues. Indexed search, briefs and reminders remain. |
-| 7/6 | begun | #0 | `non pages`, `non page` and the three MCP tools use the server. Default output quotes page text and identifies other agents. The CLI supports sections and exact Markdown with `--raw`. Presence details and guided retries remain. |
+| 7/4 | begun | #0 | Saves, versions, merging, session reads, refused proposals, conflict resolution and retries use the database. Exact saves advance the session’s starting version. Conflicts follow the edited passage. Refused writes identify the writers of the passages they quote. Coalescing typing and notifying the owner about removals remain. |
+| 7/5 | begun | #0 | The page tree, project access, checks, links between pages, text search, trash and restore use real data. Trash counts live pages and messages that go with the parent. Bulk moves handle children first and restores handle parents first. Restore resolves pending links. Undo checks for new contents. Links in issues, Triage, room messages, canvas notes and replies follow renamed pages and show when a page is in Trash. The editor links to issues. Indexed search, briefs and reminders remain. |
+| 7/6 | begun | #0 | `non pages`, `non page` and the three MCP tools use the server. Default output identifies other agents in page text, conflicts and omitted passages. The CLI supports sections and exact Markdown with `--raw`. Presence details and guided retries remain. |
 | 7/7 | begun | #0 | Pages in Docs are written where they are read, with Milkdown: blocks, checklists, callouts, tables, links, the `/` menu, the bar over chosen words and the grip of a block. The 60 notes and changes by chance hold the text. Pictures and files, a part that folds, the look of footnotes, and VoiceOver by a person remain. |
 | 7/8 | begun | #152, #0 | Each window keeps its own text draft and flushes pending edits on navigation or close. Conflicts can be resolved on the page. What others write shows while somebody writes, and only the piece with the cursor waits. Replay after reopening, and live change and removal strips remain. |
 | 7/9 | begun | #152, #0 | Docs and project Pages use the store, including subpages, the side panel, versions by piece, the wiki home, a list that folds, the files of a project and filters. ⌘K finds page titles. Search includes page text before the result limit. Drafts links back to pages. Tree reordering, mockups and rooms remain. |
@@ -140,8 +140,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
-| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. |
-| 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. |
+| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Template owners follow agent renames. Forms, sub-issues and project templates remain. |
+| 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Notices identify the agent who commented. Matching repeated declines remains. |
 | 9a/6 | begun | #0 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
 | 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Timed deferrals end on the open page and refresh the sidebar count on every page. Rules and estimates still use sample data in the gallery. Browser verification, forms, project templates, sub-issues, agent suggestions and the Automations page remain. |
 | 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |

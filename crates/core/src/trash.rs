@@ -66,7 +66,7 @@ impl Store {
                 .map(|one| one.outside(tx.conn))
                 .collect::<Result<Vec<_>, _>>()?;
             // What is on something goes before it, or it couldn't come back before it.
-            found.sort_by_key(|one| Reverse(holds(one.kind)));
+            order(tx.conn, &mut found, true)?;
             // Before anything is written, so that everybody is named.
             nobody_works_there(tx.conn, &found, &agreed)?;
             for one in &found {
@@ -97,24 +97,7 @@ impl Store {
             let since = newest_event(tx.conn)?;
             let find = |one: &TrashId| Binned::find(tx.conn, one.kind, &one.id);
             let mut found = each_once(these.iter().map(find).collect::<Result<_, _>>()?);
-            let mut depths = std::collections::HashMap::new();
-            for one in found.iter().filter(|one| one.kind == TrashKind::Page) {
-                let depth: u32 = tx
-                    .conn
-                    .prepare_cached(
-                        "WITH RECURSIVE ancestors(id) AS (SELECT parent_id FROM pages WHERE id=?1
-                     UNION SELECT parent_id FROM pages JOIN ancestors ON pages.id=ancestors.id)
-                     SELECT count(id) FROM ancestors",
-                    )?
-                    .query_row([one.id], |r| r.get(0))?;
-                depths.insert(one.id, depth);
-            }
-            found.sort_by_key(|one| {
-                (
-                    holds(one.kind),
-                    (one.kind == TrashKind::Page).then(|| depths[&one.id]),
-                )
-            });
+            order(tx.conn, &mut found, false)?;
             let projects: Vec<i64> = found
                 .iter()
                 .filter(|one| one.kind == TrashKind::Project)
@@ -142,6 +125,32 @@ fn each_once(mut these: Vec<Binned>) -> Vec<Binned> {
     let mut seen = HashSet::new();
     these.retain(|one| seen.insert((one.kind, one.id)));
     these
+}
+
+fn order(conn: &Connection, found: &mut [Binned], into_trash: bool) -> Result<(), CoreError> {
+    let mut depths = std::collections::HashMap::new();
+    for one in found.iter().filter(|one| one.kind == TrashKind::Page) {
+        let depth: u32 = conn
+            .prepare_cached(
+                "WITH RECURSIVE ancestors(id) AS (SELECT parent_id FROM pages WHERE id=?1
+                     UNION SELECT parent_id FROM pages JOIN ancestors ON pages.id=ancestors.id)
+                     SELECT count(id) FROM ancestors",
+            )?
+            .query_row([one.id], |r| r.get(0))?;
+        depths.insert(one.id, depth);
+    }
+    let key = |one: &Binned| {
+        (
+            holds(one.kind),
+            (one.kind == TrashKind::Page).then(|| depths[&one.id]),
+        )
+    };
+    if into_trash {
+        found.sort_by_key(|one| Reverse(key(one)));
+    } else {
+        found.sort_by_key(key);
+    }
+    Ok(())
 }
 
 /// A place in an order in which everything comes before what is in it or on it.
@@ -633,6 +642,10 @@ pub(crate) fn pass_projects(
         )?;
         conn.execute("UPDATE projects SET team_id=?1 WHERE id=?2", [to, project])?;
         conn.execute(
+            "UPDATE brain SET team_id=?1 WHERE project_id=?2 AND team_id IS NOT NULL",
+            [to, project],
+        )?;
+        conn.execute(
             "UPDATE imported_ids SET team_id=?1 WHERE kind='project' AND ours=?2",
             [to, project],
         )?;
@@ -838,6 +851,13 @@ pub(crate) fn take_out(
         }
         _ => {}
     }
+    if matches!(
+        one.kind,
+        TrashKind::View | TrashKind::Project | TrashKind::Team
+    ) {
+        crate::views_saved::check_names(conn)?;
+    }
+    crate::pages::resolve_links(conn, one.id, Some(one.kind))?;
     for on in back {
         one_of_each_group(conn, team.unwrap_or_default(), on)?;
     }

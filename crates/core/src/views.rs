@@ -703,6 +703,7 @@ pub(crate) fn writings(conn: &Connection, issue: i64) -> Result<Vec<(String, Str
     while let Some(row) = rows.next()? {
         writings.push((row.get(0)?, row.get(1)?));
     }
+    writings.extend(crate::own_fields::search_words(conn, issue)?);
     Ok(writings)
 }
 
