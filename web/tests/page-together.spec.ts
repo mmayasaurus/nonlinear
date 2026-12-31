@@ -1,6 +1,5 @@
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
-import { hold } from './real-parts.ts'
 
 // A page that is written where it is read, on a real server, with an agent as the second writer.
 
@@ -227,17 +226,23 @@ test('an older version never replaces an edit that is not on the screen', async 
   await write(() => 'Second words.\n')
   const page = await openWindow({ path: `/docs?doc=${String(id)}` })
   await page.getByRole('button', { name: /^About this page/ }).click()
+  const compares = (request: Request) => (request.postData() ?? '').includes('page_compare')
+  const compared = page.waitForResponse((response) => compares(response.request()))
+  // It opens with the version before the present one.
   await page.getByRole('button', { name: 'See all', exact: true }).click()
-  await page.getByRole('listbox', { name: 'Versions' }).getByRole('option').last().click()
+  const early = await (await compared).text()
   const back = page.getByRole('button', { name: 'Restore this version' })
   await expect(back).toBeEnabled()
-  // The page and its versions are news already, and only the comparison is late.
-  const late = await hold(page, 'page_compare', { times: 20 })
+  // The next comparison was still read before the edit, and the page and its versions after it.
+  let isEarly = true
+  await page.route('**/v1/call', (route) => isEarly && compares(route.request())
+    ? route.fulfill({ contentType: 'application/json', body: early })
+    : route.fallback())
   await write(() => 'Third words.\n')
-  await late.isHeld()
   await expect(back).toBeDisabled()
-  late.go('on')
-  await expect(page.getByText('Third words.')).toBeVisible()
+  isEarly = false
+  await write(() => 'Fourth words.\n')
+  await expect(page.getByText('Fourth words.')).toBeVisible()
   await back.click()
   await expect.poll(async () => (await nonlinear.call(read(id))).text).toBe('First words.\n')
 })
