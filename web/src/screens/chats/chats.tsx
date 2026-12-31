@@ -108,7 +108,7 @@ export function Chats(props: ChatsProps) {
       </div>
       {shows === 'new' && (
         <NewChat
-          {...{ models, accounts, companyKeys, keyPrices, more, last, off, hasTabs, onSignIn, onManageKeys, onAddKey }}
+          {...{ models, accounts, companyKeys, keyPrices, more, last, isLoading, off, hasTabs, onSignIn, onManageKeys, onAddKey }}
           isPending={starting.isSaving}
           refused={starting.refused}
           onBrowseKeyModels={

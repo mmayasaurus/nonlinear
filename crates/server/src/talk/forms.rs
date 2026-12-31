@@ -363,7 +363,7 @@ fn chat(event: &Value) -> Vec<Piece> {
     pieces
 }
 
-fn messages(event: &Value) -> Vec<Piece> {
+pub(super) fn messages(event: &Value) -> Vec<Piece> {
     let one = |piece: Option<Piece>| piece.into_iter().collect();
     match event["type"].as_str().unwrap_or_default() {
         "message_start" => {

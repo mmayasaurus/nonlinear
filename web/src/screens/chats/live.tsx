@@ -19,6 +19,7 @@ import type { MacModelView } from '../../wire/MacModelView.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { CommandGroup } from '../command/commands.tsx'
+import { programs } from '../crew/words.ts'
 import { useSignIns } from '../crew/sign-ins.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { priceLookupKey, type KeyModelPriceInfo, type KeyModelPrices } from '../keys/chat-keys.ts'
@@ -179,6 +180,10 @@ function useSharedChatsData() {
     const built: Record<number, MoreOfModel> = {}
     const took = new Map<number, number>()
     for (const model of models) {
+      if ('account' in model.place) {
+        built[model.id] = { money: programs[model.place.account.program].chat === 'codex' ? ['ultrafast'] : [] }
+        continue
+      }
       if (!('mac' in model.place)) continue
       const mac = macById.get(model.place.mac.model)
       if (!mac) continue
@@ -467,6 +472,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 // ---------------------------------------------------------------- One live chat
 
 interface LiveChatProps {
+  isLoading: boolean
   chat: number
   fallback?: ChatRow | undefined
   models: readonly ModelView[]
@@ -493,7 +499,7 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -723,6 +729,8 @@ function LiveChat({ chat, fallback, models, accounts, companyKeys, keyPrices, ac
 
   return (
     <Chat
+      isLoading={isLoading}
+      textOnly={'account' in page.chat.place}
       page={page}
       models={models}
       accounts={accounts}
@@ -856,6 +864,7 @@ export function ChatsScreen() {
     >
       {(chat, standing: Standing): ReactNode => (
         <LiveChat
+          isLoading={isLoading}
           key={chat}
           chat={chat}
           fallback={pendingNew.rows[chat]}
@@ -907,7 +916,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, onSignIn, onManageKeys } = useSharedChatsData()
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
   const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
   const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
     setBrowsingKey({ row, onPicked })
@@ -940,6 +949,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
       <OwnWindow chat={chat} kept={kept} off={off}>
         {(panes) => (
           <LiveChat
+            isLoading={isLoading}
             chat={chat}
             models={models}
             accounts={accounts}

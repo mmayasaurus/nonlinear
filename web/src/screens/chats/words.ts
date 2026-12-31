@@ -123,7 +123,7 @@ export function whereKey({ id, place }: ModelView, accounts: readonly ChatAccoun
 }
 
 /** Why nobody can talk on an account now. */
-export type NoTalk = 'sign_in' | 'paid_key' | 'no_program'
+export type NoTalk = 'sign_in' | 'paid_key' | 'no_program' | 'own_key' | 'folder' | 'unknown' | 'unavailable'
 
 export interface ModelGroup {
   id: string
@@ -142,9 +142,11 @@ export interface OffAccount {
 const ownKey = (name: string, costs: string) => `own ${costs} ${name}`
 const accountKey = (program: string, id: number | null) => `account ${program} ${id === null ? 'usual' : String(id)}`
 
-function whyNot({ signed_in: how, installed, own_key: ownKey }: AccountView): NoTalk | undefined {
+function whyNot({ signed_in: how, installed, own_key: ownKey, folder_problem: folderProblem }: AccountView): NoTalk | undefined {
   if (!installed) return 'no_program'
-  if (ownKey) return undefined
+  if (ownKey) return 'own_key'
+  if (folderProblem) return 'folder'
+  if (typeof how === 'object') return 'unknown'
   return how === 'no' ? 'sign_in' : how === 'paid_key' ? 'paid_key' : undefined
 }
 
@@ -155,6 +157,7 @@ export function inPicker(
   accounts: readonly ChatAccount[],
   more: MoreOfModels,
   typed: string,
+  isLoading = false,
 ): { groups: ModelGroup[]; off: OffAccount[] } {
   const byAccount: ModelGroup[] = []
   const own = new Map<string, ModelGroup>()
@@ -171,6 +174,7 @@ export function inPicker(
     const { place } = model
     if ('key' in place) continue
     if ('account' in place) {
+      if (!programs[place.account.program].chat) continue
       const id = accountKey(place.account.program, place.account.account)
       if (off.some((one) => one.id === id)) continue
       let group = byAccount.find((one) => one.id === id)
@@ -187,6 +191,11 @@ export function inPicker(
     const group = own.get(key) ?? { id: key, name, costs: costs.replace(/\.$/, ''), isMoney, models: [] }
     group.models.push(model)
     own.set(key, group)
+  }
+  for (const group of byAccount) {
+    if (!isLoading && group.account && group.models.length === 0) {
+      off.push({ id: group.id, account: group.account, why: 'unavailable' })
+    }
   }
   const here = [...own.values()].sort((a, b) => Number(b.name === 'On this Mac') - Number(a.name === 'On this Mac'))
   const maker = ({ account: { program, family } }: ChatAccount) => `${programs[program].name} ${programs[program].maker} ${family}`
@@ -233,7 +242,7 @@ export const saysMoney = (model: ModelView | undefined, more: MoreOfModel | unde
 export const onlyMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
   Object.fromEntries(Object.entries(tuning).filter(([name, value]) => costsMoney(name, value, model, more)))
 export const besidesMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
-  Object.fromEntries(Object.entries(tuning).filter(([name, value]) => !costsMoney(name, value, model, more)))
+  Object.fromEntries(Object.entries(tuning).filter(([name, value]) => model?.can.some((one) => plainSetting(one).name === name) && !costsMoney(name, value, model, more)))
 
 /** What a setting is without anybody's doing. */
 export const usualValue = (setting: Setting) => (setting.kind === 'switch' ? setting.on : setting.usual)

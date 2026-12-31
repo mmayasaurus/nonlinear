@@ -325,7 +325,12 @@ fn a_few_at_a_time<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> V
 }
 
 /// How an account is signed in, as its program says.
-fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool) -> SignedIn {
+pub(crate) fn signed_in(
+    places: &Places,
+    account: &Account,
+    path: &Path,
+    stop: &AtomicBool,
+) -> SignedIn {
     let name = name_of(account.program);
     let folder = places.folder_of(account);
     let unknown = |why: String| SignedIn::Unknown(why);

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
@@ -203,4 +203,22 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await page.reload()
   await button(page, 'All chats').click()
   await expect(page.getByRole('option', { name: /Release notes/ })).toBeVisible()
+})
+
+test('the chat names the account and stops before using paid credits', async ({ nonlinear, openWindow }) => {
+  nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
+  const page = await openWindow({ path: '/chats' })
+  await button(page, /^model-1\b/).click()
+  await field(page).fill('Hello')
+  await button(page, 'Send').click()
+  await expect(page.getByText('reply', { exact: true })).toBeVisible()
+  await expect(page.locator('.chat-foot')).toContainText('Codex · 5 hours · 64% left')
+  writeFileSync(join(nonlinear.home, 'full'), '')
+  await field(page).fill('Another question')
+  // "Send" came back under the resting pointer, and takes no press until that has moved.
+  await page.mouse.move(0, 0)
+  await button(page, 'Send').click()
+  await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
+  await expect(page.getByText('Another question')).toBeVisible()
+  expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(1)
 })

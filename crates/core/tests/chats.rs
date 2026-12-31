@@ -1438,7 +1438,7 @@ fn messages_open_at_the_end_and_load_backward_by_chat() {
     let asked = heard.lock().unwrap().clone();
     let sql = asked
         .iter()
-        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY id DESC"))
+        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY s.id DESC"))
         .unwrap();
     let plan = common::plan(&b, sql, Some(chat)).join("\n");
     assert!(

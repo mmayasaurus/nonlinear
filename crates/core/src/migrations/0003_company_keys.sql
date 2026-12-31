@@ -1,8 +1,9 @@
--- A row and its random item name outlive access. Nothing from the password field goes here.
+-- A row and its random item name outlive access. Only the last four characters identify a saved key.
 CREATE TABLE company_keys(
   id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT NOT NULL UNIQUE,
   settings TEXT NOT NULL, state TEXT NOT NULL, changed_at INTEGER NOT NULL,
-  models TEXT, as_of INTEGER, balance INTEGER, checked_at INTEGER
+  models TEXT, as_of INTEGER, balance INTEGER, checked_at INTEGER,
+  ends_in TEXT CHECK (ends_in IS NULL OR length(ends_in) = 4)
 ) STRICT;
 CREATE TABLE key_picks(
   key_id INTEGER NOT NULL REFERENCES company_keys, model TEXT NOT NULL,

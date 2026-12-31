@@ -256,6 +256,7 @@ impl Store {
             let (said, more) = said_before(conn, id, before)?;
             Ok(ChatPage {
                 limit: None,
+                limit_at: None,
                 chat: chat.row,
                 tuning: from_text(&chat.tuning),
                 instructions: chat.instructions,

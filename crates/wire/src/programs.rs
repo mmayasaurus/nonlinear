@@ -28,6 +28,14 @@ pub enum HookFormat {
     Muse,
 }
 
+/// The protocol an account can use for text-only chats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatEngine {
+    Claude,
+    Codex,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Facts {
     pub word: &'static str,
@@ -50,7 +58,7 @@ pub struct Facts {
     pub hooks: Option<HookFormat>,
     pub hook_file: &'static str,
     pub mcp: bool,
-    pub chat: bool,
+    pub chat: Option<ChatEngine>,
     pub usage: Option<&'static [&'static str]>,
     pub sessions: &'static [&'static str],
     pub glm_guide: Option<&'static str>,
@@ -106,7 +114,7 @@ impl AiProgram {
                 folder: Some("CLAUDE_CONFIG_DIR"),
                 home: ".claude",
                 usual: true,
-                chat: true,
+                chat: Some(ChatEngine::Claude),
                 run_env: &[],
                 prompts: &[],
                 run_args: &[],
@@ -161,7 +169,7 @@ impl AiProgram {
                 folder: Some("CODEX_HOME"),
                 home: ".codex",
                 usual: true,
-                chat: true,
+                chat: Some(ChatEngine::Codex),
                 run_env: &[],
                 prompts: &[],
                 run_args: &[],
@@ -194,7 +202,7 @@ impl AiProgram {
                 folder: None,
                 home: "",
                 usual: true,
-                chat: true,
+                chat: None,
                 run_env: &[],
                 prompts: &[],
                 run_args: &[],
@@ -231,7 +239,7 @@ impl AiProgram {
                 folder: Some("KIMI_CODE_HOME"),
                 home: ".kimi-code",
                 usual: false,
-                chat: false,
+                chat: None,
                 paid: &[
                     "KIMI_API_KEY",
                     "KIMI_BASE_URL",
@@ -274,7 +282,7 @@ impl AiProgram {
                 folder: Some("GROK_HOME"),
                 home: ".grok",
                 usual: false,
-                chat: false,
+                chat: None,
                 paid: &[
                     "XAI_API_KEY",
                     "GROK_CODE_XAI_API_KEY",
@@ -313,7 +321,7 @@ impl AiProgram {
                 folder: None,
                 home: ".config/muse",
                 usual: false,
-                chat: false,
+                chat: None,
                 paid: &["META_API_KEY", "MODEL_API_KEY"],
                 strip_prefixes: &[],
                 before: &[],
@@ -342,7 +350,7 @@ impl AiProgram {
                 folder: Some("DSH_HOME"),
                 home: ".dsh",
                 usual: false,
-                chat: false,
+                chat: None,
                 paid: &[
                     "DEEPSEEK_API_KEY",
                     "DEEPSEEK_BASE_URL",
@@ -382,7 +390,7 @@ impl AiProgram {
                 folder: None,
                 home: "",
                 usual: false,
-                chat: false,
+                chat: None,
                 paid: &[],
                 strip_prefixes: &[],
                 before: &[],

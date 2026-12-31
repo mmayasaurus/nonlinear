@@ -73,7 +73,7 @@ pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_p
 pub use path::plain;
 pub use practice::*;
 pub use process::Process;
-pub use programs::{AiProgram, Facts, HookFormat};
+pub use programs::{AiProgram, ChatEngine, Facts, HookFormat};
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,

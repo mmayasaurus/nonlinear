@@ -384,7 +384,12 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::AddAccount(new) => {
-            at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
+            at_the_store(app, move |app| {
+                let id = accounts::add(app, &ctx, &new)?;
+                app.talks.look_again();
+                Ok(json!(id))
+            })
+            .await
         }
         WindowOp::RenameAccount {
             account,
@@ -422,7 +427,9 @@ pub(crate) async fn answer(
                 let done = removed::from_the_list(&its, &ctx, account, &moves);
                 drop(place);
                 done?;
-                Ok(json!(removed::clear_away(&its, account)))
+                let result = removed::clear_away(&its, account);
+                its.talks.look_again();
+                Ok(json!(result))
             });
             tokio::select! {
                 answer = work => answer?,
@@ -590,7 +597,9 @@ pub(crate) async fn answer(
             ask(&app, window, turn, folder, move |desk, folder| {
                 desk.sign_in(to, folder.as_deref()).map(|()| Value::Null)
             })
-            .await
+            .await?;
+            app.talks.look_again();
+            Ok(Value::Null)
         }
         WindowOp::NonLink | WindowOp::LinkNon => {
             // The window of a backup shares the everyday app's Desk.

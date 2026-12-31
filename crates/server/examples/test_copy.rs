@@ -317,6 +317,7 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
     let settings = Settings {
         log: Log::standard(),
         window: Some(window),
+        talk_with: Some(nonlinear_server::talk::on_accounts(&places)),
         places: Some(places),
         counting: SOON,
         ..Settings::default()

@@ -13,7 +13,6 @@ import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
-import type { LimitView } from '../../wire/LimitView.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { MoreOfModel } from './not-in-wire.ts'
@@ -22,7 +21,7 @@ import { SmallSetting } from './setting-rows.tsx'
 import type { Tuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { isSameTuning } from './wish.ts'
-import { besidesMoney, costsMoney, inSmallWindow, onlyMoney, placeIcon, placeName, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
+import { accountOf, besidesMoney, costsMoney, inSmallWindow, onlyMoney, placeIcon, placeName, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
 import './settings.css'
 
 const REAL_MONEY = 'This is real money, also on a plan.'
@@ -197,7 +196,7 @@ function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, 
         <Icon name={icon} size={16} color={color} />
         <div>
           <Where place={chat.place} runs={more?.runs} />
-          {page.limit && <LeftOf limit={page.limit} />}
+          <LeftOf page={page} accounts={accounts} />
         </div>
       </div>
     </div>
@@ -205,9 +204,15 @@ function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, 
 }
 
 /** What is left of the plan, as the program said it last. */
-function LeftOf({ limit }: { limit: LimitView }) {
-  const left = useClock((now) => whatIsLeft({ at: now, limits: [limit] }, now)[0]?.left ?? -1)
-  return left < 0 ? null : <div><Words>{limit.name}</Words>: {left}% left</div>
+export function LeftOf({ page: { chat, limit, limit_at: at }, accounts }: { page: ChatPage; accounts: readonly ChatAccount[] }) {
+  const account = accountOf(chat.place, accounts)
+  const reading = useClock((now) => {
+    const known = account?.limits ?? null
+    const latest = limit && (!known || (at !== undefined && at >= known.at)) ? whatIsLeft({ at: at ?? now, limits: [limit] }, now)[0] : undefined
+    const left = latest ?? whatIsLeft(known, now)[0]
+    return left ? `${left.name} · ${String(left.left)}% left` : ''
+  })
+  return reading === '' ? null : <div><Words>{placeName(chat.place, accounts)}</Words> · <Words>{reading}</Words></div>
 }
 
 /** A line that leads further. */

@@ -56,7 +56,7 @@ test('the small window has what the server lists for this model, and nothing els
       - button "Use for new chats with GPT-6.3-Astra"
       - status
       - status
-      - text: "Counts toward your plan. This week: 9% left"
+      - text: Counts toward your plan. Codex · This week · 9% left
   `)
   await expect(small(page)).not.toContainText('real money')
 })

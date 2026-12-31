@@ -28,6 +28,7 @@ interface WriteProps {
   notNow: string | undefined
   /** This model takes no pictures. */
   noPictures: boolean
+  textOnly?: boolean
   /** The model and how it is set. */
   tune: ReactNode
   /** Where the words go, what the model can do and what it costs. */
@@ -44,7 +45,7 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
 }
 
 /** The line to write in, with what goes along above it. */
-export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, tune, foot, onAskOther, does }: WriteProps) {
+export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, textOnly, tune, foot, onAskOther, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const around = use(AllOff)
   const sendWith = useSendWith('enter')
@@ -54,6 +55,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
   const isEmpty = text.trim() === '' && files.length === 0
   const why =
     notNow ??
+    (textOnly && files.length ? 'Remove the files or switch to a model that accepts them.' : undefined) ??
     (pictures.length > 0 ? `${to} reads text only` : undefined) ??
     whyHeld(files)
 
@@ -81,7 +83,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         const { files: pasted, folders } = taken(event.clipboardData)
         if (pasted.length === 0 && folders === 0) return
         event.preventDefault()
-        if (mayAttach(pasted, folders, around)) does.onAddFiles(pastedFiles(pasted))
+        if (!textOnly && mayAttach(pasted, folders, around)) does.onAddFiles(pastedFiles(pasted))
       }}
     >
       <div role="status">
@@ -129,7 +131,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           end={
             <>
               {tune}
-              <AddFile onAdd={does.onAddFiles} />
+              {!textOnly && <Goes returnTo={() => field.current}><AddFile onAdd={does.onAddFiles} /></Goes>}
               {isBusy && (
                 <Goes returnTo={() => field.current}>
                   <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>

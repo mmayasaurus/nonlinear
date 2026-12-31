@@ -4,6 +4,7 @@ import { expect, test } from 'vitest'
 import { answerDraft } from '../src/parts/question.tsx'
 import { checkDrafts } from '../src/parts/verdict.tsx'
 import { aboutAgent, commentOn } from '../src/phone/screens/crew/drafts.ts'
+import { INSTRUCTIONS, NAME as CHAT_NAME, WORDS, lineDraft } from '../src/screens/chats/props.ts'
 import { agentDraft, WRITTEN } from '../src/screens/crew/agent-draft.ts'
 import { newLine, placeOf } from '../src/screens/issue/props.ts'
 import { emptyDraft } from '../src/screens/new/draft.ts'
@@ -25,6 +26,7 @@ test('both a field setter and a direct draft write name their field', () => {
 
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
+  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
   'screens/templates/templates.tsx': { abouts: ['template-1-new'], fields: ['Title', 'Text', 'Done means', 'Sub-issues', 'Name'] },
   'gallery/rooms.tsx': { abouts: ['room-everyone', 'room-one-4', 'room-project-2'], fields: ['comment', 'comment names', 'become m41'] },
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },

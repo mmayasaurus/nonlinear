@@ -1,6 +1,6 @@
 {
   "antigravity": {
-    "chat": true,
+    "chat": null,
     "command": "agy",
     "company": "google",
     "family": "Gemini",
@@ -32,7 +32,7 @@
     "word": "antigravity"
   },
   "claude": {
-    "chat": true,
+    "chat": "claude",
     "command": "claude",
     "company": "anthropic",
     "family": "Claude",
@@ -74,7 +74,7 @@
     "word": "claude"
   },
   "codex": {
-    "chat": true,
+    "chat": "codex",
     "command": "codex",
     "company": "openai",
     "family": "Codex",
@@ -110,7 +110,7 @@
     "word": "codex"
   },
   "dsh": {
-    "chat": false,
+    "chat": null,
     "command": "dsh",
     "company": "deepseek",
     "family": "DeepSeek",
@@ -139,7 +139,7 @@
     "word": "dsh"
   },
   "grok": {
-    "chat": false,
+    "chat": null,
     "command": "grok",
     "company": "xai",
     "family": "Grok",
@@ -165,7 +165,7 @@
     "word": "grok"
   },
   "kimi": {
-    "chat": false,
+    "chat": null,
     "command": "kimi",
     "company": "moonshot",
     "family": "Kimi",
@@ -191,7 +191,7 @@
     "word": "kimi"
   },
   "muse": {
-    "chat": false,
+    "chat": null,
     "command": "muse",
     "company": "meta",
     "family": "Muse",
@@ -222,7 +222,7 @@
     "word": "muse"
   },
   "other": {
-    "chat": false,
+    "chat": null,
     "command": "",
     "company": "",
     "family": "Other",

@@ -34,6 +34,7 @@ import './pick.css'
 import './settings.css'
 
 interface PickProps {
+  isLoading?: boolean | undefined
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
   companyKeys?: CompanyKeys | undefined
@@ -195,8 +196,12 @@ interface AnyPickProps extends PickProps {
 
 const whyWords: Record<NoTalk, { state: string; does?: string }> = {
   sign_in: { state: 'Not signed in', does: 'Sign in…' },
-  paid_key: { state: 'Uses a paid key. Chats only use a plan.', does: 'Sign in…' },
-  no_program: { state: 'Its program isn’t on this Mac' },
+  paid_key: { state: 'Uses a paid key. Sign in with your plan to use this account.', does: 'Sign in…' },
+  own_key: { state: 'This plan key only works in the program. Add an API key for chats.' },
+  folder: { state: 'Can’t open the account folder. Check AI accounts.' },
+  no_program: { state: 'Install the program on this Mac.' },
+  unknown: { state: 'Couldn’t verify your plan.', does: 'Sign in…' },
+  unavailable: { state: 'No compatible models. Check AI accounts.' },
 }
 
 function Pick(props: AnyPickProps) {
@@ -211,10 +216,10 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
-  const { groups, off: offs } = inPicker(models, accounts, more, typed)
+  const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading)
   const keySection = keyPickerSection(models, companyKeys, keyPrices, typed)
   const hasKeyItems = keySection.models.length > 0 || keySection.browse.length > 0
   const available = onAddKey ? companyKeys?.companies.filter((company) =>
@@ -240,7 +245,7 @@ function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {},
       ? keyOf(before)
       : nonKeyModels[0]
         ? keyOf(nonKeyModels[0])
-        : undefined
+        : hasKeyItems ? undefined : offs[0]?.id
   const marked = went !== null && lines.includes(went) ? went : first
   const model = models.find((one) => keyOf(one) === marked)
   const keyModelInfo = keySection.models.find(({ model: one }) => keyOf(one) === marked)
@@ -252,7 +257,7 @@ function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {},
   const virtual = useVirtualLines(typed, lines, true)
 
   const signIn = ({ account: { account }, why }: OffAccount) => {
-    if (why === 'no_program') return
+    if (!whyWords[why].does) return
     onSignIn({ account: { program: account.program, account: account.id } })
   }
   const act = (isTab: boolean) => {
@@ -313,7 +318,7 @@ function Inside({ onAddKey, models, accounts, companyKeys, keyPrices, more = {},
           <div className="pick-left">
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
-                {models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
+                {isLoading ? 'Looking for your models…' : models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
                   ? 'There is no model yet. Sign in to an AI account or add an API key under AI accounts.'
                   : <>No model is found for “<Words>{typed}</Words>”.</>}
               </p>
