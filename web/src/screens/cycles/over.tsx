@@ -64,7 +64,7 @@ export function CycleOver(props: CycleOverProps) {
     <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
-        : <div className="cycle-none"><Empty title="No finished cycles yet" icon="calendar">After three cycles, you’ll see how much work you typically finish.</Empty></div>}
+        : <div className="cycle-none"><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></div>}
     </CycleFrame>
   )
 }

@@ -199,7 +199,7 @@ pub(crate) fn can_restore(conn: &Connection, id: i64) -> Result<(), CoreError> {
         .any(|one| name_key(&one.name) == name_key(&name))
     {
         return Err(CoreError::Invalid(
-            "A milestone in this project already has that name. Rename it first.".into(),
+            "Rename the existing milestone with this name before restoring this one.".into(),
         ));
     }
     Ok(())
@@ -249,8 +249,8 @@ pub(crate) fn fits_issue(
         ))),
         Some((_, true)) => Err(CoreError::NotFound("The milestone is in Trash.".into())),
         Some((of, _)) if Some(of) != project => Err(CoreError::Invalid(format!(
-            "That milestone belongs to another project. Move {issue} to that project first, or \
-             choose a milestone of its own project."
+            "That milestone belongs to another project. Move {issue} to that project first or \
+             choose a milestone in the issue’s current project."
         ))),
         Some(_) => Ok(()),
     }
@@ -352,8 +352,7 @@ pub(crate) fn set_waits_for(
         }
         if let Some(way) = way_round(tx.conn, first, project.id)? {
             return Err(CoreError::Invalid(format!(
-                "These projects would wait for each other: {way}. Remove one of those dependencies \
-                 first."
+                "These dependencies would create a loop through {way}. Remove one of them first."
             )));
         }
         if tx.conn.execute(

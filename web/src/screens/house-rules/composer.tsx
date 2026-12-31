@@ -129,7 +129,7 @@ function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: '
         />
         {whom.length > 1 && <span className="house-once">One rule applies to all your choices.</span>}
       </div>
-      {conflict !== undefined && <p className="house-conflict" role="alert">This rule changed in another window. Saving will replace that version with your edits.</p>}
+      {conflict !== undefined && <p className="house-conflict" role="alert">This rule changed in another window. Saving here will overwrite those changes.</p>}
       {looksLike !== undefined && (
         <div className="house-key" role="alert">
           <p>

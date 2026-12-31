@@ -31,7 +31,7 @@ test('a rule is said in one sentence', () => {
   )
   expect(said([when('filed_by', 'owner', 'crew agent-a')], goes('Backlog'), project)).toBe('If you filed it or agent-a found it, it goes to Backlog in Phone app.')
   expect(said([not('filed_by', 'outside')], { comment: 'Thanks' })).toBe('If it came from the team, it gets a comment.')
-  expect(said([], goes('To do'))).toBe('Whatever it is, it goes to To do.')
+  expect(said([], goes('To do'))).toBe('Every issue goes to To do.')
 })
 
 test('what somebody chose stands out, and what is gone is said', () => {
@@ -62,7 +62,7 @@ test('the rule above wins over the same thing, and it is named', () => {
   const now = draft([when('type', 'bug')], [priority(1), owner])
   const clash = clashOf(rules, now)
   expect(clash?.rule.id).toBe(2)
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 2” sets the priority, too', why: 'It runs first, so the value will be “High” instead of “Urgent”.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 2” sets the priority, too', why: 'When both match, it runs first and sets “High” instead of “Urgent”.' })
   // Once it stands above that one, it wins itself.
   expect(clashOf(rules, { ...now, before: 2 })).toBeNull()
   // One that is changed goes by its own place.
@@ -74,7 +74,7 @@ test('the rule above wins over the same thing, and it is named', () => {
 
 test('a team and a status are both a place to go to', () => {
   const clash = clashOf([rule(1, [], [{ to_team: 'WEB' }])], draft([], [goes('To do')]))
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” sets the destination, too', why: 'It runs first, so the value will be “Website” instead of “To do”.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” sets the destination, too', why: 'When both match, it runs first and sets “Website” instead of “To do”.' })
 })
 
 test('nothing is said about rules that are never in each other’s way', () => {
@@ -177,7 +177,7 @@ test('two rules clash only if one issue can match every condition of both', () =
 
 test('a circle says which issue, which rule, and after how many times', () => {
   expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 3 })).toBe(
-    'This rule moved TST-46 to Website. Their rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.',
+    'This rule moved TST-46 to Website. The other team’s rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.',
   )
   expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 25 })).toContain('After 25 times, Nonlinear')
 })

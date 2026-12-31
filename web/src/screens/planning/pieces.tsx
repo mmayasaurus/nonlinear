@@ -86,7 +86,7 @@ export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>
 export function AboutCycles() {
   return (
     <About what="About cycles">
-      A cycle is a short period with a start and end date. Choose what to finish by the end. In team settings, you can move unfinished issues to the next cycle automatically. Issues in Backlog or Triage stay put. Agents see urgent issues first, then those in the current cycle.
+      A cycle has a start and end date. Choose what to finish in that time. In team settings, you can carry unfinished issues over automatically. Issues in Backlog or Triage stay put. Agents see urgent issues first. Within each urgency group, projects waiting on others come last. Otherwise, issues in the current cycle come first.
     </About>
   )
 }

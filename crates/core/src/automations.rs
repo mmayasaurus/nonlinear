@@ -232,7 +232,7 @@ fn save(
         || !has_fields(tx.conn, team, &to, from)?
     {
         return Err(CoreError::Invalid(
-            "Choose an action and finish each condition.".into(),
+            "Choose an action and complete every condition.".into(),
         ));
     }
     for effect in &to.then {
@@ -1074,7 +1074,7 @@ impl Store {
                 if failed {
                     words.extend(r.get::<_, Option<String>>(11)?);
                 } else if r.get::<_, Option<bool>>(10)?.unwrap_or(false) {
-                    words.push("The issue stayed out of Trash because an agent was working on it.".into());
+                    words.push("An agent was working on the issue, so it wasn’t moved to Trash.".into());
                 }
                 if can_undo
                     && changes

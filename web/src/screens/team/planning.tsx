@@ -85,7 +85,7 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
     setLast(to)
     send('set', async () => { await onChange(to, now) }, undefined, true)
   }
-  return { now, set, no: <Refused what="Not changed.">{problem}</Refused> }
+  return { now, set, no: <Refused what="Couldn’t confirm this change.">{problem}</Refused> }
 }
 
 const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>

@@ -125,7 +125,7 @@ export const ordinal = (n: number) => nth[n] ?? shortOrdinal(n)
 
 /** `strong` is what the owner planned, and `more` how much that is beyond what usually gets done. */
 export function howUsual(planned: number, usual: readonly [number, number] | null): { before: string; strong: string; more: string } {
-  const before = usual === null ? 'There’s no typical completion rate yet.' : `You usually finish ${between(usual)}.`
+  const before = usual === null ? 'Your usual range appears after three cycles with work.' : `You usually finish ${between(usual)}.`
   if (planned === 0) return { before, strong: 'No issues planned', more: '' }
   const more = usual === null ? 0 : planned - usual[1]
   return { before, strong: `${number(planned)} ${planned === 1 ? 'is' : 'are'} planned`, more: more > 0 ? `${number(more)} above your usual range` : '' }
@@ -153,8 +153,8 @@ export const healthName = (health: Health) => healths[health]
     said about it before. One that was canceled isn't named. */
 export function withHealth(all: readonly { project: { state: string }; said: HealthSaid | null }[]): string {
   const as: Record<string, string> = { completed: 'finished', paused: 'paused' }
-  const said = all.filter((one) => !isCanceled(one)).map((one) => as[one.project.state] ?? (one.said ? healthName(one.said.health).toLowerCase() : 'without an update'))
-  return [...Object.values(healths).map((name) => name.toLowerCase()), 'paused', 'finished', 'without an update']
+  const said = all.filter((one) => !isCanceled(one)).map((one) => as[one.project.state] ?? (one.said ? healthName(one.said.health).toLowerCase() : 'with no update shown'))
+  return [...Object.values(healths).map((name) => name.toLowerCase()), 'paused', 'finished', 'with no update shown']
     .map((name) => [said.filter((one) => one === name).length, name] as const)
     .flatMap(([count, name]) => (count > 0 ? [`${number(count)} ${name}`] : []))
     .join(', ')

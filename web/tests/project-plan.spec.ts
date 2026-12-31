@@ -319,7 +319,7 @@ test('a milestone that changes in another window while it is written here says s
   expect(await called(page)).toEqual([])
   // The keys rest for 0.4 seconds after a line came by itself.
   await page.waitForTimeout(500)
-  await enter(page, 'Use the saved version')
+  await enter(page, 'Keep current')
   await expect(name).toHaveValue('Theirs')
   await expect(name).toBeFocused()
   await enter(page, 'Undo')
@@ -328,7 +328,7 @@ test('a milestone that changes in another window while it is written here says s
   await they('Theirs again')
   await expect(steps(page).getByRole('alert')).toBeVisible()
   await page.waitForTimeout(500)
-  await enter(page, 'Use my version')
+  await enter(page, 'Use mine')
   await expect.poll(() => called(page)).toEqual(['onSaveMilestone 1 Mine  2026-12-06 day'])
 
   // Its form goes with it. The words stay, to be read and copied.

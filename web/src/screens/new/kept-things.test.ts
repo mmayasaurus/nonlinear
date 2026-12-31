@@ -188,19 +188,21 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
 })
 
 test('a schedule that was begun is said in words, and never as it is kept', () => {
-  const schedule = (template: number) => JSON.stringify({ draft: { template, repeat: { every: { week: [1] }, each: 1, at: '09:00' }, first_on: '2027-01-04', due_after_days: 3, turns: ['agent-a', 'agent-b'] }, who: 'same', wait: true })
+  const schedule = (template: number, turns = ['agent-a', 'agent-b']) => JSON.stringify({ draft: { template, repeat: { every: { week: [1] }, each: 1, at: '09:00' }, first_on: '2027-01-04', due_after_days: 3, turns }, who: 'same', wait: true })
   const was = JSON.stringify({ id: 4, name: 'Weekly check', when: { clock: { template: 2 } } })
   const teams = { ...known, teams: [{ id: 1, prefix: 'TST', name: 'Test' }] as never }
-  const words = `Every Monday at ${timeWords('09:00')} · Starts January 4, 2027 · Due date: 3 days later · Assignment: agent-a · If still open: Wait until it closes`
+  const words = `Every Monday at ${timeWords('09:00')} · Starts January 4, 2027 · Due 3 days later · Assigned to agent-a · Wait for the previous issue to close`
   const at = { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'automations' } }
   expect(keptThings([
     { ...draft('rules-1-schedule', 'new', schedule(2)), from: 'null' }, { ...draft('rules-1-schedule', '4', schedule(2)), from: was },
-    { ...draft('rules-1-schedule', '5', schedule(3)), from: was }, draft('rules-1-schedule', '6', '{}'), draft('rules-9-schedule', 'new', schedule(2)),
+    { ...draft('rules-1-schedule', '5', schedule(3)), from: was }, draft('rules-1-schedule', '6', '{}'),
+    draft('rules-1-schedule', '7', schedule(2, [])), draft('rules-9-schedule', 'new', schedule(2)),
   ]).map((thing) => saidOf(thing, teams, begins))).toEqual([
-    { title: 'A new schedule in Test', words, at },
-    { title: 'A change to the schedule “Weekly check” in Test', words, at },
-    { title: 'A change to the schedule “Weekly check” in Test', words: `Another template · ${words}`, at },
-    { title: 'A change to a schedule in Test', words: 'A schedule that can’t be shown here', at },
-    { title: 'A new schedule', words, isGone: true },
+    { title: 'New schedule · Test', words, at },
+    { title: 'Changes to schedule “Weekly check” · Test', words, at },
+    { title: 'Changes to schedule “Weekly check” · Test', words: `Template changed · ${words}`, at },
+    { title: 'Schedule changes · Test', words: 'Can’t preview this schedule.', at },
+    { title: 'Schedule changes · Test', words: words.replace('Assigned to agent-a', 'Choose an assignee'), at },
+    { title: 'New schedule', words, isGone: true },
   ])
 })

@@ -236,7 +236,7 @@ export function Rules(props: RulesProps) {
       if (writing.drafts[name]) {
         toast({
           text: 'Couldn’t restore your earlier draft.',
-          note: 'You edited this number again. Your newer edit is still here.',
+          note: 'Your newer edit to this limit is still here.',
           wrong: true,
         })
       } else {
@@ -251,7 +251,7 @@ export function Rules(props: RulesProps) {
       return name === HAND_ON || !isTaken(name) ? name : another(name, isTaken)
     },
     // The dialog says it by itself.
-    gone: (name) => (name.startsWith(OTHER) ? (live ? 'a saved automation draft' : 'a saved draft of a rule change') : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : gone),
+    gone: (name) => (name.startsWith(OTHER) ? (live ? 'Saved automation edits' : 'Saved rule edits') : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : gone),
   })
 
   const begin = (its: string) => {
@@ -390,7 +390,7 @@ export function Rules(props: RulesProps) {
       if (!was || !wasCutShort) return
       const { rules: current, off: whyOff } = dragNow.current
       const still = current.some((one) => one.id === was.id)
-      if (!still) setSaid(`${subject} “${was.name}” is gone. Nothing moved.`)
+      if (!still) setSaid(`${subject} “${was.name}” is no longer available. Nothing moved.`)
       else if (whyOff !== undefined) setSaid(`${whyOff}, so nothing was moved.`)
       setStopped(was)
     },
@@ -407,8 +407,8 @@ export function Rules(props: RulesProps) {
           <div className="automation-empty">
             <div className="automation-symbol"><Icon name="filter" color="acc" size={22} /></div>
             <h2>No automations yet</h2>
-            <p>Choose a suggestion to review it. Nothing runs until you switch it on.</p>
-            <header><h3>Three to start with</h3><span>None switched on</span></header>
+            <p>Preview a suggestion before you use it. Nothing runs until you switch it on.</p>
+            <header><h3>Suggested automations</h3><span>All off</span></header>
             <div className="rules-box">
               {suggestions.map(([when, name]) => {
                 const idea = { ...emptyRule, name, options: { ...defaults, when }, then: [{ tell: name }] }
@@ -424,7 +424,7 @@ export function Rules(props: RulesProps) {
               })}
             </div>
           </div>
-        </WhileHere> : <p className="rules-intro">Automations run from top to bottom. The first one to set a field wins.</p>}
+        </WhileHere> : <p className="rules-intro">Automations run from top to bottom. The first to set a field wins, except that several can add labels.</p>}
         <div className="automation-actions automation-tools" data-empty={!rules.length || undefined}>
           {rules.length > 0 && <Picker<Trigger | 'all'> label="Filter by kind" none="All kinds" caret
             choices={[{ id: 'all', name: 'All kinds' }, ...kinds]} value={live.kind} onChange={live.filter} />}
@@ -484,7 +484,7 @@ export function Rules(props: RulesProps) {
         )}
       </div>
       <Refused what="The order wasn’t changed.">{problem}</Refused>
-      {live ? <p className="rules-foot">Issue history shows what ran. Outside reports stay in Triage. Edit an automation to change its limits in More options.</p> : <>
+      {live ? <p className="rules-foot">Issue history shows which automations ran. Automations can’t move outside reports out of Triage. To change run limits, edit the automation and open More options.</p> : <>
       <p className="rules-foot">Issue history shows which rule made a change and lets you undo it. Submissions from people you don’t know always need your approval.</p>
       <MoreOptions count={1} about="Limit how often rules can move an issue between teams. This setting is optional." isBegun={writing.drafts[HAND_ON] !== undefined}>
         {props.onHandOns && <HandOns {...props} handOns={props.handOns ?? 0} onHandOns={props.onHandOns} about={about} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />}
@@ -506,7 +506,7 @@ export function Rules(props: RulesProps) {
         gone={isGone && (
           begun
             ? <YouWereWriting {...kept} write={() => undefined} gone={(name) => (name === key ? gone : null)} />
-            : <p>{live ? 'This automation is in Trash.' : 'This rule was removed while you were viewing it. Your changes are safe.'}</p>
+            : <p>{live ? 'This automation is in Trash or was removed.' : 'This rule was removed while you were viewing it. Your changes are safe.'}</p>
         )}
         said={said}
         onSave={() => {
@@ -626,7 +626,7 @@ function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain
             <Button off={off} onPress={onChange}>{live ? 'Edit automation…' : 'Edit triage rule…'}</Button>
             {live && missing ? <Button off={off} isPending={stateOf('restore').isSending} onPress={() => {
               send('restore', { no: 'Couldn’t restore this item.' }, () => live.restore(missing))
-            }}>Restore from Trash</Button> : <Button off={off} onPress={() => { onTurn(true) }}>{live ? 'Save and switch on' : 'Re-enable rule'}</Button>}
+            }}>Restore from Trash</Button> : <Button off={off} onPress={() => { onTurn(true) }}>{live ? 'Switch on' : 'Re-enable rule'}</Button>}
             <Refused what="Couldn’t restore this item.">{stateOf('restore').problem}</Refused>
             {trash}
             {missing && <p className="rule-repair">Restore it or edit the automation before you switch it back on.</p>}

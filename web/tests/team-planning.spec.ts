@@ -142,7 +142,7 @@ test('a no of the server stands below the line, and what was there comes back', 
   await open(page, 'TeamPlanning', { answers: 'no' })
   await part(page, 'Triage').getByRole('switch', { name: 'On' }).focus()
   await page.keyboard.press('Space')
-  await expect(part(page, 'Triage')).toContainText('Not changed. The server said no.')
+  await expect(part(page, 'Triage')).toContainText('Couldn’t confirm this change. The server said no.')
   await expect(part(page, 'Triage').getByRole('switch', { name: 'On' })).toBeChecked()
 })
 

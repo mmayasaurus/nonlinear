@@ -186,7 +186,7 @@ function Lost({ rules, useAllDrafts, write }: HouseRulesProps) {
   return (
     <YouWereWriting
       drafts={Object.fromEntries(drafts.map(({ about, from, text }) => [about, { from, text }]))}
-      gone={() => 'changes to a rule that is in Trash or was removed'}
+      gone={() => 'This rule is in Trash or was removed.'}
       write={(about, text, from) => { write(about, WORDS, text, from) }}
       throwAway={(about) => { write(about, WORDS, null) }}
     />

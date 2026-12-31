@@ -805,7 +805,7 @@ fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
     let was =
         |at: Option<String>| at.map_or("has no known date".into(), |at| format!("is from {at}"));
     format!(
-        "The check there now {}. The one that would come back {}.",
+        "The current check {}. The check you’d restore {}.",
         was(now),
         was(back)
     )
@@ -1155,17 +1155,14 @@ impl Told {
                 } else {
                     "."
                 };
-                format!(" It was: {now}{end}")
+                format!(" The value was “{now}”{end}")
             });
             let (what, was) = (begin(&one.what), was.unwrap_or_default());
             said.push(match one.field {
                 Some(Field::NotStuck) if one.back.is_none() => {
-                    format!("{what} was stuck since then, and isn't any more.{was}")
+                    format!("{what} was later marked as stuck. Undo cleared that flag.{was}")
                 }
-                _ => format!(
-                    "{what} had another {} since then, and that was written over.{was}",
-                    one.called
-                ),
+                _ => format!("Undo overwrote a later edit ({what}, {}).{was}", one.called),
             });
         }
         let with_more = |fields: &[Field]| {

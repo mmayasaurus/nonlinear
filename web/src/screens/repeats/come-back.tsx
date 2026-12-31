@@ -79,7 +79,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
   const { every } = draft.repeat
   const missing =
     'templates' in what && !what.templates.some(({ id }) => id === draft.template) ? 'Choose an issue template.'
-    : odd.length > 0 ? 'Enter a valid number in each numeric field.'
+    : odd.length > 0 ? 'Enter whole numbers within the allowed range.'
     : typeof every !== 'string' && 'week' in every && every.week.length === 0 ? 'Choose at least one day of the week.'
     : who !== 'free' && turns.length === 0 ? 'Choose an assignee.'
     : null
@@ -113,7 +113,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
           <Picker off={off} label="Repeat every" none="" caret value={unitOf(every)} choices={(['day', 'week', 'month'] as const).map((id) => ({ id, name: id }))}
             onChange={(unit) => { setRepeat({ every: everyFrom(unit, today) }) }} />
           {typeof every === 'object' && 'week' in every && <div className="repeat-days">
-            <Boxes several label="On which days" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { setRepeat({ every: { week: days.map(Number) } }) }} />
+            <Boxes several label="Days of the week" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { setRepeat({ every: { week: days.map(Number) } }) }} />
           </div>}
           {typeof every === 'object' && 'month_day' in every && <Picker label="Day of month" none="" caret off={off} choices={dates} value={every.month_day} onChange={(month_day) => { setRepeat({ every: { month_day } }) }} />}
         </>}
@@ -129,7 +129,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       </>}
       {schedule && <Line name="If still open">
         <Segments label="If the previous issue is still open" off={off} value={wait ? 'wait' : 'file'}
-          choices={[{ id: 'wait', name: 'Wait until it closes' }, { id: 'file', name: 'File another issue' }]}
+          choices={[{ id: 'wait', name: 'Wait until it closes' }, { id: 'file', name: 'Create another issue' }]}
           onChange={(choice) => { write({ wait: choice === 'wait' }) }} />
       </Line>}
       {(!schedule || missing) && <div className="repeat-next" role="status">
@@ -153,9 +153,9 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
     {draft.template !== null && schedule.preview(draft.template)}
     <MoreOptions count={2} about="Start date and missed issues">
       {start}
-      <p>Uses your Mac’s local time. If your Mac misses several dates, Nonlinear files one issue when it wakes up.</p>
+      <p>Uses your Mac’s local time. When your Mac wakes up, Nonlinear creates one issue for any missed dates. Your “If still open” setting still applies.</p>
     </MoreOptions>
-    {schedule.conflict && <p role="alert">This schedule changed in another window. Review the saved version before replacing it. <Words>{schedule.conflict}</Words></p>}
+    {schedule.conflict && <p role="alert">This schedule changed in another window. Review the saved schedule before replacing it. <Words>{schedule.conflict}</Words></p>}
     <div className="automation-actions">{actions}</div>
   </div>
   return (
@@ -167,7 +167,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       onClose={onClose}
       // All that was chosen would be gone.
       stays
-      note={onLook ? "No new issue is created while the previous one is open." : "If your Mac misses several dates, Nonlinear files one issue when it wakes up."}
+      note={onLook ? "No new issue is created while the previous one is open." : "If your Mac sleeps through several dates, Nonlinear creates one issue when it wakes up."}
       actions={actions}
     >
       {choices}
@@ -204,7 +204,7 @@ function NextThree({ repeat, first_on, today, turns, onLook }: Required<Pick<Com
   if (next === undefined) return <p>No dates match this schedule.</p>
   return (
     <p>
-      {others.length === 0 ? 'Next issue on ' : `The next ${others.length === 2 ? 'three' : others.length === 1 ? 'two' : String(said.length)} come on `}
+      {others.length === 0 ? 'Next issue on ' : `The next ${others.length === 2 ? 'three' : others.length === 1 ? 'two' : String(said.length)} dates are `}
       <strong>{next}</strong>
       {others.map((day, i) => (i === others.length - 1 ? ` and ${day}` : `, ${day}`))}. {gets}
     </p>
@@ -248,12 +248,12 @@ function EveryPick({ draft, off, onRepeat, onOdd }: { draft: RepeatDraft; off: s
       {isOther && (
         <>
           <Count label="How many" value={each} least={1} most={255} off={off} onChange={(n) => { onRepeat({ each: n }) }} onOdd={onOdd} />
-          <Picker label="Of what" none="" caret off={off} choices={units.map((id) => ({ id, name: `${id}s` }))} value={unit} onChange={(to) => { if (to !== unit) go(to, each) }} />
+          <Picker label="Time unit" none="" caret off={off} choices={units.map((id) => ({ id, name: `${id}s` }))} value={unit} onChange={(to) => { if (to !== unit) go(to, each) }} />
         </>
       )}
       {typeof every !== 'string' && 'week' in every && (
         <div className="repeat-days">
-          <Boxes several label="On which days" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { onRepeat({ every: { week: days.map(Number) } }) }} />
+          <Boxes several label="Days of the week" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { onRepeat({ every: { week: days.map(Number) } }) }} />
         </div>
       )}
       {unit === 'month' && <InMonth every={every} first_on={first_on} off={off} onEvery={(to) => { onRepeat({ every: to }) }} />}
@@ -269,7 +269,7 @@ function InMonth({ every, first_on, off, onEvery }: { every: Every; first_on: st
   return (
     <>
       <Picker
-        label="Which one"
+        label="Day or week of month"
         none=""
         caret
         off={off}
@@ -299,7 +299,7 @@ function TimePick({ value, off, onChange }: { value: string; off: string | undef
       label="At"
       side="bottom start"
       width={190}
-      search="Such as 8:10"
+      search="For example, 8:10"
       filter={false}
       onSearch={setTyped}
       nothing="Enter a valid time."
@@ -399,10 +399,10 @@ function WhoPick({ useTemplate, who, turns, crew, off, onWho, onTurns }: WhoPick
   }
   return (
     <>
-      <Segments<Who> label="Assignment" off={off} choices={[{ id: 'free', name: useTemplate ? 'Use template' : 'Any available agent' }, { id: 'same', name: 'Same agent' }, { id: 'turns', name: 'In rotation' }]} value={who} onChange={onWho} />
+      <Segments<Who> label="Assignment" off={off} choices={[{ id: 'free', name: useTemplate ? 'Use template' : 'Any available agent' }, { id: 'same', name: 'Same assignee' }, { id: 'turns', name: 'In rotation' }]} value={who} onChange={onWho} />
       {who === 'same' && (
         <Picker
-          label="Same agent"
+          label="Same assignee"
           none="Choose one"
           caret
           off={off}
@@ -423,10 +423,10 @@ function WhoPick({ useTemplate, who, turns, crew, off, onWho, onTurns }: WhoPick
                 returnTo={() => document.querySelector<HTMLElement>('[data-add-turn]')}
                 button={<Button off={off} size="small" label={`${whoName(name)}, ${ordinal(i + 1)} of ${String(turns.length)}`}>{face(name)}<Words>{whoName(name)}</Words></Button>}
               >
-                <MenuItem off={i === 0 ? 'This is the first one' : undefined} onAction={() => { swap(i, -1) }}>Earlier</MenuItem>
-                <MenuItem off={i === turns.length - 1 ? 'This is the last one' : undefined} onAction={() => { swap(i, 1) }}>Later</MenuItem>
+                <MenuItem off={i === 0 ? 'Already first in rotation' : undefined} onAction={() => { swap(i, -1) }}>Move earlier</MenuItem>
+                <MenuItem off={i === turns.length - 1 ? 'Already last in rotation' : undefined} onAction={() => { swap(i, 1) }}>Move later</MenuItem>
                 <MenuRule />
-                <MenuItem icon="close" onAction={() => { onTurns(turns.filter((one) => one !== name)) }}>Take out</MenuItem>
+                <MenuItem icon="close" onAction={() => { onTurns(turns.filter((one) => one !== name)) }}>Remove from rotation</MenuItem>
               </Menu>
             </li>
           ))}

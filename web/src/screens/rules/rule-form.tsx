@@ -93,7 +93,7 @@ export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft,
       return ['Choose a label that doesn’t change who reviews outside reports.']
     }
     if (its) return cant[its.kind] ?? []
-    return outside && !('comment' in effect || 'tell' in effect) ? ['Remove this action or change who filed the issue.'] : []
+    return outside && !('comment' in effect || 'tell' in effect) ? ['Remove this action or change the “Who filed it” condition.'] : []
   })
   const title = isGone ? (live ? 'This automation is no longer available' : 'This rule is no longer available') : live ? (draft.id === null ? 'New automation' : 'Edit automation') : draft.id === null ? 'Add triage rule' : 'Edit triage rule'
   const asks = JSON.stringify([when, draft.only_if, draft.then.map((effect) =>
@@ -128,7 +128,7 @@ export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft,
         <>
           <Button onPress={onCancel}>Cancel</Button>
           <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off ?? whyNot} onPressStart={begins} onPress={() => { if (isStill()) onSave() }}>
-            {hasConflict ? 'Replace saved automation' : was?.on ? 'Save' : live ? 'Save and switch on' : 'Enable rule'}
+            {hasConflict ? was?.on ? 'Replace saved automation' : 'Replace and switch on' : was?.on ? 'Save' : live ? 'Save and switch on' : 'Enable rule'}
           </Button>
         </>
       )}
@@ -137,7 +137,7 @@ export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft,
       {isGone ? gone : (
         <div className="rule-form">
           {hasConflict && was && <div role="alert">
-            <p>This automation changed in another window. Review the saved version before replacing it with your edits below.</p>
+            <p>This automation changed in another window. Review the saved version below. If you replace it, your version will be on.</p>
             <strong><Words>{was.name}</Words> · {was.on ? 'On' : 'Off'}</strong>
             <p><Words>{sentence(was, known)}</Words></p>
             {was.then.map((action, index) => 'comment' in action || 'tell' in action
@@ -160,9 +160,9 @@ export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft,
               })}
             </div>
           </Part>}
-          <Part name={live ? 'Only if' : 'If'} note={live ? 'Leave empty to match every issue on this team.' : allHaveToBe(only_if.length)}>
+          <Part name={live ? 'Only if' : 'If'} note={live ? 'Leave empty to include all issues on this team that trigger the automation.' : allHaveToBe(only_if.length)}>
             {live && only_if.some(({ by }) => isOwn(by) && !fields.some((field) => field.id === Number(by.slice(4)))) &&
-              <p>A custom field is in Trash. This automation won’t run until you restore the field or remove its condition.</p>}
+              <p>A custom field is unavailable. Remove its condition or restore the field from Trash to run this automation.</p>}
             <Fits
               all={only_if.map((one) => ({
                 key: one.by,
@@ -326,7 +326,7 @@ function Fits({ all, add, cant = [] }: { all: readonly Fit[]; add: ReactNode[]; 
         )
       })}
       {add.length > 0 && (
-        <li data-key="add" tabIndex={-1} aria-label="One more">
+        <li data-key="add" tabIndex={-1} aria-label="Add another">
           <Menu label="Add" side="bottom start" width={220} button={<Button look="quiet" icon="plus">Add</Button>}>{add}</Menu>
         </li>
       )}
@@ -366,7 +366,7 @@ function conditionMenu({ given, draft, set, by }: OneProps & { by: RuleBy }) {
       <>
         {name}
         <Segments
-          label={`${name}: is, or is not`}
+          label={`${name} is or is not`}
           value={one.is ? 'is' : 'not'}
           onChange={(now) => {
             change({ ...one, is: now === 'is' })
@@ -432,10 +432,10 @@ function WouldHave({ tried, live, preview }: { tried: Tried | null; live?: boole
       <header>
         <div role="status">
           <h3 id="rule-tried">
-            {live && <>Preview of the last 30 days. Nothing changed. </>}{live ? tried?.problem ? 'Couldn’t check history' : tried === null ? 'Checking history…' : `${String(count)} ${count === 1 ? 'match' : 'matches'} in ${String(tried.of)} ${tried.of === 1 ? 'event' : 'events'}` : tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
+            {live && <>Preview of the last 30 days. Run limits don’t apply. Nothing changed. </>}{live ? tried?.problem ? 'Couldn’t check history' : tried === null ? 'Checking history…' : `${String(count)} ${count === 1 ? 'match' : 'matches'} in ${String(tried.of)} ${tried.of === 1 ? 'event' : 'events'}` : tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
           </h3>
         </div>
-        {count > (live ? 0 : 3) && <Button again look="text" aria-expanded={isAll} onPress={() => { setAll(!isAll) }}>{isAll ? live ? 'Hide matches' : 'Show 3' : `Show all ${String(count)}`}</Button>}
+        {count > (live ? 0 : 3) && <Button again look="text" aria-expanded={isAll} onPress={() => { setAll(!isAll) }}>{isAll ? live ? 'Hide matches' : 'Show 3' : count === 1 ? 'Show match' : `Show all ${String(count)}`}</Button>}
       </header>
       {shown.length > 0 && (
         <ul>

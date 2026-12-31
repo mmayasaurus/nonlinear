@@ -103,7 +103,7 @@ function Inside(props: UpdatesProps) {
   /** The draft that these words began with is another one by now, or was published. Until somebody has chosen, a press
       would put them over words that they haven't read, or publish a second update. */
   const isOther = going === null && isOtherDraft(writing, shown)
-  const unsure = off ?? (!isOther ? undefined : draft ? 'Choose between the two drafts first' : 'Decide what happens to your edits first')
+  const unsure = off ?? (!isOther ? undefined : draft ? 'Choose between the two drafts first' : 'Choose whether to keep your text first')
   // Whoever has words of their own in the field is told about the others below it, and can look at both.
   const anew = draft && before && (writing.drafts[WORDS] === undefined || draft.health !== before.health) ? anewWords(draft, before) : null
 
@@ -186,9 +186,9 @@ function Inside(props: UpdatesProps) {
             {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
             {isOther && !draft && (
               <WhileHere role="status" className="update-changed" returnTo={() => field.current}>
-                <p>This draft was published. Your edits aren’t in it, but they’re still here.</p>
-                <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use them for the next update</Button>
-                <Button look="text" onPress={() => { drop(WORDS) }}>Discard them</Button>
+                <p>This draft was published without your local edits. Your text is still here.</p>
+                <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use text for next update</Button>
+                <Button look="text" onPress={() => { drop(WORDS) }}>Discard edited text</Button>
               </WhileHere>
             )}
           </section>

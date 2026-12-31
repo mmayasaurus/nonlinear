@@ -25,7 +25,7 @@ test('the next cycle says how much is planned, and what will come on top', async
   await expect(planned(page).getByRole('heading')).toHaveText('Undo, and the board by keyboard')
   await expect(planned(page)).toContainText('16 are planned. You usually finish 9 to 14.')
   await expect(planned(page).getByRole('img')).toHaveAccessibleName('16 planned. You usually finish 9 to 14.')
-  await expect(planned(page)).toContainText('8 issues in cycle 7 are still open. Unfinished issues carry over on Sunday, except those in Backlog or Triage.')
+  await expect(planned(page)).toContainText('8 issues in cycle 7 are still open. When that cycle ends on Sunday, unfinished issues carry over, except those in Backlog or Triage.')
   await expect(page.locator('.issue-group')).toHaveText([/To do\s*12/, /Backlog\s*4/])
   await expect(page.getByText('Cycle 7 will end today. Open issues will move here, except those in Backlog or Triage.')).toBeVisible()
   await enter(page, '8 issues in cycle 7 still open: show the issues')
@@ -65,7 +65,7 @@ test('a day that stands there already is no change', async ({ page }) => {
 
 test('when nothing runs, only what is planned stands there', async ({ page }) => {
   await open(page, 'CycleNextAlone')
-  await expect(planned(page)).toContainText('No issues planned. There’s no typical completion rate yet.')
+  await expect(planned(page)).toContainText('No issues planned. Your usual range appears after three cycles with work.')
   await expect(planned(page)).not.toContainText('carry over')
   await expect(page.getByRole('region', { name: 'Start now' })).toHaveText('Start now…')
 })
@@ -218,5 +218,5 @@ test('while Nonlinear doesn’t answer nothing changes', async ({ page }) => {
 test('before any cycle has ended it says what will stand there', async ({ page }) => {
   await open(page, 'CycleOverNone')
   await expect(page.getByRole('heading', { name: 'No finished cycles yet' })).toBeVisible()
-  await expect(page.getByText('After three cycles, you’ll see how much work you typically finish.')).toBeVisible()
+  await expect(page.getByText('After three cycles with open or completed issues, you’ll see how many issues you usually finish.')).toBeVisible()
 })

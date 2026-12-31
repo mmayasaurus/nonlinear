@@ -109,7 +109,7 @@ function Inside({ chooseButton, ...props }: CycleNowProps) {
           {...issues}
           empty={
             <Empty title="No issues in this cycle yet" icon="cycle" actions={<WhileHere><Button ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
-              Choose what you want to see done by {dayInWords(cycle.ends_on, today, 'plain')}.
+              Choose what to finish by {dayInWords(cycle.ends_on, today, 'plain')}.
             </Empty>
           }
           today={today}
@@ -229,7 +229,7 @@ function Next({ carry, cycle, next: { cycle: next, planned }, isShort, today, us
         {more !== '' && <strong> {more}.</strong>}
       </p>
       {usual !== null && <Usual planned={planned} usual={usual} />}
-      <p className="cycle-says plan-quiet">{carry === false ? 'You decide which unfinished issues move to the next cycle.' : <>Unfinished issues carry over {whenItEnds(cycle, today)} automatically, except those in Backlog or Triage.</>}</p>
+      <p className="cycle-says plan-quiet">{carry === false ? 'You decide which unfinished issues move to the next cycle.' : <>When this cycle ends {whenItEnds(cycle, today)}, unfinished issues carry over automatically, except those in Backlog or Triage.</>}</p>
       {nextHref !== undefined && <Button href={nextHref}>View cycle {next.number}</Button>}
     </section>
   )

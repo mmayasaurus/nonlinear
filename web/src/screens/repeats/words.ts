@@ -28,7 +28,7 @@ function days({ every, each }: Repeat): string {
   if ('week' in every) {
     const names = listed(every.week.map(weekdayName))
     if (every.week.length === 7) return one ? 'Every day' : `Every day of every ${nth}week`
-    if (isWorkWeek(every.week)) return one ? 'Every weekday' : `The weekdays of every ${nth}week`
+    if (isWorkWeek(every.week)) return one ? 'Every weekday' : `Weekdays of every ${nth}week`
     return one || every.week.length === 1 ? `Every ${nth}${names}` : `${names} of every ${nth}week`
   }
   if ('month_day' in every) return `The ${every.month_day === 31 ? 'last day' : shortOrdinal(every.month_day)} of ${each_('month')}`
@@ -93,20 +93,21 @@ export function turnWords(turns: readonly string[]): string {
   const [first, ...others] = turns
   if (first === undefined) return 'Any available agent can claim it.'
   const gets = `${whoName(first)} ${first === 'owner' ? 'get' : 'gets'}`
-  if (others.length === 0) return `${gets} each of them.`
+  if (others.length === 0) return `${gets} every issue.`
   const name = (who: string) => (who === 'owner' ? 'you' : who)
-  return `${gets} the first one, ${others.slice(0, 2).map((who, i) => `${name(who)} the ${ordinal(i + 2)}`).join(', ')}${turns.length > 3 ? ', and so on' : ''}.`
+  return `${gets} the first issue, ${others.slice(0, 2).map((who, i) => `${name(who)} the ${ordinal(i + 2)}`).join(', ')}${turns.length > 3 ? ', and so on' : ''}.`
 }
 
 export const dueAfter = (days: number | null) => (days === null ? 'No date' : days === 0 ? 'The same day' : `${String(days)} ${days === 1 ? 'day' : 'days'} later`)
 
 /** All that a schedule says, in the words of its form. */
-export const scheduleWords = ({ repeat, first_on, due_after_days, turns }: Omit<RepeatDraft, 'template' | 'first_on'> & { first_on: string | null }, wait: boolean) => [
+export const scheduleWords = ({ repeat, first_on, due_after_days, turns }: Omit<RepeatDraft, 'template' | 'first_on'> & { first_on: string | null }, wait: boolean, who: ScheduleDraft['who'] = 'free') => [
   repeatWords(repeat),
   ...(first_on === null ? [] : [`Starts ${wholeDates.format(new Date(`${first_on}T00:00Z`))}`]),
-  `Due date: ${dueAfter(due_after_days)}`,
-  `Assignment: ${turns.length > 0 ? listed(turns.map(whoName)) : 'Use template'}`,
-  `If still open: ${wait ? 'Wait until it closes' : 'File another issue'}`,
+  due_after_days === null ? 'No due date' : due_after_days === 0 ? 'Due the same day' : `Due ${dueAfter(due_after_days)}`,
+  turns.length === 0 ? (who === 'free' ? 'Use template assignment' : 'Choose an assignee')
+    : `${turns.length === 1 ? 'Assigned to' : 'Assigned in rotation to'} ${listed(turns.map((name) => name === 'owner' ? 'you' : name))}`,
+  wait ? 'Wait for the previous issue to close' : 'Create another issue even if the previous one is open',
 ].join(' · ')
 
 /** What a draft of a schedule says to a person. It is kept as the values of its form. `name`: what
@@ -118,10 +119,10 @@ export function scheduleDraftWords({ from, text }: Pick<Draft, 'from' | 'text'>,
     const turns = who === 'free' ? [] : who === 'same' ? draft.turns.slice(0, 1) : draft.turns
     const before = was && typeof was.when === 'object' && 'clock' in was.when ? was.when.clock.template : null
     const template = templates.find(({ id }) => id === draft.template)?.name
-    const its = draft.template === before ? '' : template !== undefined ? `Template: ${template} · ` : before === null ? '' : 'Another template · '
-    return { ...(was && { name: was.name }), words: its + scheduleWords({ ...draft, turns }, wait) }
+    const its = draft.template === before ? '' : template !== undefined ? `Template: ${template} · ` : before === null ? '' : 'Template changed · '
+    return { ...(was && { name: was.name }), words: its + scheduleWords({ ...draft, turns }, wait, who) }
   } catch {
     // Written by another version of Nonlinear. The draft itself stays as it is.
-    return { words: 'A schedule that can’t be shown here' }
+    return { words: 'Can’t preview this schedule.' }
   }
 }

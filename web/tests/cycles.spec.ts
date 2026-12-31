@@ -116,7 +116,7 @@ test('a cycle that somebody empties says that nothing is in it any more', async 
   await open(page, 'CycleNowEmpty')
   await expect(now(page)).toContainText('Add an issue to this cycle to track it here day by day.')
   await expect(page.getByRole('heading', { name: 'No issues in this cycle yet' })).toBeVisible()
-  await expect(page.locator('main')).toContainText('Choose what you want to see done by December 20.')
+  await expect(page.locator('main')).toContainText('Choose what to finish by December 20.')
   await enter(page, 'Choose issues…')
   expect(await called(page)).toEqual(['onChoose'])
 })
@@ -130,13 +130,13 @@ test('today is the day of the workspace, and not that of the Mac', async ({ page
   await expect(page.locator('.graph-dates')).toContainText('Today')
   await others(page, { today: '2026-12-15' })
   await expect(now(page)).toContainText('December 7 to 16, 1 day left')
-  await expect(next(page)).toContainText('Unfinished issues carry over on Wednesday')
+  await expect(next(page)).toContainText('When this cycle ends on Wednesday')
 })
 
 test('what ends in many weeks says its date and not only a weekday', async ({ page }) => {
   await open(page, 'CycleNow')
   await others(page, { cycle: { ...later, id: 7, number: 7, starts_on: '2026-12-07', ends_on: '2027-01-31', state: 'running' } })
-  await expect(next(page)).toContainText('Unfinished issues carry over on January 31 automatically, except those in Backlog or Triage.')
+  await expect(next(page)).toContainText('When this cycle ends on January 31, unfinished issues carry over automatically, except those in Backlog or Triage.')
 })
 
 test('the graph has room until its last day, and its names stand in that room', async ({ page }) => {
@@ -163,7 +163,7 @@ test('the next one says what usually gets done, and how much more is planned', a
   await expect(next(page)).toContainText('December 21 to January 3')
   await expect(next(page)).toContainText('You usually finish 9 to 14. 16 are planned, 2 above your usual range.')
   await expect(next(page).getByRole('img')).toHaveAccessibleName('16 planned. You usually finish 9 to 14.')
-  await expect(next(page)).toContainText('Unfinished issues carry over on Sunday automatically, except those in Backlog or Triage.')
+  await expect(next(page)).toContainText('When this cycle ends on Sunday, unfinished issues carry over automatically, except those in Backlog or Triage.')
   await expect(next(page).getByRole('link', { name: 'View cycle 8' })).toHaveAttribute('href', '#next')
   await enter(page, '16 are planned: show the issues')
   expect(await called(page)).toEqual(['onShow cycle 8 all now'])
@@ -187,8 +187,8 @@ test('on its last day it says today, and what isn’t known isn’t guessed', as
   await expect(now(page)).toContainText('December 7 to 16, ends today')
   await expect(now(page).getByRole('heading')).toHaveText('Cycle 7')
   await expect(now(page)).toContainText('17 issues at the start.')
-  await expect(next(page)).toContainText('There’s no typical completion rate yet. No issues planned.')
-  await expect(next(page)).toContainText('Unfinished issues carry over today automatically, except those in Backlog or Triage.')
+  await expect(next(page)).toContainText('Your usual range appears after three cycles with work. No issues planned.')
+  await expect(next(page)).toContainText('When this cycle ends today, unfinished issues carry over automatically, except those in Backlog or Triage.')
   await expect(page.locator('.usual')).toHaveCount(0)
 })
 

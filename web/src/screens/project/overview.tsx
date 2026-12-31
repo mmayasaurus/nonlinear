@@ -110,7 +110,7 @@ function Inside(props: OverviewProps) {
             <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
             {(isPlanned || project.state === 'started') && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
-                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, agents see this project’s issues after other work, except urgent ones. They can still claim them.
+                This project depends on <Words>{listed(waits)}</Words>. Agents see its issues last in each group, urgent and non-urgent. They can still claim them.
               </p>
             )}
           </section>

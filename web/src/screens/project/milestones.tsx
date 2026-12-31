@@ -115,7 +115,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
         drop={drop}
         gone={(name) => {
           const [, id, place] = /^milestone (\d+) (name|note)$/.exec(name) ?? []
-          return id === undefined || there.has(Number(id)) ? null : `in the ${place === 'name' ? 'name' : 'note'} of a milestone that is in Trash or was removed`
+          return id === undefined || there.has(Number(id)) ? null : `The milestone for this ${place === 'name' ? 'name' : 'note'} is in Trash or was removed.`
         }}
       />
       <div className="course-head">
@@ -125,7 +125,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       </div>
       {milestones.length === 0 && open !== 'new' && (
         <Empty title="No milestones yet" icon="goal" actions={add}>
-          Complete milestones in order. When issues are otherwise equal, agents see those in the current milestone first.
+          The first unfinished milestone is current, even before the project starts. Agents see its issues first when everything else is equal.
         </Empty>
       )}
       {milestones.length > 0 && (
@@ -294,14 +294,14 @@ function MilestoneForms({ from, today, writing, drop, onSave, onClose, returnTo,
         <span className="step-form-ends">
           <Button size="medium" onPress={cancel}>Cancel</Button>
           <Button size="medium" look="primary" off={off} isPending={isSaving} isDisabled={name.trim() === ''} onPressStart={begins} onPress={() => { if (isStill()) save() }}>
-            {hasConflict ? 'Use my version' : from ? 'Save' : 'Add milestone'}
+            {hasConflict ? 'Use mine' : from ? 'Save' : 'Add milestone'}
           </Button>
         </span>
       </div>
       {from && hasConflict && (
         <WhileHere className="step-form-conflict" returnTo={(form) => form.querySelector('input')}>
           <p role="alert">This milestone changed in another window. Saved changes: <Words>{savedWords(from, others, today)}</Words></p>
-          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) for (const place of places) drop(placeOf(id, place)) }}>Use the saved version</Button>
+          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) for (const place of places) drop(placeOf(id, place)) }}>Keep current</Button>
         </WhileHere>
       )}
       <Refused what="Not saved." isKept>{refused}</Refused>

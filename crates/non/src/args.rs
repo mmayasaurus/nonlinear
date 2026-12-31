@@ -208,7 +208,10 @@ pub(crate) enum Command {
         duration: Option<String>,
     },
     /// Answers, checks, then work. Urgent first, waiting projects last, then current cycle, priority, current milestone, oldest first
-    #[command(after_help = "Example:\n  non next --area \"voice input\"")]
+    #[command(
+        about = "Answers, checks, work. Urgent first. Waiting projects last per group. Then current cycle, priority, current milestone, oldest",
+        after_help = "Example:\n  non next --area \"voice input\""
+    )]
     Next {
         /// Limit results to this area
         #[arg(long, value_name = "AREA")]

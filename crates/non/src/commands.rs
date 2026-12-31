@@ -1865,6 +1865,7 @@ fn automation_line(rule: nonlinear_wire::Automation) -> String {
         When::Filed => "When an issue is filed".into(),
         When::EntersTriage => "When an issue enters Triage".into(),
         When::Becomes(_) => "When an issue reaches a selected status".into(),
+        When::Changed(nonlinear_wire::Field::Own) => "When a custom field changes".into(),
         When::Changed(field) => format!("When the {} changes", field.called()),
         When::GotStuck => "When work gets stuck".into(),
         When::SentBack => "When work is sent back a second time".into(),
@@ -1882,8 +1883,8 @@ fn automation_line(rule: nonlinear_wire::Automation) -> String {
             Effect::Set { field, .. } => format!("set the {}", field.called()),
             Effect::ToTeam(team) => format!("move to {team}"),
             Effect::Comment(_) => "add a comment".into(),
-            Effect::Tell(_) => "notify you in Inbox".into(),
-            Effect::Accept(_) => "accept a requirement".into(),
+            Effect::Tell(_) => "send an Inbox alert".into(),
+            Effect::Accept(_) => "mark requirement met".into(),
             Effect::Trash => "move to Trash".into(),
             Effect::Wake => "unsnooze the issue".into(),
         })

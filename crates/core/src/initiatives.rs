@@ -136,7 +136,7 @@ fn save(tx: &Tx, from: Option<&Initiative>, mut to: Initiative) -> Result<(), Co
         )?;
         if inside_itself {
             return Err(CoreError::Invalid(
-                "Choose a parent outside this initiative.".into(),
+                "Choose a parent other than this initiative or one of its sub-initiatives.".into(),
             ));
         }
     }

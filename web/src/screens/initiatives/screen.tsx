@@ -189,12 +189,12 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     {conflict && <p role="status">This initiative changed while you were editing. Review both versions before saving.</p>}
     {conflict && <BothValues title="Review changes to this initiative" isOpen={compare} onClose={() => { setCompare(false) }}
       texts={[
-        { title: 'Saved version', face: null, note: 'On the roadmap', text: describe(from), press: 'Use the saved version', onPress: () => {
+        { title: 'Saved version', face: null, note: 'On the roadmap', text: describe(from), press: 'Keep current', onPress: () => {
           for (const key of Object.keys(writing.drafts)) drop(key)
           sending.forget()
           setCompare(false)
         } },
-        { title: 'Your version', face: null, note: 'Not saved yet', text: describe(to), press: 'Replace it with mine', onPress: save, off },
+        { title: 'Your version', face: null, note: 'Not saved yet', text: describe(to), press: 'Use mine', onPress: save, off },
       ]} />}
     <Field label="Name" value={name} onChange={(text) => { writing.write('name', text, from.name); sending.changed() }} off={off} />
     <Field label="Goal" value={goal} onChange={(text) => { writing.write('goal', text, from.goal); sending.changed() }} off={off} />

@@ -1983,7 +1983,7 @@ fn undoing_an_older_check_asks_before_replacing_a_newer_one_and_marks_its_day() 
             at.strftime("%-d %B %Y").to_string()
         };
         let both = format!(
-            "The check there now is from {}. The one that would come back is from {}.",
+            "The current check is from {}. The check you’d restore is from {}.",
             day(t3),
             day(t1)
         );

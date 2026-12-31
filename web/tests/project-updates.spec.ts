@@ -176,11 +176,11 @@ test('if the draft is published elsewhere while the owner writes, their words ar
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
   await others(page, { draft: null })
-  await expect(page.getByText('This draft was published. Your edits aren’t in it, but they’re still here.')).toBeVisible()
+  await expect(page.getByText('This draft was published without your local edits. Your text is still here.')).toBeVisible()
   await expect(button(page, 'Publish')).toBeDisabled()
   // Right after a change the page takes no press.
   await page.waitForTimeout(500)
-  await enter(page, 'Use them for the next update')
+  await enter(page, 'Use text for next update')
   await expect(words(page)).toBeFocused()
   await health(page, 'On track').click()
   await enter(page, 'Publish')
@@ -402,7 +402,7 @@ test('a project that would begin too early says so, with both ways out', async (
   // The first unfinished milestone is current even before the first update.
   await expect(page.getByText('Now', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdate requests start when the project starts.')
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Until Claims and status is finished, agents see this project’s issues after other work, except urgent ones.')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('This project depends on Claims and status. Agents see its issues last in each group, urgent and non-urgent.')
   await expect(page.getByRole('slider')).toHaveCount(0)
 
   await button(page, 'Delay by 11 days').focus()
@@ -419,14 +419,14 @@ test('it doesn’t have to wait, and one that ends earlier isn’t in its way', 
   await enter(page, 'Remove dependency')
   await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   expect(await called(page)).toEqual(['onWaitsFor 1 off'])
-  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('agents see this project’s issues last among urgent issues and again among the rest')
+  await expect(page.getByRole('region', { name: 'Milestones' })).not.toContainText('Agents see its issues last in each group, urgent and non-urgent.')
 
   await open(page, 'ProjectWaits')
   const other = await shown(page)
   await others(page, { others: [{ ...other, waits_for: [], project: { ...other.project, id: 1, name: 'Claims and status', state: 'started', due_on: '2027-01-10' } }] })
   await expect(page.getByRole('heading', { name: /^This project starts/ })).toHaveCount(0)
   // It still waits, and says so.
-  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('agents see this project’s issues last among urgent issues and again among the rest')
+  await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('Agents see its issues last in each group, urgent and non-urgent.')
 })
 
 test('the timeline link gives the focus to Milestones when the projects no longer overlap', async ({ page }) => {

@@ -72,13 +72,13 @@ export interface MovedOn {
 export function movedOn({ set, changed, automated }: UndoAll['moved_on'][number], by: string, now: Ms): MovedOn {
   const { called, now: there, back, by: who, at, also } = changed
   const whoSet = automated ? 'An automation' : by
-  const first = isShort(set) ? `${whoSet} set ${set}.` : `${whoSet} changed it.`
+  const first = isShort(set) ? `${whoSet} set it to ${set}.` : `${whoSet} changed it.`
   const when = at === null ? '' : ` ${atTime(at, now)}`
-  const then = who === null ? '' : ` ${whoDid(who)} ${there === null ? 'removed it' : isShort(there) ? `set ${there}` : 'changed it'}${when}.`
+  const then = who === null ? '' : ` ${whoDid(who)} ${there === null ? 'removed it' : isShort(there) ? `set it to ${there}` : 'changed it'}${when}.`
   return {
     what: `The ${called}`,
     said: `${first}${then}${also === null ? '' : ` ${also}`}`,
-    keep: isShort(there) ? `Keep ${there}` : 'Keep it',
+    keep: isShort(there) ? `Keep ${there}` : 'Keep current',
     back: isShort(back) ? `Restore ${back}` : 'Restore',
   }
 }

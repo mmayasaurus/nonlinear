@@ -95,7 +95,7 @@ function Inside({ carry, cycle, planned: count, running, usual, issues, today, o
                     <p className="cycle-says">
                       {running.open === 0 ? `No open issues in cycle ${String(running.cycle.number)}.` : (
                         <>
-                          <Opens label={`${number(running.open)} ${running.open === 1 ? 'issue' : 'issues'} in cycle ${String(running.cycle.number)} still open: show the issues`} off={off} onPress={() => { onShow({ cycle: running.cycle.id }, 'open', null) }}>{number(running.open)} {running.open === 1 ? 'issue' : 'issues'}</Opens> in cycle {running.cycle.number} {running.open === 1 ? 'is' : 'are'} still open. {carry === false ? 'You decide which ones move here.' : <>Unfinished issues carry over {whenItEnds(running.cycle, today)}, except those in Backlog or Triage.</>}
+                          <Opens label={`${number(running.open)} ${running.open === 1 ? 'issue' : 'issues'} in cycle ${String(running.cycle.number)} still open: show the issues`} off={off} onPress={() => { onShow({ cycle: running.cycle.id }, 'open', null) }}>{number(running.open)} {running.open === 1 ? 'issue' : 'issues'}</Opens> in cycle {running.cycle.number} {running.open === 1 ? 'is' : 'are'} still open. {carry === false ? 'You choose what moves here.' : <>When that cycle ends {whenItEnds(running.cycle, today)}, unfinished issues carry over, except those in Backlog or Triage.</>}
                         </>
                       )}
                     </p>
