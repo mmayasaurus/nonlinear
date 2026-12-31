@@ -39,7 +39,9 @@ export function viewFrom(kept: JsonValue): View {
 }
 
 export const stateName = (state: string) => states.find(({ id }) => id === state)?.name ?? state
-const stateOf = (one: ProjectView) => states.findIndex(({ id }) => id === one.state)
+/** What is worked on comes first. */
+const inOrder = ['started', 'planned', 'paused', 'completed', 'canceled']
+const stateOf = (one: ProjectView) => inOrder.indexOf(one.state)
 const priorityOf = (one: ProjectView) => priorities.findIndex((level) => level === one.priority)
 
 export function arrange(projects: readonly ProjectView[], view: View, team: string | undefined, search: string) {

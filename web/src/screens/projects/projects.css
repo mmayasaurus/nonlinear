@@ -67,6 +67,9 @@
       flex: none;
     }
   }
+  .projects-lead > .title {
+    flex: 1;
+  }
   .projects-name {
     font-size: 14px;
     font-weight: 600;
@@ -90,7 +93,7 @@
   }
 
   @container screen (max-width: 1080px) {
-    .projects-head {
+    .projects-head.projects-columns {
       display: none;
     }
     .issue-row.projects-columns {
