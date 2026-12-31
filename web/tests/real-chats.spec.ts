@@ -254,7 +254,7 @@ test('choosing a project cannot give a chat access without the Mac pane', async 
   await expect(button(page, /^model-1\b/)).toBeVisible()
   await button(page, 'New chat').click()
   const dialog = page.getByRole('dialog', { name: 'New chat' })
-  await dialog.getByRole('radio', { name: /Work in a project/ }).click()
+  await dialog.getByRole('radio', { name: /Work in a project/ }).click({ force: true })
   await expect(dialog).not.toContainText('Text messages only.')
   const choose = button(page, 'Choose folder…')
   await expect(choose).toBeDisabled()
