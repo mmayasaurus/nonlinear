@@ -6,6 +6,10 @@ import type { CanvasRow } from "./CanvasRow.ts";
  */
 export type CanvasOfChat = { canvas: CanvasRow, thing: number | null, 
 /**
+ * The change to send for this link, or none if the chat already has it.
+ */
+pending: number | null, 
+/**
  * Up to which change the chat has it. 0: it was never sent there.
  */
 sent: number, 

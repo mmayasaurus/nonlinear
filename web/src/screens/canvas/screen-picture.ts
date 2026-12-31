@@ -1,7 +1,7 @@
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
-import { cssOf, imageAt, pictureOfHtml } from './frames.ts'
+import { cssOf, fill, imageAt, pictureOfHtml } from './frames.ts'
 import { placeOf } from './marks.ts'
 import type { Shape } from './sync.ts'
 
@@ -14,9 +14,15 @@ export interface ScreensToSave {
 /** Keep the core's cleaned page and the project's colors. No frame, app URLs, or drawing data. */
 export function standalone(html: string, look: ProjectLook | null, dark: boolean): Blob {
   const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
-  const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${cssOf(look, dark)}</style>`
-  const page = html.replace(/<head(?:\s[^>]*)?>/i, (tag) => tag + head)
-  return new Blob([/^<!doctype/i.test(page) ? '' : '<!doctype html>\n', page], { type: 'text/html' })
+  const doc = new DOMParser().parseFromString('', 'text/html')
+  fill(doc, html, cssOf(look, dark), dark)
+  const charset = doc.createElement('meta')
+  charset.setAttribute('charset', 'utf-8')
+  const security = doc.createElement('meta')
+  security.setAttribute('http-equiv', 'Content-Security-Policy')
+  security.setAttribute('content', policy)
+  doc.head.prepend(charset, security)
+  return new Blob(['<!doctype html>\n', doc.documentElement.outerHTML], { type: 'text/html' })
 }
 
 export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown } | undefined)?.dark === true

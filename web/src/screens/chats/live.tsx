@@ -4,8 +4,8 @@ import { restAfter, type Sending } from '../../parts/drafts.ts'
 import { CODE_QUOTES_DRAFT } from '../../parts/side-tabs/code-quote.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { toast } from '../../parts/toast.tsx'
-import { goesAlong, type Along } from '../canvas/along.ts'
+import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
+import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { useAnswer, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
@@ -535,12 +535,15 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   const data = useWhichData()
   const { answer: linked } = useAnswer({ window: { canvases_of_chat: { chat } } }, { parts: ['canvases', 'chats', 'trash'] })
   const [leftOut, setLeftOut] = useState<readonly string[]>([])
-  const pictures = useMemo(() => (linked ?? []).flatMap(({ canvas, sent, thing }) => {
-    const key = `canvas:${String(data)}:${String(chat)}:${String(canvas.id)}:${String(thing)}:${String(canvas.change)}`
-    if (canvas.change <= sent || leftOut.includes(key)) return []
+  const pictures = useMemo(() => (linked ?? []).flatMap(({ canvas, pending, thing }) => {
+    if (pending === null) return []
+    const key = `canvas:${String(data)}:${String(chat)}:${String(canvas.id)}:${String(thing)}:${String(pending)}`
+    if (leftOut.includes(key)) return []
     const name = thing === null ? canvas.title : `${canvas.title} (#${String(thing)})`
     return [{ key, name, id: canvas.id, thing }]
   }), [linked, data, chat, leftOut])
+  const currentPictures = useRef(pictures)
+  useLayoutEffect(() => { currentPictures.current = pictures })
   const preparing = useSending()
   const making = preparing.stateOf(draftAbout)
   const files: GoingAlong[] = useMemo(
@@ -641,22 +644,21 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
 
   const does: ChatDoes = {
     onSay: (words, then) => {
-      const sent = readyFiles
-      const send = (along?: Along) => saySend.send(
+      const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => saySend.send(
         {
           window: {
             chats: {
               say: {
                 chat,
-                words: [words, along?.words].filter(Boolean).join('\n\n'),
-                files: [...sent.map(({ name, sha }) => ({ name, sha })), ...(along?.files ?? [])],
+                words,
+                files: sent.map(({ name, sha }) => ({ name, sha })),
+                ...(drawings.length > 0 && { drawings }),
               },
             },
           },
         },
         () => {
           then()
-          if (along) along.sent().catch(() => { toast({ text: 'The message was sent. The canvas may go with your next message again.', wrong: true }) })
           if (sent.length > 0) {
             const sentKeys = new Set(sent.map(readyKey))
             const latest = parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '')
@@ -665,12 +667,16 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
           clearTurnNos()
         },
       )
-      if (!pictures.length) return send()
+      if (!pictures.length) return send(readyFiles)
       preparing.send(draftAbout, async () => {
-        const along = await goesAlong(store, chat, pictures)
+        const drawings = await goesAlong(store, chat, (id, thing) =>
+          pictures.some((one) => one.id === id && one.thing === thing) &&
+          currentPictures.current.some((one) => one.id === id && one.thing === thing))
+        const remaining = new Set(parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '').map(readyKey))
+        const sent = readyFiles.filter((file) => remaining.has(readyKey(file)))
         if (data !== store.whichData()) throw new Error('Reopen the chat and try again.')
-        if (!along.files.length && !sent.length && !words.trim()) throw new Error('There’s no new drawing to send. Write a message or attach a file.')
-        send(along)
+        if (!drawings.length && !sent.length && !words.trim()) throw new Error('There’s no new drawing to send. Write a message or attach a file.')
+        send(sent, drawings)
       })
       return true
     },
