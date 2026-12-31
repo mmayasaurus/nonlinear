@@ -1109,7 +1109,7 @@ impl Nonlinear {
             !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         };
         let leads_there = match id.filter(is_plain) {
-            None => ["/", WAITING_ON_YOU, INBOX, NEW_ISSUE].contains(&address),
+            None => ["/", WAITING_ON_YOU, INBOX, NEW_ISSUE, BUILT_IN_LOOK].contains(&address),
             Some(id) => {
                 let store = match &self.life().now {
                     Now::Running(running) => Some(running.store.clone()),

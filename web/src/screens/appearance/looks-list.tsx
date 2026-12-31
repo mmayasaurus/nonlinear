@@ -146,11 +146,15 @@ interface SaveLookProps {
   onSave: (name: string, then: () => void) => void
   isSaving: boolean
   refused?: string | undefined
+  /** Another name is written: what was refused is about the one before. */
+  onChanged?: (() => void) | undefined
+  /** It is closed. What is still on its way, or was refused, is the window's to tell of from now on. */
+  onClosed?: (() => void) | undefined
   off?: string | undefined
 }
 
 /** "Save this look…" with the question what it is called. */
-export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }: SaveLookProps) {
+export function SaveLook({ name, onType, taken, onSave, isSaving, refused, onChanged, onClosed, off }: SaveLookProps) {
   const [isOpen, setOpen] = useState(false)
   const now = name.trim()
   const isTwice = taken.some((one) => one.trim().toLowerCase() === now.toLowerCase())
@@ -168,7 +172,10 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }
       side="bottom end"
       width={300}
       isOpen={isOpen}
-      onOpenChange={setOpen}
+      onOpenChange={(to) => {
+        setOpen(to)
+        if (!to) onClosed?.()
+      }}
       button={<Button icon="plus" off={off}>Save this look…</Button>}
       answers={(close) => (
         <>
@@ -190,7 +197,10 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }
           look="medium"
           autoFocus
           value={name}
-          onChange={(to) => { onType(() => to) }}
+          onChange={(to) => {
+            onType(() => to)
+            onChanged?.()
+          }}
           {...(isTwice && now !== '' && { error: 'Another look is called that already.' })}
         />
         <Refused what="Not saved." isKept>{refused}</Refused>

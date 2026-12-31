@@ -20,7 +20,8 @@ CREATE INDEX fonts_by_sha ON font_files(sha);                 -- whether a file 
 -- both with the same lists.
 CREATE INDEX look_trashings ON events(kind) WHERE kind IN ('font.trash', 'look.trash');
 -- Until now each part of the look was a preference of its own. They become one, and stay as they
--- were beside it. What isn't readable there was shown as the usual one, so that is what it becomes.
+-- were beside it. What isn't readable there, or no name that a look may have, was shown as the usual
+-- one, so that is what it becomes.
 INSERT INTO prefs(key, value, updated_at)
   SELECT 'look', json_object(
       'v', 1,
@@ -32,9 +33,10 @@ INSERT INTO prefs(key, value, updated_at)
           json_object('app', json_object('built', font))),
       'own', json('{}')), at
   FROM (SELECT max(updated_at) AS at,
-          max(iif(key = 'look.theme', said, NULL)) AS theme, max(iif(key = 'look.mode', said, NULL)) AS mode,
-          max(iif(key = 'look.font', said, NULL)) AS font, max(iif(key = 'look.rows', said, NULL)) AS rows
-        FROM (SELECT key, updated_at,
+          max(iif(key = 'look.theme', name, NULL)) AS theme, max(iif(key = 'look.mode', said, NULL)) AS mode,
+          max(iif(key = 'look.font', name, NULL)) AS font, max(iif(key = 'look.rows', said, NULL)) AS rows
+        FROM (SELECT *, iif(length(said) BETWEEN 1 AND 64 AND said NOT GLOB '*[^a-z0-9-]*', said, NULL) AS name
+              FROM (SELECT key, updated_at,
                 CASE WHEN json_valid(value) THEN iif(json_type(value) = 'text', value ->> '$', NULL) END AS said
-              FROM prefs WHERE key IN ('look.theme', 'look.mode', 'look.font', 'look.rows')))
-  WHERE at IS NOT NULL;
+              FROM prefs WHERE key IN ('look.theme', 'look.mode', 'look.font', 'look.rows'))))
+  WHERE at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM prefs WHERE key = 'look');

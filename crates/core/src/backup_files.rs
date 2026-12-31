@@ -19,7 +19,7 @@ use crate::backup_notices::{
 use crate::brief::shown_safely;
 use crate::files::{
     FILE_OF_A_DRAFT, Of, PutBack, PutBackWhy, StoredFile, check_kept, checked_copy,
-    copy_kept_while, damaged_copies, file_of_chat, is_kept, is_whole, still_ours,
+    copy_kept_while, damaged_copies, file_of_chat, file_of_font, is_kept, is_whole, still_ours,
 };
 use crate::issues::{quoted, quoted_from};
 use crate::prefs::files_in_drafts;
@@ -418,6 +418,15 @@ impl Lacking {
         let chats = found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))?;
         for chat in chats {
             names.push((file_of_chat(chat?), false));
+        }
+        // So is one of a font.
+        let mut found = conn.prepare(
+            "SELECT DISTINCT f.font_id FROM json_each(?1) lacking
+             JOIN font_files f ON f.sha = lacking.value ORDER BY f.font_id",
+        )?;
+        let fonts = found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))?;
+        for font in fonts {
+            names.push((file_of_font(font?), false));
         }
         // The same goes for a file of a draft.
         let drafts = files_in_drafts(conn, "prefs")?;

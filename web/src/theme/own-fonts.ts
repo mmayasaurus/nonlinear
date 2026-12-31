@@ -35,12 +35,14 @@ function load(id: number, { sha, weight: [from, to], italic }: OwnFont['files'][
 }
 
 /** Gets these fonts ready, and says which can't be shown: none of their files could be read. Whoever
-    draws with one of those gets what stands behind it in `stackOf`. */
-export function useOwnFonts(fonts: readonly OwnFont[], fetch: Fetch): readonly number[] {
+    draws with one of those gets what stands behind it in `stackOf`. `isHere`: Nonlinear answers. While
+    it doesn't, no font is called broken, and those that couldn't be fetched are tried again after it. */
+export function useOwnFonts(fonts: readonly OwnFont[], fetch: Fetch, isHere: boolean): readonly number[] {
   const [broken, setBroken] = useState<readonly number[]>([])
   // By what they are: an answer that says the same is another object.
   const asked = JSON.stringify(fonts)
   useEffect(() => {
+    if (!isHere) return
     let isOver = false
     const all = (JSON.parse(asked) as OwnFont[]).map(async ({ id, files }) => {
       const each = await Promise.allSettled(files.map((file) => load(id, file, fetch)))
@@ -54,6 +56,6 @@ export function useOwnFonts(fonts: readonly OwnFont[], fetch: Fetch): readonly n
     return () => {
       isOver = true
     }
-  }, [asked, fetch])
+  }, [asked, fetch, isHere])
   return broken
 }

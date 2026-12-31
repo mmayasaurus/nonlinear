@@ -688,7 +688,10 @@ pub(crate) fn take_out(
             "team.put_back"
         }
         TrashKind::Chat => "chat.put_back",
-        TrashKind::Look => "look.put_back",
+        TrashKind::Look => {
+            crate::looks::comes_back(conn, one.id)?;
+            "look.put_back"
+        }
         TrashKind::Font => "font.put_back",
     };
     one.mark(tx, None)?;

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use common::bin::{empty, put_back, trash};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{CoreError, TrashKind, restore_into};
-use nonlinear_wire::{ColorName, FontRef, Look, Sides};
+use nonlinear_wire::{ColorName, FontRef, InboxFilter, Look, Sides};
 
 fn plain(theme: &str) -> Look {
     Look {
@@ -175,4 +175,38 @@ fn the_files_of_a_font_are_as_safe_as_attached_ones() {
         Some(look),
         "it shows the usual one"
     );
+}
+
+/// Nobody sees that the file of a font is gone: the window shows the usual font. So the backup has
+/// to say it, as it does of every other file.
+#[test]
+fn a_lost_or_mended_file_of_a_font_is_told_of() {
+    let b = Bench::new();
+    let font = common::own_font(&b);
+    let sha = b.store.looks().unwrap().fonts[0].files[0].sha.clone();
+    let file = kept(b.dir.path(), &sha);
+    let said = |b: &Bench| -> String {
+        let asks = b.store.open_asks().unwrap().into_iter();
+        asks.map(|ask| ask.question).collect()
+    };
+    let line = format!("\n> a file of font number {font}\n");
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    b.store.back_up().unwrap();
+    assert!(said(&b).contains(&line), "{}", said(&b));
+
+    std::fs::write(&file, &bytes).unwrap();
+    b.clock.advance(60 * 60_000);
+    b.store.back_up().unwrap();
+    assert!(!said(&b).contains(&line), "{}", said(&b));
+    std::fs::remove_file(&file).unwrap();
+    b.clock.advance(60 * 60_000);
+    b.store.back_up().unwrap();
+    assert!(file.exists(), "it is put back from the backup before");
+    let told = format!(
+        "{} {:?}",
+        said(&b),
+        b.store.inbox(InboxFilter::Everything, None, 50).unwrap()
+    );
+    assert!(told.contains("a file of font number"), "{told}");
 }

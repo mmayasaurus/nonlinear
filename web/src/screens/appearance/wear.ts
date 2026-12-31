@@ -181,20 +181,21 @@ export function asKept(look: WholeLook, on: number | null): Look {
 const sorted = (one: object = {}) => Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))
 
 /** What makes two looks the same: all but light or dark, and the colors of other themes. */
-function sameAs({ theme, rows, icons, fonts: chosen, own }: WholeLook): string {
+export function sameAs({ theme, rows, icons, fonts: chosen, own }: WholeLook): string {
   const sides = own[theme]
   return JSON.stringify([theme, rows, icons, sorted(chosen), sorted(sides?.light), sorted(sides?.dark)])
 }
 
-/** What the look that is on is called. `on`: the saved one that was chosen last. */
-export function nameOfLook(look: WholeLook, saved: readonly SavedLook[], on: number | null): { name: string; id: number | null } {
+/** What the look that is on is called. `on`: the saved one that was chosen last. `isAsSaved`: it is that
+    saved one, and not one that was changed since. */
+export function nameOfLook(look: WholeLook, saved: readonly SavedLook[], on: number | null): { name: string; id: number | null; isAsSaved: boolean } {
   const says = sameAs(look)
   const it = saved.find((one) => one.id === on && sameAs(one.look) === says) ?? saved.find((one) => sameAs(one.look) === says)
-  if (it) return { name: it.name, id: it.id }
+  if (it) return { name: it.name, id: it.id, isAsSaved: true }
   const from = saved.find(({ id, look: its }) => id === on && its.theme === look.theme)
-  if (from) return { name: `${from.name}, changed`, id: from.id }
+  if (from) return { name: `${from.name}, changed`, id: from.id, isAsSaved: false }
   const { name } = themeOf(look)
-  return { name: sameAs({ ...usualWhole, theme: look.theme }) === says ? name : `${name}, changed`, id: null }
+  return { name: sameAs({ ...usualWhole, theme: look.theme }) === says ? name : `${name}, changed`, id: null, isAsSaved: false }
 }
 
 const inWords: Record<Job, string> = { app: 'everywhere', head: 'for headings', side: 'for the sidebar', list: 'for lists', docs: 'for docs', button: 'for buttons', code: 'for code' }

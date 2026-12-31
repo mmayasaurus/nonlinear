@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useSend, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import { useOwnFonts } from '../../theme/own-fonts.ts'
 import type { OwnFont } from '../../wire/OwnFont.ts'
@@ -15,7 +15,7 @@ import type { SavedLook, WholeLook } from '../yours/made-of.ts'
 import { Appearance, type AppearancePart } from './appearance.tsx'
 import { useTryOn } from './chosen.tsx'
 import type { BadFont } from './fonts.tsx'
-import { asKept, asLook, themeAlone, usualWhole } from './wear.ts'
+import { asKept, asLook, sameAs, themeAlone, usualWhole, withBothSides } from './wear.ts'
 
 const parts: readonly AppearancePart[] = ['colors', 'fonts', 'icons']
 /** Above this many bytes a font makes the start of every window slower. */
@@ -34,8 +34,18 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
   const saved = useMemo<readonly SavedLook[]>(() => (looks?.saved ?? []).map(({ id, name, look: its }) => ({ id, name, look: asLook(its).look })), [looks])
   const own = looks?.fonts ?? none
   // The list shows each in its own letters. Which of them can't be shown is said once, by the window.
-  useOwnFonts(own, store.fetchFile)
+  useOwnFonts(own, store.fetchFile, useStanding().is === 'here')
   const keeping = useSend()
+  /** The look as it is when an answer comes. Nothing once this page is closed. */
+  const latest = useRef<WholeLook | null>(null)
+  useLayoutEffect(() => {
+    latest.current = look
+    return () => {
+      latest.current = null
+    }
+  }, [look])
+  /** Another number each time that the field for the name of a new look is closed. */
+  const naming = useRef(0)
   const adding = useAdding()
 
   // Whatever is refused is said by the window, with the server's reason, and by the head of the page.
@@ -77,6 +87,7 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
         part={part}
         onPart={setPart}
         look={look}
+        isSetAnew={isWished}
         on={on}
         saved={saved}
         own={own}
@@ -85,11 +96,19 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
         // The store keeps it until the server answers, and says so meanwhile.
         onLater={(change) => { set(change(look), on) }}
         onSave={(name, to, then) => {
+          const mine = naming.current
           keeping.send({ owner: { save_look: { name, look: asKept(to, null) } } }, (id) => {
-            // It has both sides now, and it is the one that is on.
-            set({ ...to, mode: look.mode }, id ?? null)
-            then()
+            // It has both sides now, and it is the one that is on. But this can come much later, and
+            // what somebody chose since stays.
+            const now = latest.current && withBothSides(latest.current)
+            if (id !== undefined && now && sameAs(now) === sameAs(to)) set(now, id)
+            if (naming.current === mine) then()
           })
+        }}
+        onSaveChanged={keeping.changed}
+        onSaveClosed={() => {
+          naming.current += 1
+          keeping.forget()
         }}
         isSaving={keeping.isSaving}
         saveRefused={keeping.refused}
@@ -125,39 +144,59 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
   )
 }
 
-/** Sends the files of fonts one after the other. Files of one family are one font: the core sees to that. */
+/** Sends the files of fonts one after the other, also if more come meanwhile. Files of one family are
+    one font: the core sees to that. */
 function useAdding() {
   const store = useStore()
   const [isAdding, setAdding] = useState(false)
   const [refused, setRefused] = useState<readonly BadFont[]>([])
   /** Those that somebody is asked about, because they are big. */
   const [big, setBig] = useState<readonly File[]>([])
+  const waiting = useRef<File[]>([])
+  const isBusy = useRef(false)
+  const isOpen = useRef(true)
+  /** Lets go of the one that is on its way. Once this page is closed, the window tells of it. */
+  const letGo = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    isOpen.current = true
+    return () => {
+      isOpen.current = false
+      letGo.current()
+    }
+  }, [])
   const send = useCallback(async (files: readonly File[]) => {
+    waiting.current.push(...files)
+    if (isBusy.current) return
+    isBusy.current = true
     setAdding(true)
     const bad: BadFont[] = []
     let added = 0
-    for (const file of files) {
+    for (let file = waiting.current.shift(); file; file = waiting.current.shift()) {
       try {
         const { sha } = await store.sendFile(file)
         const { key, answer } = store.send({ owner: { add_font: { sha, file_name: file.name } } })
         // A no stands on the page beside the name of the file, so the window doesn't say it as well.
         const isMine = (one: { key: number }) => one.key === key
-        const stop = store.showsItself(isMine)
+        if (isOpen.current) letGo.current = store.showsItself(isMine)
         try {
           await answer
         } catch (why) {
+          if (!isOpen.current) continue
           store.unsaved().find(isMine)?.drop()
           throw why
         } finally {
-          stop()
+          letGo.current()
         }
         added += 1
       } catch (why) {
         bad.push({ file: file.name, why: why instanceof Error ? why.message : String(why) })
       }
     }
+    isBusy.current = false
     setAdding(false)
     setRefused(bad)
+    // The page that would show it is closed.
+    if (!isOpen.current) for (const { file, why } of bad) toast({ text: `${file} wasn’t added`, note: why, wrong: true, stays: true })
     if (added > 0) toast({ text: added === 1 ? 'The font is added.' : `${String(added)} font files are added.`, note: 'You find it in the list of fonts, marked “yours”.' })
   }, [store])
   const start = (files: readonly File[]) => {
@@ -168,7 +207,7 @@ function useAdding() {
   const add = (files: readonly File[]) => {
     const large = files.filter(({ size }) => size > BIG)
     const rest = files.filter(({ size }) => size <= BIG)
-    if (large.length > 0) setBig(large)
+    if (large.length > 0) setBig((now) => [...now, ...large])
     if (rest.length > 0) start(rest)
   }
   const answer = (yes: boolean) => {

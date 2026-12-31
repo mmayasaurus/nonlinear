@@ -492,6 +492,7 @@ fn what_was_chosen_one_by_one_becomes_one_look() {
     );
     let odd = [
         ("look.mode", json!(["dark"])),
+        ("look.theme", json!("Not a theme")),
         ("look.font", json!("atkinson")),
     ];
     assert_eq!(look_after(&odd), look("fleece", "mac", "roomy", json!({})));

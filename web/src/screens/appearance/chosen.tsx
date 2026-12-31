@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { IconsProvider } from '../../icons/ink.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useStore } from '../../store/hooks.tsx'
+import { useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import { useOwnFonts } from '../../theme/own-fonts.ts'
 import type { Looks } from '../../wire/Looks.ts'
@@ -29,7 +29,7 @@ export function ChosenLook({ children }: { children: ReactNode }) {
   // Most looks have none, and then nobody has to ask.
   const { fonts } = useLook(used.length > 0 ? { window: 'looks' } : undefined, { parts: ['looks'] })?.answer ?? none
   const its = fonts.filter(({ id }) => used.includes(id))
-  const broken = useOwnFonts(its, store.fetchFile)
+  const broken = useOwnFonts(its, store.fetchFile, useStanding().is === 'here')
   const names = its.filter(({ id }) => broken.includes(id)).map(({ name }) => name).join(', ')
   useEffect(() => {
     if (names === '') return

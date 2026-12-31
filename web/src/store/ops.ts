@@ -401,7 +401,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', ...ties,
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', 'file_name', ...ties,
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */
@@ -421,9 +421,9 @@ function textsIn(key: string, value: JsonValue, without: ReadonlySet<string>): W
   if (typeof value === 'string') return without.has(key) || value.trim() === '' ? [] : [{ key, text: value }]
   if (Array.isArray(value)) return value.flatMap((one) => textsIn(key, one, without))
   if (typeof value !== 'object' || value === null) return []
-  // The lines of a list are called by the list.
+  // The lines of a list are called by the list. In a look everything was picked.
   return Object.entries(value).flatMap(([name, one]) =>
-    textsIn(name === 'text' && key !== '' ? key : name, one ?? null, without),
+    name === 'look' ? [] : textsIn(name === 'text' && key !== '' ? key : name, one ?? null, without),
   )
 }
 

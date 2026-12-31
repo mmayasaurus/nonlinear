@@ -1708,7 +1708,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
             let (of, name) = match source {
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
-                FileTable::Fonts => (Of::Font(id), format!("a file of font number {id}")),
+                FileTable::Fonts => (Of::Font(id), file_of_font(id)),
             };
             files.push(StoredFile {
                 of,
@@ -1736,6 +1736,11 @@ pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {
     format!("a file of chat number {chat}")
+}
+
+/// The same for a font: what the owner calls it stays with them.
+pub(crate) fn file_of_font(font: i64) -> String {
+    format!("a file of font number {font}")
 }
 
 /// The name a file gets: the last part of what was given, so that it can never
@@ -1819,7 +1824,8 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
-               UNION ALL SELECT size FROM chat_files WHERE sha = ?1)",
+               UNION ALL SELECT size FROM chat_files WHERE sha = ?1
+               UNION ALL SELECT size FROM font_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),
     )?)
