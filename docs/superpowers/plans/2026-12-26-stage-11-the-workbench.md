@@ -244,6 +244,8 @@ a_brief_quotes_the_lines_with_the_note()         // file, lines, the words as so
 - There is no new table. A note on lines is a row of `notes` with `pin_kind` `lines`, and `pin_ref` is the number of the issue's row, because that column takes only numbers. Folder, path, side, lines and quote are in `pin`: `PinnedTo::Lines(CodeSpot)`.
 - Where the lines are now is saved nowhere. `find_lines` in `crates/core/src/code/lines.rs` works it out from the first words each time somebody reads: `find_all` for lists of notes, `in_file` for the open file. So there is no `lines_moved`, and the history isn't filled with moves. `seen` is saved only when the owner says that a place is right (`OwnerOp::PlaceNote`, `note.place`).
 - Two rules of `find_lines` are stricter: lines that stand once are sure only if they have 20 letters or the same neighbors, because a lone bracket can be another one. Lines between the same neighbors as before are a guess, and none between them means lost.
+- Two places that are equally good are always a guess, also if one of them stands where the note was. `NoteView::now` has the guessed lines, and "Yes" sends exactly those back.
+- A note opens wherever its file went: under its lines, at the top of its file, or above the empty page (`loose` in `use-notes.tsx`).
 - A note is shown in its own work folder. If that has gone, in the newest one that is there.
 - The brief and the notice give the lines as of when the note was written. `non notes --issue` reads the disk.
 - Whoever has the issue now hears of its open notes, besides whom a note was written for. Someone who had it before doesn't, while somebody else has it.
