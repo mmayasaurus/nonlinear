@@ -23,7 +23,7 @@ import type { Begins } from '../calendar/by-day.ts'
 import { IssuesMenu, markOf } from '../calendar/day.tsx'
 import type { PlannedRow } from '../calendar/moves.ts'
 import { Turner } from '../calendar/turner.tsx'
-import { NoMatches, useViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -177,7 +177,7 @@ export function Timeline(props: TimelineProps) {
   })
   const isOwn = (key: string) => wasHere.current || own.isOwnChange(key)
   const inLines = useMemo(() => [{ id: 'timeline', keys: lines.map(({ id }) => id) }], [lines])
-  const { line, returnTo } = useLines({ around: place, shown: inLines, isOwn })
+  const { line, returnTo, focusOn } = useLines({ around: place, shown: inLines, isOwn })
 
   // ---------- Moving ----------
 
@@ -250,6 +250,22 @@ export function Timeline(props: TimelineProps) {
   const fold = (id: number) => {
     setFolded(folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id])
   }
+  const focusFirst = () => {
+    if (shown[0]) {
+      focusOn(shown[0].id)
+      return
+    }
+    // All the matching issue lines are folded. Open just the first one's project.
+    let project = NO_PROJECT
+    for (const bar of all) {
+      if (bar.kind === 'project') project = bar.project?.id ?? NO_PROJECT
+      if (bar.kind === 'issue') {
+        fold(project)
+        focusOn(bar.id)
+        return
+      }
+    }
+  }
   const { around, list } = useRows({
     known, today, off, show: view.show, onEdit: send, onOpen, returnTo,
     groups: [{ id: 'timeline', of: { by: 'nothing' }, rows: shown }],
@@ -268,7 +284,7 @@ export function Timeline(props: TimelineProps) {
         <div className="issues-bar">
           {ways}
           <span className="issues-bar-end">
-            {control}
+            {control && <ViewSearch {...control} onFirst={focusFirst} />}
             <FilterMenu {...filtering} />
             <DisplayMenu {...{ view, onView: setView, usual, kept, known, showsProject }} without={['groups', 'show']} />
           </span>

@@ -127,8 +127,8 @@ export type SearchHere = Pick<IssuesProps, 'searchHere' | 'onSearchEverything'>
 
 /** Calendar, timeline and map group the results themselves. Keep the full set of rows
     for the filter choices and for checking a drag against the latest dates. */
-export function useViewSearch({ rows, view, today, known, searchHere, onOpen, onSearchEverything }:
-  SearchHere & Pick<IssuesProps, 'rows' | 'view' | 'today' | 'known' | 'onOpen'>) {
+export function useViewSearch({ rows, view, today, known, searchHere, onSearchEverything }:
+  SearchHere & Pick<IssuesProps, 'rows' | 'view' | 'today' | 'known'>) {
   const opener = useRef<HTMLButtonElement>(null)
   const typed = searchHere?.[0] ?? null
   const word = typed?.trim() ?? ''
@@ -137,11 +137,10 @@ export function useViewSearch({ rows, view, today, known, searchHere, onOpen, on
   const matches = useMemo(() => groups.flatMap((group) => group.rows), [groups])
   const inPlace = useMemo(() => arrange(rows, { ...plain, filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0), [rows, plain, today, known])
   const count = useMemo(() => word ? arrange(rows, plain, today, known).reduce((sum, group) => sum + group.rows.length, 0) : matches.length, [word, matches, rows, plain, today, known])
-  const control = searchHere && (
-    <ViewSearch typed={typed} opener={opener} onType={searchHere[1]}
-      onClose={() => { searchHere[1](null); queueMicrotask(() => opener.current?.focus()) }}
-      onFirst={() => { if (matches[0]) onOpen(matches[0].id) }} />
-  )
+  const control = searchHere && {
+    typed, opener, onType: searchHere[1],
+    onClose: () => { searchHere[1](null); queueMicrotask(() => opener.current?.focus()) },
+  }
   const onEverything = onSearchEverything && (() => { onSearchEverything(word) })
   const note = word && <SearchNote typed={word} found={matches.length} of={count} onEverything={onEverything} />
   const noHits = word && matches.length === 0 ? <NoHits word={word} onEverything={onEverything} /> : null
