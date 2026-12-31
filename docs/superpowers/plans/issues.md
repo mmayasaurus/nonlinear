@@ -392,6 +392,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/7 | Put many chats beside each other, and bring them up by tabs | 12/6 |
 | 12/8 | The page where you set how a model thinks and answers | 12/5, 12/6 |
 | 12/9 | Prove that chats lose nothing, and use them for the first time | 12/3b, 12/5, 12/7, 12/8 |
+| 12/9e | Bring in what another AI knows about you and your projects | 12/9b |
 | 12/9c | Keep conversations for as long as you want | 12/2, 12/6, 12/9, 12/9b, programs/2 |
 | 12/9d | Chat on a ChatGPT plan without Codex | 12/6, programs/8b |
 | 12/10 | | 12/9 |
@@ -1324,7 +1325,8 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner goes back and forth between a chat and a page of the wiki, or sees both.
 - Done: Every page, conversation, room, canvas, issue, project, view and settings page opens in a tab, and the window has one row of tabs, also for conversations.
-- Done: Two tabs of any kind stand beside each other, and what is being written in both is kept.
+- Done: Tabs of any kind are dragged beside, above or below each other, as many as fit, and are resized and rearranged by mouse and keys. What is being written in each is kept.
+- Done: A layout can be saved under a name and opened again. The layouts of Chats are still there.
 - Done: "Pin to sidebar" stands at the head of each screen and in the menus with "Open in new tab", "Open beside" and "Copy link". Favorites from before are pinned.
 
 ### 4/14c
@@ -5889,6 +5891,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Nothing is saved before the owner's press.
 - Done: The owner has brought in one real export, or has said that they don't want to.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 12/9e
+
+- For: Somebody who has worked with Claude, ChatGPT or Gemini doesn't have to explain themselves again.
+- Done: What another AI remembers comes in by a question that the owner copies there and an answer that they paste here, one line for each thing, and each can be changed or left out.
+- Done: The files and instructions of a project come in as pages, files and rules of a project here.
+- Done: Files with rules on this Mac are found after a press, shown, and taken in or only linked. The files themselves stay as they are.
+- Done: Nothing counts for an agent before the owner's yes, and the whole can be taken back.
 
 ### 12/9c
 
