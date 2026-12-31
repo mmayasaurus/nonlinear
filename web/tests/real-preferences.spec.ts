@@ -1422,6 +1422,8 @@ test.describe('the trash', () => {
     await expect(heading(page, 'General')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(heading(page, 'Trash')).toBeVisible()
+    // As long as the list isn't there, the window says it.
+    await expect(lines(page)).toHaveCount(2)
     first.go({ no: 'It is too late for that.' })
     const no = page.locator('.thrown-error').getByRole('alert')
     await expect(no).toContainText('It is too late for that.')
@@ -2282,6 +2284,8 @@ test.describe('the first start', () => {
     await expect.poll(async () => (await basics(nonlinear)).crew.some(({ name }) => name === 'agent-c')).toBe(true)
     await page.reload()
     await expect(field(page, agent)).toHaveValue('agent-c')
+    // Its account is looked up first, and a button that is off can't take the focus.
+    await expect(page.getByRole('button', { name: 'Add agent-c' })).toBeEnabled()
     await page.getByRole('button', { name: 'Add agent-c' }).press('Enter')
     await expect.poll(() => path(page)).not.toBe('/welcome')
     await pref(nonlinear, 'welcome.step').toBe('over')

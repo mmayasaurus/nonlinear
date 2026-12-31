@@ -207,3 +207,15 @@ for (const { name, ...look } of looks) {
     await picture(window, testInfo.outputPath(`${name}.png`))
   })
 }
+
+test('a project’s first page is made with the button that says so, and begins with its name', async ({ nonlinear, openWindow }) => {
+  const project = await nonlinear.call({
+    owner: { add_project: { team: 'TST', name: 'Dye garden', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } },
+  })
+  const window = await openWindow({ path: `/project/${String(project)}/pages` })
+  await window.getByRole('main').getByRole('button', { name: 'New page' }).click()
+  await window.getByRole('textbox', { name: 'Page name' }).fill('Which plants we need')
+  await window.keyboard.press('Enter')
+  await window.keyboard.type('Woad for blue.')
+  await expect.poll(async () => (await nonlinear.call({ page: { page: 1, version: null, section: null } })).text).toBe('Woad for blue.\n')
+})
