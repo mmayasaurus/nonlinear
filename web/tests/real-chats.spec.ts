@@ -268,7 +268,7 @@ test('the project, its issue and Chats share one private conversation and one re
   await page.getByRole('textbox', { name: 'Notes' }).fill(notes)
   await button(page, 'Suggest issues').click()
   await expect(field(page)).toHaveValue('Still writing')
-  await expect(panel.getByRole('link', { name: /Compare the two reports/ })).toBeVisible()
+  await expect(panel.getByRole('link', { name: /, Compare the two reports$/ })).toBeVisible()
   await panel.getByRole('link', { name: 'Review issues…' }).click()
   const found = page.getByRole('list', { name: 'What was found' })
   await found.getByRole('textbox').first().fill('Check both drafts')
