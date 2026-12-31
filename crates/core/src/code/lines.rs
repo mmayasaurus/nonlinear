@@ -66,8 +66,8 @@ fn fits(quote: &QuotedCode) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Where the lines are in this text, counted from 1. It begins with the first words each time, so that small
-/// errors never add up. `seen` counts only where those leave a doubt.
+/// Where the lines are in this text, counted from 1. A sure match for the lines the owner
+/// confirmed takes precedence. Otherwise try the original words before taking a guess.
 pub fn find_lines(
     first: &QuotedCode,
     seen: Option<&QuotedCode>,
@@ -76,12 +76,11 @@ pub fn find_lines(
 ) -> (Option<(u32, u32)>, Found) {
     let text: Vec<&str> = text.lines().map(str::trim_end).collect();
     let near = (near as usize).saturating_sub(1);
-    let by_first = place(first, &text, near);
-    if let Some((_, true)) = by_first {
-        return said(by_first);
-    }
     let by_seen = seen.and_then(|seen| place(seen, &text, near));
-    said(by_seen.filter(|(_, sure)| *sure).or(by_first).or(by_seen))
+    if let Some((_, true)) = by_seen {
+        return said(by_seen);
+    }
+    said(place(first, &text, near).or(by_seen))
 }
 
 type Place = ((usize, usize), bool);

@@ -85,6 +85,13 @@ test('marked lines become a note, and a note stands under its lines however far 
   buttons.get('Add note')?.onPress()
   expect(marked).toMatchObject({ side: 'now', from: 501, to: 502 })
 
+  // A save between marking lines and pressing N mustn't put the note on different lines.
+  press(undefined, '500')
+  marked = undefined
+  draw('new\n' + changed.join(''))
+  key('n')
+  expect(marked).toBeUndefined()
+
   // In a part that is folded otherwise.
   draw(changed.join(''), { places: [{ note: 4, side: 'now', from: 900, to: 901, found: 'sure' }], open: { note: 4, thread: <Tag name="thread" /> } })
   expect(order().slice(-4)).toEqual(['900', 'sign-4', '901', 'thread'])

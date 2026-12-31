@@ -827,8 +827,11 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
     one["isDraft"] = json!(true);
     one["mergeable"] = json!("CONFLICTING");
     one["mergeStateStatus"] = json!("UNSTABLE");
-    one["latestOpinionatedReviews"] =
-        json!({"totalCount":1,"nodes":[{"state":"CHANGES_REQUESTED"}]});
+    one["latestOpinionatedReviews"] = json!({"totalCount":3,"nodes":[
+        {"state":"CHANGES_REQUESTED","author":{"login":"agent-a"}},
+        {"state":"APPROVED","author":{"login":"agent-b"}},
+        {"state":"CHANGES_REQUESTED","author":null}
+    ]});
     one["reviewThreads"] = json!({"totalCount":2,"nodes":[{"isResolved":false,"isOutdated":true}]});
     one["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"totalCount":3,"nodes":[
         {"__typename":"CheckRun","name":"Build","status":"COMPLETED","conclusion":"STALE"},
@@ -851,9 +854,15 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
     ] {
         assert!(says().contains(reason), "{}", says());
     }
+    let view = s.store.view_issue(&id).unwrap();
+    assert_eq!(
+        view.pulls[0].details.as_ref().unwrap().requested_by,
+        ["agent-a"]
+    );
     let rows = s.asks(&json!({"rows":{"these":[id]}})).ok();
     assert_eq!(rows["rows"][0]["pulls"][0]["status"]["verdict"], "blocked");
     assert!(!rows.to_string().contains("Build"));
+    assert!(!rows["rows"][0]["pulls"].to_string().contains("agent-a"));
 }
 
 #[test]

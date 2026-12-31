@@ -190,8 +190,8 @@ impl There {
     }
 }
 
-/// Says of each note on code where its lines are now. What can't be read stays as it was saved: a
-/// note is never held back for the disk.
+/// Says of each note on code where its lines are now. If the file can't be read, keep the
+/// saved location but leave the owner a way to choose other lines.
 pub(crate) fn find_all(app: &App, notes: &mut [NoteView]) {
     if app.is_only_looked_at() || app.is_practice() {
         return;
@@ -205,10 +205,11 @@ pub(crate) fn find_all(app: &App, notes: &mut [NoteView]) {
             continue;
         };
         // Lines of the version before the work don't move.
-        if note.state == NoteState::Settled
-            || spot.side == CodeSide::Before
-            || Instant::now() >= until
-        {
+        if note.state == NoteState::Settled || spot.side == CodeSide::Before {
+            continue;
+        }
+        note.found = Found::Lost;
+        if Instant::now() >= until {
             continue;
         }
         let its = folders

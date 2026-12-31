@@ -433,12 +433,15 @@ impl About<'_> {
             all = row.get(4)?;
             let id: i64 = row.get(0)?;
             let label = format!(
-                "Open note {id}, originally on {} of this file",
+                "Open note {id}, saved on {} of this file",
                 lines_called(spot.from, spot.to)
             );
             lines.push(field(&label, &spot.path, self.view.outside));
             let code = crate::search::cut(&spot.quote.lines, NOTE_LETTERS);
-            lines.push(quoted_code(&code, NOTE_LINES));
+            lines.push(format!(
+                "Original quote. {}",
+                quoted_code(&code, NOTE_LINES)
+            ));
             let author = shown(self.conn, row.get(3)?)?;
             lines.push(field_by(
                 &format!("Note {id} by {}", who(&author)),
