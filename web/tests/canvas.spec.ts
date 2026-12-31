@@ -114,6 +114,8 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect(note).toBeFocused()
   await note.fill('Say more here.')
   await page.keyboard.press('Escape')
+  // The keys rest for a moment after the note has gone.
+  await page.waitForTimeout(500)
   await page.getByRole('button', { name: 'Resume note' }).press('Enter')
   await expect(note).toHaveValue('Say more here.')
   await expect(note).toBeFocused()
@@ -176,7 +178,7 @@ test('a picture is touched up in its place, its original stays, and a saved draw
   await expectNoBarriers(page, '.picture-editor')
   await editor.getByRole('button', { name: 'Turn right' }).click()
   await editor.getByRole('button', { name: 'Fill', exact: true }).click()
-  await editor.getByRole('radio', { name: 'Green' }).click()
+  await editor.locator('label').filter({ has: page.getByRole('radio', { name: 'Green' }) }).click()
   // Red is at the top now, and blue stays as it is.
   const box = await sheet.boundingBox()
   if (!box) throw new Error('The picture has no place on the page.')
