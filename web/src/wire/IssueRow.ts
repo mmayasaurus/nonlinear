@@ -28,6 +28,10 @@ priority: number, type: string | null, area: string | null,
  */
 project: number | null, 
 /**
+ * The number of a milestone of that project.
+ */
+milestone?: number, 
+/**
  * The parent issue's ID.
  */
 parent: string | null, 

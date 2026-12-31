@@ -204,7 +204,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
   | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
-  | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
+  | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
 >
@@ -228,6 +228,7 @@ const issueValues = {
   starts_on: (view) => view.starts_on,
   due_on: (view) => view.due_on,
   project: (view) => view.project,
+  milestone: (view) => view.milestone?.id ?? null,
   parent: (view) => view.parent,
   proof_level: (view) => view.own_proof_level,
   touches: (view) => view.touches,
@@ -827,7 +828,7 @@ export class Store {
   #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
     if (parts.includes('pulls')) {
       const linked = new Set(issues)
-      for (const row of this.#rows.values()) if (row.pulls.length > 0) linked.add(row.id)
+      for (const row of this.#rows.values()) if (row.pulls.some(isOpenPull)) linked.add(row.id)
       issues = [...linked]
     }
     this.#mayBeCalledAnew(issues)
@@ -1360,6 +1361,7 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
+    if (field === 'milestone') return row.milestone ?? null
     return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] ?? null : undefined
   }
 
@@ -2179,6 +2181,7 @@ export class Store {
 const isSameList = (some: readonly OnTop[], others: readonly OnTop[]) =>
   some.length === others.length && some.every(({ op, at }, i) => op === others[i]?.op && at === others[i].at)
 
+const isOpenPull = ({ state }: IssueRow['pulls'][number]) => state === 'open' || state === 'draft'
 const isCurrent = ({ finished_at }: IssueRow, now: number) => finished_at === null || finished_at >= now - LINGERS
 
 /** Somebody looks at it, and it has to be asked for anew. */
@@ -2193,7 +2196,7 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
   const any = issues.length > 0
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
-    if (parts.includes('pulls') && (!view || view.pulls?.length)) return true
+    if (parts.includes('pulls') && (!view || view.pulls?.some(isOpenPull))) return true
     // Of the crew only names stand in there. Whoever claims something else changes nothing of it: that
     // happens all day long, and a window can have hundreds of issues that it goes by.
     if (parts.some((part) => part === 'teams' || part === 'labels' || part === 'names')) return true

@@ -6,6 +6,7 @@ import { BothValues } from '../../parts/both-values.tsx'
 import { Boxes } from '../../parts/boxes.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
+import { Dialog } from '../../parts/dialog.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { few } from '../../parts/listed.ts'
@@ -23,6 +24,7 @@ import { capital, counted, everyWords, healthName, hours, lateSteps, lateWords }
 import { useNarrow } from '../usage/narrow.ts'
 import { anewWords, useAnew } from './anew.ts'
 import { asMarkdown } from './as-markdown.ts'
+import { Said } from './latest.tsx'
 import { PlanWays, type PlanWay } from './ways.tsx'
 import './overview.css'
 import './updates.css'
@@ -47,7 +49,8 @@ export interface UpdatesProps {
   since: Facts | null
   /** Those that are out, the newest first. */
   earlier: readonly ProjectUpdate[]
-  every: UpdateEvery
+  /** How often one is asked for. Without it nobody asks. */
+  every?: UpdateEvery | undefined
   /** What the owner is writing here, under `update` and `update health`. */
   writing: DraftsOver
   /** Both give back what ends with the server's answer, with a yes or a no. */
@@ -56,7 +59,7 @@ export interface UpdatesProps {
   /** Puts it where ⌘V finds it, and says so. */
   onCopy: (markdown: string) => void
   /** Opens where it is set how often an update is asked for. */
-  onEvery: () => void
+  onEvery?: (() => void) | undefined
   onShowIssues: OnShowIssues
   off?: string | undefined
 }
@@ -81,6 +84,8 @@ function Inside(props: UpdatesProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const publish = useRef<HTMLButtonElement>(null)
   const [going, setGoing] = useState<'publish' | 'keep' | null>(null)
+  /** One that is out, and that somebody reads again. */
+  const [reading, setReading] = useState<ProjectUpdate | null>(null)
   const [refused, setRefused] = useState<{ how: 'publish' | 'keep'; why: string } | null>(null)
   const { before, isJustNow, onSeen, onSent } = useAnew(draft)
   const drop = useThrowAway({ ...writing, write: writing.writeOver, isOnItsWay: () => going !== null })
@@ -147,7 +152,7 @@ function Inside(props: UpdatesProps) {
               {health === 'on_track' && behind.map((step) => (
                 <p key={step.id} className="update-late">
                   <Icon name="calendar" size={17} color="prog" />
-                  <span>The step <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} Both will stand in the update.</span>
+                  <span>The milestone <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} Both will stand in the update.</span>
                 </p>
               ))}
             </div>
@@ -179,7 +184,7 @@ function Inside(props: UpdatesProps) {
             </div>
             <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
           </div>
-          <MoreLine count={1} about={`${everyWords(every)} You don’t need this.`} off={off} onPress={onEvery} />
+          {every && onEvery && <MoreLine count={1} about={`${everyWords(every)} You don’t need this.`} off={off} onPress={onEvery} />}
         </div>
         <aside aria-label="Beside the update" className="overview-side">
           {!isNarrow && counts}
@@ -187,14 +192,19 @@ function Inside(props: UpdatesProps) {
             <section aria-label="Earlier updates" className="update-earlier">
               <h3>Earlier updates</h3>
               <ul>
-                {earlier.map(({ id, health: said, at }) => (
-                  <li key={id}><HealthWord health={said} /><span className="plan-quiet">{dayInWords(dayAt(at), today, 'plain')}</span></li>
+                {earlier.map((one) => (
+                  <li key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update of ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button></li>
                 ))}
               </ul>
             </section>
           )}
         </aside>
       </div>
+      {reading && (
+        <Dialog title={`Update of ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}>
+          <div className="update-whole"><Said update={reading} {...{ today, crew, onShowIssues }} /></div>
+        </Dialog>
+      )}
     </>
   )
 }
@@ -260,7 +270,7 @@ interface CountedProps {
 /** What Nonlinear counted. It goes along as it is. */
 function Counted({ facts, lastDay, today, isShort, onShowIssues }: CountedProps) {
   const since = lastDay === null ? 'Since the project began' : `Since the last update, on ${dayInWords(lastDay, today, 'plain')}`
-  const worked = hours(facts.worked)
+  const worked = hours(facts.worked ?? 0)
   return (
     <section aria-label="Counted by Nonlinear" className="update-counts" data-short={isShort || undefined}>
       <h3>Counted by Nonlinear</h3>

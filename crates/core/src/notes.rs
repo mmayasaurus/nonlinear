@@ -2,7 +2,7 @@
 //! it, where it is now and what to do when its subject disappears.
 use nonlinear_wire::{
     AskOpinions, CanvasNews, CodeSpot, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf,
-    PinnedTo, QuotedCode,
+    PinnedTo,
 };
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ fn missing() -> CoreError {
 }
 
 /// Where a note is, for whoever may see it.
-enum Place {
+pub(crate) enum Place {
     Canvas(Box<canvas::Canvas>),
     /// On lines of the code of this issue.
     Code(crate::issues::Found),
@@ -47,6 +47,16 @@ impl Place {
             Place::Canvas(canvas) => canvas.issue,
             Place::Code(issue) => Some(issue.id),
         }
+    }
+
+    /// Whether what the note is about came from outside.
+    pub(crate) fn outside(&self, conn: &Connection) -> Result<bool, CoreError> {
+        Ok(match self {
+            Place::Canvas(canvas) => canvas.row.outside,
+            Place::Code(issue) => conn
+                .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
+                .query_row([issue.id], |r| r.get(0))?,
+        })
     }
 
     /// What the history says of a note here.
@@ -136,7 +146,7 @@ fn recipient(
     Ok(None)
 }
 
-fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Place, CoreError> {
+pub(crate) fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Place, CoreError> {
     let (kind, at): (String, i64) = conn
         .prepare_cached("SELECT pin_kind,pin_ref FROM notes WHERE id=?1 AND trashed_at IS NULL")?
         .query_row([note], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -217,22 +227,28 @@ fn kept(spot: &CodeSpot) -> Result<String, CoreError> {
     }))?)
 }
 
-fn may_be_quoted(path: &str, quote: &QuotedCode) -> Result<(), CoreError> {
-    code::fits(quote)?;
-    let all = [&*quote.above, &quote.lines, &quote.below].join("\n");
-    // By whole lines, because only the beginning of a text is looked at.
-    if !code::inside(path)
-        || code::holds_passwords(path, &[])
-        || all
-            .lines()
-            .any(|line| code::holds_passwords(path, line.as_bytes()))
-    {
+/// What stands in a note now, whoever sent it.
+fn check(spot: &CodeSpot) -> Result<(), CoreError> {
+    let count = u32::try_from(spot.quote.lines.split('\n').count()).unwrap_or(u32::MAX);
+    if spot.from == 0 || spot.to < spot.from || spot.to - spot.from != count - 1 {
         return Err(CoreError::Invalid(
-            "This file may hold passwords, so notes can’t quote it. Write a comment on the issue instead."
-                .into(),
+            "The selected lines don’t match the quote. Select them again.".into(),
         ));
     }
-    Ok(())
+    code::may_be_quoted(&spot.path, &spot.quote)
+}
+
+fn no_issue() -> CoreError {
+    CoreError::NotFound("This issue isn’t available. Check its ID.".into())
+}
+
+/// The same words for an issue that isn't there and for one that this agent may not see.
+fn code_named(conn: &Connection, actor: Actor, issue: &str) -> Result<Place, CoreError> {
+    let place = crate::issues::find_issue(conn, issue).and_then(|it| code_of(conn, actor, it.id));
+    place.map_err(|error| match error {
+        CoreError::NotFound(_) => no_issue(),
+        other => other,
+    })
 }
 
 impl Store {
@@ -298,6 +314,11 @@ impl Store {
         })
     }
 
+    /// To ask before the disk is: nobody learns anything of code that they may not see.
+    pub fn may_see_code(&self, actor: Actor, issue: &str) -> Result<(), CoreError> {
+        self.read(|conn| code_named(conn, actor, issue).map(drop))
+    }
+
     /// `spot`: what was found on the disk, or why that didn't work. Whoever asks again gets the first
     /// answer, even if the file has gone since.
     pub fn add_note_on_lines(
@@ -312,30 +333,30 @@ impl Store {
                 return Err(CoreError::Invalid("This note is on a canvas.".into()));
             };
             // First of all: what the disk said is only for those who may see the code.
-            let issue = crate::issues::find_issue(tx.conn, &asked.issue)?;
-            let place = code_of(tx.conn, ctx.actor, issue.id)?;
-            let spot = spot?;
-            may_be_quoted(&spot.path, &spot.quote)?;
+            let place = code_named(tx.conn, ctx.actor, &asked.issue)?;
+            let issue = place.issue();
+            // Only the owner says later that a place is right.
+            let spot = CodeSpot {
+                seen: None,
+                ..spot?
+            };
+            check(&spot)?;
             words(&new.body)?;
             if new.picture.is_some() || new.plain.is_some() {
                 return Err(CoreError::Invalid(
-                    "A note on code has no picture. Attach the picture to the issue.".into(),
+                    "Code notes can’t include pictures. Attach the picture to the issue instead."
+                        .into(),
                 ));
             }
             let who = recipient(tx.conn, &place, new.for_who.as_deref(), None, &author)?;
             tx.conn.execute(
                 "INSERT INTO notes(issue_id,pin_kind,pin_ref,pin,body,author,for_who,state,at)
                 VALUES(?1,'lines',?1,?2,?3,?4,?5,'open',?6)",
-                params![issue.id, kept(&spot)?, new.body, author, who, tx.now],
+                params![issue, kept(&spot)?, new.body, author, who, tx.now],
             )?;
             let id = tx.conn.last_insert_rowid();
             crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Note(id), &new.body)?;
-            tx.event(
-                "note.add",
-                Some(issue.id),
-                Value::Null,
-                json!({ "note": id }),
-            )?;
+            tx.event("note.add", issue, Value::Null, json!({ "note": id }))?;
             Ok(id)
         })
     }
@@ -353,8 +374,13 @@ impl Store {
                 return Err(CoreError::Forbidden("Only the owner can do this.".into()));
             }
             let place = place_of(tx.conn, ctx.actor, note)?;
+            if code_named(tx.conn, ctx.actor, &at.issue)?.issue() != place.issue() {
+                return Err(CoreError::Invalid(
+                    "Choose lines from the same issue as the note.".into(),
+                ));
+            }
             let spot = spot?;
-            may_be_quoted(&spot.path, &spot.quote)?;
+            check(&spot)?;
             let was: String =
                 tx.conn
                     .query_row("SELECT pin FROM notes WHERE id=?1", [note], |r| r.get(0))?;
@@ -391,7 +417,7 @@ impl Store {
             let mut pin = new.pin.clone();
             let PinnedTo::Canvas { canvas, spot } = &mut pin else {
                 return Err(CoreError::Invalid(
-                    "Say which lines of which file the note is about.".into(),
+                    "Specify the file and line numbers for this note.".into(),
                 ));
             };
             let canvas = *canvas;
@@ -448,12 +474,7 @@ impl Store {
                     Err(CoreError::NotFound(_)) => continue,
                     Err(err) => return Err(err),
                 };
-                let outside = match &place {
-                    Place::Canvas(canvas) => canvas.row.outside,
-                    Place::Code(issue) => conn
-                        .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
-                        .query_row([issue.id], |r| r.get(0))?,
-                };
+                let outside = place.outside(conn)?;
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
                 let (found, to_fill, part_by) = match &mut pin {
                     PinnedTo::Canvas { canvas, spot } => {
@@ -478,6 +499,7 @@ impl Store {
                 };
                 let mut note = NoteView {
                     outside,
+                    now: None,
                     part_by,
                     id,
                     pin,
@@ -535,7 +557,7 @@ impl Store {
                 match &place {
                     Place::Canvas(canvas) if reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= canvas.row.change) => (),
                     Place::Canvas(_) => return Err(CoreError::Invalid("Use a change number from this canvas.".into())),
-                    Place::Code(_) => return Err(CoreError::Invalid("Only notes on a canvas take a change number. Send your reply without it.".into())),
+                    Place::Code(_) => return Err(CoreError::Invalid("Only canvas notes use change numbers. Send your reply without one.".into())),
                 }
             }
             tx.conn.execute(

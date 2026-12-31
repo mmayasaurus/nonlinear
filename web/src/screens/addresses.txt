@@ -8,6 +8,7 @@
 /crew/crew
 /crew/folders
 /crew/hooks
+/crew/rules
 /docs
 /drafts
 /file/A-b_9
@@ -32,6 +33,7 @@
 /project/1/canvases
 /project/1/issues
 /project/1/pages
+/project/1/plan
 /project/1/room
 /project/1/settings
 /project/9007199254740991
@@ -39,10 +41,12 @@
 /project/9007199254740991/canvases
 /project/9007199254740991/issues
 /project/9007199254740991/pages
+/project/9007199254740991/plan
 /project/9007199254740991/room
 /project/9007199254740991/settings
 /projects/new
 /roadmap
+/quick
 /rooms
 /search
 /team/A1B2C3D/cycles

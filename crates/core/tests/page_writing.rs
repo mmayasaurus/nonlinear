@@ -467,9 +467,14 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     let id = pot.id.to_string();
     s.trash(&owner_ctx(), TrashKind::File, &id).unwrap();
     assert_eq!(s.trashed().unwrap().items.len(), 1);
+    trash(&b, TrashKind::Page, mine);
+    assert!(s.put_back(&owner_ctx(), TrashKind::File, &id).is_err());
+    s.put_back(&owner_ctx(), TrashKind::Page, &mine.to_string())
+        .unwrap();
     s.put_back(&owner_ctx(), TrashKind::File, &id).unwrap();
 
     trash(&b, TrashKind::Page, mine);
+    assert!(s.trash(&owner_ctx(), TrashKind::File, &id).is_err());
     assert_eq!(s.trashed().unwrap().items[0].holds.files, 2);
     assert!(s.attached_file(pot.id, None).is_err());
     assert!(s.attached_file(cup.id, None).is_ok());
@@ -568,6 +573,23 @@ fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
     let long = new(&"é".repeat(500), None, false);
     let copy = named(s.duplicate_page(&owner_ctx(), long).unwrap());
     assert!(copy.ends_with("é copy") && copy.chars().count() == 500);
+
+    // A link leads where the original's leads, also after that page got another name.
+    let see = NewPage {
+        name: "Links".into(),
+        text: "See [[Three]]".into(),
+        ..Default::default()
+    };
+    let see = s.new_page(&owner_ctx(), &see).unwrap();
+    let rename = PageAction::Rename {
+        from: "Three".into(),
+        name: "Third".into(),
+    };
+    s.change_page(&owner_ctx(), three, &rename).unwrap();
+    new("Three", None, false);
+    let copy = s.duplicate_page(&owner_ctx(), see).unwrap();
+    let leads = |id| s.page(&owner_ctx(), id, None).unwrap().targets;
+    assert_eq!(leads(copy), leads(see));
 }
 
 /// Somebody typed the lines, or an agent did. What nobody understands is said and stays, and what

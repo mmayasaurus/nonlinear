@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use common::asked::{all, ask, asked, lines_after, undo, undo_anyway};
@@ -11,8 +12,8 @@ use common::edited::{
     Said, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
 };
 use common::edits::{
-    add, agent_in, basics, change, change_it, difference, drag, edit, invalid, nothing_changes,
-    project, row, set, status,
+    add, agent_in, basics, change, change_it, difference, drag, edit, invalid, new_project,
+    nothing_changes, project, row, set, status,
 };
 use common::kinds::{all_calls, all_kinds};
 use common::{LABELS, World, create, led_by, new_issue, newest_event, question, seed, step};
@@ -292,6 +293,20 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let was = common::edited::house_rule(&b, "Explain new words");
+    let now = nonlinear_wire::HouseRule {
+        on: false,
+        ..was.clone()
+    };
+    says(
+        &|| {
+            let saved = b
+                .store
+                .save_house_rule(&owner_ctx(), Some(&was), &now, false);
+            drop(saved.unwrap())
+        },
+        &[],
+    );
     let rule = nonlinear_wire::TriageRule {
         needs: vec![],
         agents_wait: true,
@@ -341,6 +356,51 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let mut milestone = nonlinear_wire::MilestoneForm {
+        project: 1,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    let mut save = |from: Option<&nonlinear_wire::MilestoneForm>, to: &_, before| {
+        let done = Cell::new(0);
+        says(
+            &|| {
+                let saved = b.store.save_milestone(&owner_ctx(), from, to, before);
+                done.set(saved.unwrap().id);
+            },
+            &[],
+        );
+        done.get()
+    };
+    milestone.id = save(None, &milestone, None);
+    let later = nonlinear_wire::MilestoneForm {
+        due_on: Some("2027-02-28".into()),
+        ..milestone.clone()
+    };
+    save(Some(&milestone), &later, None);
+    let other = b.store.add_project(&owner_ctx(), new_project("Other"));
+    let waits = (
+        Field::WaitsFor,
+        json!(null),
+        json!({ "add": [other.unwrap()] }),
+    );
+    for (what, (field, from, to)) in [
+        (What::Project(1), waits),
+        (
+            What::Issue(first.clone()),
+            (Field::Project, json!(null), json!(1)),
+        ),
+        (
+            What::Issue(first.clone()),
+            (Field::Milestone, json!(null), json!(milestone.id)),
+        ),
+    ] {
+        says(
+            &|| drop(change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()),
+            &[],
+        );
+    }
+
     let page = |name: &str| {
         let new = nonlinear_wire::NewPage {
             name: name.into(),
@@ -386,18 +446,18 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
     initiative.save cycle.dates issue.cycle team.cycles
     automation.save issue.own issue.snooze_time owner.favorites view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
+    issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.pause owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.priority project.shown_name
-    project.starts_on project.state status.hidden status.position status.rename
-    team.name team.proof_rules team.related_by_name team.repos template.save team.triage team.who_checks";
+    project.starts_on project.state project.waits_for milestone.save status.hidden status.position status.rename
+    team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     docs_folder.trash docs_folder.put_back page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    initiative.trash initiative.put_back automation.trash automation.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    initiative.trash initiative.put_back automation.trash automation.put_back house_rule.trash house_rule.put_back template.trash template.put_back milestone.trash milestone.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -406,13 +466,13 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    cycle.end automation.run automation.skip automation.stop automation.tell automation.undo
+    cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
-    proof.add pull.change pull.new repo.name room.hide room.list room.read room.say room.told
+    proof.add pull.change pull.new pull.verdict repo.name room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
-    session.run_end session.start session.take_over session.watch status.add team.add tokens.count
+    session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle

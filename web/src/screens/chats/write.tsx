@@ -192,15 +192,15 @@ function AddFile({ onAdd }: { onAdd: (files: File[]) => void }) {
 function Files({ files, noPictures, onLeaveOut }: { files: readonly GoingAlong[]; noPictures: boolean; onLeaveOut: (key: string) => void }) {
   const list = useNextLine()
   return (
-    <ul ref={list} className="chat-along" aria-label="Goes along">
-      {files.map(({ key, name, size, isPicture, state }) => {
+    <ul ref={list} className="chat-along" aria-label={files.some((file) => file.check) ? 'Attachments' : 'Goes along'}>
+      {files.map(({ key, name, size, isPicture, state, check }) => {
         const isWrong = typeof state === 'object' || (noPictures && isPicture)
         return (
           <li key={key} data-key={key} data-wrong={isWrong || undefined}>
             <Icon name={isWrong ? 'blocked' : isPicture ? 'proof' : 'text'} size={16} />
             <span>
               <strong><Words>{name}</Words></strong>{' '}
-              {state === 'sending' ? 'On its way…' : typeof state === 'object' ? <Words>{state.refused}</Words> : noPictures && isPicture ? 'can’t go along' : isPicture ? 'picture' : plainSize(size)}
+              {state === 'sending' ? 'On its way…' : typeof state === 'object' ? <Words>{state.refused}</Words> : noPictures && isPicture ? 'can’t go along' : check ? 'only if changed' : isPicture ? 'picture' : plainSize(size)}
             </span>
             <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />
           </li>

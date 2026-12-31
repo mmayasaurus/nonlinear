@@ -262,8 +262,8 @@ impl PullView {
     pub fn standing(&self, now: Ms) -> String {
         let unknown = match self.state {
             PullState::Merged | PullState::Closed => return String::new(),
-            PullState::Draft => "Draft. Checks not known yet.",
-            PullState::Open => "Not known yet.",
+            PullState::Draft => "Draft. Check results unknown.",
+            PullState::Open => "Merge status unknown.",
         };
         let Some(status) = &self.status else {
             return unknown.into();
@@ -277,21 +277,23 @@ impl PullStatus {
         let status = self;
         let age = now.saturating_sub(status.looked_at);
         let ago = if age < 0 {
-            "Time unknown".into()
+            "Last check time unknown".into()
         } else if age < 60_000 {
             format!("Checked {} sec ago", age / 1000)
         } else {
             format!("Checked {} min ago", age / 60_000)
         };
         if age < 0 || now > status.valid_until {
-            return format!("Not known now. {ago}.");
+            return format!("Current status unknown. {ago}.");
         }
         let mut text = match status.verdict {
-            PullVerdict::Clean => "Clean, ready to merge".to_owned(),
+            PullVerdict::Clean => "Ready to merge".to_owned(),
             _ => status.reasons.join(". "),
         };
         text.push_str(&format!(". {ago}."));
-        if let Some(details) = details {
+        if status.verdict != PullVerdict::Unknown
+            && let Some(details) = details
+        {
             let failed: Vec<_> = details
                 .checks
                 .iter()

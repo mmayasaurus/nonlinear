@@ -1,7 +1,7 @@
 //! Where a canvas is linked: issues show it as a card, and a chat is given the newest picture with
 //! the next message. A link is a field of the canvas, so history, undo and "changed since" are those
 //! of every edit. What it leads to can be in the trash. Then nobody sees the link, and it stays.
-use nonlinear_wire::{CanvasLink, CanvasOfChat, Field, LinkedTo};
+use nonlinear_wire::{CanvasLink, CanvasOfChat, CanvasPicture, ChatDrawing, Field, LinkedTo};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -138,37 +138,124 @@ pub(super) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, to: &Value) -> Result<()
         .save(tx, rule.event)
 }
 
+/// The same decision for the chip and for the message, even if another window sent first.
+fn linked(
+    conn: &Connection,
+    id: i64,
+    on: u32,
+    sent: i64,
+    picture: Option<String>,
+) -> Result<Option<CanvasOfChat>, CoreError> {
+    let canvas = match get(conn, Actor::Owner, id) {
+        Ok(canvas) => canvas.row,
+        // In the trash, by itself or with what it is on.
+        Err(CoreError::NotFound(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // Only the window knows exactly which shapes end up in the picture. Check again after
+    // any change on the canvas, or a change to the look of the HTML in this picture.
+    let html: Option<bool> = conn
+        .prepare_cached(
+            "SELECT max(thing->>'$.body.customData.screen.id' IS NOT NULL)
+         FROM canvas_things WHERE canvas_id=?1 AND NOT gone AND (?2=0 OR n=?2)",
+        )?
+        .query_row(params![id, on], |r| r.get(0))?;
+    let Some(html) = html else { return Ok(None) };
+    let look = if html {
+        super::look::of_project(conn, canvas.project)?
+    } else {
+        None
+    };
+    let last: Option<CanvasPicture> = picture.as_deref().map(serde_json::from_str).transpose()?;
+    let changed = canvas.change > sent
+        || (html && last.as_ref().and_then(|p| p.look.as_ref()) != look.as_ref());
+    Ok(Some(CanvasOfChat {
+        pending: changed.then_some(canvas.change),
+        canvas,
+        thing: (on > 0).then_some(on),
+        look,
+        last,
+        sent,
+        says: Vec::new(),
+    }))
+}
+
+impl Tx<'_> {
+    /// Keep the picture only if it still belongs with this message. A newer change waits for the next one.
+    pub(crate) fn take_drawing(&self, chat: i64, drawing: &ChatDrawing) -> Result<bool, CoreError> {
+        let on = drawing.thing.unwrap_or(0);
+        let saved = self.conn.prepare_cached(
+            "SELECT sent,picture FROM canvas_links WHERE to_kind='chat' AND to_ref=?1 AND canvas_id=?2 AND thing=?3",
+        )?.query_row(params![chat, drawing.canvas, on], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        let Some((sent, picture)) = saved else {
+            return Ok(false);
+        };
+        let Some(link) = linked(self.conn, drawing.canvas, on, sent, picture)? else {
+            return Ok(false);
+        };
+        if link.pending.is_none()
+            || drawing.change < sent
+            || drawing.change > link.canvas.change
+            || drawing.look != link.look
+        {
+            return Ok(false);
+        }
+        let picture = CanvasPicture {
+            sha: drawing.file.sha.clone(),
+            words: drawing.words.clone(),
+            look: drawing.look.clone(),
+        };
+        self.note_drawing(chat, drawing.canvas, on, drawing.change, Some(&picture))?;
+        // Another window can have sent this very picture while it was being drawn.
+        Ok(!link
+            .last
+            .is_some_and(|last| last.sha == picture.sha && last.words == picture.words))
+    }
+
+    fn note_drawing(
+        &self,
+        chat: i64,
+        canvas: i64,
+        on: u32,
+        change: i64,
+        picture: Option<&CanvasPicture>,
+    ) -> Result<(), CoreError> {
+        self.conn.execute(
+            "UPDATE canvas_links SET sent=?3,picture=?5
+             WHERE to_kind='chat' AND to_ref=?1 AND canvas_id=?2 AND thing=?4 AND sent<=?3",
+            params![
+                chat,
+                canvas,
+                change,
+                on,
+                picture.map(serde_json::to_string).transpose()?
+            ],
+        )?;
+        Ok(())
+    }
+}
+
 impl Store {
     /// The canvases that belong to this chat, with what is new in each since the chat last got it.
     pub fn canvases_of_chat(&self, chat: i64) -> Result<Vec<CanvasOfChat>, CoreError> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT canvas_id,thing,sent FROM canvas_links
+                "SELECT canvas_id,thing,sent,picture FROM canvas_links
                  WHERE to_kind='chat' AND to_ref=?1 ORDER BY rowid",
             )?;
             let mut rows = statement.query([chat])?;
             let mut all = Vec::new();
             while let Some(r) = rows.next()? {
-                let canvas = match get(conn, Actor::Owner, r.get(0)?) {
-                    Ok(canvas) => canvas.row,
-                    // In the trash, by itself or with what it is on.
-                    Err(CoreError::NotFound(_)) => continue,
-                    Err(error) => return Err(error),
+                let Some(mut link) = linked(conn, r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)? else {
+                    continue;
                 };
-                let on: u32 = r.get(1)?;
-                let sent = r.get(2)?;
-                let mut says = conn.prepare_cached(
-                    "SELECT say FROM canvas_changes WHERE canvas_id=?1 AND n>?2 AND say<>''
-                     ORDER BY n",
-                )?;
-                all.push(CanvasOfChat {
-                    says: says
-                        .query_map(params![canvas.id, sent], |r| r.get(0))?
-                        .collect::<Result<_, _>>()?,
-                    canvas,
-                    thing: (on > 0).then_some(on),
-                    sent,
-                });
+                if link.pending.is_some() && link.thing.is_none() {
+                    link.says = conn.prepare_cached(
+                        "SELECT say FROM canvas_changes WHERE canvas_id=?1 AND n>?2 AND say<>'' ORDER BY n",
+                    )?.query_map(params![link.canvas.id, link.sent], |r| r.get(0))?
+                        .collect::<Result<_, _>>()?;
+                }
+                all.push(link);
             }
             Ok(all)
         })
@@ -182,14 +269,8 @@ impl Store {
         canvas: i64,
         on: Option<u32>,
         change: i64,
+        picture: Option<&CanvasPicture>,
     ) -> Result<(), CoreError> {
-        self.without_history(|tx| {
-            tx.conn.execute(
-                "UPDATE canvas_links SET sent=max(sent,?3)
-                 WHERE to_kind='chat' AND to_ref=?1 AND canvas_id=?2 AND thing=?4",
-                params![chat, canvas, change, on.unwrap_or(0)],
-            )?;
-            Ok(())
-        })
+        self.without_history(|tx| tx.note_drawing(chat, canvas, on.unwrap_or(0), change, picture))
     }
 }

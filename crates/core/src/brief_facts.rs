@@ -35,7 +35,16 @@ struct Fact {
 }
 
 pub(crate) fn how(about: &About) -> Result<Vec<Entry>, CoreError> {
-    let mut entries = Vec::new();
+    let who = crate::house_rules::WhoGets::on_issue(
+        about.conn,
+        about.ctx,
+        about.issue.team,
+        about.view.project,
+    )?;
+    let mut entries: Vec<_> = crate::house_rules::in_the_brief(about.conn, &who)?
+        .into_iter()
+        .map(|rule| Entry::shared(Share::Rule, rule))
+        .collect();
     if let Some((_, _, agreement)) = about.project()? {
         for (place, paragraph) in paragraphs(&agreement).iter().enumerate() {
             let text = if place == 0 {

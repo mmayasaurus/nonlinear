@@ -8,6 +8,7 @@ import { NoteThread } from '../parts/notes/notes.tsx'
 import type { CodeNote } from '../parts/notes/said.ts'
 import type { Marked, Side } from '../screens/code/changes.tsx'
 import { CodeTab, NoFolder, OpenFile } from '../screens/code/code.tsx'
+import { Boxes } from '../screens/code/note-box.tsx'
 import { Became, LineSign, LostNotes, NotesAside, whereOf, Writing } from '../screens/code/notes.tsx'
 import { useLook } from '../theme/look.ts'
 import type { Against } from '../wire/Against.ts'
@@ -77,7 +78,7 @@ const note = (id: number, body: string, more: Partial<CodeNote>, spot: Partial<C
 })
 const notes: readonly CodeNote[] = [
   note(4, 'Why does it look for a free issue here? Could that make every “no” slow?', { state: 'did', replies: [{ id: 1, author: 'agent-a', at: now, change_ref: null, body: 'Yes, it could. The second agent gets its “no” at once now, and looks for a free issue afterwards.' }] }),
-  note(5, 'What if the Mac’s clock is wrong?', { found: 'guess' }, { path: 'crates/core/src/store.rs', from: 99, to: 99 }),
+  note(5, 'What if the Mac’s clock is wrong?', { found: 'guess', now: { lines: 'let now = clock.now();', above: '', below: '' } }, { path: 'crates/core/src/store.rs', from: 99, to: 99 }),
   note(6, 'Two steps. Isn’t that the mistake?', { found: 'lost' }, { quote: { lines: '        store.set_owner(issue, agent)?;', above: '', below: '' } }),
 ]
 const [first] = notes as readonly [CodeNote]
@@ -95,6 +96,7 @@ export function CodeScreens() {
   const [isListed, list] = useState(show === 'notes')
   const [opened, openNote] = useState<number | null>(show === 'notes' ? 4 : null)
   const [spot, mark] = useState<Marked | null>(show === 'writes' ? { side: 'now', from: 32, to: 32, quote: { ...quote, lines: claimed.split('\n')[31] ?? '' } } : null)
+  const [boxes] = useState(() => new Boxes())
   const [words, write] = useState('Why does it look for a free issue here?')
   const all = from.has('many') ? Array.from({ length: 2000 }, (_, i) => change(`src/part-${String(i % 40)}/file-${String(i)}.ts`, 'changed', i)) : files
   const look: CodeLook = {
@@ -124,8 +126,8 @@ export function CodeScreens() {
                 places: file.path === texts['text']?.path ? [{ note: 4, side: 'now', from: 32, to: 32, found: 'sure' }] : [],
                 sign: (id) => <LineSign note={first} isOpen={id === opened} onOpen={() => { openNote(id === opened ? null : id) }} />,
                 open: opened === 4 && file.path === texts['text']?.path ? { note: 4, thread: <NoteThread {...{ people }} note={first} where={whereOf(first)} answer="" onWrite={nothing} onAnswer={nothing} onSettle={nothing} onTrash={nothing} onClose={() => { openNote(null) }} about={<Became note={first} now={claimed.split('\n')[31] ?? ''} />} isSending={false} off={undefined} /> } : null,
-                lost: isListed && <LostNotes notes={notes.filter(({ found }) => found === 'lost')} open={opened} onOpen={openNote} />, act: 'Add note', onMark: mark, off: undefined,
-                writing: spot && { spot, form: <Writing {...{ spot, people }} text={words} onWrite={write} to="agent-a" askable={[{ name: 'agent-a', says: 'On shift. Will read your note at the next step.' }]} onTo={nothing} onSend={() => { mark(null) }} onCancel={() => { mark(null) }} isSending={false} problem={undefined} off={undefined} /> },
+                lost: isListed && <LostNotes notes={notes.filter(({ found }) => found === 'lost')} open={opened} onOpen={openNote} />, act: 'Add note', onMark: mark, off: undefined, boxes,
+                writing: spot && { spot, form: <Writing {...{ spot, people }} text={words} onWrite={write} to="agent-a" askable={[{ name: 'agent-a', says: 'On shift. Gets your note at the next step.' }]} onTo={nothing} onSend={() => { mark(null) }} onCancel={() => { mark(null) }} isSending={false} problem={undefined} off={undefined} /> },
               }} />
             }} />
         )}

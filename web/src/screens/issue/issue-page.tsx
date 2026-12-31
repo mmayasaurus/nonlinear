@@ -241,7 +241,7 @@ function OneIssue(props: IssuePageProps) {
                       }}
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
-                    {issue.pulls.map((pull) => <PullPanel key={pull.url} pull={pull} />)}
+                    {issue.pulls.filter(({ state }) => state === 'open' || state === 'draft').map((pull) => <PullPanel key={pull.url} pull={pull} />)}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />

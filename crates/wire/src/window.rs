@@ -23,6 +23,46 @@ pub enum PageSource {
     Reply(i64),
 }
 
+/// Only these requests reach the Mac from Quick Add and its shortcut picker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Quick {
+    Show,
+    Hide,
+    Open {
+        issue: String,
+    },
+    Fit {
+        height: u16,
+    },
+    Shortcut,
+    Try {
+        code: String,
+        caps: Vec<String>,
+        attempt: Uuid,
+    },
+    Check {
+        attempt: Uuid,
+    },
+    Cancel {
+        attempt: Uuid,
+    },
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum QuickReply {
+    Done,
+    Off,
+    Unavailable,
+    Taken,
+    Waiting,
+    Works(Vec<String>),
+}
+
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
 ///
@@ -119,6 +159,17 @@ pub enum WindowOp {
         team: String,
     },
     TryAutomation(crate::Automation),
+    /// Answers `HouseRules`.
+    HouseRules,
+    /// Every version of a rule, the newest first.
+    HouseRuleVersions {
+        id: i64,
+    },
+    /// Answers `RulesTold`: what this agent gets at work in this project, or anywhere.
+    RulesOf {
+        crew: i64,
+        project: Option<i64>,
+    },
     SavedViews,
     Favorites,
     Snoozed,
@@ -126,6 +177,16 @@ pub enum WindowOp {
     WaitingOnYou,
     /// Answers `Basics`.
     Basics,
+    /// Answers a `ProjectCourse`. Ask again when the project or any issue changes.
+    ProjectCourse {
+        project: i64,
+    },
+    /// Answers a list of IDs: the issues behind one number of that course.
+    ProjectDay {
+        project: i64,
+        day: String,
+        which: crate::CourseWhich,
+    },
     /// Up to 500 issues that name this one, with tied issues first.
     NamedIn {
         id: String,
@@ -428,6 +489,7 @@ pub enum WindowOp {
         canvas: i64,
         thing: Option<u32>,
         change: i64,
+        picture: Option<crate::CanvasPicture>,
     },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink {
@@ -602,6 +664,8 @@ pub enum WindowOp {
     WorkStats {
         days: Option<u32>,
     },
+    /// The small window over any app and its shortcut. Answers `QuickReply`.
+    Quick(Quick),
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin {

@@ -85,6 +85,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::NamedYou => format!("{who} sent you a message in Rooms"),
         InboxKind::WentInCircles => "Two agents need your help in Rooms".into(),
         InboxKind::Automation => "Automation".into(),
+        InboxKind::UpdateDrafted => format!("{who} drafted a project update"),
         InboxKind::Triage => "New in Triage".into(),
         InboxKind::PullMerged => "A pull request was merged".into(),
         // Never told: this version has no words for it.
@@ -122,6 +123,7 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::Woke
         | InboxKind::Reaction
         | InboxKind::Automation
+        | InboxKind::UpdateDrafted
         | InboxKind::Triage
         | InboxKind::PullMerged
         | InboxKind::NamedYou

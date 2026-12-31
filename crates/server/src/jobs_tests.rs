@@ -307,6 +307,7 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
                 area: None,
                 status: None,
                 project: None,
+                milestone: None,
                 parent: None,
                 labels: Vec::new(),
                 outside: false,

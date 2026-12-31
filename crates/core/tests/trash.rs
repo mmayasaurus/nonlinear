@@ -359,6 +359,15 @@ fn putting_back_restores_every_link() {
         .unwrap();
     let form = template(&b, "Bug");
     let initiative = initiative(&b, project);
+    let milestone = nonlinear_wire::MilestoneForm {
+        project,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    let milestone = b
+        .store
+        .save_milestone(&owner_ctx(), None, &milestone, None)
+        .unwrap();
     let rule = b
         .store
         .save_automation(
@@ -368,6 +377,7 @@ fn putting_back_restores_every_link() {
             None,
         )
         .unwrap();
+    let follow = common::edited::house_rule(&b, "Say what you didn’t test").id;
     let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
@@ -407,6 +417,8 @@ fn putting_back_restores_every_link() {
         (TrashKind::Initiative, initiative.to_string()),
         (TrashKind::Template, form.to_string()),
         (TrashKind::Automation, rule.id.to_string()),
+        (TrashKind::HouseRule, follow.to_string()),
+        (TrashKind::Milestone, milestone.id.to_string()),
         (TrashKind::View, saved.to_string()),
         (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
@@ -2161,6 +2173,10 @@ fn every_column_with_a_text_is_thought_of() {
         ("pull_requests", "state"),
         ("projects", "state"),
         ("project_roles", "role"),
+        // How a due date is said, as one of a few known words.
+        ("milestones", "due_by"),
+        // Two of a few known words each.
+        ("updates", "health state"),
         ("relations", "kind"),
         ("statuses", "kind"),
         ("teams", "prefix"),
@@ -2199,6 +2215,7 @@ fn every_column_with_a_text_is_thought_of() {
             "owner access checked_by changed_by wrong_by created_by",
         ),
         ("page_reads", "session_id"),
+        ("house_rules_heard", "session_id"),
         ("page_versions", "sha writers author session_id how"),
         ("page_texts", "sha"),
         ("page_beside", "author"),
@@ -2258,6 +2275,7 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .save_automation(&owner_ctx(), None, &common::edited::automation(WORD), None)
         .unwrap();
+    let rule = common::edited::house_rule(&b, WORD).id;
     let (_dir, folder) = common::bin::pick_docs_folder(&b);
     let folder = b
         .store
@@ -2280,6 +2298,23 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .comment(&owner_ctx(), &id, "See [[Overview]]")
         .unwrap();
+    // A project says how it is going, too.
+    let milestone = nonlinear_wire::MilestoneForm {
+        project,
+        name: WORD.into(),
+        note: WORD.into(),
+        ..Default::default()
+    };
+    b.store
+        .save_milestone(&owner_ctx(), None, &milestone, None)
+        .unwrap();
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    let shop = project.to_string();
+    let draft = b.store.draft_update(&a.ctx(), &shop, fine, WORD).unwrap();
+    b.store
+        .publish_update(&owner_ctx(), project, Some(draft), fine, WORD)
+        .unwrap();
+    b.store.draft_update(&a.ctx(), &shop, fine, WORD).unwrap();
     // The team also owns a page with a link, several versions and a disputed paragraph.
     let page = b
         .store
@@ -2375,6 +2410,9 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // It gets the canvas with each message, so its link knows the words that it saw last.
+    let link = json!({"add":[{"to":{"chat":chat},"thing":null}]});
+    change_it(&b, What::Canvas(canvas), Field::Links, json!(null), link).unwrap();
     // And what makes the window the owner's own.
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
@@ -2414,6 +2452,7 @@ fn every_column_with_a_text_is_thought_of() {
         let value = match (table.as_str(), name.as_str()) {
             ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
             ("issues", "title") => format!("'{WORD}'"),
+            ("house_rules" | "house_rule_versions", _) => continue,
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("teams", "repos")
             | ("asks", "choices")
@@ -2438,6 +2477,10 @@ fn every_column_with_a_text_is_thought_of() {
     empty(&b, &[(TrashKind::Message, &single)]);
     trash(&b, TrashKind::Initiative, initiative);
     empty(&b, &[(TrashKind::Initiative, &initiative)]);
+    trash(&b, TrashKind::HouseRule, rule);
+    empty(&b, &[(TrashKind::HouseRule, &rule)]);
+    trash(&b, TrashKind::DocsFolder, folder);
+    empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
@@ -2445,8 +2488,6 @@ fn every_column_with_a_text_is_thought_of() {
     trash(&b, TrashKind::Look, look);
     trash(&b, TrashKind::Font, font);
     empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
-    trash(&b, TrashKind::DocsFolder, folder);
-    empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

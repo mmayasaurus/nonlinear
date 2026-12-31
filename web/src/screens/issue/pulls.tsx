@@ -1,6 +1,7 @@
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Ago, lasting, useClock } from '../../parts/ago.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
@@ -16,14 +17,15 @@ const marks = {
 } as const
 
 const results = { passed: 'clean', failed: 'blocked', running: 'waiting', unknown: 'unknown' } as const
-const labels = { clean: 'Clean', blocked: 'Not ready', waiting: 'Waiting', unknown: 'Not known yet' }
+const checkLabels = { passed: 'Passed', failed: 'Failed', running: 'Running', unknown: 'Unknown' }
+const labels = { clean: 'Ready', blocked: 'Not ready', waiting: 'Waiting', unknown: 'Status unknown' }
 
 // An open window can outlive the last answer it got from the server.
 function useStanding({ status, state }: PullMark) {
-  const stale = useClock((now) => status && (now > status.valid_until || now < status.looked_at - 10_000)
+  const stale = useClock((now) => status && (status.valid_until < status.looked_at || now > status.valid_until || now < status.looked_at - 10_000)
     ? lasting(status.looked_at, now) : '')
   const verdict = stale ? 'unknown' : status?.verdict ?? (state === 'draft' ? 'blocked' : 'unknown')
-  const label = stale && stale !== 'unknown' ? `Not known for ${stale}` : state === 'draft' && !status ? 'Draft' : labels[verdict]
+  const label = stale === 'unknown' ? 'Current status unknown' : stale ? `Last checked ${stale} ago` : state === 'draft' && !status ? 'Draft' : labels[verdict]
   return { verdict, label, stale }
 }
 
@@ -45,7 +47,7 @@ function CheckRing({ passed, running, failed, total }: PullStatus) {
   )
 }
 
-export function PullBadge({ pull }: { pull: PullMark }) {
+export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean }) {
   const { verdict, label, stale } = useStanding(pull)
   if (pull.state === 'closed' || pull.state === 'merged') return <span>{pull.state === 'merged' ? 'Merged' : 'Closed'}</span>
   const status = stale ? undefined : pull.status
@@ -56,7 +58,7 @@ export function PullBadge({ pull }: { pull: PullMark }) {
       {status?.checks_complete && status.total > 0 && (
         <><CheckRing {...status} />{status.passed} of {status.total}</>
       )}
-      <span style={{ color: `var(--${marks[verdict].color})` }}>
+      <span style={{ color: tinted ? 'var(--ink)' : `var(--${marks[verdict].color})` }}>
         <Icon {...marks[verdict]} size={15} />
         {(reasons[0] ?? label) + more}
       </span>
@@ -67,9 +69,9 @@ export function PullBadge({ pull }: { pull: PullMark }) {
 export function PullPanel({ pull }: { pull: PullView }) {
   const { status, details, number, repo } = pull
   const { verdict, label, stale } = useStanding(pull)
-  if (pull.state === 'closed' || pull.state === 'merged') return null
+  const panel = useGoesAway<HTMLElement>()
   return (
-    <section className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
+    <section ref={panel} className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
       <header>
         <Icon name="pr" color="rev" />
         <strong>Pull request {number}</strong>
@@ -80,8 +82,8 @@ export function PullPanel({ pull }: { pull: PullView }) {
       <div className="pull-report">
         <div className="pull-result">
           <Icon {...marks[verdict]} size={20} />
-          <strong>{verdict === 'clean' ? 'Clean, ready to merge' : label}</strong>
-          {status && <span>Checked <Ago at={status.looked_at} short /></span>}
+          <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
+          {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
         </div>
         {!stale && status?.reasons.map((reason) => <p className="pull-reason" key={reason}><Icon {...marks[verdict]} size={16} />{reason}</p>)}
         {details && details.threads.length > 0 && (
@@ -104,15 +106,15 @@ export function PullPanel({ pull }: { pull: PullView }) {
       {status && details && details.checks.length > 0 && (
         <div className="pull-checks">
           <header>
-            <strong>{stale ? 'Last known results' : 'What was checked'}</strong>
-            <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>
+            <strong>{stale ? 'Last known results' : 'Checks'}</strong>
+            {!stale && <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>}
           </header>
           <ul>
             {details.checks.map(({ name, result, duration }, i) => (
               <li key={i}>
-                <Icon {...marks[results[result]]} label={result} size={16} />
+                <Icon {...marks[results[result]]} label={duration === null || result === 'failed' ? undefined : checkLabels[result]} size={16} />
                 <Words>{name}</Words>
-                <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? result : formatDuration(duration)}</span>
+                <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? checkLabels[result] : formatDuration(duration)}</span>
               </li>
             ))}
           </ul>

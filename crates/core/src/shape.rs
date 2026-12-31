@@ -127,8 +127,24 @@ const FROZEN: &[(&str, &str)] = &[
         "b4516c5a3095dbdf0b9ed1c82bf5564d2149ae9bffcc7317d8c629bc14ba5d81",
     ),
     (
+        "cd014109974ad05b2f0992750f917f07ce5be070835eed67ab6cda9b9364ae79",
+        "62fe505bbc0587ce2901cc4daa18f133831c20c6c1be0508bb1ea7e2fbef9187",
+    ),
+    (
+        "bfcc076a9ac62487b629d212d6d69a3f545957356eb2fbb017a608b9eeb63a8a",
+        "e4aff90af15920b8fb83b5d67d26f864837db39261f54de85dfaa07b5ef86574",
+    ),
+    (
+        "19422c099e99500d667e2d275a2068db9ab8cf8648936c95dde602a5f6f23085",
+        "f2b924b60997ffc487666954c40cd25892be83bc830592e3de91ab8ba4688a83",
+    ),
+    (
+        "204d6403cb8a8ae9bd7efb4e8426cccd327a3ba46b6e2940462288814fa5a8e3",
+        "812fa159e2daf67811c66367708105dcea4b7acbf2d6ecccb84be7306b8c7601",
+    ),
+    (
         "9f77896172ef8f7286d25aef00cb84485658eed5dc44c2233d07b5447bfbcd6d",
-        "7883bdeb3b81b9e18418ed732277317ad9ecb6a2eafa317c3af450abbef9ed25",
+        "89aa83e4b654c4c9677a6fac15000f8cd4eb56f314ce5a54a178a287a46794dd",
     ),
 ];
 

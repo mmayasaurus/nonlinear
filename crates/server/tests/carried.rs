@@ -19,17 +19,18 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountLimits, AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached,
     AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
-    ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CrewMember,
-    DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState, GitHubNow,
-    Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany,
-    InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining, KeptCopies,
-    ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MovedToTeam, NameCounts,
-    NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
-    Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState,
-    Process, ProjectLine, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight,
-    Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign, SignInTo,
-    Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, Waiting,
-    What, WhichAccount, WindowOp, WorkStats,
+    ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CourseWhich,
+    CrewMember, DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState,
+    GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
+    HowMany, InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining,
+    KeptCopies, ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MilestoneForm,
+    MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
+    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome,
+    OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectCourse, ProjectHealth, ProjectLine,
+    ProjectPlan, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight, Rows,
+    RowsPage, RunsOn, Saved, SavedMilestone, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign,
+    SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone,
+    Waiting, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -79,8 +80,13 @@ fn seen_by(op: &Op) -> fn() {
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
         | Op::AttachToPage { .. } => what_is_read,
-        Op::Roadmap | Op::Cycles { .. } | Op::Projects => what_is_added_to_a_team,
+        Op::Roadmap
+        | Op::Cycles { .. }
+        | Op::Projects
+        | Op::ProjectPlan { .. }
+        | Op::DraftUpdate { .. } => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
+        Op::Rules => what_agents_have_to_follow,
         Op::Templates { .. }
         | Op::Triage { .. }
         | Op::Judge { .. }
@@ -138,9 +144,12 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::CycleDates { .. }
             | OwnerOp::SaveInitiative { .. }
             | OwnerOp::AddProject(_)
+            | OwnerOp::SaveMilestone { .. }
+            | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
+            OwnerOp::SaveHouseRule { .. } => what_agents_have_to_follow,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
             OwnerOp::FileIssue { .. } => a_new_issue,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
@@ -169,6 +178,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::IssuesLines { .. }
             // It gives back a text, and only the everyday copy asks for one.
             | WindowOp::FarPicture { .. } => what_is_read,
+            WindowOp::HouseRules
+            | WindowOp::HouseRuleVersions { .. }
+            | WindowOp::RulesOf { .. } => what_agents_have_to_follow,
             WindowOp::AutomationRuns { .. }
             | WindowOp::TryAutomation(_)
             | WindowOp::SavedViews
@@ -186,6 +198,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ListRoom { .. } => a_room_reaches_the_window_and_only_its_recipient,
             WindowOp::Looks => how_the_window_looks,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
+            WindowOp::ProjectCourse { .. } | WindowOp::ProjectDay { .. } => what_is_added_to_a_team,
             WindowOp::Running(_)
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
@@ -282,6 +295,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
+            | WindowOp::Quick(_)
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::NonLink
@@ -380,6 +394,7 @@ fn plain(title: &str) -> NewIssue {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -547,6 +562,7 @@ async fn a_new_issue() {
         priority: 2,
         project: Some(7),
         cycle: None,
+        milestone: None,
         parent: Some(parent.clone()),
         labels: vec!["One".into(), "Group › Two".into()],
         done_means: vec!["First this".into(), "Then that".into()],
@@ -1806,6 +1822,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         pulls: Vec::new(),
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
@@ -1819,6 +1836,59 @@ async fn a_question_and_its_answers() {
         let due = s.call(&a, json!("whoami")).await.notice().is_some();
         assert_eq!(due, still_due);
     }
+}
+
+#[tokio::test]
+async fn what_agents_have_to_follow() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await;
+    let mut rule = nonlinear_wire::HouseRule {
+        id: 0,
+        words: "Say what you didn’t test".into(),
+        is_for: vec![nonlinear_wire::RuleFor::Crew(1)],
+        on: true,
+    };
+    let save = |from: Option<&nonlinear_wire::HouseRule>, to: &nonlinear_wire::HouseRule| {
+        Op::Owner(OwnerOp::SaveHouseRule {
+            from: from.cloned(),
+            to: to.clone(),
+            not_a_key: false,
+        })
+    };
+    let mine = serde_json::to_value(save(None, &rule)).unwrap();
+    s.call(&a, mine).await.refused(403);
+    let saved: nonlinear_wire::SavedHouseRule = ask(&s, &window, save(None, &rule)).await;
+    rule.id = saved.id;
+
+    let told: nonlinear_wire::RulesTold = ask(&s, &a, Op::Rules).await;
+    assert!(told.text.ends_with("> Say what you didn’t test"));
+    let of = Op::Window(WindowOp::RulesOf {
+        crew: 1,
+        project: None,
+    });
+    assert_eq!(told, ask(&s, &window, of).await);
+    // It comes with the answer to the sign-on, until the agent says that it was heard.
+    let on = json!({ "sign_on": { "take_over": false } });
+    let notice = s.call(&a, on).await.body["notice"].clone();
+    let notice: Notice = serde_json::from_value(notice).unwrap();
+    assert_eq!(notice.line, told.text);
+    // Whoever reads all of it doesn't hear it again beside that.
+    let read = s.call(&a, json!("rules")).await.body["notice"].clone();
+    assert_eq!(
+        (&read["line"], &read["rules"]),
+        (&json!(""), &json!([[1, 1]]))
+    );
+    let () = ask(&s, &a, Op::Told { notice }).await;
+    assert!(s.call(&a, json!("whoami")).await.notice().is_none());
+
+    let mut off = rule.clone();
+    off.on = false;
+    let _: nonlinear_wire::SavedHouseRule = ask(&s, &window, save(Some(&rule), &off)).await;
+    let all: nonlinear_wire::HouseRules = ask(&s, &window, Op::Window(WindowOp::HouseRules)).await;
+    assert_eq!(all.rules, [off]);
+    let versions = Op::Window(WindowOp::HouseRuleVersions { id: rule.id });
+    let versions: Vec<nonlinear_wire::HouseRuleVersion> = ask(&s, &window, versions).await;
+    assert_eq!(versions.len(), 2);
 }
 
 #[tokio::test]
@@ -1973,7 +2043,7 @@ async fn take_back(s: &Server, events: &[i64]) {
 
 #[tokio::test]
 async fn what_is_added_to_a_team() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
     let a = s.agent("agent-a").await;
     let project = NewProject {
         team: "TST".into(),
@@ -1995,6 +2065,7 @@ async fn what_is_added_to_a_team() {
         name: "The project".into(),
         state: "started".into(),
         open: 0,
+        health: None,
     };
     assert_eq!(there, [line]);
     let goal = nonlinear_wire::Initiative {
@@ -2057,6 +2128,47 @@ async fn what_is_added_to_a_team() {
     let numbers = ["priority", "lead_crew_id", "team_id"];
     let numbers = numbers.map(|column| s.one::<i64>(&format!("SELECT {column} FROM projects")));
     assert_eq!(numbers, [2, 1, 1]);
+    // Its overview goes over whole, the last update and the course too.
+    let form = MilestoneForm {
+        project: number,
+        name: "The first half".into(),
+        ..MilestoneForm::default()
+    };
+    let save = OwnerOp::SaveMilestone {
+        from: None,
+        to: form,
+        before: None,
+    };
+    let saved: SavedMilestone = owner(&s, save).await;
+    let draft = Op::DraftUpdate {
+        project: "The project".into(),
+        health: ProjectHealth::AtRisk,
+        text: "It begins late.".into(),
+    };
+    let draft: i64 = ask(&s, &s.owner(), draft).await;
+    let publish = OwnerOp::PublishUpdate {
+        project: number,
+        draft: Some(draft),
+        health: ProjectHealth::OnTrack,
+        text: "It begins.".into(),
+    };
+    let _: i64 = owner(&s, publish).await;
+    let plan = Op::ProjectPlan {
+        project: number.to_string(),
+    };
+    let plan: ProjectPlan = ask(&s, &s.owner(), plan).await;
+    assert_eq!(plan.planned.milestones[0].id, saved.id);
+    assert_eq!(plan.updates[0].text, "It begins.");
+    let course = Op::Window(WindowOp::ProjectCourse { project: number });
+    let course: ProjectCourse = ask(&s, &window, course).await;
+    assert_eq!((course.points.len(), course.emptied), (0, 0));
+    let day = WindowOp::ProjectDay {
+        project: number,
+        day: "2026-12-31".into(),
+        which: CourseWhich::All,
+    };
+    let there: Vec<String> = ask(&s, &window, Op::Window(day)).await;
+    assert_eq!(there, [""; 0]);
 
     let status = OwnerOp::AddStatus {
         team: "TST".into(),
@@ -2673,6 +2785,7 @@ async fn a_drawing_in_two_places() {
             seen: 0,
             say: "A box".into(),
             note: None,
+            picture_was: None,
             steps: vec![step],
         })
     };
@@ -3616,6 +3729,11 @@ async fn what_the_window_asks_of_the_mac() {
     let url = "https://example.com/a?b#c".to_owned();
     let (answer, asked) = asks(WindowOp::OpenLink { url: url.clone() }).await;
     assert_eq!((answer, asked), (Value::Null, AskedOfMac::OpenLink { url }));
+    let quick = nonlinear_wire::Quick::Show;
+    assert_eq!(
+        asks(WindowOp::Quick(quick.clone())).await,
+        (json!("done"), AskedOfMac::Quick(quick))
+    );
     let address = "/issues/TST-1?a=b#c".to_owned();
     let op = WindowOp::NewWindow {
         address: address.clone(),
@@ -5354,6 +5472,7 @@ async fn what_is_said_in_a_chat() {
         chat,
         words: "How many?".into(),
         files: Vec::new(),
+        drawings: None,
     };
     let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;

@@ -103,7 +103,8 @@ fn preview(
             .count();
         let (group, rest) = lines.split_at(count);
         lines = rest;
-        let Some(line) = group.iter().find(|line| line.can_undo) else {
+        // Taking back a later undo can make this step eligible again.
+        let Some(line) = group.iter().find(|line| line.can_undo || line.undone) else {
             all.cant.extend(
                 group
                     .iter()

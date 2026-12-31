@@ -117,8 +117,8 @@ function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typ
 }
 
 /** What a new issue doesn't say. */
-const plain: Omit<NewIssue, 'team' | 'title' | 'description' | 'project' | 'files'> = {
-  kind: null, area: null, priority: 0, parent: null, labels: [], done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null,
+const plain: Omit<NewIssue, 'team' | 'title' | 'description' | 'project' | 'files' | 'outside'> = {
+  kind: null, area: null, priority: 0, parent: null, labels: [], done_means: [], touches: [], status: null, owners: [], due_on: null,
 }
 
 export function CanvasScreen({ words }: ScreenProps) {
@@ -198,7 +198,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const { places, links, takeOff } = useDestinations(canvas, useSettled(typed))
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
   const onIssue = ({ note, title: called, description, anyway, picture }: Wanted & { picture: string | null }) => {
-    const made: NewIssue = { ...plain, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
+    const made: NewIssue = { ...plain, outside: note?.outside === true || canvas.outside === true, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
     const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
     const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell)
       : canvas.picked ? say({ owner: { pick_to_issue: { canvas: id, thing: canvas.picked.thing, issue: made, anyway } } }, tell)
@@ -296,14 +296,23 @@ function useAdd(of: CanvasOf) {
 }
 
 /** What the small pictures and the faces of a list need. */
-function useCards() {
+function useCards(canvases: readonly CanvasRow[] | undefined) {
   const store = useStore()
   const { owner_name: owner, crew } = useBasics()
   const people: People = { owner: owner ?? 'You', crew }
   return {
     people, useThings,
     getPicture: async (sha: string) => asPicture((await store.fetchFile(sha)).blob),
-    getScreen: (canvas: number, thing: number) => store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version: null, part: null } }),
+    getScreen: async (canvas: number, thing: number) => {
+      // Read the same snapshot as useThings, even if another version is live by now.
+      const at = canvases?.find(({ id }) => id === canvas)?.change
+      const drawing = at === undefined ? undefined : store.answered({ canvas: { id: canvas, at } }).answer as CanvasView | undefined
+      const version = drawing?.things.find(({ n }) => n === thing)?.screen?.version
+      if (!version) throw new Error('The preview isn’t available. Reopen the canvas.')
+      const view = await store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version, part: null } })
+      if (view.version !== version || view.thing !== thing) throw new Error('The screen changed. Reopen the canvas.')
+      return view
+    },
   }
 }
 /** A change never changes afterward, so this is asked once for each. The list says when there is a new one. */
@@ -331,7 +340,7 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
       off={useNotNow()}
       titleOf={(id) => issues.get(id)}
       look={project.look ?? null}
-      {...{ shows, onShows, ...useCards() }}
+      {...{ shows, onShows, ...useCards(answer) }}
     />
   )
 }
@@ -340,5 +349,5 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
   const { projects } = useBasics()
-  return <CanvasesOfIssue issue={issue} look={(canvas) => projects.find(({ id }) => id === canvas.project)?.look ?? null} canvases={answer} problem={problem} openNotes={useOpenNotes()} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
+  return <CanvasesOfIssue issue={issue} look={(canvas) => projects.find(({ id }) => id === canvas.project)?.look ?? null} canvases={answer} problem={problem} openNotes={useOpenNotes()} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards(answer)} />
 }

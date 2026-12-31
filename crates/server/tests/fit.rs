@@ -1101,9 +1101,11 @@ async fn a_file_that_may_hold_passwords_is_only_a_name_until_the_owner_wants_to_
 async fn a_note_on_lines_reaches_whoever_has_the_issue_and_stays_at_its_lines() {
     let (s, window, _) = talking();
     let tree = repository(&s);
-    commit(&tree);
     let line = |n: u32| format!("let line_{n} = store.take(issue_{n}, agent)?;\n");
     let start: Vec<String> = (1..=9).map(line).collect();
+    fs::write(tree.join("old.rs"), start.concat()).unwrap();
+    commit(&tree);
+    git(&tree, &["checkout", "-qb", "work"]);
     fs::write(tree.join("one.rs"), start.concat()).unwrap();
     fs::write(tree.join(".env"), "KEY=marker\n").unwrap();
     let code = Code::at(s, window, &tree).await;
@@ -1168,10 +1170,24 @@ async fn a_note_on_lines_reaches_whoever_has_the_issue_and_stays_at_its_lines() 
         .replace("take(issue_5, agent)", "take(issue_5, agent, now)");
     fs::write(tree.join("one.rs"), &changed).unwrap();
     assert_eq!(place().await, json!([4, 5, "guess"]));
-    // The owner says that this is it, and only the owner can.
-    let right = json!({"owner": {"place_note": {"note": id, "at": spot("one.rs", 4, 5)}}});
-    assert_eq!(ask(&code.agent, right.clone()).await.status, 403);
-    ask(&code.window, right).await.ok();
+    // The owner says that this is it, and only the owner can. What they saw counts, and not what
+    // stands there by then.
+    let notes = json!({"notes": {"issue": code.id}});
+    let guessed = ask(&code.window, notes).await.ok()[0].clone();
+    let mut at = spot("one.rs", 4, 5);
+    at["quote"] = guessed["now"].clone();
+    let right = |at: &Value| json!({"owner": {"place_note": {"note": id, "at": at}}});
+    fs::write(tree.join("one.rs"), format!("// new\n{changed}")).unwrap();
+    assert_eq!(ask(&code.agent, right(&at)).await.status, 403);
+    let other = json!(code.s.issue("Other work").await);
+    for (key, wrong) in [("from", json!(0)), ("to", json!(3)), ("issue", other)] {
+        let mut at = at.clone();
+        at[key] = wrong;
+        assert_eq!(ask(&code.window, right(&at)).await.status, 400, "{key}");
+    }
+    ask(&code.window, right(&at)).await.ok();
+    assert_eq!(place().await, json!([5, 6, "sure"]));
+    fs::write(tree.join("one.rs"), &changed).unwrap();
     assert_eq!(place().await, json!([4, 5, "sure"]));
     fs::write(
         tree.join("one.rs"),
@@ -1191,6 +1207,25 @@ async fn a_note_on_lines_reaches_whoever_has_the_issue_and_stays_at_its_lines() 
         json!(start[3..5].concat().trim_end())
     );
 
+    // Only the owner says that, so nobody brings it along with a new note.
+    let mut sly = note("one.rs", 1, 1, "Here");
+    sly["add_note"]["pin"]["lines"]["seen"] =
+        json!({"lines": "-----BEGIN PRIVATE KEY-----", "above": "", "below": ""});
+    ask(&code.agent, sly).await.ok();
+    let all = json!({"notes": {"issue": code.id}});
+    let all = ask(&code.window, all).await.ok().to_string();
+    assert!(!all.contains("PRIVATE KEY"), "{all}");
+
+    // A file with a new name keeps its notes, also when that is saved in git already.
+    ask(&code.window, note("old.rs", 4, 5, "Still?")).await.ok();
+    git(&tree, &["mv", "old.rs", "new.rs"]);
+    commit(&tree);
+    fs::write(tree.join("new.rs"), format!("// new\n{}", start.concat())).unwrap();
+    let file = json!({"window": {"code_file": {"id": code.id, "folder": code.folder,
+        "against": "last_commit", "path": "new.rs", "was": null, "anyway": false}}});
+    let file = ask(&code.window, file).await.ok();
+    assert_eq!(file["notes"][0]["from"], 5, "{}", file["notes"]);
+
     // Somebody else goes on with the issue. A note is for them then.
     ask(&code.window, note("one.rs", 1, 1, "And this?"))
         .await
@@ -1205,7 +1240,7 @@ async fn a_note_on_lines_reaches_whoever_has_the_issue_and_stays_at_its_lines() 
     ask(&other, json!({"claim": {"id": code.id}})).await.ok();
     let news = ask(&other, json!({"wait": {"canvas": null, "after": null}})).await;
     assert!(
-        news.notice().unwrap_or_default().contains("New note"),
+        news.notice().unwrap_or_default().contains("New code note"),
         "{:?}",
         news.notice()
     );

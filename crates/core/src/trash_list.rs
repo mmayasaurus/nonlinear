@@ -196,6 +196,8 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
         TrashKind::Initiative => "SELECT NULL, name FROM initiatives WHERE id = ?1",
         TrashKind::Automation => "SELECT NULL, name FROM automations WHERE id = ?1",
+        TrashKind::HouseRule => "SELECT NULL, coalesce(body ->> 'words', '') FROM house_rules WHERE id = ?1",
+        TrashKind::Milestone => "SELECT NULL, name FROM milestones WHERE id = ?1",
         TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
@@ -216,9 +218,11 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let whole = in_group(group.as_deref(), &name);
     Ok(match one.kind {
-        TrashKind::Note | TrashKind::Comment | TrashKind::Message | TrashKind::Fact => {
-            cut(&one_line(&whole), BEGINNING)
-        }
+        TrashKind::Note
+        | TrashKind::Comment
+        | TrashKind::Message
+        | TrashKind::Fact
+        | TrashKind::HouseRule => cut(&one_line(&whole), BEGINNING),
         _ => whole,
     })
 }
@@ -234,6 +238,8 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
          WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
              'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'message.trash',
              'note.trash', 'docs_folder.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'automation.trash', 'initiative.trash', 'view.trash', 'own_field.trash')
+         UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'house_rule.trash'
+         UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'milestone.trash'
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -616,7 +622,9 @@ fn count_contents(
          pins AS (SELECT id FROM notes WHERE trashed_at IS NULL AND (pin_kind='canvas' AND pin_ref IN drawings
             OR pin_kind='lines' AND {on_issues}))
          SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
-            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins)),
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))
+              + (SELECT count(DISTINCT a.id) FROM page_files f JOIN attachments a ON a.id=f.attachment_id
+                 WHERE f.page_id IN inside AND a.trashed_at IS NULL),
             (SELECT count(*) FROM inside),
             (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects})"
     );

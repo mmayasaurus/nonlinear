@@ -46,7 +46,7 @@ export function PictureBar({ page, picture: { src, alt }, isShown, at, caption, 
         onKeyDown={({ key }) => { if (key === 'Enter') onDone() }}
       />
       {file && (
-        <Menu label="Size" side="bottom start" onOpenChange={onTurning} button={<Button look="quiet" size="small" label={`Size, now ${nameOf(file.width)}`}>{nameOf(file.width)}</Button>} returnTo={() => page.view.dom}>
+        <Menu label="Size" side="bottom start" onOpenChange={onTurning} button={<Button look="quiet" size="small" label={`Size, currently ${nameOf(file.width)}`}>{nameOf(file.width)}</Button>} returnTo={() => page.view.dom}>
           <MenuSection label="Size" value={String(file.width)} onChange={(to: string) => { page.run(changePicture({ src: addressOfFile(file.id, Number(to)) })); onDone() }}>
             {widths.map(({ width, words }) => <MenuItem key={width} id={String(width)}>{words}</MenuItem>)}
           </MenuSection>

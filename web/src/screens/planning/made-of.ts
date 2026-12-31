@@ -1,6 +1,7 @@
 import type { ProjectView } from '../../wire/ProjectView.ts'
 
-// The planning pages and the gallery share these display types.
+// What a project's overview, a cycle and the roadmap are made of, for the pages and the gallery.
+// `project/from-server.ts` makes the parts of a project out of what the server says.
 
 /** What is counted: `Scope` of the core. */
 export type Scope = { project: number } | { milestone: number } | { cycle: number } | { initiative: number }
@@ -52,20 +53,18 @@ export type DueBy = 'day' | 'month' | 'quarter' | 'half' | 'year'
 
 export type Health = 'on_track' | 'at_risk' | 'off_track'
 
-/** A step of a project. */
+/** A milestone of a project. */
 export interface Milestone {
   id: number
   project: number
   name: string
   note: string
   due_on: string | null
-  /** Not in the plan of the core, which has this only for projects. */
   due_by: DueBy
-  position: number
   all: number
   begun: number
   done: number
-  /** The day of its last finished issue, once all are done. Not in the plan of the core. */
+  /** The day of its last finished issue, once all are done. */
   finished_on: string | null
 }
 
@@ -80,11 +79,11 @@ export interface Facts {
   sent_back: string[]
   stuck: string[]
   waits_for_owner: string[]
-  /** How long was worked on it, in milliseconds. */
-  worked: number
+  /** How long was worked on it, in milliseconds. Without it nothing is said about that: nobody counts it yet. */
+  worked?: number | undefined
 }
 
-/** An update that isn't out. The plan has it as a row with `state: 'draft'`. */
+/** An update that isn't out. */
 export interface UpdateDraft {
   id: number
   /** `null`: whoever wrote it hasn't said yet. */
@@ -103,7 +102,7 @@ export interface UpdateEvery {
   weekday: number
 }
 
-/** A step whose day had gone by when an update was published. Not in the plan of the core yet. */
+/** A milestone whose day had gone by when an update was published. */
 export interface LateStep {
   id: number
   name: string
@@ -119,8 +118,8 @@ export interface ProjectUpdate {
   health: Health
   text: string
   facts: Facts
-  /** Steps whose day had gone by when it was published, so that what stood beside "On track" stays
-      with it. Not in the plan of the core yet. */
+  /** Milestones whose day had gone by when it was published, so that what stood beside "On track" stays
+      with it. */
   late_steps?: readonly LateStep[] | undefined
   /** Names of the crew, or `owner`. */
   drafted_by: string
@@ -138,7 +137,10 @@ export interface HealthSaid {
 /** A project with what planning adds to it. */
 export interface PlannedProject {
   project: ProjectView
+  /** It came from outside, and so its words keep their mark. */
+  outside?: boolean | undefined
   due_by: DueBy
+  /** Its milestones, in their order. */
   steps: Milestone[]
   all: number
   begun: number

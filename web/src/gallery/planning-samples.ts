@@ -38,7 +38,7 @@ export const partlyKnown: Flow = {
 export const projectPace: Pace = { weeks: 8, early: dayFrom(27), late: dayFrom(60) }
 
 const step = (id: number, name: string, days: number, by: Milestone['due_by'], all: number, begun: number, done: number, finished: number | null = null): Milestone => ({
-  id, project: 1, name, note: '', due_on: dayFrom(days), due_by: by, position: id, all, begun, done, finished_on: finished === null ? null : dayFrom(finished),
+  id, project: 1, name, note: '', due_on: dayFrom(days), due_by: by, all, begun, done, finished_on: finished === null ? null : dayFrom(finished),
 })
 export const steps: Milestone[] = [
   step(1, 'One agent for each issue', -10, 'day', 14, 0, 14, -12),
@@ -79,11 +79,11 @@ const facts: Facts = {
 }
 export const update: ProjectUpdate = {
   id: 1, health: 'at_risk', drafted_by: 'agent-e', published_by: 'owner', at: at(-2), facts,
-  text: 'The import stops after the first page, so the second step will take until next week. Everything that is finished holds.',
+  text: 'The import stops after the first page, so the second milestone will take until next week. Everything that is finished holds.',
 }
 
 
-/** The next update, as an agent has written it. A step is late meanwhile, and two issues were finished since. */
+/** The next update, as an agent has written it. A milestone is late meanwhile, and two issues were finished since. */
 export const draft: UpdateDraft = {
   id: 2, health: 'on_track', drafted_by: 'agent-e', at: now - 2 * HOUR, done_since: issues(33, 34),
   text: 'The old issues are here, and both sides have the same number. agent-c got the import past the first page on Thursday.\n\nWhat is left are the pictures in old issues and one last review. Both are expected by Wednesday. After that the undo is next, and it can begin without waiting for anything.',

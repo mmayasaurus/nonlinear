@@ -310,6 +310,36 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
         .unwrap();
+    let next = json!({ "team": "TST", "name": "The next project" });
+    let next = store
+        .add_project(&owner_ctx(), serde_json::from_value(next).unwrap())
+        .unwrap();
+    let waits = json!({"what":{"project":next},"changes":[
+        {"field":"waits_for","from":null,"to":{"add":[project]}}]});
+    store
+        .edit(&owner_ctx(), &[serde_json::from_value(waits).unwrap()])
+        .unwrap();
+    let milestone = nonlinear_wire::MilestoneForm {
+        project,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    store
+        .save_milestone(&owner_ctx(), None, &milestone, None)
+        .unwrap();
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    store
+        .publish_update(&owner_ctx(), project, None, fine, "Going well.")
+        .unwrap();
+    let rule = nonlinear_wire::HouseRule {
+        id: 0,
+        words: "Say what you didn’t test.".into(),
+        is_for: vec![nonlinear_wire::RuleFor::Everybody],
+        on: true,
+    };
+    store
+        .save_house_rule(&owner_ctx(), None, &rule, false)
+        .unwrap();
     let canvas = store
         .add_canvas(
             &owner_ctx(),

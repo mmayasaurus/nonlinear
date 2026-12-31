@@ -159,7 +159,7 @@ fn holds(kind: TrashKind) -> usize {
         TrashKind::Team => 0,
         TrashKind::Project => 1,
         TrashKind::Issue => 2,
-        TrashKind::Note => 4,
+        TrashKind::Note | TrashKind::File => 4,
         _ => 3,
     }
 }
@@ -216,6 +216,8 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Project => ["project", "projects", "project"],
         TrashKind::Initiative => ["initiative", "initiatives", "initiative"],
         TrashKind::Automation => ["automation", "automations", "automation"],
+        TrashKind::HouseRule => ["house_rule", "house_rules", "rule"],
+        TrashKind::Milestone => ["milestone", "milestones", "milestone"],
         TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
@@ -291,6 +293,7 @@ impl Binned {
             TrashKind::Automation | TrashKind::Template | TrashKind::Label => {
                 "name, NULL, NULL, team_id, NULL, emptied_at"
             }
+            TrashKind::HouseRule => "'', NULL, NULL, NULL, NULL, emptied_at",
             TrashKind::Fact => "'', NULL, project_id, team_id, NULL, emptied_at",
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
@@ -302,7 +305,7 @@ impl Binned {
             TrashKind::Message => {
                 "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
             }
-            TrashKind::DocsFolder | TrashKind::Page => {
+            TrashKind::Milestone | TrashKind::DocsFolder | TrashKind::Page => {
                 "name, NULL, project_id, NULL, NULL, emptied_at"
             }
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
@@ -336,6 +339,8 @@ impl Binned {
                     TrashKind::Project => format!("the project \"{name}\""),
                     TrashKind::Initiative => format!("the initiative “{name}”"),
                     TrashKind::Automation => format!("the automation \"{name}\""),
+                    TrashKind::HouseRule => format!("rule number {id}"),
+                    TrashKind::Milestone => format!("the milestone \"{name}\""),
                     TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
@@ -395,6 +400,24 @@ impl Binned {
 
     /// What it is on or in, however far up, if that is in the trash.
     fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        if self.kind == TrashKind::File && self.issue.is_none() {
+            // A file can still be reached through any other page that shares it.
+            let mut pages =
+                conn.prepare_cached("SELECT page_id FROM page_files WHERE attachment_id=?1")?;
+            let mut hidden = None;
+            for id in pages.query_map([self.id], |r| r.get(0))? {
+                let page = Binned::numbered(conn, TrashKind::Page, id?)?;
+                hidden = if page.place == Place::Outside {
+                    page.lies_in(conn)?
+                } else {
+                    Some(page)
+                };
+                if hidden.is_none() {
+                    break;
+                }
+            }
+            return Ok(hidden);
+        }
         if self.kind == TrashKind::Page {
             let above = conn
                 .query_row(
@@ -706,7 +729,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Note
         | TrashKind::Initiative
         | TrashKind::Automation
+        | TrashKind::HouseRule
         | TrashKind::Template
+        | TrashKind::Milestone
         | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
@@ -725,7 +750,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::File => "attachment.trash",
         TrashKind::Initiative => "initiative.trash",
         TrashKind::Automation => "automation.trash",
+        TrashKind::HouseRule => "house_rule.trash",
         TrashKind::Template => "template.trash",
+        TrashKind::Milestone => "milestone.trash",
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
@@ -803,9 +830,14 @@ pub(crate) fn take_out(
         TrashKind::Crew => return retired::bring_back(tx, one.id),
         TrashKind::Initiative => "initiative.put_back",
         TrashKind::Automation => "automation.put_back",
+        TrashKind::HouseRule => "house_rule.put_back",
         TrashKind::Template => {
             crate::templates::can_restore(conn, one.id)?;
             "template.put_back"
+        }
+        TrashKind::Milestone => {
+            crate::milestones::can_restore(conn, one.id)?;
+            "milestone.put_back"
         }
         TrashKind::Label => {
             said = comes_back(tx, one.id, said, over)?;
@@ -843,6 +875,12 @@ pub(crate) fn take_out(
         touch(tx, issue)?;
     }
     said.save(tx, kind)?;
+    if one.kind == TrashKind::Team {
+        crate::docs_folders::new_team(tx, None, Some(one.id))?;
+    }
+    if matches!(one.kind, TrashKind::Team | TrashKind::Automation) {
+        crate::automations::after_restore(tx, Some(one))?;
+    }
 
     // Whoever changed a group of labels meanwhile wasn't told of what is in the trash.
     let mut back = Vec::new();
@@ -1023,7 +1061,9 @@ pub(crate) fn changed_since_filing(
                        AND NOT EXISTS(SELECT 1 FROM events WHERE step = ?2
                            AND kind = 'issue.create' AND issue_id = part.id))
                    OR EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id)
-                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = i.id)
+                   OR EXISTS(SELECT 1 FROM comments c WHERE c.issue_id = i.id
+                       AND NOT EXISTS(SELECT 1 FROM events e WHERE e.step = ?2
+                           AND e.kind = 'comment.add' AND e.after ->> 'comment' = c.id))
                    OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = i.id)
                    OR EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id))";
     Ok(conn

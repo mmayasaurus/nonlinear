@@ -15,10 +15,12 @@ export function howFar(note: NoteView): { says: string; color: 'done' | 'prog' |
   if (found === 'guess') return { says: 'This note may be misplaced', color: 'prog' }
   const last = replies.at(-1)
   if (last && last.author !== 'owner') return { says: `${last.author} replied`, color: 'mut' }
-  if (who === null) return { says: 'No agent has been asked', color: 'mut' }
   if (who === 'owner') return { says: 'For you', color: 'mut' }
-  const heard = seen.some(({ who: by, reply }) => by === who && (reply ?? 0) >= (last?.id ?? 0))
-  return { says: heard ? `${who} has seen it` : `${who} hasn’t seen it yet`, color: 'mut' }
+  // Whoever has the issue by now hears of a note on its code too.
+  const heard = seen.filter(({ who: by, reply }) => by !== note.author && (reply ?? 0) >= (last?.id ?? 0))
+  const by = heard.find((one) => one.who === who) ?? heard.reduce<(typeof heard)[number] | undefined>((one, other) => one && one.at > other.at ? one : other, undefined)
+  if (by) return { says: `${by.who} has seen it`, color: 'mut' }
+  return { says: who === null ? 'No agent has been asked' : `${who} hasn’t seen it yet`, color: 'mut' }
 }
 /** The one who is asked, by name, and "You" for the owner. */
 export const whoIs = (author: string) => (author === 'owner' ? 'You' : author)

@@ -198,6 +198,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         Command::Say { text, .. }
         | Command::Comment { text, .. }
         | Command::Resolve { text, .. }
+        | Command::Update { text, .. }
         | Command::Done { text, .. }
         | Command::Unclaim { reason: text, .. }
         | Command::Stuck { why: text, .. }
@@ -263,10 +264,11 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Roadmap
         | Command::Automations { .. }
         | Command::Templates { .. }
+        | Command::Rules
         | Command::Triage { .. }
         | Command::List { .. }
         | Command::Areas { .. }
-        | Command::Projects
+        | Command::Projects { .. }
         | Command::Mine
         | Command::View { .. }
         | Command::Fields { .. }

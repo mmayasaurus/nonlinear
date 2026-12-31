@@ -12,9 +12,9 @@ export function isOwn(by: unknown): by is OwnBy {
 
 /** What an issue can be filtered by. */
 export type FilterBy = OwnBy
-  | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project' | 'cycle' | 'in_status'
+  | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project' | 'milestone' | 'cycle' | 'in_status'
 
-/** What one can be: the number of a status, a label, a project or a priority, a name, a
+/** What one can be: the number of a status, a label, a project, a milestone or a priority, a name, a
     `FlagKind`, or a `Due`. `null` is "has none". */
 export type Value = string | number | null
 

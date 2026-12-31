@@ -164,6 +164,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Roadmap
         | Command::Automations { .. }
         | Command::Templates { .. }
+        | Command::Rules
         | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
@@ -174,7 +175,7 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: None | Some(crate::args::PageCommand::Versions { .. }),
             ..
         }
-        | Command::Projects
+        | Command::Projects { .. }
         | Command::Mine
         | Command::View { .. }
         | Command::Rooms
@@ -212,6 +213,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Triage { what: Some(_), .. }
         | Command::Create { .. }
         | Command::Edit { .. }
+        | Command::Update { .. }
         | Command::Learn { .. } => true,
     }
 }
@@ -225,6 +227,7 @@ fn is_about_me(command: &Command) -> bool {
             | Command::Wait { .. }
             | Command::Next { .. }
             | Command::Mine
+            | Command::Rules
             | Command::List { mine: true, .. }
     )
 }
@@ -859,6 +862,14 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Rules => {
+                self.look(command, Op::Rules, |_, told: nonlinear_wire::RulesTold| {
+                    if told.text.is_empty() {
+                        return "No rules from the owner apply to you right now.".into();
+                    }
+                    told.text
+                })
+            }
             Command::Templates { team } => self.look(
                 command,
                 Op::Templates { team: team.clone() },
@@ -1015,13 +1026,41 @@ impl Ready {
             | Command::Folder { .. }
             | Command::Pages { .. }
             | Command::Page { .. } => self.pages(command),
-            Command::Projects => {
+            Command::Projects { name } if !name.is_empty() => {
+                let op = Op::ProjectPlan {
+                    project: name.join(" "),
+                };
+                self.look(command, op, |show, plan: nonlinear_wire::ProjectPlan| {
+                    show.project_plan(&plan)
+                })
+            }
+            Command::Update {
+                project,
+                health,
+                text,
+            } => {
+                use nonlinear_wire::ProjectHealth;
+                let op = Op::DraftUpdate {
+                    project: project.clone(),
+                    health: match health {
+                        args::Health::OnTrack => ProjectHealth::OnTrack,
+                        args::Health::AtRisk => ProjectHealth::AtRisk,
+                        args::Health::OffTrack => ProjectHealth::OffTrack,
+                    },
+                    text: text.join(" "),
+                };
+                self.change(command, op, |_, _: i64| {
+                    "Draft saved. The owner reviews and publishes it. Go on with your work.".into()
+                })
+            }
+            Command::Projects { .. } => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {
                         return "Your teams have no projects. Only the owner can add one.".into();
                     }
                     format!(
-                        "{}\n\nAssign an issue to a project with non edit ID --project NUMBER",
+                        "{}\n\nAssign an issue to a project with non edit ID --project NUMBER\nSee \
+                         milestones and the latest update with non projects NUMBER",
                         show.projects(&projects)
                     )
                 })
@@ -1453,6 +1492,7 @@ impl Ready {
             area: area.clone(),
             priority: priority.unwrap_or_default(),
             project: *project,
+            milestone: None,
             parent: parent.clone(),
             labels,
             done_means: done_means.clone(),

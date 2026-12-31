@@ -30,6 +30,8 @@ export interface IssueDraft {
   cycle?: number | null
   /** The number of a `ProjectView`. */
   project: number | null
+  /** The number of one of that project's milestones. */
+  milestone?: number | undefined
   /** The ID of the issue that it is a part of. */
   parent: string | null
   /** The number of a `StatusView`. None is what the server takes by itself. */
@@ -116,6 +118,7 @@ export function intoTeam(
     area: undefined,
     ...(draft.cycle != null && { cycle: null }),
     project: null,
+    milestone: undefined,
     status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
     labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
     owners: draft.owners.filter((name) => name === YOU || crewOf(crew, team).some((one) => one.name === name)),
@@ -177,6 +180,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     priority: draft.priority,
     ...(draft.cycle && { cycle: draft.cycle }),
     project: draft.project,
+    ...(draft.project !== null && draft.milestone !== undefined && { milestone: draft.milestone }),
     parent: draft.parent,
     labels: labels
       .filter(({ id }) => picked.includes(id))

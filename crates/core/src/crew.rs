@@ -1498,6 +1498,10 @@ pub(crate) fn resume(
             tx.now
         ],
     )?;
+    if !same_run {
+        // Without hooks nothing else says that a program has begun.
+        crate::house_rules::tell_again(tx, id)?;
+    }
     refresh(tx, id, Sign::Command)?;
     tx.event(
         "session.continue",

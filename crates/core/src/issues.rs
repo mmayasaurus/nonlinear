@@ -168,6 +168,16 @@ impl Store {
         let file = |tx: &Tx| {
             let (mut labels, touches) = checked?;
             let mut new = draft;
+            // Notes and their replies share the canvas's outside mark.
+            new.outside |= match from {
+                Some(MadeOf::Note(note)) => {
+                    crate::notes::place_of(tx.conn, ctx.actor, note)?.outside(tx.conn)?
+                }
+                Some(MadeOf::Pick(canvas, _)) => {
+                    crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
+                }
+                None => false,
+            };
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
             if labels.is_empty() && !new.labels.is_empty() {
                 labels = parse_labels(&new.labels)?;
@@ -1025,6 +1035,9 @@ fn from_the_start(
     if let Some(id) = new.cycle {
         change(Field::Cycle, Value::Null, json!(id));
     }
+    if let Some(milestone) = new.milestone {
+        change(Field::Milestone, Value::Null, json!(milestone));
+    }
     if let Some(day) = &new.starts_on {
         change(Field::StartsOn, Value::Null, json!(day));
     }
@@ -1174,18 +1187,24 @@ pub(crate) fn scheduled(
     owner: Option<&String>,
     due_on: Option<String>,
 ) -> Result<i64, CoreError> {
+    let team_id = crate::teams::team_id(tx.conn, team)?;
+    if let Some(name) = owner
+        && let Some(crew) = crate::people::person(tx.conn, &json!(name))?
+            .can_be_chosen()?
+            .crew
+        && !crate::claims::may_work_in(tx.conn, crew, team_id)?
+    {
+        return Err(CoreError::Invalid(
+            "Choose an agent who can work on this team.".into(),
+        ));
+    }
     let mut new = NewIssue {
         owners: owner.cloned().into_iter().collect(),
         due_on,
         team: Some(team.into()),
         ..Default::default()
     };
-    let chosen = crate::templates::scheduled(
-        tx,
-        crate::teams::team_id(tx.conn, team)?,
-        &mut new,
-        template,
-    )?;
+    let chosen = crate::templates::scheduled(tx, team_id, &mut new, template)?;
     let given = Given::read(
         &new,
         parse_labels(&new.labels)?,

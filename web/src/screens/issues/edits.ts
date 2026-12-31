@@ -38,6 +38,10 @@ export function toProject(rows: readonly IssueRow[], project: number | null): Ed
   return rows.filter((row) => row.project !== project).map((row) => edit(row, 'project', row.project, project))
 }
 
+export function toMilestone(rows: readonly IssueRow[], milestone: number | null): Edit[] {
+  return rows.filter((row) => (row.milestone ?? null) !== milestone).map((row) => edit(row, 'milestone', row.milestone ?? null, milestone))
+}
+
 /** Adds an owner to the others, or takes one off. */
 export function toOwner(rows: readonly IssueRow[], owner: string, isOn: boolean): Edit[] {
   return rows
@@ -128,6 +132,7 @@ export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   return changes.every(({ field, to }) => {
     if (field === 'cycle') return (row.cycle ?? null) === to
     if (field === 'flagged') return row.flags.includes('flagged') === to
+    if (field === 'milestone') return (row.milestone ?? null) === to
     if ((field as string) === 'own') return isOwnAsSent(row, to)
     if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
     const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as Diff]
@@ -164,7 +169,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // These have to stay the same unless we asked for them. Even a count can change a card's
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
-  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'cycle', 'project', 'parent', 'owners', 'labels',
+  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'cycle', 'project', 'milestone', 'parent', 'owners', 'labels',
   'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 

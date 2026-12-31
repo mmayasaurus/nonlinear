@@ -227,6 +227,7 @@ pub(crate) fn matching(
     let today = crate::days::day_of(now, &zone).ok_or_else(changed)?;
     let all = crate::rows::numbered_where(
         None,
+        None,
         conn,
         &format!(
             "{} AND (?1 IS NULL OR i.team_id=?1) AND (?2 IS NULL OR i.project_id=?2) AND (NOT ?3 OR NOT s.hidden)
@@ -299,6 +300,7 @@ pub(crate) fn matching(
                 Some("owner") => json!(row.owners),
                 Some("cycle") => json!(row.cycle),
                 Some("project") => json!(row.project),
+                Some("milestone") => json!(row.milestone),
                 Some("who") => json!(row.claim.as_ref().map(|c| &c.crew)),
                 Some("due") => json!(due),
                 _ => return Err(changed()),

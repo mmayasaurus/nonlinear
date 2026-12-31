@@ -15,6 +15,7 @@ mod crew;
 mod edit;
 mod folders;
 mod hooks;
+mod house_rules;
 mod inbox;
 mod looks;
 mod notes;
@@ -27,6 +28,8 @@ pub mod phone;
 mod practice;
 mod process;
 mod programs;
+mod project_plan;
+pub use project_plan::*;
 mod pulls;
 mod quote;
 mod reads;
@@ -39,6 +42,7 @@ mod shell;
 mod show;
 mod shown;
 pub use automation::*;
+pub use house_rules::*;
 mod template;
 mod text;
 mod time;
@@ -154,8 +158,8 @@ pub use walk::{
 };
 pub use window::{
     BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
-    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, SecondPlace,
-    SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
+    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, Quick,
+    QuickReply, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

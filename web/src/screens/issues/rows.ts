@@ -8,7 +8,7 @@ import { wayOf } from './carry.ts'
 import type { RowsLook } from './row.tsx'
 
 /** What the menu that a key opens changes. */
-export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'project' | 'owners' | 'starts_on' | 'due_on'
+export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'project' | 'milestone' | 'owners' | 'starts_on' | 'due_on'
 /** What a key on a row opens. */
 export type RowKey = Changing | 'snooze'
 

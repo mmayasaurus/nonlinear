@@ -423,6 +423,7 @@ impl Store {
                 }
                 None => come_on_shift(tx, crew, &on, at, false)?,
             };
+            crate::house_rules::tell_again(tx, &session)?;
             // Only this hook says that the run is this agent's, and it may have gone by the
             // name of a folder. If it began the shift, 0. If the shift was in this run
             // already, what is known of that stays.

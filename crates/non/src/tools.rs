@@ -211,7 +211,9 @@ impl Tool {
             inputs: own
                 .map(Input::of)
                 .map(|mut input| {
-                    if name.starts_with("page ") && input.name == "text" {
+                    if (name.starts_with("page ") && input.name == "text")
+                        || (name == "canvas screen" && input.name == "html")
+                    {
                         input.needed = true;
                     }
                     input
@@ -254,6 +256,9 @@ impl Tool {
                             | "no_touches"
                             | "no_duplicate"
                             | "duplicate"
+                            | "blocked_by"
+                            | "no_blocked_by"
+                            | "milestone"
                             | "fact"
                             | "why"
                             | "choice"
@@ -272,6 +277,8 @@ impl Tool {
                         | ("list", "view")
                         | ("folder", "name" | "path" | "offset")
                         | ("pages", "words")
+                        | ("projects", "name")
+                        | ("update", "text")
                         | ("page", "page" | "section" | "version" | "live")
                         | ("write_page", "text")
                         | ("comment" | "resolve", "text")

@@ -631,6 +631,9 @@ pub(crate) fn unfill(
         .find(|f| Some(f.id) == event.after["own_field"].as_i64())
         .ok_or_else(changed)?;
     let now = &values(tx.conn, id)?[field.id.to_string()];
+    if same_value(now, &event.before["value"]) {
+        return Ok(String::new());
+    }
     if let Some((by, at)) = crate::edit::later_choice(tx, event.id)? {
         let text = |value: &Value| {
             (!value.is_null())

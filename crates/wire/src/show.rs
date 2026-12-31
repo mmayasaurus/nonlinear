@@ -13,7 +13,7 @@ use jiff::tz::TimeZone;
 use crate::time::Times;
 use crate::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, ProjectLine, by_an_agent,
+    Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, ProjectLine, ProjectPlan, by_an_agent,
     lines_by_agents, name_key, number_of, quoted_by, quoted_choice, quoted_from,
 };
 
@@ -36,6 +36,16 @@ pub struct Show {
 /// Several blocks with an empty line between them.
 fn apart(blocks: Vec<String>) -> String {
     blocks.join("\n\n")
+}
+
+/// The first IDs of a list, and how many more there are.
+fn some_of(issues: &[String]) -> String {
+    const FEW: usize = 10;
+    let first = issues[..issues.len().min(FEW)].join(", ");
+    match issues.len().saturating_sub(FEW) {
+        0 => first,
+        more => format!("{first} and {more} more"),
+    }
 }
 
 /// Somebody's text under a label of ours.
@@ -218,8 +228,12 @@ impl Show {
     pub fn projects(&self, projects: &[ProjectLine]) -> String {
         let one = |project: &ProjectLine| {
             let open = usize::try_from(project.open).unwrap_or(usize::MAX);
+            let health = match project.health {
+                Some(health) => format!(", {}", health.called().to_lowercase()),
+                None => String::new(),
+            };
             let label = format!(
-                "Project {} of {}, {}, {}. It is called",
+                "Project {} of {}, {}{health}, {}. It is called",
                 project.id,
                 project.team,
                 project.state,
@@ -228,6 +242,115 @@ impl Show {
             field(&label, &project.name, project.outside)
         };
         apart(projects.iter().map(one).collect())
+    }
+
+    /// A project with its milestones, what it depends on and its latest update.
+    pub fn project_plan(&self, plan: &ProjectPlan) -> String {
+        let one = &plan.planned;
+        let project = &one.project;
+        let named = |id: &i64| {
+            let other = plan.others.iter().find(|other| other.project.id == *id);
+            other.map(|other| {
+                format!(
+                    "{} (project {id}, {})",
+                    other.project.name, other.project.state
+                )
+            })
+        };
+        let mut lines = vec![format!(
+            "Project {} of {}, {}. {} of {} issues done, {} in progress. It is called:\n{}",
+            project.id,
+            project.team,
+            project.state,
+            one.done,
+            one.all,
+            one.begun,
+            quoted_from(&project.name, one.outside)
+        )];
+        if !project.goal.trim().is_empty() {
+            lines.push(field("Goal", &project.goal, one.outside));
+        }
+        if let Some(lead) = &project.lead {
+            lines.push(format!("Lead: {}", self.who(lead)));
+        }
+        let days = [("Starts", &project.starts_on), ("Ends", &project.due_on)];
+        for (label, day) in days {
+            if let Some(day) = day {
+                lines.push(format!("{label}: {day}"));
+            }
+        }
+        let waits: Vec<String> = one.waits_for.iter().filter_map(named).collect();
+        if !waits.is_empty() {
+            let outside = plan
+                .others
+                .iter()
+                .any(|other| other.outside && one.waits_for.contains(&other.project.id));
+            lines.push(field("Depends on", &waits.join("\n"), outside));
+        }
+        let mut blocks = vec![lines.join("\n")];
+        let current = one.milestones.iter().find(|m| m.all == 0 || m.done < m.all);
+        for milestone in &one.milestones {
+            let now = match current {
+                Some(current) if current.id == milestone.id => ", current",
+                _ => "",
+            };
+            let due = match &milestone.due_on {
+                Some(day) => format!(", due by {day}"),
+                None => String::new(),
+            };
+            let label = format!(
+                "Milestone {}{now}, {} of {} issues done{due}",
+                milestone.id, milestone.done, milestone.all
+            );
+            let mut text = milestone.name.clone();
+            if !milestone.note.is_empty() {
+                text = format!("{text}\n{}", milestone.note);
+            }
+            blocks.push(field(&label, &text, false));
+        }
+        blocks.push(match plan.updates.first() {
+            Some(update) => format!(
+                "Latest update: {}, by {}, {}\n{}",
+                update.health.called(),
+                self.who(&update.drafted_by),
+                self.at(update.at),
+                quoted_from(&update.text, false)
+            ),
+            None => "No updates yet.".into(),
+        });
+        let facts = &plan.since;
+        let since = if plan.updates.is_empty() {
+            "the project began"
+        } else {
+            "that update"
+        };
+        let mut counts = Vec::new();
+        for (what, issues) in [
+            ("Done", &facts.done),
+            ("Added", &facts.added),
+            ("Canceled", &facts.canceled),
+            ("Sent back", &facts.sent_back),
+            ("Stuck now", &facts.stuck),
+            ("Waiting for the owner now", &facts.waits_for_owner),
+        ] {
+            if !issues.is_empty() {
+                counts.push(format!("{what}: {} ({})", issues.len(), some_of(issues)));
+            }
+        }
+        blocks.push(if counts.is_empty() {
+            format!("Nothing was counted since {since}.")
+        } else {
+            format!("Counted since {since}:\n{}", counts.join("\n"))
+        });
+        if let Some(draft) = &plan.draft {
+            blocks.push(format!(
+                "A draft by {} is waiting for the owner: {}\n{}",
+                self.who(&draft.drafted_by),
+                draft.health.called(),
+                quoted_from(&draft.text, false)
+            ));
+        }
+        apart(blocks)
     }
 
     /// Where an issue stands, in one line of ours.
@@ -400,7 +523,7 @@ impl Show {
                 .map(|pull| {
                     let title = field(&pull.label(), &pull.title, true);
                     let branch = field("Its branch", &pull.branch, true);
-                    let mut line = format!("{title}\n{branch}\nIt is at {}", pull.url);
+                    let mut line = format!("{title}\n{branch}\nGitHub: {}", pull.url);
                     let standing = pull.standing(self.times.now);
                     if !standing.is_empty() {
                         line.push_str(&format!("\n{standing}"));
@@ -469,6 +592,13 @@ impl Show {
         }
         if let Some(project) = issue.project {
             lines.push(format!("It belongs to project {project}."));
+        }
+        if let Some(milestone) = &issue.milestone {
+            lines.push(field(
+                &format!("Milestone {}", milestone.id),
+                &milestone.name,
+                false,
+            ));
         }
         if let Some(start) = &issue.starts_on {
             lines.push(field("Starts", start, false));

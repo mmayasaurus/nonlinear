@@ -86,6 +86,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
         WindowOp::Favorites,
+        WindowOp::HouseRules,
+        WindowOp::HouseRuleVersions { id: 1 },
+        WindowOp::RulesOf {
+            crew: 1,
+            project: None,
+        },
         WindowOp::SavedViews,
         WindowOp::AutomationRuns { team: "TST".into() },
         WindowOp::TryAutomation(automation(word)),
@@ -149,6 +155,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::PracticeDiscard,
         WindowOp::PracticeSaveReport { since: 1 },
         WindowOp::PracticeIssueUrl { id: "TST-1".into() },
+        WindowOp::ProjectCourse { project: 1 },
+        WindowOp::ProjectDay {
+            project: 1,
+            day: "2026-12-31".into(),
+            which: nonlinear_wire::CourseWhich::All,
+        },
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,
@@ -237,6 +249,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             canvas: 0,
             thing: None,
             change: 0,
+            picture: None,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),
@@ -251,6 +264,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: None,
             as_it_is: false,
         },
+        WindowOp::Quick(nonlinear_wire::Quick::Show),
+        WindowOp::Quick(nonlinear_wire::Quick::Off),
         WindowOp::NewWindow {
             address: format!("/{word}"),
         },
@@ -398,6 +413,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             chat: 1,
             words: word.into(),
             files: Vec::new(),
+            drawings: None,
         }),
         WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
         WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),

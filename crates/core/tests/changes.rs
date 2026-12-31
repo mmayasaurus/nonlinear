@@ -409,6 +409,7 @@ fn changes_name_each_issue_once() {
     });
     let (names, _) = only(&[&theirs, &nobodys]);
     let parts = vec![
+        Part::Teams,
         Part::Projects,
         Part::Crew,
         Part::Names,
@@ -1391,6 +1392,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ),
         ],
     );
+    let pull = common::seen_pull("a/b", 7, &three, PullState::Open);
+    let checks = |conflicts| {
+        let facts = nonlinear_core::PullFacts {
+            conflicts,
+            ..Default::default()
+        };
+        b.store
+            .saw_checks(5, slice::from_ref(&pull), [(7, facts)].into())
+            .unwrap();
+    };
+    checks(None);
+    says(
+        &|| checks(Some(true)),
+        &[(
+            "system",
+            "pull.verdict",
+            "Pull request 7 of a/b has an unknown merge status",
+            "Pull request 7 of a/b needs attention before it can merge",
+        )],
+    );
     says(
         &|| see(PullState::Merged),
         &[
@@ -2076,6 +2097,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     });
     let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    record(&|| drop(common::edited::house_rule(b, "Explain new words")));
+    let folder = b.dir.path().join("crew-1");
+    std::fs::create_dir_all(&folder).unwrap();
+    let on = nonlinear_core::SignOn {
+        program: "codex".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let reader = nonlinear_core::testing::Agent {
+        id: 1,
+        key: String::new(),
+        session: b.store.sign_on(&agent, on).unwrap(),
+    };
+    record(&|| drop(common::edited::hears(b, &reader)));
+    record(&|| trash(b, TrashKind::HouseRule, 1));
+    record(&|| put_back(b, TrashKind::HouseRule, 1));
     record(&|| trash(b, TrashKind::Automation, rule.id));
     record(&|| put_back(b, TrashKind::Automation, rule.id));
     let settings = json!({"weeks":1,"weekday":1,"ahead":2,"carry":false});
@@ -2113,6 +2154,51 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let goal = b.store.roadmap(Actor::Owner).unwrap().initiatives[0].id;
     record(&|| trash(b, TrashKind::Initiative, goal));
     record(&|| put_back(b, TrashKind::Initiative, goal));
+    let newest = |table: &str| -> i64 {
+        let sql = format!("SELECT max(id) FROM {table}");
+        b.store
+            .read(|c| Ok(c.query_row(&sql, [], |r| r.get(0))?))
+            .unwrap()
+    };
+    let add = |name| {
+        b.store
+            .add_project(&owner(), common::edits::new_project(name))
+            .unwrap()
+    };
+    let (shop, first) = (add("Shop"), add("First"));
+    let mut form = nonlinear_wire::MilestoneForm {
+        project: shop,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    record(&|| done(b.store.save_milestone(&owner(), None, &form, None).unwrap()));
+    form.id = newest("milestones");
+    let id = b.issue("The door");
+    let edit =
+        |what, field, to| drop(common::edits::change_it(b, what, field, json!(null), to).unwrap());
+    record(&|| {
+        edit(
+            What::Project(shop),
+            Field::WaitsFor,
+            json!({ "add": [first] }),
+        )
+    });
+    edit(What::Issue(id.clone()), Field::Project, json!(shop));
+    record(&|| edit(What::Issue(id.clone()), Field::Milestone, json!(form.id)));
+    record(&|| trash(b, TrashKind::Milestone, form.id));
+    record(&|| put_back(b, TrashKind::Milestone, form.id));
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    record(&|| {
+        b.store
+            .draft_update(&agent, &shop.to_string(), fine, "The door opens.")
+            .unwrap();
+    });
+    let draft = newest("updates");
+    record(&|| {
+        b.store
+            .publish_update(&owner(), shop, Some(draft), fine, "The door opens.")
+            .unwrap();
+    });
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

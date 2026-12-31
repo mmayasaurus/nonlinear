@@ -38,7 +38,7 @@ and what they can do next. Stop there. Read the message aloud where it appears.
 | Waiting on you | To answer, To check, Answers relayed by agents, From Nonlinear, Closed. Use Answer or Change answer. |
 | Inbox | While you were away, Worth a look, Went well, Before that, Mark all as read |
 | Shared brain | How to work here, Rules, Decisions, What agents have learned |
-| Crew and accounts | Crew, AI accounts, Hooks, Agent names in folders. Agents sign on. People sign in to accounts. |
+| Crew and accounts | Crew, Rules, AI accounts, Hooks, Agent names in folders. Rules are for agents. What Nonlinear does by itself is an automation. Agents sign on. People sign in to accounts. |
 | Agents | Name, Account, Strengths, Teams. On shift, Free, Working, Checking, Resting, Plan exhausted, Not on shift. Retire or Reactivate. |
 | Preferences | General, Appearance, Backups, Practice. Open at login, Send with, Mac notifications, Match my Mac, System font, Row height. |
 | Team settings | Statuses, Labels, Proof, GitHub. Use Status type, Ungrouped, Merge labels…, Add a repository, Unlink. |

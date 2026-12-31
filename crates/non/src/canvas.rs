@@ -61,15 +61,15 @@ const CODE_LINES: usize = 40;
 
 fn on_code(note: &NoteView, spot: &CodeSpot, state: &str) -> String {
     let lines = lines_called(spot.from, spot.to);
-    let begin = format!("Note {} on the code of {}, {state}", note.id, spot.issue);
+    let begin = format!("Code note {} on {}, {state}", note.id, spot.issue);
     let place = match (spot.side, note.found) {
-        (CodeSide::Before, _) => format!("{lines} of the version before the work"),
+        (CodeSide::Before, _) => format!("{lines} before work began"),
         (_, Found::Sure) => lines,
-        (_, Found::Guess) => format!("probably {lines} now. These lines changed"),
-        (_, Found::Lost) => format!("the lines are gone. They were {lines}"),
+        (_, Found::Guess) => format!("likely match at {lines}. Check the location"),
+        (_, Found::Lost) => format!("lines not found. Originally {lines}"),
     };
     format!(
-        "{begin}: {place}\n{}\nThe lines as they were when the note was written\n{}",
+        "{begin}: {place}\n{}\nCode when the note was written\n{}",
         quoted("File: ", &spot.path),
         quoted_code(&spot.quote.lines, CODE_LINES)
     )
@@ -411,6 +411,7 @@ impl Ready {
                     seen: *seen,
                     say: say.clone().unwrap_or_default(),
                     note: *note,
+                    picture_was: None,
                     steps: steps(text)?,
                 };
                 self.change(command, Op::CanvasDraw(draw), drawn).map_err(|mut error| {
@@ -654,7 +655,7 @@ impl Ready {
         issue: &str,
         text: &str,
     ) -> Result<Done, Failed> {
-        let which = || Failed::new("Name the file and its lines like src/a.rs:40-42.");
+        let which = || Failed::new("Give the file and line numbers, like src/a.rs:40-42.");
         let (path, lines) = at.rsplit_once(':').ok_or_else(which)?;
         let (from, to) = lines.split_once('-').unwrap_or((lines, lines));
         let number = |text: &str| text.parse::<u32>().map_err(|_| which());

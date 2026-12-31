@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
@@ -9,6 +10,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { chatCommandsNow } from '../chats/live.tsx'
 import { copyLater } from '../copying.ts'
+import { plainName } from '../files/kinds.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
@@ -26,7 +28,7 @@ import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type Command, type CommandGroup, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
-import { latelyIds, resolveLately, useLatelyFiles, type LatelyIcon, type LatelyPlace } from './lately.ts'
+import { latelyIds, resolveLately, useLatelyFiles, useLatelyPageFiles, type LatelyIcon, type LatelyPlace } from './lately.ts'
 
 /** So many issues at most stand in the menu. For the others there is Search. */
 const MOST = 30
@@ -72,11 +74,14 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const canSwitch = place?.to === 'screen' && (isMine || place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
     (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
   // Wait for ⌘K before looking up names. A recent file may be on its way to the trash.
-  const { issues: recentIssues, files: latelyFiles } = useMemo(
-    () => isOpen && lately ? latelyIds(lately.addresses, store.calledNow) : { issues: [], files: [] },
+  const { issues: recentIssues, files: latelyFiles, pageFiles } = useMemo(
+    () => isOpen && lately ? latelyIds(lately.addresses, store.calledNow) : { issues: [], files: [], pageFiles: [] },
     [isOpen, lately, store],
   )
   const fileAnswers = useLatelyFiles(latelyFiles)
+  const pageAnswers = useLatelyPageFiles(pageFiles)
+  const recentFolders = isOpen && isBuilt('/docs') && typeof basics.copy !== 'object' && lately?.addresses.some((address) => /[?&]folder=/.test(address))
+  const folders = useLook(recentFolders ? 'folders' : undefined, { parts: ['pages', 'trash', 'projects'] })
   const [typed, setTyped] = useState('')
   const words = typed.trim()
   const recentDocs = isOpen && isBuilt('/docs') && lately?.addresses.some((address) => /[?&]doc=/.test(address))
@@ -92,15 +97,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
   // Its lines stay as they were when it opened, and none comes in under somebody's hands. So it
   // waits for them. Not for long: the rest of the menu is there without them.
-  const filesWaiting = latelyFiles.some(({ id }) => {
-    const got = fileAnswers.get(id)
-    return got?.answer === undefined && got?.problem === undefined
-  })
+  const filesWaiting = [...fileAnswers.values(), ...pageAnswers.values()].some(({ answer, problem }) => answer === undefined && problem === undefined)
   const isMissing =
     isOpen &&
     off === undefined &&
     ((older.length > 0 && asked === undefined) ||
       filesWaiting ||
+      (recentFolders === true && !folders?.answer && !folders?.problem) ||
       (recentDocs === true && !docs && !documents?.problem) ||
       (lately?.isWaiting === true && lately.addresses.length === 0))
   const [isLate, setIsLate] = useState(false)
@@ -178,6 +181,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       icon: 'cloud', key: undefined, makes: false, isSearch: false,
     })
   }
+  if (isBuilt('/quick') && typeof basics.copy !== 'object') {
+    places.push({ name: 'Quick Add', address: '/quick', icon: 'write', key: undefined, makes: true, isSearch: false })
+  }
   const search = places.find(({ isSearch }) => isSearch)
   const canMake = places.some(({ key }) => key === 'new')
 
@@ -190,8 +196,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     for (const page of docs ?? []) {
       named.set(pageHref(page), { words: page.name, icon: 'docs', note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs' })
     }
+    for (const [id, { answer, isGone }] of pageAnswers) {
+      if (answer && !isGone) named.set(addressOf('/file/:file', { file: id }), { words: plainName(answer.file.name), icon: 'file', note: answer.name })
+    }
     const items = resolveLately(lately.addresses, lately.current, {
       named,
+      folders: folders?.answer ?? [],
       built: offered,
       basics,
       rowOf: (id) => store.row(id) ?? asked?.rows.find((row) => row.id === id),
@@ -222,7 +232,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         })),
       },
     ]
-  }, [isOpen, lately, offered, basics, store, asked, fileAnswers, off, go, reach, docs])
+  }, [isOpen, lately, offered, basics, store, asked, fileAnswers, pageAnswers, folders, off, go, reach, docs])
 
   const isChosen = about !== undefined && ('selected' in about || about.inList === true)
   const pages = docs?.filter(({ name }) => hasWords(name, words)).slice(0, MOST).map((page): Command => ({
@@ -257,7 +267,11 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }] : []),
           ...(chat ? [chat] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
-            if (does.what === 'go') go.to(does.address)
+            if (does.what === 'go' && does.address === '/quick') {
+              store.call({ window: { quick: 'show' } }).catch((why: unknown) => {
+                toast({ text: 'Quick Add didn’t open.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
+              })
+            } else if (does.what === 'go') go.to(does.address)
             else if (does.what === 'pause') setPausing(true)
             else if (does.what === 'guide') openGuide()
             // The line goes as soon as another change is the last one. It says which one it is.
@@ -293,7 +307,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
 /** The issues that have all the words in their ID or title: the one with this very ID first, then
     those that are open, and in each the one that was changed last. */
-function findIn(rows: readonly IssueRow[], typed: string): IssueRow[] {
+export function findIn(rows: readonly IssueRow[], typed: string): IssueRow[] {
   const words = plain(typed.trim())
   if (words === '') return []
   const rank = (row: IssueRow) => (plain(row.id) === words ? 0 : row.finished_at === null ? 1 : 2)

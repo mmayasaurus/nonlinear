@@ -729,6 +729,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Cycles { .. }
             | Op::Roadmap
             | Op::Projects
+            | Op::ProjectPlan { .. }
+            | Op::DraftUpdate { .. }
             | Op::Mine
             | Op::View { .. }
             | Op::Links { .. }
@@ -750,6 +752,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Submit { .. }
             | Op::Automations { .. }
             | Op::Templates { .. }
+            | Op::Rules
             | Op::Triage { .. }
             | Op::Judge { .. }
             | Op::Create { .. }
@@ -786,6 +789,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::MovePage { .. }
                 | OwnerOp::DuplicatePage { .. }
                 | OwnerOp::AddProject(_)
+                | OwnerOp::SaveMilestone { .. }
+                | OwnerOp::PublishUpdate { .. }
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
                 | OwnerOp::Place { .. }
@@ -812,6 +817,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::SkipAutomation { .. }
                 | OwnerOp::UndoAutomation { .. }
                 | OwnerOp::SaveTemplate { .. }
+                | OwnerOp::SaveHouseRule { .. }
                 | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
                 | OwnerOp::SetWaitsForMe { .. }
@@ -825,6 +831,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             },
             Op::Window(one) => match one {
                 WindowOp::FindInRooms { .. }
+                | WindowOp::HouseRules
+                | WindowOp::HouseRuleVersions { .. }
+                | WindowOp::RulesOf { .. }
                 | WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }
@@ -845,6 +854,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Rows(_)
                 | WindowOp::Basics
                 | WindowOp::WaitingOnYou
+                | WindowOp::ProjectCourse { .. }
+                | WindowOp::ProjectDay { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }
@@ -920,6 +931,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::OpenLink { .. }
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }
+                | WindowOp::Quick(_)
                 | WindowOp::NewWindow { .. }
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub

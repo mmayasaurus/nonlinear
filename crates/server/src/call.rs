@@ -116,6 +116,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::UndoAutomation { .. }) => ("undo automation", Owner),
         Op::Templates { .. } => ("templates", Looks),
         Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
+        Op::Rules => ("rules", Looks),
+        Op::Window(WindowOp::HouseRules) => ("house rules", Shows),
+        Op::Window(WindowOp::HouseRuleVersions { .. }) => ("house rule versions", Shows),
+        Op::Window(WindowOp::RulesOf { .. }) => ("rules of", Shows),
+        Op::Owner(OwnerOp::SaveHouseRule { .. }) => ("save house rule", Owner),
         Op::Triage { .. } => ("triage", Looks),
         Op::Judge { .. } => ("judge", Works),
         Op::Submit { .. } => ("submit", Works),
@@ -124,6 +129,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
+        Op::ProjectPlan { .. } => ("project plan", Looks),
+        Op::DraftUpdate { .. } => ("draft update", Works),
+        Op::Owner(OwnerOp::SaveMilestone { .. }) => ("save milestone", Owner),
+        Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
         Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
@@ -264,6 +273,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
+        Op::Window(WindowOp::ProjectCourse { .. }) => ("project course", Shows),
+        Op::Window(WindowOp::ProjectDay { .. }) => ("project day", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
@@ -332,6 +343,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
         Op::Window(WindowOp::OpenFile { .. }) => ("open file", Shows),
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
+        Op::Window(WindowOp::Quick(what)) => {
+            use nonlinear_wire::Quick;
+            match what {
+                Quick::Try { .. } | Quick::Check { .. } | Quick::Cancel { .. } | Quick::Off => {
+                    ("quick add", Sets)
+                }
+                _ => ("quick add", Shows),
+            }
+        }
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
         Op::Window(WindowOp::CompanyKeys) => ("company keys", Shows),
@@ -395,9 +415,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
 pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     match (caller, needs) {
         (Caller::Window, _)
+        | (Caller::Quick, Needs::Looks | Needs::Shows | Needs::Owner | Needs::Stores)
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Quick, _) => Err(only_the_window()),
         (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
             "Only the owner can do this. Ask the owner if you need it.",
@@ -507,32 +529,72 @@ pub(crate) async fn answer(
     link: Option<&Link>,
     spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
+    // Check the actual operation before a stored answer or a Mac request can be reached.
+    if caller == Caller::Quick {
+        use nonlinear_wire::{Quick, Rows};
+        let can = match &call.op {
+            Ok(Op::Window(
+                WindowOp::Basics
+                | WindowOp::Rows(Rows::Current { team: None })
+                | WindowOp::Looks
+                | WindowOp::Drafts
+                | WindowOp::DraftsNamed { .. }
+                | WindowOp::HasEvent(_)
+                | WindowOp::ChangesSince { .. }
+                | WindowOp::Alike { parent: None, .. }
+                | WindowOp::Quick(
+                    Quick::Hide | Quick::Fit { .. } | Quick::Open { .. } | Quick::Shortcut,
+                ),
+            )) => true,
+            Ok(Op::Window(WindowOp::MadeBy { requests })) => requests.len() == 1,
+            Ok(Op::Owner(OwnerOp::FileIssue {
+                issue,
+                template: None,
+                blocked_by,
+                ..
+            })) => issue.files.is_empty() && issue.parent.is_none() && blocked_by.is_empty(),
+            Ok(Op::Window(WindowOp::SetPref { key, value })) => {
+                key == "new.last"
+                    || (key == "quick.open"
+                        && value.as_str().is_some_and(|id| id.starts_with("quick-")))
+            }
+            Ok(Op::Window(WindowOp::SetDraft { key, .. })) => key.starts_with("draft.new-"),
+            _ => false,
+        };
+        if !can {
+            return Err(Refusal::forbidden(
+                "Open the main Nonlinear window to do that.",
+            ));
+        }
+    }
     if app.is_practice()
         && matches!(
             &call.op,
-            Ok(Op::Window(WindowOp::FinishShapes { .. })
-                | Op::CanvasNew(_)
-                | Op::CanvasDraw(_)
-                | Op::CanvasUndo { .. }
-                | Op::CanvasScreen(_)
-                | Op::CanvasPicture(_)
-                | Op::Owner(
-                    OwnerOp::ChangePart(_)
-                        | OwnerOp::ScreenBack { .. }
-                        | OwnerOp::AskScreens(_)
-                        | OwnerOp::AskOpinions(_)
-                )
-                | Op::AddNote(_)
-                | Op::AnswerNote { .. }
-                | Op::Owner(
-                    OwnerOp::SettleNote { .. }
-                        | OwnerOp::PlaceNote { .. }
-                        | OwnerOp::NoteToIssue { .. }
-                        | OwnerOp::PickToIssue { .. }
-                )
-                | Op::Run(_)
-                | Op::Runs(_)
-                | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
+            Ok(
+                Op::Window(WindowOp::Quick(_) | WindowOp::FinishShapes { .. })
+                    | Op::CanvasNew(_)
+                    | Op::CanvasDraw(_)
+                    | Op::CanvasUndo { .. }
+                    | Op::CanvasScreen(_)
+                    | Op::CanvasPicture(_)
+                    | Op::Owner(
+                        OwnerOp::ChangePart(_)
+                            | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::AskScreens(_)
+                            | OwnerOp::AskOpinions(_)
+                    )
+                    | Op::AddNote(_)
+                    | Op::AnswerNote { .. }
+                    | Op::Owner(
+                        OwnerOp::SettleNote { .. }
+                            | OwnerOp::PlaceNote { .. }
+                            | OwnerOp::NoteToIssue { .. }
+                            | OwnerOp::PickToIssue { .. }
+                    )
+                    | Op::Run(_)
+                    | Op::Runs(_)
+                    | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. })
+            )
         )
     {
         return Err(crate::practice::everyday_only());
@@ -586,7 +648,7 @@ pub(crate) async fn answer(
             return Ok((answer, false, None, None));
         }
         (
-            Caller::Window,
+            Caller::Window | Caller::Quick,
             Some(window),
             Arrived {
                 op: Ok(Op::Window(op)),
@@ -600,7 +662,16 @@ pub(crate) async fn answer(
                 request_id: Some(request_id),
             };
             let mut newest = None;
-            let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
+            let answer = window::answer(
+                app,
+                window,
+                op,
+                ctx,
+                link,
+                &mut newest,
+                caller == Caller::Quick,
+            )
+            .await?;
             return Ok((answer, false, newest, None));
         }
         (_, _, call) => call,
@@ -662,6 +733,7 @@ pub(crate) async fn answer(
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
         Caller::Crew(_)
+        | Caller::Quick
         | Caller::Window
         | Caller::Owner
         | Caller::ReadOnly
@@ -680,11 +752,6 @@ pub(crate) async fn answer(
         answer
     })
     .await?
-}
-
-/// What the disk refused, for the store to say if it hasn't answered the same request before.
-fn as_error(refusal: Refusal) -> CoreError {
-    CoreError::Invalid(refusal.message)
 }
 
 /// Does what a call asks for, once it is its turn.
@@ -1077,9 +1144,11 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
-                Err(not_an_agent())
-            }
+            Caller::Quick
+            | Caller::Window
+            | Caller::Owner
+            | Caller::ReadOnly
+            | Caller::Companion(_) => Err(not_an_agent()),
         }
     }
 
@@ -1167,7 +1236,7 @@ impl Asked<'_> {
                 }
                 if let nonlinear_wire::PinnedTo::Lines(spot) = &new.pin {
                     let spot = crate::code::lines_of(self.app, ctx, spot);
-                    return value(store.add_note_on_lines(ctx, &new, spot.map_err(as_error)));
+                    return value(store.add_note_on_lines(ctx, &new, spot));
                 }
                 value(store.add_note(ctx, new))
             }
@@ -1218,9 +1287,11 @@ impl Asked<'_> {
                 let crew = match self.caller {
                     Caller::Crew(id) => Some(id),
                     // They run on none.
-                    Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
-                        None
-                    }
+                    Caller::Quick
+                    | Caller::Window
+                    | Caller::Owner
+                    | Caller::ReadOnly
+                    | Caller::Companion(_) => None,
                 };
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }
@@ -1246,6 +1317,7 @@ impl Asked<'_> {
             Op::Roadmap => value(store.roadmap(ctx.actor)),
             Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
+            Op::Rules => value(store.rules_for(ctx)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1271,6 +1343,12 @@ impl Asked<'_> {
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
+            Op::ProjectPlan { project } => value(store.project_plan(ctx, &project)),
+            Op::DraftUpdate {
+                project,
+                health,
+                text,
+            } => value(store.draft_update(ctx, &project, health, &text)),
             Op::Folders => crate::docs_folders::list(self.app, ctx, self.caller == Caller::Window),
             Op::Folder { name, path, offset } => {
                 crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)
@@ -1525,9 +1603,23 @@ impl Asked<'_> {
                 events,
                 anyway,
             } => value(store.undo_automation(ctx, rule, &events, anyway.as_deref())),
+            OwnerOp::SaveHouseRule {
+                from,
+                to,
+                not_a_key,
+            } => value(store.save_house_rule(ctx, from.as_ref(), &to, not_a_key)),
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }
+            OwnerOp::SaveMilestone { from, to, before } => {
+                value(store.save_milestone(ctx, from.as_ref(), &to, before))
+            }
+            OwnerOp::PublishUpdate {
+                project,
+                draft,
+                health,
+                text,
+            } => value(store.publish_update(ctx, project, draft, health, &text)),
             OwnerOp::TriageRule { team, from, to } => {
                 value(store.set_triage_rule(ctx, &team, &from, &to))
             }
@@ -1538,7 +1630,7 @@ impl Asked<'_> {
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
             OwnerOp::PlaceNote { note, at } => {
                 let spot = crate::code::lines_of(self.app, ctx, &at);
-                value(store.place_note(ctx, note, &at, spot.map_err(as_error)))
+                value(store.place_note(ctx, note, &at, spot))
             }
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {

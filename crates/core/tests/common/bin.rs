@@ -51,7 +51,7 @@ pub fn code_note(b: &Bench, issue: &str, words: &str) -> i64 {
         path: "src/a.rs".into(),
         side: nonlinear_wire::CodeSide::Now,
         from: 4,
-        to: 5,
+        to: 4,
         quote: nonlinear_wire::QuotedCode {
             lines: format!("let {words} = 1;"),
             above: String::new(),

@@ -79,10 +79,40 @@ pub enum LinkedTo {
 pub struct CanvasOfChat {
     pub canvas: CanvasRow,
     pub thing: Option<u32>,
+    /// The look to draw with, and what the chat saw last.
+    pub look: Option<ProjectLook>,
+    pub last: Option<CanvasPicture>,
+    /// The change to check before sending. The picture may still be the same.
+    pub pending: Option<i64>,
     /// Up to which change the chat has it. 0: it was never sent there.
     pub sent: i64,
     /// What was changed since, in the words of whoever did it, oldest first.
     pub says: Vec<String>,
+}
+
+/// What the chat saw. A new caption alone doesn't make a new picture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CanvasPicture {
+    pub sha: String,
+    pub words: String,
+    pub look: Option<ProjectLook>,
+}
+
+/// A picture and its caption travel together, only while this link still needs them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ChatDrawing {
+    pub canvas: i64,
+    pub thing: Option<u32>,
+    pub change: i64,
+    pub file: crate::NewChatFile,
+    pub look: Option<ProjectLook>,
+    #[serde(default)]
+    pub caption: String,
+    pub words: String,
 }
 
 /// What the owner decided on. The name and the reason are those of that day.
@@ -161,6 +191,9 @@ pub struct Draw {
     pub say: String,
     pub note: Option<i64>,
     pub steps: Vec<CanvasStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub picture_was: Option<String>,
 }
 
 // Step is already the name of a step of a guided walk.
@@ -187,6 +220,10 @@ pub struct Drawn {
     pub event: i64,
     pub things: Vec<u32>,
     pub overtook: Vec<Overtaken>,
+    /// The server kept a newer screen or gave a copy its own HTML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub corrected: Option<Vec<CanvasThing>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Leads } from '../../parts/link.tsx'
@@ -10,7 +11,7 @@ import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
-import { useAnswer, useBasics, useRows, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssuesBlock as Block } from '../../wire/IssuesBlock.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
@@ -30,6 +31,9 @@ const withBegun = (written: Filter, begun: Filter): Filter => [
 /** A live list of issues in a page. The core reads its lines, so an agent gets the same list. */
 export function IssuesBlock({ text, onText }: IssuesBlockProps) {
   const store = useStore()
+  const off = useNotNow()
+  const latest = useRef(0)
+  useLayoutEffect(() => () => { latest.current++ }, [text])
   const { teams, projects, labels, crew } = useBasics()
   const { answer, problem } = useAnswer({ issues_block: { text } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'views'] })
   const { answer: views = [] } = useSavedViews()
@@ -42,9 +46,14 @@ export function IssuesBlock({ text, onText }: IssuesBlockProps) {
   const now: Choice = { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
   const known: Known = { teams, projects, labels, crew }
   const change = (to: Partial<Choice>) => {
+    if (off !== undefined) return
+    const request = ++latest.current
     const { team, view, filter } = { ...now, ...to }
     begin(filter.filter(({ any }) => any.length === 0))
-    store.call({ window: { issues_lines: { text, team, view, filter: filter.map((one) => ({ ...one, any: [...one.any] })) } } }).then((lines) => { onText?.(lines) }, (why: unknown) => {
+    store.call({ window: { issues_lines: { text, team, view, filter: filter.map((one) => ({ ...one, any: [...one.any] })) } } }).then((lines) => {
+      if (request === latest.current) onText?.(lines)
+    }, (why: unknown) => {
+      if (request !== latest.current) return
       toast({ text: 'The list wasn’t changed.', note: why instanceof Error ? why.message : String(why), wrong: true })
     })
   }
@@ -55,35 +64,37 @@ export function IssuesBlock({ text, onText }: IssuesBlockProps) {
   const saved = views.find(({ id }) => id === now.view)
   return (
     <section className="page-issues" aria-label="Issues">
-      <div className="page-issues-head">
-        <Icon name="list" size={16} color="mut" />
-        <strong>{saved ? <Words>{saved.name}</Words> : 'Open issues'}</strong>
-        <span role="status">{count}</span>
-        {onText && (
-          <span className="page-issues-does">
-            {teams.length > 1 && (
-              <Menu label="Team" button={<Button look="quiet" size="small">{teams.find(({ prefix }) => prefix === now.team)?.name ?? 'All teams'}</Button>}>
-                <MenuSection label="Team" value={now.team ?? ''} onChange={(to: string) => { change({ team: to === '' ? null : to }) }}>
-                  <MenuItem id="">All teams</MenuItem>
-                  {teams.map(({ prefix, name }) => <MenuItem key={prefix} id={prefix}>{name}</MenuItem>)}
-                </MenuSection>
-              </Menu>
-            )}
-            {views.length > 0 && (
-              <Menu label="Saved view" button={<Button look="quiet" size="small">{saved ? 'Saved view' : 'Use a saved view'}</Button>}>
-                <MenuSection label="Saved view" value={String(now.view ?? '')} onChange={(to: string) => { change({ view: to === '' ? null : Number(to) }) }}>
-                  <MenuItem id="">No saved view</MenuItem>
-                  {views.map(({ id, name }) => <MenuItem key={id} id={String(id)}>{name}</MenuItem>)}
-                </MenuSection>
-              </Menu>
-            )}
-            <FilterMenu {...filtering} />
-          </span>
-        )}
-      </div>
-      {onText && <FilterBar {...filtering} found={count} of={open.length} />}
+      <AllOff value={off}>
+        <div className="page-issues-head">
+          <Icon name="list" size={16} color="mut" />
+          <strong>{saved ? <Words>{saved.name}</Words> : 'Open issues'}</strong>
+          <span role="status">{count}</span>
+          {onText && (
+            <span className="page-issues-does">
+              {teams.length > 1 && (
+                <Menu label="Team" button={<Button look="quiet" size="small">{teams.find(({ prefix }) => prefix === now.team)?.name ?? 'All teams'}</Button>}>
+                  <MenuSection label="Team" value={now.team ?? ''} onChange={(to: string) => { change({ team: to === '' ? null : to }) }}>
+                    <MenuItem id="">All teams</MenuItem>
+                    {teams.map(({ prefix, name }) => <MenuItem key={prefix} id={prefix}>{name}</MenuItem>)}
+                  </MenuSection>
+                </Menu>
+              )}
+              {views.length > 0 && (
+                <Menu label="Saved view" button={<Button look="quiet" size="small">{saved ? 'Saved view' : 'Use a saved view'}</Button>}>
+                  <MenuSection label="Saved view" value={String(now.view ?? '')} onChange={(to: string) => { change({ view: to === '' ? null : Number(to) }) }}>
+                    <MenuItem id="">No saved view</MenuItem>
+                    {views.map(({ id, name }) => <MenuItem key={id} id={String(id)}>{name}</MenuItem>)}
+                  </MenuSection>
+                </Menu>
+              )}
+              <FilterMenu {...filtering} />
+            </span>
+          )}
+        </div>
+        {onText && <FilterBar {...filtering} found={count} of={open.length} />}
+      </AllOff>
       {unknown.map((line, i) => (
-        <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code>{line}</code></p>
+        <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code><Words>{line}</Words></code></p>
       ))}
       {rows.map((row) => <Row key={row.id} row={row} known={known} />)}
       {count === 0 && <p className="page-issues-says">No matching open issues.</p>}

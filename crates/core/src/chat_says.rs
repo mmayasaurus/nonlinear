@@ -17,7 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_wire::{
-    ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, is_invisible, stripped,
+    ChatDrawing, ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, is_invisible,
+    stripped,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -154,7 +155,7 @@ impl Store {
         words: &str,
         files: &[NewChatFile],
     ) -> Result<i64, CoreError> {
-        Ok(self.chat_send(ctx, chat, words, files)?.said)
+        Ok(self.chat_send(ctx, chat, words, files, &[])?.said)
     }
 
     /// Take the list in the same transaction, so a repeat gets the same reply.
@@ -164,18 +165,35 @@ impl Store {
         chat: i64,
         words: &str,
         files: &[NewChatFile],
+        drawings: &[ChatDrawing],
     ) -> Result<nonlinear_wire::ChatSent, CoreError> {
         owner_only(ctx)?;
         // Kept as a message without words, so that it is one for everything that asks.
         let words = if says_nothing(words) { "" } else { words };
-        let checked = fits(words, files);
-        // Before the change, which makes everyone else wait.
-        let looked: Vec<_> = files.iter().map(|file| self.checked(&file.sha)).collect();
-        let hashes: Vec<&str> = files.iter().map(|file| file.sha.as_str()).collect();
-        let input = (chat, words, files);
-        self.write_naming(ctx, "chat_say", &input, &hashes, |tx| {
-            let names = checked?;
+        // Check the bytes before the change, which makes everyone else wait.
+        let all = files.iter().chain(drawings.iter().map(|one| &one.file));
+        let hashes: Vec<_> = all.clone().map(|file| file.sha.as_str()).collect();
+        let looked: Vec<_> = all.map(|file| self.checked(&file.sha)).collect();
+        let save = |tx: &Tx| {
             there(tx.conn, chat)?;
+            let mut looked = looked.into_iter();
+            let mut attached: Vec<_> = files.iter().zip(&mut looked).collect();
+            let mut text = words.to_owned();
+            let mut gap = if words.is_empty() { "" } else { "\n\n" };
+            for (drawing, checked) in drawings.iter().zip(looked) {
+                if tx.take_drawing(chat, drawing)? {
+                    attached.push((&drawing.file, checked));
+                    text.push_str(gap);
+                    text.push_str(&drawing.caption);
+                    if !drawing.caption.is_empty() && !drawing.words.is_empty() {
+                        text.push_str("\n\n");
+                    }
+                    text.push_str(&drawing.words);
+                    gap = "\n";
+                }
+            }
+            let words = text.as_str();
+            fits(words, attached.len())?;
             let waiting = waiting_messages(tx.conn, chat)?;
             tx.conn.execute(
                 "INSERT INTO chat_said(chat_id, said_by, state, at, words)
@@ -183,7 +201,8 @@ impl Store {
                 params![chat, tx.now, words],
             )?;
             let said = tx.conn.last_insert_rowid();
-            for ((file, name), looked) in files.iter().zip(names).zip(looked) {
+            for (file, looked) in attached {
+                let name = file_name(&file.name)?;
                 let (sha, size) = whole_file(tx.conn, self.dir(), &file.sha, looked)?;
                 is_named_from_now(tx, self.dir(), &sha)?;
                 tx.conn.execute(
@@ -203,7 +222,19 @@ impl Store {
             let about = json!({ "chat": chat, "said": said });
             tx.event("chat.say", None, Value::Null, about)?;
             Ok(nonlinear_wire::ChatSent { said, waiting })
-        })
+        };
+        // A repeated message without drawings keeps its old request hash.
+        if drawings.is_empty() {
+            self.write_naming(ctx, "chat_say", &(chat, words, files), &hashes, save)
+        } else {
+            self.write_naming(
+                ctx,
+                "chat_say",
+                &(chat, words, files, drawings),
+                &hashes,
+                save,
+            )
+        }
     }
 
     /// Takes a message of the owner's that waits, for whoever sends it to the model, and
@@ -630,21 +661,20 @@ pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, C
     Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
 }
 
-/// What a message is given, checked without the database: the name of each file. Words
-/// that say nothing have been made none before.
-fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
+/// Check what will actually go along, after leaving out drawings the chat no longer needs.
+fn fits(words: &str, files: usize) -> Result<(), CoreError> {
     at_most(MESSAGE, words, "A message", "Attach the rest as a file.")?;
-    if files.len() > CHAT_FILES {
+    if files > CHAT_FILES {
         return Err(CoreError::Invalid(format!(
             "Attach up to {CHAT_FILES} files per message. Send the rest with the next message."
         )));
     }
-    if words.is_empty() && files.is_empty() {
+    if words.is_empty() && files == 0 {
         return Err(CoreError::Invalid(
             "Enter a message or attach a file.".into(),
         ));
     }
-    files.iter().map(|file| file_name(&file.name)).collect()
+    Ok(())
 }
 
 /// What of a text shows, on one line. Line breaks and tabs are spaces, and what the name of

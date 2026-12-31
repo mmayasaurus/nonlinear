@@ -20,7 +20,9 @@ import { addedWords, countedIssues } from './several.ts'
 // closed and opened again meanwhile, so none of this can belong to its screen.
 
 /** Under these names the window keeps which draft was open last, and where the last issue was filed. */
-const prefs = { open: 'new.open', last: 'new.last' } as const
+const prefs = { last: 'new.last' } as const
+
+type Close = (added?: { id: string; title: string; hasOwner: boolean }) => void
 
 /** Where an issue belongs: its team, and its project if it is in one. */
 export interface ParentPlace {
@@ -132,10 +134,12 @@ export class NewIssues {
   readonly #parents = new Map<string, ParentPlace>()
   #data: number
   /** What closes New issue, while it is on the screen. */
-  #screen: (() => void) | undefined
+  #screen: Close | undefined
+  readonly #openPref: string
   #undoing: Tells = { changed: (text, _events, _issues, note) => { this.#tell(text, note) }, noted: () => undefined, sent: () => undefined }
 
-  constructor(store: Store, notes = notesOfThisWindow<Texts>(), say = toast) {
+  constructor(store: Store, notes = notesOfThisWindow<Texts>(), say = toast, quick = false) {
+    this.#openPref = quick ? 'quick.open' : 'new.open'
     this.#store = store
     this.#data = store.whichData()
     this.#notes = notes
@@ -143,14 +147,18 @@ export class NewIssues {
     for (const [id, note] of Object.entries(notes.all())) {
       this.#mayBeFiled.set(id, { ...note, id, another: false, isFromBefore: true })
     }
-    const kept = store.pref(prefs.open)
+    const kept = store.pref(this.#openPref)
     const isKept = typeof kept === 'string' && !isNothing(this.#textsOf(kept))
     this.#now = {
-      open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {}, added: {},
+      open: isKept ? kept : this.#newId(), begins: this.#last(), another: false, unsure: {}, refused: {}, added: {},
       unclear: isKept && notes.isOff ? { [kept]: KEEPS_NOTHING } : {},
     }
     store.subscribe(this.#look)
     this.#look()
+  }
+
+  #newId() {
+    return (this.#openPref === 'quick.open' ? 'quick-' : '') + crypto.randomUUID()
   }
 
   readonly now = () => this.#now
@@ -174,7 +182,7 @@ export class NewIssues {
   }
 
   /** New issue is on the screen. `close`: once the one that is open is filed. */
-  readonly shows = (close: () => void) => {
+  readonly shows = (close: Close) => {
     this.#screen = close
     return () => {
       if (this.#screen !== close) return
@@ -234,7 +242,7 @@ export class NewIssues {
       }
     }
     this.#set({ filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
-    if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
+    if (!isNothing(next) && this.#store.pref(this.#openPref) !== id && id === this.#now.open) this.#store.setPref(this.#openPref, id)
   }
 
   /** Drafts whose words are on their way from one field into the other. */
@@ -322,7 +330,7 @@ export class NewIssues {
   /** The next one is open: an empty one, or one with this title and optional description.
       `after`: another of its kind. */
   readonly begin = (title = '', after?: Begins, description = '') => {
-    const id = crypto.randomUUID()
+    const id = this.#newId()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent, ...(after.cycle && { cycle: after.cycle }) } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
       this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
@@ -391,7 +399,7 @@ export class NewIssues {
   readonly openDraft = (id: string) => {
     this.#goTo(id, this.#last())
     this.#set({ filed: undefined })
-    this.#store.setPref(prefs.open, id)
+    this.#store.setPref(this.#openPref, id)
   }
 
   /** Takes these drafts away, under one name, and keeps them until `forget`. */
@@ -709,7 +717,8 @@ export class NewIssues {
       else {
         // The words are in the draft. So nothing is lost.
         one.drop()
-        this.#isNo(sent, likely ? (sent.isMany === true ? MANY_LOOKS_FILED : LOOKS_FILED) : one.says)
+        const duplicate = this.#openPref === 'quick.open' ? 'This issue may already exist. Choose “Try again” to create it anyway.' : LOOKS_FILED
+        this.#isNo(sent, likely ? (sent.isMany === true ? MANY_LOOKS_FILED : duplicate) : one.says)
       }
     } else if (!one) this.#mayBeFiled.set(id, sent)
     this.#look()
@@ -760,7 +769,8 @@ export class NewIssues {
   }
 
   #isUnclear(id: string, why: string, isMany?: true) {
-    this.#set({ unclear: { ...this.#now.unclear, [id]: `${why} ${isMany === true ? MANY_AGAIN : AGAIN}` } })
+    const again = this.#openPref === 'quick.open' ? 'Choose “Try again” to check. This won’t create a duplicate.' : AGAIN
+    this.#set({ unclear: { ...this.#now.unclear, [id]: `${why} ${isMany === true ? MANY_AGAIN : again}` } })
   }
 
   /** Looks at the drafts for what is said about them. One with a no can be gone: thrown away in
@@ -807,10 +817,17 @@ export class NewIssues {
     // It can be filed long after, from the list of what isn't saved.
     if (!this.#sent.includes(sent)) this.#sent = [sent, ...this.#sent]
     this.#look()
-    const known = this.#store.call({ window: { rows: { these: [filed.id] } } }).then(
-      ({ gone }) => {
+    // Quick Add can check its own filing without asking for a row by issue ID.
+    const there = this.#openPref === 'quick.open'
+      ? this.#madeBy([sent.request]).then(([made]) => {
+          if (!made) throw new Error(UNCLEAR)
+          return isThere(made)
+        })
+      : this.#store.call({ window: { rows: { these: [filed.id] } } }).then(({ gone }) => !gone.includes(filed.id))
+    const known = there.then(
+      (found) => {
         sent.isLookedUp = false
-        if (!gone.includes(filed.id)) this.#ends(sent, filed)
+        if (found) this.#ends(sent, filed)
         else if (sent.isAgain === true) this.#goesAnew(sent)
         else {
           this.#isGone(sent, filed.id)
@@ -872,7 +889,9 @@ export class NewIssues {
     if (wasOpen && isAsSent) {
       const close = this.#screen
       this.begin()
-      close?.()
+      close?.(filed && { id: filed.id, title: texts.title, hasOwner: owners.length > 0 })
+      // Quick Add shows the confirmation in place of its field.
+      if (close && this.#openPref === 'quick.open') return
     }
     if (!filed) return
     if (sent.another && this.#screen) {
@@ -949,7 +968,7 @@ export class NewIssues {
       itself as soon as somebody has to decide about it alone. */
   readonly isBeside = ({ key, op, needsYou }: Pick<Unsaved, 'key' | 'op' | 'needsYou'>) => {
     const pref = prefOf(op)?.key
-    if (pref === prefs.open || pref === prefs.last) return !needsYou
+    if (pref === this.#openPref || pref === prefs.last) return !needsYou
     if (pref === undefined || !isDraftKey(pref)) return false
     const { about, name } = draftPlace(pref)
     const id = idOfNew(about)
@@ -967,15 +986,15 @@ export class NewIssues {
     const { open } = this.#now
     if (this.#sent.some((one) => one.key === key && one.id === open) || this.#mayBeFiled.get(open)?.key === key) return true
     const pref = prefOf(op)?.key
-    return pref !== undefined && (pref === prefs.open || pref === prefs.last || (isDraftKey(pref) && draftPlace(pref).about === aboutNew(open)))
+    return pref !== undefined && (pref === this.#openPref || pref === prefs.last || (isDraftKey(pref) && draftPlace(pref).about === aboutNew(open)))
   }
 }
 
 const all = new WeakMap<Store, NewIssues>()
 
 /** The one of this window. */
-export function newIssuesOf(store: Store): NewIssues {
+export function newIssuesOf(store: Store, quick = false): NewIssues {
   let its = all.get(store)
-  if (!its) all.set(store, (its = new NewIssues(store)))
+  if (!its) all.set(store, (its = new NewIssues(store, undefined, undefined, quick)))
   return its
 }

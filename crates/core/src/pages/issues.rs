@@ -24,6 +24,7 @@ const KEYS: &[(&str, &[&str])] = &[
     ("type", &["type"]),
     ("area", &["area"]),
     ("project", &["project"]),
+    ("milestone", &["milestone"]),
     ("flag", &["flag", "flags"]),
     ("in_status", &["in status for more than"]),
 ];
@@ -88,6 +89,7 @@ fn names(c: &Connection, by: &str) -> Result<Vec<(String, Value)>, CoreError> {
             "SELECT coalesce(grp||' › ','')||name,id FROM labels WHERE trashed_at IS NULL ORDER BY id"
         }
         "project" => "SELECT name,id FROM projects WHERE trashed_at IS NULL ORDER BY id",
+        "milestone" => "SELECT name,id FROM milestones WHERE trashed_at IS NULL ORDER BY id",
         _ => return Ok(Vec::new()),
     };
     let mut q = c.prepare_cached(sql)?;
@@ -113,7 +115,7 @@ fn meant(c: &Connection, by: &str, word: &str) -> Result<Vec<Value>, CoreError> 
         known.iter().find(|one| **one == word).map(|one| json!(one))
     };
     Ok(match by {
-        "status" | "label" | "project" => names(c, by)?
+        "status" | "label" | "project" | "milestone" => names(c, by)?
             .into_iter()
             .filter(|(name, _)| {
                 let name = name_key(name);
@@ -323,6 +325,7 @@ impl Store {
             }
             let mut rows: Vec<(i64, IssueRow)> = crate::rows::numbered_where(
                 Some(self),
+                crew,
                 c,
                 "i.id IN (SELECT value FROM json_each(?1))",
                 [json!(ids).to_string()],

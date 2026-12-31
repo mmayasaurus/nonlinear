@@ -19,6 +19,10 @@ team: string | null, title: string, description: string, kind: string | null, ar
  */
 priority: number, project: number | null, 
 /**
+ * The number of a milestone of that project.
+ */
+milestone?: number, 
+/**
  * The parent issue's ID.
  */
 parent: string | null, 

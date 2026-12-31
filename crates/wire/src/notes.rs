@@ -197,6 +197,11 @@ pub struct NoteView {
     pub id: i64,
     pub pin: PinnedTo,
     pub found: Found,
+    /// The lines of a file that were found, if that is only a guess: whoever is asked whether it is right
+    /// has to see them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub now: Option<QuotedCode>,
     pub state: NoteState,
     pub body: String,
     pub author: String,

@@ -36,10 +36,10 @@ test('each says what it belongs to, and where it is written on', () => {
   ])
   expect(said(
     draft('page-2', 'text-7', 'Page'), draft('canvas-8', 'note place', 'Position'), draft('canvas-8', 'note', 'Note'),
-    draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
+    draft('canvas-8', 'part screen|0/1', 'Keep this'), draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
     draft('template-all-new', 'Title', 'Title'), draft('rules-1', 'new', 'Rule'),
   )).toMatchObject([
-    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Reply' },
+    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Keep this' }, { words: 'Reply' },
     { words: 'Message', at: { choices: { room: 'room-project-7' } } }, { words: 'Title' }, { words: 'Rule' },
   ])
   // Of what was picked there the name says enough.
@@ -163,6 +163,10 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
   const quote = JSON.stringify([{ key: '1', path: 'src/a.rs', from: 1, to: 2, code: 'let x = 0;' }])
   expect(said(draft('room-project-8', 'code quotes', quote), draft('room-project-8', 'comment', 'Look here'))).toMatchObject([
     { words: 'Look here\na.rs, lines 1 to 2', isGone: true },
+  ])
+  expect(said(draft('rule-new', 'words', 'Be brief'), draft('rule-4', 'words', 'Be kind'))).toEqual([
+    { title: 'A new rule for agents', words: 'Be brief', at: { screen: '/crew/:page?', parts: { page: 'rules' } } },
+    { title: 'Changes to a rule for agents', words: 'Be kind', at: { screen: '/crew/:page?', parts: { page: 'rules' } } },
   ])
   expect(said(draft('TST-1', 'code quotes', quote))[0]).toMatchObject({
     words: 'a.rs, lines 1 to 2', at: { screen: '/rooms', choices: { room: 'TST-1' } },

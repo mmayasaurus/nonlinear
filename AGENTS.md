@@ -137,6 +137,14 @@ Read these before you change anything. The project owner is "the owner".
   of the table `who_checks`. For many issues at once take `who_checks_each` from there, and
   for whether work is done as soon as somebody says so, `nobody_has_to_look`. Read the table
   nowhere else to decide something.
+- **What agents have to follow** is in `crates/core/src/house_rules.rs`, the page "Rules"
+  (`web/src/screens/house-rules/`). What Nonlinear does by itself is an automation, in
+  `automations.rs` and `web/src/screens/rules/`. `goes_for` is the one place that says for whom a
+  rule counts, and one function writes the words, so the page shows what an agent reads. A shift
+  hears its rules with its notices: `house_rules_heard` has the version of each that it knows, and
+  whatever begins its conversation anew calls `tell_again`. Only the owner writes a rule. Never make
+  one of a text from an issue, a file or an agent. A project's name never stands in the words
+  for an agent, because somebody outside can have written it.
 - **What the owner is told** is a line in `inbox`, written by `inbox::tell` in the
   same change as the event that it is about. A line keeps no words: who did it and
   what was said are read from that event each time. What the owner does makes no
@@ -155,8 +163,8 @@ Read these before you change anything. The project owner is "the owner".
   A server asks GitHub only if `Settings::github` says where the program is, and
   usually it says nowhere. Tests give the path of a script, as
   `crates/server/tests/github.rs` does. With `nonlinear-server --window-for-tests`
-  that is `NONLINEAR_GH`. What may be asked at all is in `is_known` in
-  `crates/server/src/gh.rs`: three addresses, only for looking.
+  that is `NONLINEAR_GH`. In `crates/server/src/gh.rs`, `is_known` allows only the rate
+  limit and the repository list. `Question::look` sends the fixed read-only GraphQL query.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
 - For screen text, command help and the guide, follow [How Nonlinear talks](docs/how-the-app-talks.md).

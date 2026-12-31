@@ -45,6 +45,7 @@ const changes: { what: Changing; name: string; icon: IconName | ReactElement; ke
   { what: 'owners', name: 'Owner', icon: 'person', key: 'A' },
 ]
 
+
 /** The bar over several issues that are chosen. It says who has one of them before anything
     changes, and that it is asked first. So it stands in a `ClaimQuestion`. */
 export function SeveralBar(props: SeveralProps) {
@@ -140,6 +141,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
             returnTo={returnTo}
             button={<IconButton icon="more" label="More" size={34} iconSize={17} />}
           >
+            <MenuItem icon="goal" off={off} onAction={() => { onOpen('milestone') }}>Set milestone…</MenuItem>
             <MenuItem icon="calendar" off={off} onAction={() => { onOpen('starts_on') }}>Set start date…</MenuItem>
             <MenuItem icon="calendar" off={off} onAction={() => { onOpen('due_on') }}>Set due date…</MenuItem>
             {onMove && (
@@ -181,7 +183,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
       </Toolbar>
       {/* The button can't open it now. A key does, and each line says why nothing can be
           changed, as on a single row. */}
-      {open && (off !== undefined || open === 'starts_on' || open === 'due_on') && (
+      {open && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on') && (
         <ChangeMenu
           what={open}
           {...{ rows, known, off, returnTo }}

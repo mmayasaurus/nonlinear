@@ -15,6 +15,7 @@ import { useHowManyUnread, WhatHappened } from './inbox/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
 import { SavedIssues, TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
+import { LiveQuick } from './quick/live.tsx'
 import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
 import { PreferencesScreen } from './preferences/live.tsx'
@@ -69,7 +70,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain', pages: 'Pages', canvases: 'Canvases' },
+    pages: { plan: 'Plan', issues: 'Issues', room: 'Room', brain: 'Shared brain', pages: 'Pages', canvases: 'Canvases' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `${project?.name ?? 'Project'} settings`, screen: SettingsOfProject },
@@ -110,6 +111,7 @@ export const screens: readonly Line[] = [
   // Reached from a menu or from another screen.
   { address: '/history', name: 'History', screen: AllHistory },
   { address: '/drafts', name: 'Drafts', screen: LiveDrafts },
+  { address: '/quick', name: 'Quick Add', alone: true, screen: LiveQuick },
   { address: '/chat/:chat', name: ({ words }) => (words['chat'] ? `Chat ${words['chat']}` : 'A chat'), alone: true, screen: OwnChatScreen },
   { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 

@@ -8,6 +8,7 @@ import type { FileView } from "./FileView.ts";
 import type { Filled } from "./Filled.ts";
 import type { Handoff } from "./Handoff.ts";
 import type { Link } from "./Link.ts";
+import type { MilestoneName } from "./MilestoneName.ts";
 import type { NamedIn } from "./NamedIn.ts";
 import type { PullView } from "./PullView.ts";
 import type { Reaction } from "./Reaction.ts";
@@ -40,6 +41,10 @@ stuck_by: string | null, priority: number, estimate: number | null, starts_on: s
  * The number on the team's calendar.
  */
 cycle_number?: number, began_at: number | null, due_on: string | null, project: number | null, 
+/**
+ * A milestone of that project.
+ */
+milestone?: MilestoneName, 
 /**
  * The parent issue's ID.
  */

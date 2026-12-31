@@ -105,9 +105,10 @@ export function AwayBar({ standing, onTryNow }: { standing: Standing; onTryNow: 
 
 /** One message for all linked teams. The GitHub settings page shows its own help. */
 export function GitHubBar({ href }: { href: string }) {
-  const { answer } = useAnswer({ window: 'github' }, { parts: ['teams', 'pulls'] })
+  const { answer } = useAnswer({ window: 'github' }, { parts: ['teams'] })
   const gh = answer?.gh
-  if (!gh || gh === 'fine' || gh === 'off') return null
+  const resumed = useClock((now) => typeof gh === 'object' && 'waits' in gh && now >= gh.waits.until)
+  if (resumed || !gh || gh === 'fine' || gh === 'off') return null
   if (typeof gh === 'string') {
     const missing = gh === 'not_there'
     return (

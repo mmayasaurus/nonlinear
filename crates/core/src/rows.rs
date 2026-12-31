@@ -151,7 +151,7 @@ fn rows_where(
     values: impl Params,
     quiet_before: Ms,
 ) -> Result<Vec<IssueRow>, CoreError> {
-    let found = numbered_where(Some(store), conn, condition, values, quiet_before)?;
+    let found = numbered_where(Some(store), None, conn, condition, values, quiet_before)?;
     Ok(found.into_iter().map(|(_, row)| row).collect())
 }
 
@@ -164,6 +164,7 @@ pub(crate) fn rows_of(
     let these = serde_json::to_string(issues)?;
     let found = numbered_where(
         None,
+        None,
         conn,
         LISTED,
         named_params! { ":these": these },
@@ -175,6 +176,7 @@ pub(crate) fn rows_of(
 /// The same, each with its issue's number in the database.
 pub(crate) fn numbered_where(
     store: Option<&Store>,
+    crew: Option<i64>,
     conn: &Connection,
     condition: &str,
     values: impl Params,
@@ -186,6 +188,7 @@ pub(crate) fn numbered_where(
     let open_child = open_condition("cs.kind");
     let who_checks = who_checks_each();
     let first_work = crate::views::FIRST_WORK;
+    let milestone = crate::milestones::SHOWN;
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, t.prefix, i.number, i.title, i.status_id, s.kind, i.priority, i.type, i.area,
              i.project_id, pt.prefix || '-' || p.number, i.due_on, i.board_order, i.outside,
@@ -199,7 +202,8 @@ pub(crate) fn numbered_where(
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
-             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}, i.cycle_id
+             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}, {milestone},
+             i.cycle_id
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -221,7 +225,7 @@ pub(crate) fn numbered_where(
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
-    let mut pulls = pulls_of(store, conn, &these)?;
+    let mut pulls = pulls_of(store, conn, &these, crew)?;
     let mut claims = live_claims(conn, quiet_before)?;
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {
@@ -271,6 +275,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         kind,
         area: r.get(8)?,
         project: r.get(9)?,
+        milestone: r.get(35)?,
         parent: r.get(10)?,
         labels: Vec::new(),
         owners: Vec::new(),
@@ -295,7 +300,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         status_since: r.get(32)?,
         starts_on: r.get(33)?,
         began_at: r.get(34)?,
-        cycle: r.get(35)?,
+        cycle: r.get(36)?,
         blocked_by: Vec::new(),
     };
     Ok(Made {
@@ -504,6 +509,20 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
          WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY teams.prefix",
         [],
     )?;
+    let mut milestones: Hangs<nonlinear_wire::MilestoneName> = HashMap::new();
+    let mut query = conn.prepare(
+        "SELECT project_id, id, name FROM milestones WHERE trashed_at IS NULL ORDER BY project_id, position, id",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        milestones
+            .entry(r.get(0)?)
+            .or_default()
+            .push(nonlinear_wire::MilestoneName {
+                id: r.get(1)?,
+                name: r.get(2)?,
+            });
+    }
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
              health, agreement, boss.name, shown_name, state, priority, look
@@ -520,6 +539,7 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
             Ok(ProjectView {
                 id,
                 partner_teams: partners.remove(&id),
+                milestones: milestones.remove(&id),
                 team: r.get(1)?,
                 name: r.get(2)?,
                 goal: r.get(3)?,

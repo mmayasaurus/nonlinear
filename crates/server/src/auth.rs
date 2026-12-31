@@ -17,6 +17,7 @@ use crate::refusal::Refusal;
 pub(crate) enum Caller {
     /// Nonlinear's own window, which is the owner with the Mac at hand.
     Window,
+    Quick,
     /// The owner's key in a file, which only a test copy has.
     Owner,
     /// May look, and change nothing.
@@ -29,7 +30,7 @@ pub(crate) enum Caller {
 impl Caller {
     pub(crate) fn actor(self) -> Actor {
         match self {
-            Caller::Window | Caller::Owner => Actor::Owner,
+            Caller::Window | Caller::Quick | Caller::Owner => Actor::Owner,
             Caller::ReadOnly | Caller::Companion(_) => Actor::ReadOnly,
             Caller::Crew(id) => Actor::Crew(id),
         }
@@ -40,6 +41,7 @@ impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Caller::Window => f.write_str("window"),
+            Caller::Quick => f.write_str("quick add"),
             Caller::Owner => f.write_str("owner"),
             Caller::ReadOnly => f.write_str("read only"),
             Caller::Companion(_) => f.write_str("companion"),
@@ -235,6 +237,10 @@ pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Resu
         // The call itself checks the report and which run it came from.
         (Call, Program, Some(Caller::Companion(_))) => Ok(()),
         (_, _, Some(Caller::Companion(_))) => Err(No::Key),
+
+        // The small window follows changes and loads the owner's fonts. It sends no files.
+        (Call | Changes | FetchFile(_), OurPage | Program, Some(Caller::Quick)) => Ok(()),
+        (_, _, Some(Caller::Quick)) => Err(No::OnlyTheWindow),
 
         // Our own page has the window's key. If it has another one, it isn't our page.
         (_, OurPage, Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_))) => Err(No::WebPage),

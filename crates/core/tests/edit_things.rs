@@ -136,6 +136,12 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             remove(json!(["Red"])),
             add(json!(["Red"])),
         ),
+        (
+            project(),
+            Field::WaitsFor,
+            remove(json!([run])),
+            add(json!([run])),
+        ),
         (team(), Field::Name, json!("Test"), json!("Tests")),
         (
             team(),
@@ -260,6 +266,7 @@ fn each_field_has_one_event_with_both_values() {
         // Somebody was quicker, with something else.
         if ![
             Field::Labels,
+            Field::WaitsFor,
             Field::Links,
             Field::Hidden,
             Field::PickOne,

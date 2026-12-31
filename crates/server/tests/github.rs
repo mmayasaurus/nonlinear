@@ -1,5 +1,5 @@
 //! A real server with a stand-in for gh. GraphQL fixtures follow the public schema in
-//! the plan. Their shape and cost still need checking against a public repository.
+//! the plan. The query was also accepted on a public repository for two points.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -375,7 +375,7 @@ fn a_pull_request_moves_its_issue() {
     // The log names no repository.
     let log = s.lines.all().join("\n");
     assert!(
-        !log.contains(REPO) && log.contains("GitHub answers"),
+        !log.contains(REPO) && log.contains("GitHub is responding"),
         "{log}"
     );
 }
@@ -605,7 +605,7 @@ fn no_internet_is_silent_and_tried_again() {
     let said = s.lines.all();
     let silent = said
         .iter()
-        .filter(|line| line.contains("GitHub doesn't answer"));
+        .filter(|line| line.contains("GitHub isn’t responding"));
     assert_eq!(silent.count(), 1, "one line, and not one a minute");
     // GitHub itself can be down as well.
     gh.prints("other", 1, &answer(502, &[], "<html>"));
@@ -808,9 +808,11 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
             .map(|p| p.standing(s.store.now()))
             .unwrap_or_default()
     };
-    until("the first look", || says().contains("second look"));
+    until("the first look", || {
+        says().contains("Waiting for confirmation")
+    });
     s.clock.advance(45_000);
-    until("a second look", || says().contains("Clean, ready to merge"));
+    until("a second look", || says().contains("Ready to merge"));
     let mut partial = page(REPO, slice::from_ref(&one));
     partial["errors"] = json!([{"message":"private words"}]);
     gh.prints(&all_of(REPO), 1, &answer(200, &[], &partial.to_string()));
@@ -818,10 +820,13 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
         now(&s)["repos"][0]["trouble"].is_string()
     });
     s.clock.advance(301_000);
-    assert!(says().contains("Not known now"));
+    assert!(says().contains("Ready to merge"));
+    s.clock.advance(300_000);
+    assert!(says().contains("Current status unknown"));
     assert!(!s.lines.all().join(" ").contains("private words"));
     one["isDraft"] = json!(true);
     one["mergeable"] = json!("CONFLICTING");
+    one["mergeStateStatus"] = json!("UNSTABLE");
     one["latestOpinionatedReviews"] =
         json!({"totalCount":1,"nodes":[{"state":"CHANGES_REQUESTED"}]});
     one["reviewThreads"] = json!({"totalCount":2,"nodes":[{"isResolved":false,"isOutdated":true}]});
@@ -838,10 +843,11 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
         "> Build",
         "1 check still running",
         "Merge conflict",
+        "An optional check",
         "requested changes",
         "1 open review thread",
         "couldn’t be checked",
-        "aren’t known yet",
+        "Some check results are still unknown",
     ] {
         assert!(says().contains(reason), "{}", says());
     }
@@ -931,6 +937,54 @@ fn three_hundred_across_rounds_and_one_that_comes_twice() {
 }
 
 #[test]
+fn later_pages_cannot_date_a_draft_or_skip_a_merge() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let mut draft = pull(1, &id, BEFORE);
+    draft["isDraft"] = json!(true);
+    let mut first = page(REPO, &[draft, merged(pull(2, "old", BEFORE), BEFORE)]);
+    first["data"]["repository"]["open"]["pageInfo"] =
+        json!({"hasNextPage":true,"endCursor":"next"});
+    // Hold the second page until the owner has moved the issue.
+    first["data"]["rateLimit"]["remaining"] = json!(1);
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &first.to_string()));
+    gh.prints(
+        &(all_of(REPO) + "next"),
+        0,
+        &answer(200, &[], &page(REPO, &[]).to_string()),
+    );
+    link(&s, &[], &[REPO]);
+    let pause = waits(&s);
+    until("the draft", || {
+        !s.store.view_issue(&id).unwrap().pulls.is_empty()
+    });
+    s.clock.advance(1000);
+    s.store.set_status(&owner_ctx(), &id, "progress").unwrap();
+    // This close predates the HTTP Date but follows the newest close on the first pass.
+    let closed = merged(pull(3, "other", BEFORE), "2026-12-27T00:59:59Z");
+    let mut next = page(REPO, &[pull(1, &id, BEFORE), closed]);
+    next["data"]["repository"]["closed"]["pageInfo"] =
+        json!({"hasNextPage":true,"endCursor":"older"});
+    // GitHub's clock advances with the Mac's while we wait for the reset.
+    let date = [("Date", "Sun, 27 Dec 2026 01:30:02 GMT")];
+    gh.prints(&all_of(REPO), 0, &answer(200, &date, &next.to_string()));
+    gh.prints(
+        &(all_of(REPO) + "older"),
+        0,
+        &answer(200, &[], &page(REPO, &[]).to_string()),
+    );
+    s.clock.advance(pause);
+    until("the draft to open", || {
+        s.store.view_issue(&id).unwrap().pulls[0].state == PullState::Open
+    });
+    assert_eq!(status(&s, &id), "progress");
+    until("the older merges", || {
+        gh.asked(&(all_of(REPO) + "older")) > 0
+    });
+}
+
+#[test]
 fn half_a_look_is_none() {
     let gh = Gh::new();
     let s = open(&gh);
@@ -938,9 +992,18 @@ fn half_a_look_is_none() {
     let one = pull(1, &id, BEFORE);
     let mut half = page(REPO, slice::from_ref(&one));
     half["errors"] = json!([{"type":"OTHER"}]);
-    gh.prints(&all_of(REPO), 0, &answer(200, &[], &half.to_string()));
+    let mut first = page(REPO, &[]);
+    first["data"]["repository"]["open"]["pageInfo"] = json!({"hasNextPage":true,"endCursor":"bad"});
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &first.to_string()));
+    gh.prints(
+        &(all_of(REPO) + "bad"),
+        0,
+        &answer(200, &[], &half.to_string()),
+    );
     link(&s, &[], &[REPO]);
-    until("tries", || gh.asked("repos/") >= 2);
+    until("the cursor to fail", || {
+        now(&s)["repos"][0]["trouble"].is_string()
+    });
     assert_eq!(status(&s, &id), "todo");
     gh.has(REPO, &[one]);
     until("the whole answer", || status(&s, &id) == "review");
@@ -979,7 +1042,7 @@ fn a_line_that_cant_be_read_is_left_out() {
     until("it to be in review", || status(&s, &id) == "review");
     let log = s.lines.all().join("\n");
     assert!(
-        log.contains("1 pull requests of a repository can't be read"),
+        log.contains("Couldn’t read 1 pull request in this repository."),
         "{log}"
     );
     // If all are like that, it is no empty repository.
@@ -1007,9 +1070,12 @@ fn a_repository_of_which_nothing_can_be_read_is_told_as_one_without_an_answer() 
         let log = s.lines.all();
         log.iter().filter(|line| line.contains(words)).count()
     };
-    assert_eq!(count("GitHub can't answer for one of the repositories"), 1);
+    assert_eq!(count("Couldn’t read one GitHub repository"), 1);
     // Not once more each minute.
-    assert_eq!(count("2 pull requests of a repository can't be read"), 1);
+    assert_eq!(
+        count("Couldn’t read 2 pull requests in this repository."),
+        1
+    );
     gh.has(REPO, &[pull(1, &id, BEFORE)]);
     until("it to be in review", || status(&s, &id) == "review");
     until("the word to go", || trouble().is_null());
@@ -1150,7 +1216,7 @@ fn an_answer_with_a_sleep_of_the_mac_in_it_is_none() {
     assert_eq!(now(&s)["gh"], "fine");
     // And nobody was told that GitHub was away.
     let log = s.lines.all().join("\n");
-    assert!(!log.contains("GitHub doesn't answer"), "{log}");
+    assert!(!log.contains("GitHub isn’t responding"), "{log}");
 }
 
 /// GitHub doesn't say when a draft became ready. The last look saw that it wasn't.
@@ -1210,7 +1276,7 @@ fn one_that_github_cant_answer_for_holds_up_no_other() {
     gh.has(other, &[theirs]);
     link(&s, &[], &[REPO, other]);
     until("the second to be seen", || status(&s, &ids[1]) == "review");
-    let trouble = "GitHub isn't responding for this repository. Nonlinear will keep trying.";
+    let trouble = "Nonlinear couldn’t read this repository on GitHub. It will keep trying.";
     let repo = |name: &str| {
         let all = now(&s)["repos"].as_array().unwrap().clone();
         all.into_iter().find(|one| one["name"] == name).unwrap()
@@ -1235,11 +1301,11 @@ fn one_that_github_cant_answer_for_holds_up_no_other() {
         log.iter().filter(|line| line.contains(words)).count()
     };
     let (begins, ends) = (
-        "GitHub can't answer for one of the repositories",
-        "GitHub answers for that repository again",
+        "Couldn’t read one GitHub repository",
+        "Nonlinear can read that GitHub repository again",
     );
     assert_eq!((count(begins), count(ends)), (1, 0));
-    assert_eq!(count("GitHub doesn't answer"), 0);
+    assert_eq!(count("GitHub isn’t responding"), 0);
     assert!(!s.lines.all().join("\n").contains(REPO));
     assert_eq!(notices(&s), [""; 0]);
     gh.prints(&all_of(REPO), 0, &page);
@@ -1347,7 +1413,8 @@ fn a_404_is_asked_once_an_hour() {
     let not_found = "{\"message\":\"Not Found\",\"status\":\"404\"}";
     let no_right = "{\"message\":\"Resource not accessible by personal access token\"}";
     let left = ("X-Ratelimit-Remaining", "4000");
-    for (status, body) in [(404, not_found), (403, no_right)] {
+    let forbidden = r#"{"data":{"repository":null},"errors":[{"type":"FORBIDDEN"}]}"#;
+    for (status, body) in [(404, not_found), (403, no_right), (200, forbidden)] {
         let gh = Gh::new();
         let s = open(&gh);
         gh.has(REPO, &[pull(1, "no-id", BEFORE)]);
@@ -1368,7 +1435,9 @@ fn a_404_is_asked_once_an_hour() {
     gh.prints(&all_of(REPO), 1, &answer(404, &[left], not_found));
     link(&s, &[], &[REPO]);
     until("it to be gone", || now(&s)["repos"][0]["gone"] == true);
-    gh.has(REPO, &[]);
+    let mut empty = page(REPO, &[]);
+    empty["data"]["repository"]["defaultBranchRef"] = Value::Null;
+    gh.prints(&all_of(REPO), 0, &answer(200, &[], &empty.to_string()));
     until("it to be back", || now(&s)["repos"][0]["gone"] == false);
 }
 

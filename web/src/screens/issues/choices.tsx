@@ -39,6 +39,7 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   area: { name: 'Area', icon: 'folder' },
   cycle: { name: 'Cycle', icon: 'cycle' },
   project: { name: 'Project', icon: <ProjectMark color={null} /> },
+  milestone: { name: 'Milestone', icon: 'goal' },
 }
 // These have a list of choices. The window asks for a number of days separately.
 export function kindOf(by: FilterBy, known: Known) {
@@ -86,6 +87,7 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
     case 'cycle': return [...known.teams.flatMap((team) => cycleChoices(team, true).map(({ id, name }) =>
       one(id, known.teams.length > 1 ? `${team.prefix} · ${name}` : name, 'cycle'))), none('No cycle')]
     case 'project': return [...projectChoices(known), none('No project')]
+    case 'milestone': return [...known.projects.flatMap(({ milestones = [] }) => milestones.map(({ id, name }) => one(id, name, 'goal'))), none('No milestone')]
     case 'due':
       return [
         one('overdue', 'Overdue', 'calendar'), one('today', 'Today', 'calendar'), one('week', 'In the next 7 days', 'calendar'),

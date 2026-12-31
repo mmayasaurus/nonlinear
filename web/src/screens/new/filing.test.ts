@@ -41,12 +41,12 @@ function ofOneWindow() {
   const kept = new Map<string, string>()
   return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value) }, removeItem: (key: string) => { kept.delete(key) }, kept }
 }
-async function open(server: Carrier, patience: Partial<Patience> = {}, notes: Parameters<typeof notesIn>[0] = ofOneWindow()) {
+async function open(server: Carrier, patience: Partial<Patience> = {}, notes: Parameters<typeof notesIn>[0] = ofOneWindow(), quick = false) {
   const store = new Store(server, { first: 2, longest: 5, typing: 5, ...patience })
   stores.push(store)
   store.start()
   await until('the store to be there', () => store.standing().is === 'here')
-  const its = new NewIssues(store, notesIn<Texts>(notes))
+  const its = new NewIssues(store, notesIn<Texts>(notes), undefined, quick)
   const [close, tells] = [vi.fn<() => void>(), vi.fn<(text: string, events: readonly number[], issues: readonly string[], note?: string) => void>()]
   const noted = vi.fn()
   its.onFiled({ changed: tells, noted, sent: () => undefined })
@@ -95,6 +95,11 @@ test('what is written is kept from the first letter, and another window begins w
   its.change({ ...its.draft(id), title: 'Dye', project: 7, template: 2, kind: 'bug', area: 'core' })
   // The project is in the picks, which are saved by themselves.
   await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') !== null && server.basics.prefs['new.open'] === id)
+  // Opening Quick Add while writing a longer issue must leave that draft alone.
+  const { its: quick } = await open(server, {}, undefined, true)
+  expect(quick.now().open).not.toBe(id)
+  write(quick, 'A separate thought')
+  await until('the quick draft', () => server.basics.prefs['quick.open'] === quick.now().open && kept(server, quick.now().open) === 'A separate thought')
   const later = await open(server)
   expect(later.its.now().open).toBe(id)
   const draft = later.its.draft(id)

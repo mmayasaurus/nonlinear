@@ -94,6 +94,7 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: done_means.iter().map(|line| (*line).into()).collect(),

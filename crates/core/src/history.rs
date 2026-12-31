@@ -663,6 +663,7 @@ fn trashed_words(
             false,
         ),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
+        "milestone" => (named("SELECT name FROM milestones WHERE id = ?1")?, false),
         "team" => (
             named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
             false,
@@ -769,8 +770,17 @@ fn words(
             ))
         }),
         "cycle.end" => text("ends_on"),
-        "automation.run" | "automation.save" | "template.save" => {
+        "automation.run" | "automation.save" | "template.save" | "milestone.save" => {
             return its(text("name"), Text::Own);
+        }
+        "house_rule.save" => return its(text("words"), Text::Own),
+        // The words are on the project's page.
+        "update.draft" | "update.publish" => {
+            let name = match number("project") {
+                Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,
+                None => None,
+            };
+            return its(name, Text::Own);
         }
         "team.triage" => {
             let rule = &side["rule"];
@@ -880,7 +890,8 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "triage.told" | "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
+        "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
+        | "crew.key" => crew()?,
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(

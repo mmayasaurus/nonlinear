@@ -266,6 +266,29 @@ impl About<'_> {
                 lines.push(field("Project goal", &goal, project));
             }
         }
+        if let Some(milestone) = &view.milestone {
+            let note: String = self.conn.query_row(
+                "SELECT note FROM milestones WHERE id = ?1",
+                [milestone.id],
+                |r| r.get(0),
+            )?;
+            let words = if note.is_empty() {
+                milestone.name.clone()
+            } else {
+                format!("{}\n{note}", milestone.name)
+            };
+            lines.push(field("Milestone", &words, false));
+        }
+        if let Some(of) = view.project {
+            let (waits, outside) = crate::milestones::held_back_by(self.conn, of)?;
+            if !waits.is_empty() {
+                lines.push(field(
+                    "Its project waits for these projects. You can work on it all the same",
+                    &waits.join("\n"),
+                    outside,
+                ));
+            }
+        }
         if let Some(start) = &view.starts_on {
             lines.push(field("Starts", start, false));
         }
@@ -410,7 +433,7 @@ impl About<'_> {
             all = row.get(4)?;
             let id: i64 = row.get(0)?;
             let label = format!(
-                "Open note {id} is on {} of this file, counted when it was written",
+                "Open note {id}, originally on {} of this file",
                 lines_called(spot.from, spot.to)
             );
             lines.push(field(&label, &spot.path, self.view.outside));
@@ -427,11 +450,11 @@ impl About<'_> {
         if named > 0 {
             let more = match all - named {
                 0 => String::new(),
-                more => format!("{more} more on its code. "),
+                more => format!("{more} more on this issue’s code. "),
             };
             let id = &self.view.id;
             lines.push(format!(
-                "{more}To see the notes and where their lines are now: non notes --issue {id}"
+                "{more}Run non notes --issue {id} to see the notes and current line numbers."
             ));
         }
         Ok(lines)

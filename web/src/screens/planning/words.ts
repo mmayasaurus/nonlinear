@@ -41,7 +41,7 @@ export const isOver = ({ project: { state } }: { project: Pick<PlannedProject['p
 /** One that was canceled is counted nowhere. */
 export const isCanceled = ({ project: { state } }: { project: Pick<PlannedProject['project'], 'state'> }) => state === 'canceled'
 
-/** What stands below the name of a step. */
+/** What stands below the name of a milestone. */
 export function stepWords(step: Milestone, today: string): string {
   if (isFinished(step)) return step.finished_on === null ? 'Finished' : `Finished ${near(step.finished_on, today)}`
   const { due_on, due_by } = step
@@ -87,12 +87,12 @@ export function whenIn(on: string, by: DueBy, today: string): string {
   return one ? `${one.little} ${one.words}` : ''
 }
 
-/** The steps whose day has gone by, and that aren't finished. */
+/** The milestones whose day has gone by, and that aren't finished. */
 export function lateSteps(steps: readonly Milestone[], today: string): Milestone[] {
   return steps.filter((step) => !isFinished(step) && step.due_on !== null && daysTo(step.due_on, today) < 0)
 }
 
-/** What stands behind the name of such a step: "was due on Friday, and 4 of its 16 issues are still
+/** What stands behind the name of such a milestone: "was due on Friday, and 4 of its 16 issues are still
     open." `date`: for a text that is read on another day. */
 export function lateWords({ due_on, due_by, all, done }: Pick<Milestone, 'due_on' | 'due_by' | 'all' | 'done'>, today: string, form: 'near' | 'date' = 'near'): string {
   const day = dayInWords(due_on ?? '', today, 'on')

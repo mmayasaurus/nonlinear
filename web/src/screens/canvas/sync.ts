@@ -237,6 +237,20 @@ export class Sync {
     })
   }
 
+  /** Keep a touch-up out of the drawing and its retry queue until the store accepts it. */
+  async replacePicture(shape: Shape, was: string) {
+    const old = this.#things.get(shape.id)
+    if (!old || old.gone) throw new Error('This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.')
+    const body = kept(shape)
+    if (old.name) body['name'] = old.name
+    const whole = body as JsonValue
+    const steps = [{ whole }]
+    const say = saidOf(steps, () => old)
+    const drawn = await this.#server.draw({ canvas: this.#canvas, seen: this.#seen, say, steps, note: null, picture_was: was })
+    this.#drawn(drawn, say)
+    this.take([{ ...old, body: whole, whole: true, by: 'owner', change: drawn.change }], this.#seen)
+  }
+
   /** Only a refused save can be discarded. Keep its steps for Undo. */
   readonly drop = (): (() => string | undefined) => {
     const refused = this.#refused
@@ -419,6 +433,12 @@ export class Sync {
     this.#say()
   }
 
+  #drawn(drawn: Drawn, say: string) {
+    const others = drawn.overtook.filter(({ by }) => by !== 'owner')
+    this.#tell.drawn(drawn, say)
+    if (others.length > 0) this.#tell.overtook(others, drawn.event)
+  }
+
   #send() {
     if (this.#going || this.#refused !== null) return
     // An agent has taken it away already, and the server refuses to do that twice.
@@ -438,15 +458,18 @@ export class Sync {
     this.#server.draw({ canvas: this.#canvas, seen, say, note: null, steps })
       .then(
         (drawn) => {
+          if (drawn.corrected) this.take(drawn.corrected, this.#seen)
           this.#going = null
           // The next save can be refused before the live update arrives. Discard
           // must go back to what was just saved, even for a brand new shape.
           let index = 0
           for (const [id, step] of going) {
             const n = drawn.things[index++]
+            if (!this.#next.has(id)) this.#names.delete(id)
+            // A corrected screen counts as seen only when #apply puts its mark on the drawing.
+            if (drawn.corrected?.some((thing) => thing.id === id)) continue
             const known = this.#known.get(id)
             if (known) known.change = drawn.change
-            if (!this.#next.has(id)) this.#names.delete(id)
             this.#list = undefined
             const old = this.#things.get(id)
             if (n === undefined || (old && old.change >= drawn.change)) continue
@@ -454,9 +477,7 @@ export class Sync {
             const name = (body as { name?: string }).name ?? ''
             this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step, ...(old?.screen && { screen: old.screen }) })
           }
-          const others = drawn.overtook.filter(({ by }) => by !== 'owner')
-          this.#tell.drawn(drawn, say)
-          if (others.length > 0) this.#tell.overtook(others, drawn.event)
+          this.#drawn(drawn, say)
           if (this.#board?.busy() === null) this.#takeWaiting()
           this.#send()
         },

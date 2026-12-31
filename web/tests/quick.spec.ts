@@ -14,22 +14,22 @@ test.describe('the small window', () => {
   test('one can type at once, and Enter adds it where the last one went', async ({ page }) => {
     await openYours(page, 'quick')
     await expect(words(page)).toBeFocused()
-    await expect(does(page)).toHaveText('EscClose⇧⌥⌘NOpens and closes it')
+    await expect(does(page)).toHaveText('EscClose⇧⌥⌘NToggle Quick Add')
     await expect(button(page, 'Claims and status Project')).toBeVisible()
     await expectNoBarriers(page)
     await page.keyboard.type('A card jumps')
     // It closes by the clock. So that stands still until all of it was looked at.
     await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
-    await expect(does(page)).toHaveText('EnterCreate issue⌘EnterCreate and open↓Open a matching issueEscSave draft')
+    await expect(does(page)).toHaveText('EnterCreate issue⌘EnterCreate and open↓Select a matchEscSave draft')
     await page.keyboard.press('Enter')
     await expectSent(page, ['create', 'A card jumps', false])
-    await expect(page.getByRole('status').filter({ hasText: 'TST-44 is added' })).toHaveText('TST-44 is addedA card jumps. Unclaimed.')
+    await expect(page.getByRole('status').filter({ hasText: 'Created TST-44' })).toHaveText('Created TST-44A card jumps. Unassigned.')
     // The checker waits for a clock that goes. It gets a hundredth of a second at a time.
     const its = { isOver: false }
     const looked = expectNoBarriers(page).finally(() => { its.isOver = true })
     for (let i = 0; i < 150 && !its.isOver; i++) await page.clock.runFor(10)
     await looked
-    await expect(page.getByText('TST-44 is added')).toBeVisible()
+    await expect(page.getByText('Created TST-44')).toBeVisible()
     // For a moment only, and then somebody is back where they were.
     await page.clock.runFor(2_000)
     await expect(closed(page)).toBeVisible()
@@ -39,7 +39,7 @@ test.describe('the small window', () => {
     await openYours(page, 'quick', { words: 'A card jumps' })
     await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
     await page.keyboard.press('Enter')
-    await expect(page.getByText('TST-44 is added')).toBeVisible()
+    await expect(page.getByText('Created TST-44')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(closed(page)).toBeVisible()
   })
@@ -62,7 +62,7 @@ test.describe('the small window', () => {
     await openYours(page, 'quick')
     await page.keyboard.type('tracker labels')
     await expect(page.getByRole('option')).toHaveCount(3)
-    await expect(does(page)).toContainText('↓Open a matching issue')
+    await expect(does(page)).toContainText('↓Select a match')
     await page.keyboard.press('ArrowDown')
     await expect(option(page, /TST-21/)).toHaveAttribute('aria-selected', 'true')
     await expect(does(page)).toHaveText('EnterOpen TST-21↑Back to draftEscSave draft')
@@ -126,7 +126,7 @@ test.describe('the small window', () => {
     await expect(words(page)).toBeFocused()
     await expect(button(page, 'First page Project')).toBeVisible()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('status').filter({ hasText: 'TST-44' })).toHaveText('TST-44 is addedA card jumps.')
+    await expect(page.getByRole('status').filter({ hasText: 'TST-44' })).toHaveText('Created TST-44A card jumps.')
   })
 
   test('Esc keeps the words for later', async ({ page }) => {
@@ -143,7 +143,7 @@ test.describe('the small window', () => {
   test('while it is on its way nothing changes, and a no keeps the words', async ({ page }) => {
     await openYours(page, 'quick', { words: 'A card jumps', save: 'saving' })
     await page.keyboard.press('Meta+Enter')
-    await expect(does(page)).toContainText('It is being added')
+    await expect(does(page)).toContainText('Creating issue…')
     await page.keyboard.type('!')
     await page.keyboard.press('Enter')
     await expect(words(page)).toHaveValue('A card jumps')
@@ -155,7 +155,7 @@ test.describe('the small window', () => {
     // The way it was meant the first time.
     await expectSent(page, ['create', 'A card jumps', true], ['create', 'A card jumps', true])
     await others(page, 'lands')
-    await expect(page.getByText('TST-44 is added')).toBeVisible()
+    await expect(page.getByText('Created TST-44')).toBeVisible()
     await expectFocusKept(page)
   })
 
@@ -187,7 +187,7 @@ test.describe('its keys', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
   const dialog = (page: Page) => page.getByRole('dialog', { name: 'Quick Add shortcut' })
-  const box = (page: Page) => page.getByRole('group', { name: 'The keys' })
+  const box = (page: Page) => page.getByRole('group', { name: 'Shortcut keys' })
   const open = async (page: Page, more: Record<string, string> = {}) => {
     await openYours(page, 'keys', more)
     await button(page, 'Change…').click()
@@ -207,7 +207,7 @@ test.describe('its keys', () => {
     await page.keyboard.press('KeyN')
     for (const one of ['Meta', 'Alt', 'Shift']) await page.keyboard.up(one)
     await expect(box(page).getByRole('img', { name: 'Shift, Option, Command, N' })).toBeVisible()
-    await expect(box(page)).toContainText('Test the shortcutCheck that Nonlinear gets the shortcut. Another app may be using it.')
+    await expect(box(page)).toContainText('Test the shortcutPress the same keys again so Nonlinear can detect the shortcut.')
     await expectSent(page, ['try', '⇧⌥⌘N', 'KeyN'])
     await expectNoBarriers(page)
     await others(page, 'says', 'works')
@@ -226,7 +226,7 @@ test.describe('its keys', () => {
     await page.clock.runFor(14_000)
     await expect(box(page)).toContainText('Test the shortcut')
     await page.clock.runFor(1_100)
-    await expect(box(page)).toContainText('Shortcut not detectedTime’s up after 15 seconds. Another app may be using this shortcut.')
+    await expect(box(page)).toContainText('Shortcut not detectedNonlinear didn’t detect the shortcut within 15 seconds. Another app may be using it.')
     await button(page, 'Try again').press('Enter')
     await expect(box(page)).toContainText('Test the shortcut')
     await page.clock.runFor(14_000)
@@ -243,7 +243,7 @@ test.describe('its keys', () => {
   })
 
   for (const [press, says, text] of [
-    ['Shift+KeyN', 'One key is missing', 'Add ⌘ or ⌃. Without one of them you could no longer type this letter.'],
+    ['Shift+KeyN', 'Include ⌘ or ⌃', 'Hold Command or Control with another key. Otherwise, you couldn’t type this letter.'],
     ['Meta+KeyK', 'Shortcut in use', 'Your Mac or another app already uses this shortcut.'],
     ['Control+Alt+KeyN', 'VoiceOver uses these keys', 'You can still use this shortcut if you never use VoiceOver.'],
   ] as const) {
@@ -263,12 +263,12 @@ test.describe('its keys', () => {
   test('VoiceOver’s can be used all the same, and its name is explained', async ({ page }) => {
     await open(page)
     await page.keyboard.press('Control+Alt+KeyN')
-    await button(page, 'What VoiceOver is').press('Enter')
+    await button(page, 'What is VoiceOver?').press('Enter')
     await expect(page.getByText(/your Mac’s screen reader for people who have trouble seeing the screen/)).toBeVisible()
     await expectKeysInIt(page)
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toBeVisible()
-    await button(page, 'Use them anyway').press('Enter')
+    await button(page, 'Use anyway').press('Enter')
     await expect(box(page)).toContainText('Test the shortcut')
     await expectSent(page, ['try', '⌃⌥N', 'KeyN'])
   })
@@ -304,9 +304,9 @@ test.describe('its keys', () => {
     await button(page, 'Choose another shortcut…').press('Enter')
     await expect(box(page)).toBeFocused()
     await page.keyboard.press('Shift+KeyN')
-    await expect(box(page)).toContainText('One key is missing')
+    await expect(box(page)).toContainText('Include ⌘ or ⌃')
     await others(page, 'says', 'works')
-    await expect(box(page)).toContainText('One key is missing')
+    await expect(box(page)).toContainText('Include ⌘ or ⌃')
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
     expect((await sent(page)).map(([what]) => what)).toEqual(['try', 'cancel'])
@@ -331,9 +331,9 @@ test.describe('its keys', () => {
     expect((await sent(page)).map(([what]) => what)).toEqual(['try', 'cancel', 'cancel'])
   })
 
-  test('"Leave it off" and "None" take them away', async ({ page }) => {
+  test('"Turn off shortcut" removes the shortcut', async ({ page }) => {
     await open(page)
-    await button(page, 'Leave it off').click()
+    await button(page, 'Turn off shortcut').click()
     await expect(dialog(page)).toHaveCount(0)
     const line = page.getByRole('region', { name: 'Quick Add shortcut' })
     await expect(line.locator('kbd')).toHaveCount(0)
@@ -341,9 +341,9 @@ test.describe('its keys', () => {
     await expectSent(page, ['off'])
   })
 
-  test('"None" on the page keeps the focus', async ({ page }) => {
+  test('"Turn off" on the page keeps the focus', async ({ page }) => {
     await openYours(page, 'keys')
-    await button(page, 'None').press('Enter')
+    await button(page, 'Turn off').press('Enter')
     await expectSent(page, ['none'])
     await expect(button(page, 'Change…')).toBeFocused()
   })
@@ -356,24 +356,24 @@ test.describe('its keys', () => {
   })
 })
 
-test('Enter twice on "Use them anyway" doesn’t turn them off', async ({ page }) => {
+test('Enter twice on "Use anyway" doesn’t turn them off', async ({ page }) => {
   await openYours(page, 'keys')
   await button(page, 'Change…').press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
   await page.keyboard.press('Control+Alt+KeyN')
-  await button(page, 'Use them anyway').focus()
+  await button(page, 'Use anyway').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toContainText('Test the shortcut')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toContainText('Test the shortcut')
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
   await expectSent(page, ['try', '⌃⌥N', 'KeyN'])
 })
 
 test('"Try again" for the keys is sent once, and the focus is where they are pressed', async ({ page }) => {
   await openYours(page, 'keys', { save: 'saving' })
   await button(page, 'Change…').press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
-  const box = page.getByRole('group', { name: 'The keys' })
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
+  const box = page.getByRole('group', { name: 'Shortcut keys' })
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   await page.keyboard.press('Shift+Control+KeyJ')
   await others(page, 'says', 'waiting')
@@ -392,8 +392,8 @@ test('"Try again" for the keys is sent once, and the focus is where they are pre
 test('if the Mac never answers, it doesn’t say for ever that the keys are to be pressed', async ({ page }) => {
   await openYours(page, 'keys', { save: 'saving' })
   await button(page, 'Change…').press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
-  const box = page.getByRole('group', { name: 'The keys' })
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
+  const box = page.getByRole('group', { name: 'Shortcut keys' })
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   await page.keyboard.press('Shift+Control+KeyJ')
   await expect(box).toContainText('Test the shortcut')
@@ -404,7 +404,7 @@ test('if the Mac never answers, it doesn’t say for ever that the keys are to b
 test('when the keys arrive while a button has the focus, that isn’t lost', async ({ page }) => {
   await openYours(page, 'keys')
   await button(page, 'Change…').press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
   await page.keyboard.press('Shift+Control+KeyJ')
   await button(page, 'Choose another shortcut…').focus()
   await others(page, 'says', 'works')
@@ -414,14 +414,14 @@ test('when the keys arrive while a button has the focus, that isn’t lost', asy
 test('the choice of keys begins anew also if something else closed it', async ({ page }) => {
   await openYours(page, 'keys')
   await button(page, 'Change…').press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
-  const box = page.getByRole('group', { name: 'The keys' })
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
+  const box = page.getByRole('group', { name: 'Shortcut keys' })
   await page.keyboard.press('Shift+KeyN')
-  await expect(box).toContainText('One key is missing')
+  await expect(box).toContainText('Include ⌘ or ⌃')
   await others(page, 'close')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await button(page, 'Change…').press('Enter')
-  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Shortcut keys' })).toBeFocused()
   await expect(box).toContainText('Press your shortcut')
 })
 
@@ -433,13 +433,13 @@ test('whoever closes a list with a press on the words gets to the pickers with T
   await expect(page.locator('.pop')).toHaveCount(0)
   await words(page).focus()
   await page.keyboard.press('Tab')
-  await expect(button(page, 'Claims and status Project')).toBeFocused()
+  await expect(button(page, 'Workshop Team')).toBeFocused()
 })
 
 test('nothing can be picked while it is being added', async ({ page }) => {
   await openYours(page, 'quick', { words: 'A card jumps', save: 'saving' })
   await page.keyboard.press('Enter')
-  await expect(does(page)).toContainText('It is being added')
+  await expect(does(page)).toContainText('Creating issue…')
   await button(page, 'Claims and status Project').click({ force: true })
   await expect(page.locator('.pop')).toHaveCount(0)
 })

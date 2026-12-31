@@ -1,13 +1,16 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor } from '../../keys.ts'
+import type { AnswerTo, Look } from '../../store/calls.ts'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Answered } from '../../store/store.ts'
 import type { AttachedFile } from '../../wire/AttachedFile.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import type { DocsPlace } from '../../wire/DocsPlace.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { plainName } from '../files/kinds.ts'
+import { folderHref } from '../find/leads.ts'
 import { find } from '../shell/router.tsx'
 import { addressOf, lookUp, nameOf, type Built, type Known } from '../shell/screen.ts'
 import { issueAt } from './about.ts'
@@ -47,6 +50,12 @@ export function normalizeAddress(address: string): string {
   const { path, choices } = splitAddress(address)
   if (choices === '') return path
   const params = new URLSearchParams(choices)
+  // The map keeps the last open page in the address when switching layouts.
+  if (/^\/project\/\d+\/pages$/.test(path) && params.get('shows') === 'map') return path + '?shows=map'
+  const folder = params.get('folder')
+  if (path === '/docs' && folder && !params.has('doc') && /^[1-9]\d{0,15}$/.test(folder)) {
+    return folderHref(Number(folder), params.get('path') ?? '')
+  }
   let changed = false
   for (const [key, value] of [...params.entries()]) {
     if (key === 'go_back' || value === '') {
@@ -194,8 +203,11 @@ interface LatelyFile {
 export function latelyIds(addresses: readonly string[], calledNow: (id: string) => string) {
   const issues = new Set<string>()
   const files = new Map<number, LatelyFile>()
+  const pageFiles = new Set<number>()
   for (const address of addresses) {
     const { path } = splitAddress(address)
+    const pageFile = /^\/file\/([1-9]\d{0,15})$/.exec(path)?.[1]
+    if (pageFile) pageFiles.add(Number(pageFile))
     const before = issueAt(path)
     if (before === undefined) continue
     const issue = calledNow(before)
@@ -205,7 +217,7 @@ export function latelyIds(addresses: readonly string[], calledNow: (id: string) 
     const id = Number(file)
     if (!files.has(id)) files.set(id, { id, issue })
   }
-  return { issues: [...issues], files: [...files.values()] }
+  return { issues: [...issues], files: [...files.values()], pageFiles: [...pageFiles].map((id) => ({ id })) }
 }
 
 export type LatelyIcon = IconName | { kind: 'status'; status: string } | { kind: 'project'; color: string | null }
@@ -226,6 +238,7 @@ export interface ResolveLatelyContext {
   rowOf: (id: string) => IssueRow | undefined
   calledNow: (id: string) => string
   icons: Readonly<Record<string, IconName | undefined>>
+  folders?: readonly DocsPlace[]
   named?: ReadonlyMap<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>
   /** Current metadata for an attachment ID, `'gone'` if trashed/missing, or `undefined` if not
       yet loaded. */
@@ -255,6 +268,7 @@ function choicesNote(choices: string, crew: readonly CrewView[]): string | undef
     } else if (key === 'by') parts.push(byWords[value] ?? value)
     else if (key === 'days') parts.push(value === 'all' ? 'All time' : `${value} days`)
     else if (key === 'as') parts.push(value === 'table' ? 'Table' : value === 'chart' ? 'Chart' : value)
+    else if (key === 'shows') parts.push(value === 'map' ? 'Map' : 'Pages')
     else if (key === 'version') parts.push(`Version ${value}`)
     else parts.push(`${key}: ${value}`)
   }
@@ -295,7 +309,7 @@ function canonicalIdentity(address: string, built: readonly Built[], basics: Kno
 export function resolveLately(
   addresses: readonly string[],
   current: string,
-  { built, basics, rowOf, calledNow, icons, fileOf, named }: ResolveLatelyContext,
+  { built, basics, rowOf, calledNow, icons, fileOf, named, folders }: ResolveLatelyContext,
 ): LatelyPlace[] {
   const here = canonicalIdentity(current, built, basics, calledNow)
   const seen = new Set<string>([here])
@@ -385,9 +399,21 @@ export function resolveLately(
       // was open last, while `identity` collapses all entries of that screen into one place.
       const target = canonicalPath + choices
       const view = screen.address === '/view/:view'
-      const doc = (screen.address === '/docs' || at.page === 'pages') && new URLSearchParams(keptChoices).has('doc')
-      if (view || doc) {
-        const line = named?.get(view ? canonicalPath : identity)
+      const params = new URLSearchParams(keptChoices)
+      if (screen.address === '/docs' && params.has('folder') && folders) {
+        const folder = folders.find(({ id }) => String(id) === params.get('folder'))
+        if (!folder) continue
+        const path = params.get('path') ?? ''
+        const names = path.split('/')
+        if (names.some((name) => name.startsWith('.') && !folder.hidden)) continue
+        const words = plainName(names.pop() || folder.name)
+        const note = path ? [folder.name, ...names].map(plainName).join(' / ') : 'Docs'
+        if (push({ address: target, words, note, icon: path ? 'file' : 'folder' })) break
+        continue
+      }
+      const doc = (screen.address === '/docs' || at.page === 'pages') && params.get('doc')
+      if (view || doc || (screen.address === '/file/:file' && named)) {
+        const line = named?.get(doc ? `${canonicalPath}?doc=${doc}` : canonicalPath)
         if (!line) continue
         if (push({ ...line, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
         continue
@@ -419,33 +445,45 @@ export function resolveLately(
   return out
 }
 
+const issueFile = (id: number) => ({ file: { id, version: null } })
+const pageFile = (id: number) => ({ window: { page_file: { id } } })
+
+export function useLatelyFiles(files: readonly LatelyFile[]) {
+  return useFileAnswers(files, issueFile)
+}
+
+export function useLatelyPageFiles(files: readonly { id: number }[]) {
+  return useFileAnswers(files, pageFile)
+}
+
 /** Watches file metadata for attachments currently listed in Lately, with a stable snapshot. */
-export function useLatelyFiles(files: readonly LatelyFile[]): ReadonlyMap<number, Answered<AttachedFile>> {
+function useFileAnswers<O extends Look & object>(files: readonly { id: number }[], op: (id: number) => O) {
+  type Snapshot = Answered<AnswerTo<O>>
   const store = useStore()
   const key = JSON.stringify(files)
   useEffect(() => {
-    const items = JSON.parse(key) as LatelyFile[]
-    const stops = items.map(({ id }) =>
-      // The name stays the same. Lately drops trashed files before we need to ask again.
-      store.watch({ file: { id, version: null } }, { parts: [] }),
-    )
+    const items = JSON.parse(key) as { id: number }[]
+    const stops = items.map(({ id }) => {
+      const what = op(id)
+      return store.watch(what, { parts: 'window' in what ? ['pages', 'trash'] : [] })
+    })
     return () => {
       for (const stop of stops) stop()
     }
-  }, [store, key])
+  }, [store, key, op])
   const cache = useRef<{
     key: string
-    snaps: readonly Answered<AttachedFile>[]
-    map: ReadonlyMap<number, Answered<AttachedFile>>
+    snaps: readonly Snapshot[]
+    map: ReadonlyMap<number, Snapshot>
   }>({ key: '[]', snaps: [], map: new Map() })
   return useSyncExternalStore(store.subscribe, () => {
-    const items = JSON.parse(key) as LatelyFile[]
-    const snaps = items.map(({ id }) => store.answered({ file: { id, version: null } }) as Answered<AttachedFile>)
+    const items = JSON.parse(key) as { id: number }[]
+    const snaps = items.map(({ id }) => store.answered(op(id)) as Snapshot)
     const prev = cache.current
     if (prev.key === key && prev.snaps.length === snaps.length && prev.snaps.every((one, i) => one === snaps[i])) {
       return prev.map
     }
-    const map = new Map(items.map(({ id }, i) => [id, snaps[i] as Answered<AttachedFile>]))
+    const map = new Map(items.map(({ id }, i) => [id, snaps[i] as Snapshot]))
     cache.current = { key, snaps, map }
     return map
   })

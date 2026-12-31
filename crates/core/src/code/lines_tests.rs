@@ -64,6 +64,25 @@ fn a_note_is_never_sure_of_a_wrong_place() {
         );
     }
 
+    // An empty line above counts as one. Of two places that are equally good nobody knows which it is,
+    // also if one of them stands where the note was.
+    let blank = "one two . } three four . } five";
+    let gone = "one two . four five six seven";
+    let twice = "one two three } five six seven one two three } five six seven";
+    let down = format!("a b c d e f g {twice}");
+    for (start, marked, now, at, how) in [
+        (blank, 4, blank, Some((4, 4)), Sure),
+        (gone, 4, "one two . five six seven", None, Lost),
+        (twice, 11, &down, Some((11, 11)), Guess),
+    ] {
+        let of = quote(&text(start), marked, marked).unwrap();
+        assert_eq!(
+            find_lines(&of, None, &text(now), marked),
+            (at, how),
+            "{now}"
+        );
+    }
+
     // Reworded a little each time: the right place or a guess, and never another one for sure.
     let first = quote(&text(start), 4, 5).unwrap();
     let mut now = text(start);

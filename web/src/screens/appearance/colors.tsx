@@ -17,6 +17,7 @@ import { changed, type Own } from '../../theme/derive.ts'
 import { fix } from '../../theme/fix.ts'
 import { themes, type Color } from '../../theme/palettes.ts'
 import type { Side, WholeLook } from '../yours/made-of.ts'
+import { capital } from '../planning/words.ts'
 import { useNotSaved } from '../yours/not-saved.ts'
 import { fixedWords, looked, troubled, wells } from './readable.ts'
 import { baseOf, colorsOf, other, ownOf, withOwn } from './wear.ts'
@@ -94,7 +95,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
   const says = isSmall
     ? 'Press a color to change it.'
     : side === shown
-      ? `Editing ${name} in ${side} mode. ${other(side)} mode has separate colors.`
+      ? `Editing ${name} in ${side} mode. ${capital(other(side))} mode has separate colors.`
       : `Editing ${name} in ${side} mode. Your window stays in ${shown} mode.`
   return (
     <section className="looks-section" data-setting="own-colors" aria-label="Custom colors">

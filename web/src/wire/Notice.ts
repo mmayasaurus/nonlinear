@@ -2,6 +2,7 @@
 import type { NoticeAsk } from "./NoticeAsk.ts";
 import type { NoticeMove } from "./NoticeMove.ts";
 import type { NoticeNews } from "./NoticeNews.ts";
+import type { PullVerdict } from "./PullVerdict.ts";
 
 /**
  * What an agent hasn't heard: what became of its questions, which of its issues have
@@ -11,7 +12,7 @@ export type Notice = {
 /**
  * Claim, repository, pull request and the observation that was delivered.
  */
-pulls?: Array<[number, number, number, number]>, 
+pulls?: Array<[number, number, number, number, PullVerdict]>, 
 /**
  * A note and the last reply heard, or zero for the original note.
  */
@@ -20,6 +21,11 @@ notes?: Array<[number, number]>,
  * Triage comments to acknowledge after the reply arrives.
  */
 triage?: Array<number>, 
+/**
+ * The owner's rules that it tells, each with its version. Zero if the rule doesn't
+ * count for the agent any more.
+ */
+rules?: Array<[number, number]>, 
 /**
  * One line for the agent. Empty if the answer that it comes with says all of it
  * already: then it is only there to be marked as heard.

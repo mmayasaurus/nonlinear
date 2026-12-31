@@ -57,6 +57,8 @@ pub(crate) enum Way {
     Initiative,
     CycleDates,
     Template,
+    HouseRule,
+    Milestone,
     Triage,
     // Removing a reason must also undo the decision that came with it.
     Reason,
@@ -139,6 +141,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("save_initiative", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
+    ("save_house_rule", Ok(())),
+    ("save_milestone", Ok(())),
+    ("draft_update", Err("Edit the draft to change it again.")),
+    (
+        "publish_update",
+        Err("Someone may have read this update. Publish another one to correct it."),
+    ),
     ("set_triage_rule", Ok(())),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
@@ -433,9 +442,15 @@ pub(crate) fn way(kind: &str) -> Way {
         "initiative.save" => Way::Initiative,
         "cycle.dates" => Way::CycleDates,
         "cycle.end" => Way::None,
+        "house_rule.save" => Way::HouseRule,
+        "house_rule.trash" => Way::PutBack,
+        "house_rule.put_back" => Way::Trash,
         "template.save" => Way::Template,
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
+        "milestone.save" => Way::Milestone,
+        "milestone.trash" => Way::PutBack,
+        "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "owner.pause" => Way::Pause,
         "owner.waits_for_me" => Way::WaitsForMe,
@@ -596,6 +611,8 @@ impl Verdict {
                 {
                     Way::Verdict
                 }
+                // Restoring a team can turn off access to Mac folders. Keep its notice.
+                (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
                 (Some("judge" | "automation_run"), "comment.add") => Way::Reason,
                 (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
                     if conn.query_row(

@@ -24,6 +24,10 @@ pub enum TrashKind {
     Template,
     Automation,
     Initiative,
+    /// A rule that agents have to follow.
+    HouseRule,
+    /// A milestone of a project. Its issues stay, and are in it again once it is back.
+    Milestone,
     /// An entry of the shared brain.
     Fact,
     /// It is retired then. It never stands in the list of the trash and can't be removed for
@@ -46,7 +50,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 22] = [
+    pub const ALL: [TrashKind; 24] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -58,6 +62,8 @@ impl TrashKind {
         TrashKind::Template,
         TrashKind::Automation,
         TrashKind::Initiative,
+        TrashKind::HouseRule,
+        TrashKind::Milestone,
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,

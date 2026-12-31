@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms, NameFolder, PullView, SetFor, WhoChecks};
+use crate::{GoneFile, Ms, NameFolder, PullVerdict, PullView, SetFor, WhoChecks};
 
 /// Who checks an agent's work on one issue. It counts at the level "Another agent", and for
 /// work that waits for a check at the level "Checks". At the level "You" it is the owner.
@@ -60,6 +60,10 @@ pub struct IssueView {
     pub began_at: Option<Ms>,
     pub due_on: Option<String>,
     pub project: Option<i64>,
+    /// A milestone of that project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub milestone: Option<crate::MilestoneName>,
     /// The parent issue's ID.
     pub parent: Option<String>,
     pub labels: Vec<String>,
@@ -385,13 +389,17 @@ pub struct AskView {
 pub struct Notice {
     /// Claim, repository, pull request and the observation that was delivered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pulls: Vec<(i64, i64, u32, Ms)>,
+    pub pulls: Vec<(i64, i64, u32, Ms, PullVerdict)>,
     /// A note and the last reply heard, or zero for the original note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<(i64, i64)>,
     /// Triage comments to acknowledge after the reply arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triage: Vec<i64>,
+    /// The owner's rules that it tells, each with its version. Zero if the rule doesn't
+    /// count for the agent any more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<(i64, i64)>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,
@@ -518,6 +526,10 @@ pub struct ProjectLine {
     pub state: String,
     /// How many of its issues are open.
     pub open: u32,
+    /// What its last update says. Nothing if there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub health: Option<crate::ProjectHealth>,
 }
 
 /// Why an issue is offered, in the order they come.

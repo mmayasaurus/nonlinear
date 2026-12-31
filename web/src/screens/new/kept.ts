@@ -27,12 +27,13 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, cycle, template, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, cycle, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     template !== undefined && `template ${String(template)}`,
     cycle != null && `cycle ${String(cycle)}`,
     project !== null && `project ${String(project)}`,
+    milestone !== undefined && `milestone ${String(milestone)}`,
     parent !== null && `parent ${parent}`,
     status !== null && `status ${String(status)}`,
     priority !== 0 && `priority ${String(priority)}`,
@@ -147,6 +148,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     dueOn: one('due') ?? null,
     ...(kind !== undefined ? { kind } : {}),
     ...(area !== undefined ? { area } : {}),
+    ...(one('milestone') !== undefined && { milestone: number(one('milestone') ?? '') }),
     labels: several('label').flatMap((value) => number(value) ?? []),
     ...(several('field').length > 0 && { fields: several('field') }),
     owners: several('owner'),
@@ -164,5 +166,5 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     owner who wants the list once more. */
 export function listRequest(id: string, round: number): string {
   const last = (parseInt(id.slice(-12), 16) + round) % 2 ** 48
-  return id.slice(0, -12) + last.toString(16).padStart(12, '0')
+  return id.replace(/^quick-/, '').slice(0, -12) + last.toString(16).padStart(12, '0')
 }

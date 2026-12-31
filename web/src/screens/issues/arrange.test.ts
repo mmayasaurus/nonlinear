@@ -68,6 +68,7 @@ test.each<[string, Omit<Condition, 'is'>, Partial<IssueRow>, Partial<IssueRow>]>
   ['priority', { by: 'priority', any: [1] }, { priority: 1 }, { priority: 2 }],
   ['label', { by: 'label', any: [2] }, { labels: [1, 2] }, { labels: [1] }],
   ['project', { by: 'project', any: [1] }, { project: 1 }, { project: 2 }],
+  ['milestone', { by: 'milestone', any: [1] }, { milestone: 1 }, { milestone: 2 }],
   ['area', { by: 'area', any: ['web'] }, { area: 'web' }, { area: 'core' }],
   ['type', { by: 'type', any: ['chore'] }, { type: 'chore' }, { type: 'docs' }],
   ['due', { by: 'due', any: ['today'] }, { due_on: today }, { due_on: '2026-12-27' }],

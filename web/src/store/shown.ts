@@ -113,7 +113,16 @@ export const plain = {
   parent: 'parent',
 } as const
 
+function withoutMilestone(row: IssueRow): IssueRow {
+  const left = { ...row }
+  delete left.milestone
+  return left
+}
+
 function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Named, now: number, tops: Map<JsonValue, number>): IssueRow {
+  // A milestone is one of its project. The server shows none either once the issue is in another.
+  if (field === 'project') return { ...withoutMilestone(row), project: to as number | null }
+  if (field === 'milestone') return typeof to === 'number' ? { ...row, milestone: to } : withoutMilestone(row)
   if (Object.hasOwn(plain, field)) return { ...row, [plain[field as keyof typeof plain]]: to }
   switch (field) {
     case 'status': {

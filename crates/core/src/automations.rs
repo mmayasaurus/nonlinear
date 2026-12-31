@@ -55,6 +55,108 @@ fn owner(ctx: &Ctx) -> Result<(), CoreError> {
     Ok(())
 }
 
+// The window uses names. In the store, a number continues to mean the same
+// person even if someone else later takes their old name.
+fn people(
+    rule: &mut Value,
+    mut translate: impl FnMut(&mut Value, bool) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+    if let Some(turns) = rule
+        .pointer_mut("/when/clock/turns")
+        .and_then(Value::as_array_mut)
+    {
+        for who in turns {
+            translate(who, false)?;
+        }
+    }
+    if let Some(conditions) = rule["only_if"].as_array_mut() {
+        for condition in conditions {
+            if condition["by"] == "filed_by"
+                && let Some(any) = condition["any"].as_array_mut()
+            {
+                for who in any {
+                    translate(who, true)?;
+                }
+            }
+        }
+    }
+    if let Some(actions) = rule["then"].as_array_mut() {
+        for action in actions {
+            if action["set"]["field"] == "owners" {
+                for key in ["add", "remove"] {
+                    if let Some(names) = action["set"]["to"]
+                        .get_mut(key)
+                        .and_then(Value::as_array_mut)
+                    {
+                        for who in names {
+                            translate(who, false)?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn kept(conn: &Connection, rule: &Automation) -> Result<Value, CoreError> {
+    let mut body = serde_json::to_value(rule)?;
+    people(&mut body, |who, filer| {
+        if filer {
+            let Some(name) = who.as_str().and_then(|s| s.strip_prefix("crew ")) else {
+                return Ok(());
+            };
+            *who = json!(name);
+        }
+        *who = crate::people::person(conn, who)?.kept();
+        Ok(())
+    })?;
+    Ok(body)
+}
+
+fn shown(
+    conn: &Connection,
+    mut body: Value,
+    id: i64,
+    event: Option<i64>,
+) -> Result<Automation, CoreError> {
+    people(&mut body, |who, filer| {
+        if let Some(name) = who.as_str() {
+            let name = if filer {
+                let Some(name) = name.strip_prefix("crew ") else {
+                    return Ok(());
+                };
+                name
+            } else if name == "owner" {
+                return Ok(());
+            } else {
+                name
+            };
+            // Older saves used names. The first rename after that save still
+            // names the original person, even after the old name was reused.
+            let old = conn
+                .prepare_cached(
+                    "SELECT before ->> 'crew' FROM events WHERE kind='crew.rename'
+                 AND id>coalesce(?1,(SELECT max(id) FROM events WHERE kind='automation.save'
+                     AND after ->> 'automation'=?2),0)
+                 AND before ->> '$.fields.name'=?3 ORDER BY id LIMIT 1",
+                )?
+                .query_row((event, id, name), |r| r.get::<_, i64>(0))
+                .optional()?;
+            let Some(old) = old else { return Ok(()) };
+            *who = json!(old);
+        }
+        let name = crate::people::person(conn, who)?.name;
+        *who = if filer {
+            json!(format!("crew {name}"))
+        } else {
+            json!(name)
+        };
+        Ok(())
+    })?;
+    Ok(serde_json::from_value(body)?)
+}
+
 fn list(conn: &Connection, team: i64) -> Result<Vec<Automation>, CoreError> {
     let mut query = conn.prepare_cached(
         "SELECT a.id,t.prefix,a.body,a.next_at,a.next_day FROM automations a JOIN teams t ON t.id=a.team_id
@@ -63,7 +165,12 @@ fn list(conn: &Connection, team: i64) -> Result<Vec<Automation>, CoreError> {
     let mut rows = query.query([team])?;
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
-        let mut rule: Automation = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        let mut rule = shown(
+            conn,
+            serde_json::from_str(&row.get::<_, String>(2)?)?,
+            row.get(0)?,
+            None,
+        )?;
         rule.id = row.get(0)?;
         rule.team = row.get(1)?;
         rule.next_at = match (&rule.when, row.get::<_, Option<String>>(4)?) {
@@ -122,7 +229,7 @@ fn save(
     }
     if (!matches!(to.when, When::Clock(_)) && to.then.is_empty())
         || to.only_if.iter().any(|c| c.any.is_empty())
-        || !has_fields(tx.conn, team, &to)?
+        || !has_fields(tx.conn, team, &to, from)?
     {
         return Err(CoreError::Invalid(
             "Choose an action and finish each condition.".into(),
@@ -163,16 +270,18 @@ fn save(
         Some(id) => all.iter().position(|one| one.id == id).ok_or_else(stale)?,
         None => all.len(),
     };
+    let mut body = kept(tx.conn, &to)?;
     if to.id == 0 {
         tx.conn.execute(
             "INSERT INTO automations(team_id,name,body,position,switched_on) VALUES(?1,?2,?3,?4,?5)",
-            params![team, to.name, serde_json::to_string(&to)?, pos as i64, to.on],
+            params![team, to.name, body.to_string(), pos as i64, to.on],
         )?;
         to.id = tx.conn.last_insert_rowid();
+        body["id"] = json!(to.id);
     } else {
         tx.conn.execute(
             "UPDATE automations SET name=?2,body=?3,switched_on=?4 WHERE id=?1",
-            params![to.id, to.name, serde_json::to_string(&to)?, to.on],
+            params![to.id, to.name, body.to_string(), to.on],
         )?;
     }
     set_next(tx.conn, to.id, to.next_at)?;
@@ -183,18 +292,29 @@ fn save(
             (one.id, i as i64),
         )?;
     }
-    let side = |one: &Automation, next: Option<i64>| json!({"automation":one.id,"name":one.name,"value":one,"before":next});
+    let side = |one: &Automation, next: Option<i64>, value: Value| json!({"automation":one.id,"name":one.name,"value":value,"before":next});
     tx.event(
         "automation.save",
         None,
-        from.map_or(Value::Null, |one| side(one, was)),
-        side(&to, before),
+        match from {
+            Some(one) => side(one, was, kept(tx.conn, one)?),
+            None => Value::Null,
+        },
+        side(&to, before, body),
     )?;
     Ok(to.id)
 }
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
-    let from: Automation = serde_json::from_value(event.after["value"].clone())?;
+    let read = |side: &Value| {
+        shown(
+            tx.conn,
+            side["value"].clone(),
+            side["automation"].as_i64().ok_or_else(stale)?,
+            Some(event.id),
+        )
+    };
+    let from = read(&event.after)?;
     if event.before.is_null() {
         if !list(tx.conn, team_id(tx.conn, &from.team)?)?
             .into_iter()
@@ -212,17 +332,24 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     save(
         tx,
         Some(&from),
-        serde_json::from_value(event.before["value"].clone())?,
+        read(&event.before)?,
         event.before["before"].as_i64(),
     )?;
     Ok("Restored the automation.".into())
 }
 
 // A missing field must never satisfy a negative condition or a check for an empty value.
-fn has_fields(conn: &Connection, team: i64, rule: &Automation) -> Result<bool, CoreError> {
+fn has_fields(
+    conn: &Connection,
+    team: i64,
+    rule: &Automation,
+    from: Option<&Automation>,
+) -> Result<bool, CoreError> {
     let mut ids = rule
         .only_if
         .iter()
+        // Saving can keep a filter until its field is restored. Running still needs the field.
+        .filter(|c| !from.is_some_and(|old| old.only_if.contains(c)))
         .filter_map(|c| match c.by {
             RuleBy::Own(id) => Some(id),
             _ => None,
@@ -431,13 +558,10 @@ fn stop(
     cause: Option<i64>,
     why: &str,
 ) -> Result<(), CoreError> {
-    let mut off = rule.clone();
-    off.on = false;
-    off.why = Some(why.into());
-    off.stopped_at = Some(tx.now);
     if tx.conn.execute(
-        "UPDATE automations SET body=?2,switched_on=0 WHERE id=?1 AND switched_on=1",
-        params![rule.id, serde_json::to_string(&off)?],
+        "UPDATE automations SET body=json_set(body,'$.on',json('false'),'$.why',?2,'$.stopped_at',?3),
+            switched_on=0 WHERE id=?1 AND switched_on=1",
+        params![rule.id, why, tx.now],
     )? > 0
     {
         tx.event(
@@ -465,7 +589,7 @@ fn flooded(tx: &Tx, rule: &Automation, issue: i64) -> Result<bool, CoreError> {
         if let Some(n) = limit
             && tx.conn.query_row(
                 "SELECT count(*)>=?1 FROM automation_runs WHERE automation=?2 AND at>?3 AND (?4=0 OR issue=?5) AND failed=0",
-                params![n, rule.id, tx.now - span, one, issue],
+                params![n, rule.id, tx.now.saturating_sub(span), one, issue],
                 |r| r.get::<_, bool>(0),
             )?
         {
@@ -475,9 +599,40 @@ fn flooded(tx: &Tx, rule: &Automation, issue: i64) -> Result<bool, CoreError> {
     Ok(false)
 }
 
+// New calls don't trigger rules until we know they describe new work.
+fn triggers(op: &str) -> bool {
+    matches!(
+        op,
+        "create_issue"
+            | "create_many"
+            | "edit"
+            | "place"
+            | "move_to_team"
+            | "add_label"
+            | "join_labels"
+            | "set_field"
+            | "set_status"
+            | "judge"
+            | "claim"
+            | "sign_on"
+            | "sign_off"
+            | "unclaim"
+            | "end_claim"
+            | "handoff"
+            | "prove"
+            | "done"
+            | "check"
+            | "resolve"
+            | "stuck"
+            | "snooze"
+            | "saw_pulls"
+            | "automation_run"
+    )
+}
+
 pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
     let Some(call) = tx.call else { return Ok(()) };
-    if matches!(call.op, "undo" | "undo_automation" | "import" | "keep_raw")
+    if !triggers(call.op)
         || !tx.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM automations WHERE switched_on=1 AND trashed_at IS NULL)",
             [],
@@ -513,6 +668,10 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
         // Each generation sees the preceding edits. Load the issues together, even
         // when one edit touched hundreds of them.
         let mut pending = Vec::new();
+        // Several sub-issues that close with one edit close their parent once: with the last
+        // of them, and from outside if any of them came from there.
+        let mut parents: Vec<Option<(i64, bool)>> = Vec::new();
+        let mut closing = HashMap::new();
         let mut ids = HashSet::new();
         let mut ranges = std::mem::take(&mut batches);
         let Some((first, _, _, _)) = ranges.front() else {
@@ -522,7 +681,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
             break;
         };
         let mut stmt = tx.conn.prepare_cached(
-            "SELECT e.id,e.issue_id,e.kind,e.before,e.after,i.parent_id FROM events e
+            "SELECT e.id,e.issue_id,e.kind,e.before,e.after,i.parent_id,i.outside FROM events e
              JOIN issues i ON i.id=e.issue_id WHERE e.id>?1 AND e.id<=?2
              AND (e.kind LIKE 'issue.%' OR e.kind='check.fail') ORDER BY e.id",
         )?;
@@ -546,16 +705,27 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
             };
             ids.insert(issue);
             ids.extend(parent);
-            pending.push((event, issue, parent, path.clone(), *external));
+            let mut part_outside: bool = r.get(6)?;
+            if let Some(parent) = parent {
+                let earlier = closing.insert(parent, (pending.len(), part_outside));
+                if let Some((earlier, was)) = earlier {
+                    parents[earlier] = None;
+                    part_outside |= was;
+                    closing.insert(parent, (pending.len(), part_outside));
+                }
+            }
+            parents.push(parent.map(|parent| (parent, part_outside)));
+            pending.push((event, issue, path.clone(), *external));
         }
         if pending.is_empty() {
             break;
         }
         let mut cards =
             crate::rows::rows_of(tx.conn, &ids.into_iter().collect::<Vec<_>>(), tx.now)?;
-        for (event, source, parent, chain, outside) in pending {
+        for ((event, source, chain, outside), parent) in pending.into_iter().zip(parents) {
             let id = event.id;
-            'issues: for issue in parent.into_iter().chain([source]) {
+            let part_outside = parent.is_some_and(|(_, outside)| outside);
+            'issues: for issue in parent.map(|(id, _)| id).into_iter().chain([source]) {
                 let Some(mut row) = cards.remove(&issue) else {
                     continue;
                 };
@@ -564,7 +734,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                     let number = team_id(tx.conn, &team)?;
                     let mut rules = Vec::new();
                     for rule in list(tx.conn, number)? {
-                        if rule.on && has_fields(tx.conn, number, &rule)? {
+                        if rule.on && has_fields(tx.conn, number, &rule, None)? {
                             rules.push(rule);
                         }
                     }
@@ -591,12 +761,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                     }
                     let external = outside
                         || row.outside
-                        || event.issue != Some(issue)
-                            && tx.conn.query_row(
-                                "SELECT outside FROM issues WHERE id=?1",
-                                [event.issue],
-                                |r| r.get::<_, bool>(0),
-                            )?
+                        || source != issue && part_outside
                         || event.after.get("pull").is_some();
                     // Skip the savepoint when earlier rules have already set every field.
                     let mut fields = Vec::new();
@@ -849,6 +1014,12 @@ fn run_changes(
     Ok(changes)
 }
 
+fn can_reverse(changes: &[(i64, Way, String)], trashed: bool) -> bool {
+    !changes.is_empty()
+        && changes.iter().all(|(_, way, _)| *way != Way::Never)
+        && (!trashed || changes.iter().any(|(_, way, _)| *way == Way::PutBack))
+}
+
 impl Store {
     pub fn automation_runs(&self, team: &str) -> Result<Vec<AutomationRun>, CoreError> {
         let now = self.now();
@@ -858,7 +1029,7 @@ impl Store {
             let since = crate::days::last_days(30, now, &zone).unwrap_or(now);
             let mut query = conn.prepare(
                 "SELECT r.event,r.automation,r.at,r.first_event,r.failed,r.undone,e.step,
-                t.prefix||'-'||i.number,i.title,i.emptied_at IS NOT NULL,e.after ->> 'held',e.after ->> 'reason',i.id
+                t.prefix||'-'||i.number,i.title,i.emptied_at IS NOT NULL,e.after ->> 'held',e.after ->> 'reason',i.id,i.trashed_at IS NOT NULL
                 FROM automation_runs r JOIN automations a ON a.id=r.automation JOIN events e ON e.id=r.event
                 LEFT JOIN issues i ON i.id=r.issue LEFT JOIN teams t ON t.id=i.team_id
                 WHERE a.team_id=?1 AND a.trashed_at IS NULL AND r.at>=?2 ORDER BY r.event DESC",
@@ -877,8 +1048,7 @@ impl Store {
                 } else {
                     run_changes(conn, r.get(3)?, event)?
                 };
-                let mut can_undo =
-                    !undone && !changes.is_empty() && changes.iter().all(|(_, way, _)| *way != Way::Never);
+                let mut can_undo = !undone && can_reverse(&changes, r.get(13)?);
                 let mut words: Vec<_> = changes
                     .iter()
                     .filter_map(|(_, _, text)| (!text.is_empty()).then_some(text.clone()))
@@ -930,7 +1100,7 @@ impl Store {
             let mut ways = Vec::new();
             let mut filings = Vec::new();
             let mut query = tx.conn.prepare(
-                "SELECT r.first_event,r.event,e.step FROM automation_runs r
+                "SELECT r.first_event,r.event,e.step,i.trashed_at IS NOT NULL FROM automation_runs r
                 JOIN events e ON e.id=r.event JOIN automations a ON a.id=r.automation JOIN issues i ON i.id=r.issue
                 WHERE r.automation=?1 AND r.event IN (SELECT value FROM json_each(?2)) AND NOT r.failed
                 AND r.undone IS NULL AND a.trashed_at IS NULL AND i.emptied_at IS NULL ORDER BY r.event",
@@ -942,7 +1112,7 @@ impl Store {
                     return Err(stale());
                 }
                 let changes = run_changes(tx.conn, row.get(0)?, row.get(1)?)?;
-                if changes.is_empty() || changes.iter().any(|(_, way, _)| *way == Way::Never) {
+                if !can_reverse(&changes, row.get(3)?) {
                     return Err(stale());
                 }
                 if let [(id, Way::Trash, _)] = changes.as_slice() {
@@ -987,7 +1157,7 @@ impl Store {
         let since = crate::days::last_days(30, now, &jiff::tz::TimeZone::system()).unwrap_or(now);
         self.read(|conn| {
             let team = team_id(conn, &rule.team)?;
-            if !has_fields(conn, team, rule)? {
+            if !has_fields(conn, team, rule, None)? {
                 return Err(CoreError::Invalid(
                     "A custom field is unavailable. Review the conditions.".into(),
                 ));
@@ -1090,10 +1260,7 @@ impl Store {
                     post.remove(&issue);
                 }
                 let external = op.as_deref() == Some("saw_pulls") || event.after.get("pull").is_some();
-                let listens_here = !matches!(
-                    op.as_deref(),
-                    Some("undo" | "undo_automation" | "import" | "keep_raw")
-                );
+                let listens_here = op.as_deref().is_some_and(triggers);
                 // Walk the parent's open count back along with its children.
                 // A move or a missing relationship makes earlier counts uncertain.
                 if parts && let Some(parent) = parent {
@@ -1423,7 +1590,11 @@ fn waiting(conn: &Connection, id: i64, clock: &Schedule) -> Result<bool, CoreErr
     Ok(kind.is_some_and(|kind| !crate::teams::finishes(&kind)))
 }
 
-fn due(conn: &Connection, now: Ms) -> Result<Vec<(i64, i64)>, CoreError> {
+fn due(
+    conn: &Connection,
+    now: Ms,
+    restoring: bool,
+) -> Result<Vec<(i64, i64, Schedule)>, CoreError> {
     let today = crate::days::day_of(now, &jiff::tz::TimeZone::system())
         .ok_or_else(stale)?
         .to_string();
@@ -1438,10 +1609,10 @@ fn due(conn: &Connection, now: Ms) -> Result<Vec<(i64, i64)>, CoreError> {
         for rule in list(conn, team)? {
             if rule.on
                 && rule.next_at.is_some_and(|at| at <= now)
-                && let When::Clock(clock) = &rule.when
-                && !waiting(conn, rule.id, clock)?
+                && let When::Clock(clock) = rule.when
+                && (restoring || !waiting(conn, rule.id, &clock)?)
             {
-                due.push((team, rule.id));
+                due.push((team, rule.id, clock));
             }
         }
     }
@@ -1501,12 +1672,12 @@ impl Store {
     fn file_what_is_due(&self) -> Result<(), CoreError> {
         let check = self.before_pause();
         check()?;
-        let scheduled = self.read(|conn| due(conn, self.now()))?;
+        let scheduled = self.read(|conn| due(conn, self.now(), false))?;
         let ctx = Ctx {
             actor: Actor::Owner,
             ..crate::store::SYSTEM
         };
-        for (team, id) in scheduled {
+        for (team, id, _) in scheduled {
             check()?;
             self.write(&ctx, "automation_run", &(), |tx| {
                 check()?;
@@ -1585,16 +1756,20 @@ impl Store {
     }
 }
 
-// A run since the backup might already have filed the issue.
-pub(crate) fn after_restore(tx: &Tx) -> Result<(), CoreError> {
-    for (team, id) in due(tx.conn, tx.now)? {
-        if let Some(Automation {
-            when: When::Clock(clock),
-            ..
-        }) = list(tx.conn, team)?.into_iter().find(|a| a.id == id)
-        {
-            set_next(tx.conn, id, Some(next_time(&clock, tx.now)?))?;
+// Don't make up runs from before a restore, even when a previous issue is still open.
+pub(crate) fn after_restore(tx: &Tx, restored: Option<&Binned>) -> Result<(), CoreError> {
+    for (team, id, clock) in due(tx.conn, tx.now, true)? {
+        if let Some(one) = restored {
+            let target = if one.kind == TrashKind::Team {
+                team
+            } else {
+                id
+            };
+            if one.id != target {
+                continue;
+            }
         }
+        set_next(tx.conn, id, Some(next_time(&clock, tx.now)?))?;
     }
     Ok(())
 }

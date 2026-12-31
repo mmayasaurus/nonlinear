@@ -244,6 +244,9 @@ pub(crate) enum Command {
         #[arg(long)]
         team: Option<String>,
     },
+    /// Read the owner's rules that apply to you
+    #[command(after_help = "Example:\n  non rules --json")]
+    Rules,
     /// List issues in Triage or review one for your team
     #[command(after_help = "Example:\n  non triage take ABC-12 --to \"To do\"")]
     Triage {
@@ -282,9 +285,35 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
     },
-    /// List projects and open issue counts
-    #[command(after_help = "Example:\n  non projects")]
-    Projects,
+    /// List projects, or show one: its goal, milestones, dependencies and latest update
+    #[command(
+        about = "List projects, or show one in detail",
+        after_help = "Example:\n  non projects 3"
+    )]
+    Projects {
+        /// Number or name. Leave it out to list all of them
+        #[arg(help = "Number or name", value_name = "PROJECT")]
+        name: Vec<String>,
+    },
+    /// Draft an update on how a project is going. The owner reviews and publishes it
+    ///
+    /// Nonlinear adds what was done, added, sent back and stuck since the last update, so write
+    /// what the numbers don't say. A new draft replaces the last one.
+    #[command(
+        about = "Draft a project update for the owner",
+        after_help = "Example:\n  non update 3 --health at-risk \"The import stops after the first page.\""
+    )]
+    Update {
+        /// Number or name from non projects
+        #[arg(value_name = "PROJECT")]
+        project: String,
+        /// on-track, at-risk or off-track
+        #[arg(long, value_enum, value_name = "HEALTH", hide_possible_values = true)]
+        health: Health,
+        /// What the numbers don't say
+        #[arg(value_name = "TEXT", required = true)]
+        text: Vec<String>,
+    },
     /// List shared Docs folders
     #[command(after_help = "Example:\n  non folders")]
     Folders,
@@ -683,7 +712,7 @@ Example:
         /// Adds "Platform › PLATFORM"
         #[arg(long, value_name = "PLATFORM")]
         platform: Option<String>,
-        /// 1 is urgent, 2 high, 3 medium and 4 low
+        /// 1 urgent, 2 high, 3 medium, 4 low
         #[arg(long, value_name = "1-4", value_parser = priority)]
         priority: Option<u8>,
         /// YYYY-MM-DD
@@ -773,10 +802,10 @@ pub(crate) struct Edits {
     /// Revision from non view
     #[arg(long, value_name = "NUMBER")]
     pub seen: Option<u32>,
-    /// 1 is urgent, 2 high, 3 medium, 4 low and 0 none
+    /// 1 urgent, 2 high, 3 medium, 4 low, 0 none
     #[arg(long, value_name = "0-4", value_parser = priority)]
     pub priority: Option<u8>,
-    /// A label to put on. In a group that allows one, it replaces the other
+    /// A label. In a group that allows one, it replaces the other
     ///
     /// Repeat this option for each value.
     #[arg(long = "label", value_name = "LABEL")]
@@ -801,6 +830,9 @@ pub(crate) struct Edits {
     /// The number of its project
     #[arg(long, value_name = "NUMBER", value_parser = project)]
     pub project: Option<i64>,
+    /// The number of a milestone, from non projects PROJECT
+    #[arg(help = "Milestone number", long, value_name = "NUMBER")]
+    pub milestone: Option<i64>,
     /// The issue it is a part of
     #[arg(long, value_name = "ID")]
     pub parent: Option<String>,
@@ -848,13 +880,21 @@ pub(crate) struct Edits {
     /// Repeat this option for each value.
     #[arg(long = "no-touches", value_name = "PATH")]
     pub no_touches: Vec<String>,
-    /// Leave this empty: area, start, due, estimate, parent or project
+    /// Empty this: area, start, due, estimate, milestone, parent or project
     ///
     /// Repeat this option for each value.
     #[arg(long, value_enum, value_name = "WHAT", hide_possible_values = true)]
     pub clear: Vec<Clear>,
     #[command(flatten)]
     pub owners: ForTheOwner,
+}
+
+/// How a project is going.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Health {
+    OnTrack,
+    AtRisk,
+    OffTrack,
 }
 
 /// What an edit can leave empty.
@@ -864,6 +904,7 @@ pub(crate) enum Clear {
     Start,
     Due,
     Estimate,
+    Milestone,
     Parent,
     Project,
 }
@@ -1193,10 +1234,10 @@ pub(crate) enum NoteCommand {
         #[arg(long, required_unless_present = "file")]
         canvas: Option<i64>,
         /// File in the work folder and its lines, like src/a.rs:40-42
-        #[arg(long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
+        #[arg(help = "Path in the work folder and line numbers, like src/a.rs:40-42", long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
         file: Option<String>,
         /// Issue whose code it is
-        #[arg(long, requires = "file")]
+        #[arg(help = "Issue ID for this file", long, requires = "file")]
         issue: Option<String>,
         /// Shape number
         #[arg(long)]

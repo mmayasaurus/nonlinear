@@ -165,9 +165,14 @@ impl Store {
             }
             at_most(LINE, &draw.say, "A summary", "Use a shorter summary.")?;
             check_note(tx.conn, draw.canvas, draw.note)?;
+            if draw.picture_was.is_some()
+                && !matches!(draw.steps.as_slice(), [CanvasStep::Whole(_)])
+            {
+                return Err(invalid("Save one picture at a time."));
+            }
             let mut save = Save::new(tx, &canvas)?;
             for step in &draw.steps {
-                save.step(step, draw.seen)?;
+                save.step(step, draw.seen, draw.picture_was.as_deref())?;
             }
             for (sha, check) in hashes.iter().zip(checked) {
                 self.keep_canvas_file(tx, draw.canvas, 0, sha, check)?;
@@ -222,6 +227,7 @@ pub(super) struct Save<'a> {
     before: Vec<Before>,
     numbers: Vec<u32>,
     overtook: Vec<Overtaken>,
+    corrected: Vec<CanvasThing>,
     arrows: Vec<Value>,
 }
 
@@ -240,11 +246,17 @@ impl<'a> Save<'a> {
             before: vec![],
             numbers: vec![],
             overtook: vec![],
+            corrected: vec![],
             arrows: vec![],
         })
     }
 
-    fn step(&mut self, step: &CanvasStep, seen: i64) -> Result<(), CoreError> {
+    fn step(
+        &mut self,
+        step: &CanvasStep,
+        seen: i64,
+        picture_was: Option<&str>,
+    ) -> Result<(), CoreError> {
         let actor = self.tx.ctx.actor;
         let conn = self.tx.conn;
         let canvas = self.canvas.row.id;
@@ -269,6 +281,18 @@ impl<'a> Save<'a> {
             CanvasStep::Remove { thing } => (thing.clone(), Value::Null, false, true),
         };
         let old = thing(conn, canvas, &key)?;
+        if let Some(was) = picture_was {
+            let Some(item) = old.as_ref().filter(|item| !item.gone) else {
+                return Err(invalid(
+                    "This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.",
+                ));
+            };
+            if item.body["fileId"] != was {
+                return Err(invalid(
+                    "This picture was changed in another window or by an agent. Choose “Save as a copy” to keep both.",
+                ));
+            }
+        }
         if let Some(item) = &old {
             if matches!(step, CanvasStep::Add(_)) || (whole && key != item.id) {
                 return Err(CoreError::Invalid(format!(
@@ -359,7 +383,22 @@ impl<'a> Save<'a> {
                 }
             }
         }
-        self.put(old.as_ref(), item)
+        // If the server kept a different screen, the window needs it with the answer to the drag.
+        let corrected = match step {
+            CanvasStep::Whole(sent) => sent["customData"] != item.body["customData"],
+            CanvasStep::Change { .. } => {
+                actor == Actor::Owner
+                    && item.body["type"] == "frame"
+                    && old.as_ref().is_some_and(|was| was.change > seen)
+            }
+            _ => false,
+        };
+        self.put(old.as_ref(), item)?;
+        if corrected && let Some(mut saved) = thing(conn, canvas, &key)? {
+            saved.screen = super::screens::mark(conn, &saved)?;
+            self.corrected.push(saved);
+        }
+        Ok(())
     }
 
     pub(super) fn put(
@@ -439,6 +478,7 @@ impl<'a> Save<'a> {
             event,
             things: self.numbers,
             overtook: self.overtook,
+            corrected: (!self.corrected.is_empty()).then_some(self.corrected),
         })
     }
 }

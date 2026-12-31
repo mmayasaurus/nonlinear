@@ -26,6 +26,7 @@ fn new_issue() -> NewIssue {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -650,6 +651,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
     let too_many = Notice {
         pulls: Vec::new(),
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: first.line.clone(),
         asks: (1..=101).map(about).collect(),

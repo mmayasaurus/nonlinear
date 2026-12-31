@@ -47,10 +47,10 @@ const NAP: Ms = 2_000;
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 /// What a person reads about a repository that GitHub gives an error for.
-const TROUBLE: &str = "GitHub isn't responding for this repository. Nonlinear will keep trying.";
+const TROUBLE: &str = "Nonlinear couldn’t read this repository on GitHub. It will keep trying.";
 /// The same about one of which something was left out.
-const MISSING: &str = "Nonlinear couldn't read all pull requests of this repository, so some may be \
-                       missing. A missing one is read again when something changes on it.";
+const MISSING: &str = "Some pull requests may be missing. Nonlinear couldn’t read them all and will \
+                       check each missing pull request again when it changes.";
 /// The longest that a wait can be, whatever stands in an answer.
 const DAY: Ms = 24 * HOUR;
 
@@ -153,6 +153,8 @@ struct Known {
     asked: Option<Instant>,
     /// When its last turn was, whatever came of it.
     tried: Option<Instant>,
+    /// Only the first page can say how long ago we saw everything in this pass.
+    pass_began: Option<(Ms, Option<Ms>)>,
     /// When the last look began that found out everything until then.
     last_look: Option<(Ms, Option<Ms>)>,
     /// A look had to leave something out. So something may be missing, and nobody can tell for
@@ -250,6 +252,33 @@ fn lock<T>(what: &Lock<T>) -> MutexGuard<'_, T> {
 }
 
 impl Known {
+    fn saw(&mut self, page: Seen, began: Ms, now: Ms) {
+        if self.open.is_none() && self.closed.is_none() {
+            self.pass_began = Some((began, page.started_at));
+            self.since = page.since;
+            self.through = page.through;
+            self.left_out = false;
+            self.quiet = page.quiet;
+        }
+        self.open = page.open;
+        self.closed = page.closed;
+        if page.left_out {
+            self.left_out = true;
+            self.pass_began = None;
+            self.last_look = None;
+        }
+        if self.open.is_none() && self.closed.is_none() {
+            self.last_look = self.pass_began.take();
+            if !self.left_out {
+                self.since = self.through;
+            }
+        } else {
+            self.asked = None;
+        }
+        self.looked_at = Some(now);
+        self.gone = false;
+    }
+
     /// What the owner has to know about this one.
     fn trouble(&self) -> Option<&'static str> {
         match (self.is_odd, self.left_out) {
@@ -304,10 +333,10 @@ impl GitHub {
         }
         let line = match went {
             Went::Unknown => return,
-            Went::Fine => "GitHub answers",
-            Went::NoProgram => "GitHub's program gh isn't there",
-            Went::NotSignedIn => "nobody is signed in to GitHub's program gh",
-            Went::Away { .. } => "GitHub doesn't answer. It is tried again",
+            Went::Fine => "GitHub is responding",
+            Went::NoProgram => "GitHub CLI (gh) not found",
+            Went::NotSignedIn => "GitHub CLI (gh) isn’t signed in",
+            Went::Away { .. } => "GitHub isn’t responding. Nonlinear will try again.",
         };
         app.settings.log.line(line);
         app.live.name(Part::Teams);
@@ -408,7 +437,7 @@ impl GitHub {
         if !had_to_wait && lock(&self.limits).until(now).is_some() {
             app.settings
                 .log
-                .line("GitHub wants to be left alone for a while");
+                .line("GitHub requests paused. Nonlinear will try again later.");
             app.live.name(Part::Teams);
         }
         // Only local changes, such as moving an issue by hand, need the Mac's time.
@@ -635,7 +664,9 @@ impl GitHub {
             let all = lock(&self.repos);
             linked.sort_by_key(|repo| all.get(&key(&repo.name)).and_then(|known| known.tried));
         }
-        for repo in linked {
+        let mut pending = VecDeque::from(linked);
+        let mut refreshed = false;
+        while let Some(repo) = pending.pop_front() {
             let known = {
                 let mut all = lock(&self.repos);
                 let known = all.entry(key(&repo.name)).or_default();
@@ -670,28 +701,32 @@ impl GitHub {
             };
             match looked {
                 Ok(seen) => {
-                    if known.closed.is_none() {
-                        known.through = seen.answered_at;
+                    refreshed |= seen.refreshed;
+                    let same_name = seen.name.eq_ignore_ascii_case(&repo.name);
+                    known.saw(seen, began, now);
+                    // A page continues this turn, with the same time and point limits as any other question.
+                    if known.asked.is_none() && same_name {
+                        pending.push_front(repo);
                     }
-                    known.open = seen.open;
-                    known.closed = seen.closed;
-                    known.since = if known.closed.is_some() {
-                        seen.since
-                    } else {
-                        known.through
-                    };
-                    known.quiet = seen.quiet;
-                    known.left_out = seen.left_out;
-                    known.last_look =
-                        (!known.left_out && known.open.is_none() && known.closed.is_none())
-                            .then_some((began, seen.answered_at));
-                    (known.looked_at, known.gone) = (Some(now), false);
-                    app.live.name(Part::Pulls);
                 }
-                Err(No::Gone) => (known.looked_at, known.gone) = (Some(now), true),
-                Err(No::Answer) => return,
-                // The first isn't GitHub's fault. The log has both.
-                Err(No::Save | No::Odd) => {}
+                Err(reason @ (No::Gone | No::Odd)) => {
+                    // Reusing a rejected cursor would keep us on this page forever.
+                    known.open = None;
+                    known.closed = None;
+                    known.pass_began = None;
+                    known.through = None;
+                    if matches!(reason, No::Gone) {
+                        known.since = None;
+                        known.last_look = None;
+                        known.left_out = false;
+                        (known.looked_at, known.gone) = (Some(now), true);
+                    }
+                }
+                Err(No::Answer) => {
+                    known.asked = None;
+                    break;
+                }
+                Err(No::Save) => {}
             }
             let after = (known.gone, known.is_odd, known.left_out);
             // A rename must not give the same repository a second turn this minute.
@@ -705,13 +740,16 @@ impl GitHub {
             drop(all);
             if after.1 != before.1 {
                 app.settings.log.line(match after.1 {
-                    true => "GitHub can't answer for one of the repositories. It is tried again",
-                    false => "GitHub answers for that repository again",
+                    true => "Couldn’t read one GitHub repository. Nonlinear will try again.",
+                    false => "Nonlinear can read that GitHub repository again",
                 });
             }
             if after != before {
                 app.live.name(Part::Teams);
             }
+        }
+        if refreshed {
+            app.live.name(Part::Pulls);
         }
     }
 
@@ -755,13 +793,19 @@ impl GitHub {
             .ok_or(No::Gone)?;
         let (answer, asked_at) = self.ask(app, &question).await?;
         let answered_at = date_of(&answer);
-        let since = known.since.or(repo.known_until).or(answered_at);
         let now = app.store.now();
+        // Date can be later than the snapshot, and GitHub gives only whole seconds.
+        let start = answered_at.map(|at| {
+            at.saturating_sub(now.saturating_sub(asked_at))
+                .saturating_sub(1000)
+        });
+        let since = known.since.or(repo.known_until).or(start);
         let app = Arc::clone(app);
         let repo = repo.clone();
         let last_look = known.last_look;
         let was_odd = known.is_odd;
-        let first_page = known.open.is_none() && known.closed.is_none();
+        let (open, closed) = (known.open.clone(), known.closed.clone());
+        let first_page = open.is_none() && closed.is_none();
         blocking(move || {
             let root = serde_json::from_str::<serde_json::Value>(&answer.body).unwrap_or_default();
             let limited = root["errors"].as_array().is_some_and(|errors| {
@@ -785,12 +829,12 @@ impl GitHub {
             if limited {
                 return Err(No::Answer);
             }
-            let page = look::read(&root, since)?;
+            let page = look::read(&root, since, open.as_deref(), closed.as_deref())?;
             if page.odd > 0 {
                 if !was_odd {
                     app.settings.log.line(format!(
-                        "{} pull requests of a repository can't be read",
-                        page.odd
+                        "Couldn’t read {} in this repository.",
+                        nonlinear_wire::counted(page.odd, "pull request")
                     ));
                 }
                 if page.pulls.is_empty() {
@@ -822,19 +866,22 @@ impl GitHub {
             }
             match app.store.saw_pulls(&about, &page.pulls) {
                 Ok(_) => {
-                    app.store
-                        .saw_checks(id, &page.pulls, page.facts)
-                        .map_err(|error| {
-                            app.github.write_down(
-                                &app,
-                                "saving the status of a pull request",
-                                &error,
-                            );
-                            No::Save
-                        })?;
+                    let refreshed =
+                        app.store
+                            .saw_checks(id, &page.pulls, page.facts)
+                            .map_err(|error| {
+                                app.github.write_down(
+                                    &app,
+                                    "saving the status of a pull request",
+                                    &error,
+                                );
+                                No::Save
+                            })?;
                     Ok(Seen {
                         name,
-                        answered_at,
+                        refreshed,
+                        through: page.newest_closed.or(start),
+                        started_at: start,
                         since,
                         quiet,
                         open: page.open,
@@ -846,7 +893,7 @@ impl GitHub {
                 Err(CoreError::Stopping | CoreError::GoingBack) => Err(No::Save),
                 Err(error) => {
                     app.github
-                        .write_down(&app, "saving what GitHub said", &error);
+                        .write_down(&app, "saving the response from GitHub", &error);
                     Err(No::Save)
                 }
             }
@@ -941,7 +988,9 @@ pub(crate) async fn follow(app: Arc<App>) {
     loop {
         let round = AssertUnwindSafe(github.round(&app)).catch_unwind().await;
         let rest = round.unwrap_or_else(|_| {
-            app.settings.log.line("looking at GitHub crashed");
+            app.settings
+                .log
+                .line("The GitHub update stopped unexpectedly");
             github.asking.every
         });
         // However little there is to wait for: a mistake here must not keep the Mac busy.
@@ -957,7 +1006,9 @@ pub(crate) async fn follow(app: Arc<App>) {
 /// What a look has found out for the next one.
 struct Seen {
     name: String,
-    answered_at: Option<Ms>,
+    refreshed: bool,
+    through: Option<Ms>,
+    started_at: Option<Ms>,
     open: Option<String>,
     closed: Option<String>,
     since: Option<Ms>,

@@ -29,7 +29,8 @@ Find and work on issues:
   areas        List areas with open issues
   cycles       Show a team's cycles with --team PREFIX
   roadmap      List initiatives and project dates
-  projects     List your teams' projects and their numbers
+  projects     List your teams' projects, or show one with its milestones and updates
+  update       Draft an update on how a project is going. The owner publishes it
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions
   folders      List the folders in Docs that you can read
@@ -55,11 +56,12 @@ Find and work on issues:
   done         Mark work as finished
   check        Pass or return someone else's work after claiming the review
   automations  List a team's automations with --team PREFIX
+  rules        Read the owner's rules that apply to you
   templates    List issue templates for non create --template NAME
   create       File a new issue
 Canvases and notes:
   canvas       List, read, create or edit canvases
-  notes        Read canvas notes and replies
+  notes        Read notes on canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
 Ask and tell:

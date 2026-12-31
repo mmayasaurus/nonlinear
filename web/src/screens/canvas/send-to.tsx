@@ -1,4 +1,5 @@
 import { useRef, useState, type ComponentProps, type ReactElement } from 'react'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { IconName } from '../../icons/icons.ts'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -15,7 +16,7 @@ export interface ToSend {
   part: Part
   /** The picture as it is now, which the server has then. A card on an issue needs none. `change`: the last
       one that is in it. */
-  getPicture: () => Promise<{ name: string; sha: string; words: string; change: number }>
+  getPicture: () => Promise<{ name: string; sha: string; words: string; change: number; look: ProjectLook | null }>
   /** Does one step of the sending. If a later one fails and somebody presses Send again, what is done is done,
       and nothing is said or attached twice. */
   once: (step: string, act: () => Promise<unknown>) => Promise<void>
@@ -41,7 +42,7 @@ export interface Destination {
   send: (what: ToSend) => Promise<unknown>
 }
 
-export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, onFind, drafting, onSent, onClose, returnTo, off }: {
+export function SendTo({ startsLinked, parts, first, draw, keep, seen, look, places, onFind, drafting, onSent, onClose, returnTo, off }: {
   /** Somebody came to link it, and not to send a picture. */
   startsLinked: boolean
   parts: readonly Part[]
@@ -51,6 +52,7 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
   keep: (picture: Blob) => Promise<string>
   /** The last change of the server's that is on the drawing. */
   seen: () => number
+  look: ProjectLook | null
   /** Those that fit what was typed last. */
   places: readonly Destination[]
   onFind: (typed: string) => void
@@ -83,14 +85,16 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
         if (!steps.has(step)) steps.set(step, await act())
         return steps.get(step) as T
       }
+      const words = text.trim()
       const what: ToSend = {
-        part, text: text.trim(), isLinked,
+        part, text: words, isLinked,
         getPicture: () => kept('picture', async () => {
           const change = seen()
           const { picture, words } = await draw(part)
-          return { name: `${part.ids === null ? 'canvas' : fileNameOf(part.name, 'design')}.png`, sha: await keep(picture), words, change }
+          return { name: `${part.ids === null ? 'canvas' : fileNameOf(part.name, 'design')}.png`, sha: await keep(picture), words, change, look }
         }),
-        once: async (step, act) => { await kept(`send ${step}`, act) },
+        // A retry with new words sends another message. The picture and link are still the same.
+        once: async (step, act) => { await kept(step === 'message' ? `message ${words}` : `send ${step}`, act) },
       }
       // The place as it is now, and not as it was when it was chosen.
       await (places.find(({ id }) => id === to.id) ?? to).send(what)

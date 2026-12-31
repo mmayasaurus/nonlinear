@@ -42,7 +42,7 @@ export function QuickShortcut({ keys, onChange, onNone, off }: QuickShortcutProp
               onNone()
             }}
           >
-            None
+            Turn off
           </Button>
         )}
       </div>
@@ -57,6 +57,7 @@ export interface QuickKeysProps {
   tried: { keys: PressedKeys; says: Tried } | null
   /** Asks the Mac for them. Until they have arrived once, the ones before stay kept somewhere. */
   onTry: (keys: PressedKeys) => void
+  onReset?: (() => void) | undefined
   /** They work, and this closes. */
   onDone: () => void
   /** All stays as it was before this opened. */
@@ -84,7 +85,7 @@ export function QuickKeys(props: QuickKeysProps) {
       onClose={tried?.says === 'works' ? onDone : onCancel}
       close={null}
     >
-      <Choosing here={here} onHere={setHere} last={last} tried={tried} onTry={onTry} onDone={onDone} onCancel={onCancel} onOff={onOff} />
+      <Choosing here={here} onHere={setHere} last={last} tried={tried} onReset={props.onReset} onTry={onTry} onDone={onDone} onCancel={onCancel} onOff={onOff} />
     </Dialog>
   )
 }
@@ -102,16 +103,16 @@ type Shown = 'choose' | 'waiting' | 'late' | 'works' | Exclude<KeysAnswer, 'fine
 
 const says: Record<Exclude<Shown, 'missing'>, { head: string; text: string }> = {
   choose: { head: 'Press your shortcut', text: 'Press the keys together, including ⌘ or ⌃.' },
-  waiting: { head: 'Test the shortcut', text: 'Check that Nonlinear gets the shortcut. Another app may be using it.' },
+  waiting: { head: 'Test the shortcut', text: 'Press the same keys again so Nonlinear can detect the shortcut.' },
   works: { head: 'It works', text: 'Use this shortcut to open Quick Add over any app.' },
-  late: { head: 'Shortcut not detected', text: 'Time’s up after 15 seconds. Another app may be using this shortcut.' },
+  late: { head: 'Shortcut not detected', text: 'Nonlinear didn’t detect the shortcut within 15 seconds. Another app may be using it.' },
   taken: { head: 'Shortcut in use', text: 'Your Mac or another app already uses this shortcut.' },
   voiceover: { head: 'VoiceOver uses these keys', text: 'You can still use this shortcut if you never use VoiceOver.' },
-  sound: { head: 'Not with a key for sound', text: 'Listening for this shortcut requires extensive permissions on your Mac. Nonlinear never requests them.' },
+  sound: { head: 'Media keys aren’t supported', text: 'Listening for this shortcut requires extensive permissions on your Mac. Nonlinear never requests them.' },
 }
 const saysOf = (shown: Shown, keys: PressedKeys | null) =>
   shown === 'missing'
-    ? { head: 'One key is missing', text: `Add ⌘ or ⌃.${keys?.isLetter ? ' Without one of them you could no longer type this letter.' : ''}` }
+    ? { head: 'Include ⌘ or ⌃', text: `Hold Command or Control with another key.${keys?.isLetter ? ' Otherwise, you couldn’t type this letter.' : ''}` }
     : says[shown]
 
 const marks: Record<Shown, ReactNode> = {
@@ -132,7 +133,7 @@ interface ChoosingProps extends Omit<QuickKeysProps, 'isOpen'> {
   last: QuickKeysProps['tried']
 }
 
-function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel, onOff }: ChoosingProps) {
+function Choosing({ here, onHere: setHere, last, tried, onReset, onTry, onDone, onCancel, onOff }: ChoosingProps) {
   const [held, setHeld] = useState<readonly string[]>([])
   /** What is waited for: first for the Mac's answer, then for the keys. Each has its own 15 seconds. */
   const waits = here?.answer === 'fine' && (tried === null || tried.says === 'waiting') ? (tried ?? here) : null
@@ -165,6 +166,7 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
     onTry(now)
   }
   const again = () => {
+    onReset?.()
     setHere(null)
     setHeld([])
     box.current?.focus()
@@ -200,7 +202,7 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
           ref={box}
           className="quick-keys-box"
           role="group"
-          aria-label="The keys"
+          aria-label="Shortcut keys"
           tabIndex={0}
           onKeyDown={onKeyDown}
           onKeyUp={(event) => { if (listens) setHeld(heldKeys(event)) }}
@@ -214,7 +216,7 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
               {marks[shown]}
               {head}
               {shown === 'voiceover' && (
-                <About what="What VoiceOver is">
+                <About what="What is VoiceOver?">
                   VoiceOver is your Mac’s screen reader for people who have trouble seeing the screen. Turn it on in System Settings.
                 </About>
               )}
@@ -232,7 +234,7 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
             <span className="quick-keys-gap" />
             <Button onPress={onCancel}>Cancel</Button>
             {shown === 'late' && keys && <Button onPress={() => { ask(keys) }}>Try again</Button>}
-            {shown === 'voiceover' && keys ? <Button key="use" onPress={() => { ask(keys) }}>Use them anyway</Button> : <Button key="off" onPress={onOff}>Leave it off</Button>}
+            {shown === 'voiceover' && keys ? <Button key="use" onPress={() => { ask(keys) }}>Use anyway</Button> : <Button key="off" onPress={onOff}>Turn off shortcut</Button>}
           </>
         )}
       </footer>

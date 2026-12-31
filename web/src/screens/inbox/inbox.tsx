@@ -250,6 +250,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
+    case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
     case 'automation':
     case 'triage': return <Icon name="triage" size={17} />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
@@ -302,6 +303,7 @@ function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref,
           })}
         </div>
       )}
+      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open the project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
       {issue !== null && <div className="opened-acts">

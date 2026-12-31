@@ -192,8 +192,8 @@ export function Folders(props: FoldersProps | ReadProps) {
       <div className="screen-inside">
         <FolderHead steps={steps}>
           {!live && isFolder && !isAtChanges && <Button size="snug" href={props.changesHref}>{CHANGED}</Button>}
-          {live && props.onOpenIn && <Button size="snug" onPress={props.onOpenIn}>Open in…</Button>}
-          {!folder.away && onShowInFinder && <ShowInFinder onPress={showInFinder} />}
+          {live && props.onOpenIn && <Button size="snug" off={off} onPress={props.onOpenIn}>Open in…</Button>}
+          {!folder.away && onShowInFinder && <ShowInFinder off={off} onPress={showInFinder} />}
           <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
             <MenuItem icon="display" href={settingsHref}>Folder settings</MenuItem>
           </Menu>
@@ -283,9 +283,9 @@ export function Folders(props: FoldersProps | ReadProps) {
 }
 
 /** It goes when the disk does. */
-function ShowInFinder({ onPress }: { onPress: () => void }) {
+function ShowInFinder({ onPress, off }: { onPress: () => void; off: string | undefined }) {
   const box = useGoesAway<HTMLSpanElement>(toOpen)
-  return <span ref={box} className="folder-goes"><Button size="snug" onPress={onPress}>Show in Finder</Button></span>
+  return <span ref={box} className="folder-goes"><Button size="snug" off={off} onPress={onPress}>Show in Finder</Button></span>
 }
 
 interface OpenedProps extends FoldersProps {

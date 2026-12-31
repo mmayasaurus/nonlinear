@@ -237,6 +237,7 @@ pub(crate) fn issue_view_for(
         Actor::Crew(id) => Some(id),
         _ => None,
     };
+    let milestone = crate::milestones::SHOWN;
     let (mut view, touches, created_by) = conn.query_row(
         &format!(
             "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
@@ -245,8 +246,9 @@ pub(crate) fn issue_view_for(
              i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
-             i.status_since, i.starts_on, {FIRST_WORK}, i.cycle_id,
-             (SELECT number FROM cycles WHERE id=i.cycle_id)
+             i.status_since, i.starts_on, {FIRST_WORK},
+             {milestone}, (SELECT name FROM milestones WHERE id = {milestone}),
+             i.cycle_id, (SELECT number FROM cycles WHERE id = i.cycle_id)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -278,6 +280,13 @@ pub(crate) fn issue_view_for(
                 estimate: r.get(11)?,
                 due_on: r.get(12)?,
                 project: r.get(13)?,
+                milestone: match r.get(28)? {
+                    Some(id) => Some(nonlinear_wire::MilestoneName {
+                        id,
+                        name: r.get(29)?,
+                    }),
+                    None => None,
+                },
                 parent: r.get(14)?,
                 outside: r.get(16)?,
                 created_at: r.get(18)?,
@@ -286,8 +295,8 @@ pub(crate) fn issue_view_for(
                 status_since: r.get(25)?,
                 starts_on: r.get(26)?,
                 began_at: r.get(27)?,
-                cycle: r.get(28)?,
-                cycle_number: r.get(29)?,
+                cycle: r.get(30)?,
+                cycle_number: r.get(31)?,
                 labels: Vec::new(),
                 claim: None,
                 needs_owner: false,
@@ -351,7 +360,7 @@ pub(crate) fn issue_view_for(
     view.links = links(conn, issue)?;
     (view.named_in, view.named_in_total, view.related_by_name) =
         crate::named_in::read(conn, issue, crew, names)?;
-    view.pulls = pulls_on(store, conn, issue)?;
+    view.pulls = pulls_on(store, conn, issue, crew)?;
     view.fields = crate::own_fields::filled(conn, issue)?;
     view.reactions = crate::reactions::on(conn, issue)?;
     view.comments = comments(conn, issue)?;

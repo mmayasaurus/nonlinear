@@ -22,7 +22,7 @@ pub fn quote(text: &str, from: u32, to: u32) -> Result<QuotedCode, CoreError> {
     let (from, to) = (from as usize, to as usize);
     if from == 0 || to < from || to > lines.len() {
         return Err(CoreError::Invalid(format!(
-            "This file has {}. Choose lines that are in it.",
+            "This file has {}. Check the line numbers.",
             nonlinear_wire::counted(lines.len(), "line")
         )));
     }
@@ -35,15 +35,32 @@ pub fn quote(text: &str, from: u32, to: u32) -> Result<QuotedCode, CoreError> {
     Ok(quoted)
 }
 
-pub(crate) fn fits(quote: &QuotedCode) -> Result<(), CoreError> {
-    let around = |text: &str| text.len() > BYTES || text.lines().count() > AROUND;
+/// Whether a note may quote this. A key can be anywhere in a file that says nothing of one at its beginning.
+pub fn may_be_quoted(path: &str, quote: &QuotedCode) -> Result<(), CoreError> {
+    fits(quote)?;
+    let all = [&quote.above, &quote.lines, &quote.below];
+    let mut lines = all.into_iter().flat_map(|text| text.lines());
+    if !super::inside(path)
+        || super::holds_passwords(path, &[])
+        || lines.any(|line| super::holds_passwords(path, line.as_bytes()))
+    {
+        return Err(CoreError::Invalid(
+            "This file may hold passwords, so notes can’t quote it. Write a comment on the issue instead."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn fits(quote: &QuotedCode) -> Result<(), CoreError> {
+    let around = |text: &str| text.len() > BYTES || text.split('\n').count() > AROUND;
     if quote.lines.split('\n').count() > MOST
         || quote.lines.len() > BYTES
         || around(&quote.above)
         || around(&quote.below)
     {
         return Err(CoreError::Invalid(format!(
-            "A note can be about up to {MOST} lines. Choose fewer lines."
+            "The selection is too long. Choose fewer lines, up to {MOST}."
         )));
     }
     Ok(())
@@ -83,9 +100,18 @@ fn said(place: Option<Place>) -> (Option<(u32, u32)>, Found) {
 /// From where up to which line, and whether that is sure.
 fn place(quote: &QuotedCode, text: &[&str], near: usize) -> Option<Place> {
     // An empty line is a line too, so not `lines`, which leaves one out at the end.
-    let lines: Vec<&str> = quote.lines.split('\n').map(str::trim_end).collect();
-    let above: Vec<&str> = quote.above.lines().map(str::trim_end).collect();
-    let below: Vec<&str> = quote.below.lines().map(str::trim_end).collect();
+    fn all(text: &str) -> Vec<&str> {
+        text.split('\n').map(str::trim_end).collect()
+    }
+    fn around(text: &str) -> Vec<&str> {
+        if text.is_empty() {
+            Vec::new()
+        } else {
+            all(text)
+        }
+    }
+    let lines = all(&quote.lines);
+    let (above, below) = (around(&quote.above), around(&quote.below));
     if let Some(place) = exactly(&lines, &above, &below, text, near) {
         return Some(place);
     }
@@ -127,7 +153,7 @@ fn exactly(
     let sure = match all.len() {
         // The one that was meant can be gone, and this one can always have been another.
         1 => whole || letters(lines) >= TELLING,
-        _ => whole && (best.len() == 1 || at == near),
+        _ => whole && best.len() == 1,
     };
     Some(((at, at + lines.len()), sure))
 }

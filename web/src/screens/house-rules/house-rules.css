@@ -1,0 +1,498 @@
+/* "Rules": what agents have to follow. */
+@layer screens {
+  .house {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+  }
+  .house-inside {
+    max-width: 888px;
+    margin: 0 auto;
+    padding: 16px 24px 32px;
+
+    @media (max-height: 700px) {
+      padding-top: 10px;
+    }
+  }
+
+  .house-part {
+    margin-bottom: 18px;
+  }
+  .house-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 30px;
+    margin-bottom: 6px;
+
+    h2 {
+      font-size: 15px;
+      font-weight: 700;
+
+      small {
+        margin-left: 3px;
+        color: var(--mut);
+        font-size: 13px;
+        font-weight: 400;
+      }
+    }
+    > :is(span, button):last-child {
+      margin-left: auto;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    > button:last-child {
+      color: var(--acc);
+    }
+  }
+  .house-how {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .house-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+  }
+
+  .house-begin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 8px 6px 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    color: var(--mut);
+    font-size: 15px;
+    text-align: left;
+    cursor: text;
+
+    > span {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+    small {
+      flex: none;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--well);
+      font-size: 13px;
+
+      b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+    }
+  }
+
+  .house-composer {
+    border: 1px solid var(--acc);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    > .refused {
+      margin: 0 15px 10px;
+    }
+  }
+  .house-conflict {
+    padding: 0 15px 11px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .house-words {
+    padding: 11px 15px 6px;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .house-custom .house-words {
+    padding: 0 0 12px;
+  }
+  .house-for {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    padding: 2px 15px 11px;
+    font-size: 13px;
+  }
+  .house-custom .house-for {
+    padding: 0 0 12px;
+  }
+  .house-for-word {
+    color: var(--mut);
+    font-weight: 600;
+  }
+  .house-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    max-width: 100%;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--soft);
+    --ko: var(--soft);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+
+    &:has(button) {
+      padding-right: 0;
+    }
+  }
+  .house-once {
+    margin-left: auto;
+    color: var(--mut);
+  }
+  .house-key {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 15px 11px;
+    padding: 9px 12px;
+    border: 1px solid var(--stuck);
+    border-radius: 9px;
+    font-size: 13px;
+    line-height: 1.45;
+
+    p {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .house-custom .house-key {
+    margin: 0 0 12px;
+  }
+  .house-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px 9px 15px;
+    border-top: 1px solid var(--line);
+
+    > span:first-child {
+      flex: 1;
+      min-width: 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .house-when {
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .house-lines > li + li,
+  .house-card > ul > li {
+    border-top: 1px solid var(--line);
+  }
+  .house-lines > li:first-child {
+    border-top: 0;
+  }
+  .house-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 12px 0 6px;
+
+    > .refused {
+      flex-basis: 100%;
+      padding: 0 10px;
+
+      &:not(:empty) {
+        padding-bottom: 8px;
+      }
+    }
+
+    /* Nothing stands beside it. */
+    .switch {
+      gap: 0;
+    }
+  }
+  .house-rule[data-off] :is(.house-first, .house-kept) {
+    color: var(--mut);
+  }
+  .house-rule-words {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 7px;
+    text-align: left;
+    line-height: 1.35;
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    small {
+      display: block;
+      margin-top: 1px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .house-first {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .house-kept {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .house-open {
+    padding: 8px;
+  }
+
+  .house-try {
+    padding: 11px 16px 10px;
+    border-radius: 9px 9px 0 0;
+    background: var(--well);
+    --ko: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .house-example {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-height: 41px;
+    padding: 0 14px 0 15px;
+    font-weight: 500;
+    text-align: left;
+
+    span {
+      flex: 1;
+      min-width: 0;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      border-radius: 9px;
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .house-none {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    color: var(--mut);
+    line-height: 1.48;
+  }
+  .house-also {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-height: 34px;
+    padding: 6px 16px;
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 9px 9px;
+    background: var(--well);
+    --ko: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .house-gets,
+  .house-back,
+  .house-change {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    border-radius: 4px;
+    color: var(--acc);
+    font-weight: 600;
+
+    &[data-hovered] {
+      text-decoration: underline;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  .house-versions {
+    li {
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+
+      &:first-child {
+        border-top: 0;
+      }
+    }
+  }
+  .house-version {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    color: var(--mut);
+    font-size: 13px;
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+  .house-said {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+
+    & + & {
+      margin-top: 6px;
+    }
+  }
+
+  .house-gets-page {
+    max-width: 948px;
+  }
+  .house-way {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 9px;
+    margin-bottom: 10px;
+
+    h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+  }
+  .house-pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .house-fill {
+    flex: 1;
+  }
+  .house-sum {
+    max-width: 90ch;
+    margin-bottom: 10px;
+    color: var(--mut);
+    line-height: 1.45;
+
+    strong {
+      color: var(--ink);
+    }
+  }
+  .house-pieces {
+    margin-bottom: 18px;
+
+    > li {
+      display: grid;
+      grid-template-columns: 225px minmax(0, 1fr);
+      gap: 16px;
+      padding: 11px 16px 12px;
+
+      @media (width < 1100px) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+      }
+
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+    }
+  }
+  .house-from {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+
+    > div {
+      display: grid;
+      justify-items: start;
+      gap: 1px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+
+      @media (width < 1100px) {
+        flex: 1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+
+        > a {
+          margin-left: auto;
+        }
+      }
+    }
+    h3 {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    span,
+    a {
+      font-size: 13px;
+    }
+    span {
+      color: var(--mut);
+    }
+  }
+  .house-exact {
+    padding: 13px 16px;
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .house-besides {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

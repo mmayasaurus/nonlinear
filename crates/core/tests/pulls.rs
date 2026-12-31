@@ -4279,6 +4279,47 @@ fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
 }
 
 #[test]
+fn a_claim_does_not_give_access_to_an_unlinked_repository() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let id = b.issue("One");
+    let agent = common::edits::agent_in(&b, "agent-a", &["TST"]);
+    claim(&b, &agent, &id);
+    let one = pull(7, &id, 1);
+    look(&b, slice::from_ref(&one));
+    b.store
+        .saw_checks(
+            5,
+            &[one],
+            [(7, nonlinear_core::PullFacts::default())].into(),
+        )
+        .unwrap();
+    let view = || b.store.view_issue_for(&agent.ctx(), &id).unwrap();
+    assert!(view().pulls[0].status.is_some());
+    link(&b, "TST", &[REPO], &[]);
+    assert!(b.store.view_issue(&id).unwrap().pulls[0].status.is_some());
+    let issue = view();
+    assert!(issue.pulls[0].status.is_none() && issue.pulls[0].details.is_none());
+    let block = b.store.issues_block(&agent.ctx(), "").unwrap();
+    assert!(block.rows[0].pulls[0].status.is_none());
+    assert!(
+        b.store
+            .list_issues(&agent.ctx(), Default::default())
+            .unwrap()[0]
+            .pulls[0]
+            .status
+            .is_none()
+    );
+    assert!(
+        b.store
+            .notice_for(agent.id)
+            .unwrap()
+            .is_none_or(|notice| notice.pulls.is_empty())
+    );
+}
+
+#[test]
 fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let b = bench();
     let id = b.issue("One");
@@ -4288,7 +4329,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let one = pull(7, &id, 1);
     look(&b, slice::from_ref(&one));
     let brief = || b.store.brief(&agent.ctx(), &id, None).unwrap();
-    assert!(brief().contains("Not known yet"), "{}", brief());
+    assert!(brief().contains("Merge status unknown"), "{}", brief());
     use nonlinear_wire::{CheckResult, PullCheck, PullDetails, PullVerdict};
     let mut facts = nonlinear_core::PullFacts {
         details: PullDetails {
@@ -4335,7 +4376,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     let mut pushed = one.clone();
     pushed.commit = "another".into();
     look(&b, slice::from_ref(&pushed));
-    assert!(!brief().contains("Clean, ready to merge"));
+    assert!(!brief().contains("Ready to merge"));
     see(&pushed, &facts);
     assert_eq!(verdict(), PullVerdict::Waiting);
     b.clock.advance(46_000);
@@ -4372,19 +4413,33 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     facts.threads_complete = true;
     facts.details.checks[0].result = CheckResult::Passed;
     see(&pushed, &facts);
+    assert_eq!(verdict(), PullVerdict::Waiting);
+    b.clock.advance(45_000);
+    see(&pushed, &facts);
     assert_eq!(verdict(), PullVerdict::Clean);
     let clean = b.store.notice_for(agent.id).unwrap().unwrap();
+    let at = b.store.now();
+    b.clock.advance(600_001);
+    b.clock.set(at);
     b.store.told(agent.id, &clean).unwrap();
-    b.clock.advance(300_001);
     // A second repository is still answering. The first one keeps its age.
     b.store.saw_checks(6, &[], Default::default()).unwrap();
     assert_eq!(verdict(), PullVerdict::Unknown);
+    let expired = b
+        .store
+        .view_issue(&id)
+        .unwrap()
+        .pulls
+        .remove(0)
+        .status
+        .unwrap();
+    assert!(!expired.checks_complete && expired.valid_until < at);
     let old = b
         .store
         .notice_for(agent.id)
         .unwrap()
         .expect("the earlier clean verdict expired");
-    assert!(old.line.contains("Not known now"));
+    assert!(old.line.contains("Current status unknown"));
     b.store.told(agent.id, &old).unwrap();
     assert!(b.store.notice_for(agent.id).unwrap().is_none());
     see(&pushed, &facts);
@@ -4395,6 +4450,6 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
             .unwrap()
             .unwrap()
             .line
-            .contains("Clean, ready to merge")
+            .contains("Ready to merge")
     );
 }
