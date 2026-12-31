@@ -28,8 +28,7 @@
   }
   /* A long title beside it is cut off, and not this. */
   .issue-crumb {
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: none;
     max-width: 40%;
     overflow: hidden;
     border-radius: 4px;

@@ -131,7 +131,6 @@ function OneIssue(props: IssuePageProps) {
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
             <header className="issue-head">
-              {props.onBack && <AllOff value={undefined}><Button look="quiet" size="small" onPress={props.onBack}>Back</Button></AllOff>}
               {project && to.project !== null && (
                 <>
                   <Leads href={to.project} className="issue-crumb">

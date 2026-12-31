@@ -38,7 +38,7 @@ import { useKeptHistory } from '../history/reader.ts'
 import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
-import { useAddress, useChoice, useGo } from '../shell/router.tsx'
+import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
@@ -212,7 +212,6 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { owner_name: owner, crew: everybody, teams, copy } = useBasics()
   const off = useNotNow()
   const go = useGo()
-  const { step } = useAddress()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
   const saveTemplate = useSaveTemplate()
@@ -396,7 +395,6 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     <div className="issue-screen" onClickCapture={openFile}>
       <PagesAround value={pageOf}>
       <IssuePage
-        onBack={(step ?? 0) > 0 ? go.back : undefined}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
         filePicture={(file) => filePictureUrl(String(file.id))}

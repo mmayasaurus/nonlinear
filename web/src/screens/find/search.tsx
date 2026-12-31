@@ -11,6 +11,7 @@ import { When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
+import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -105,7 +106,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
             onWords('')
             field.current?.focus()
           }} />}
-          <Button look="quiet" size="small" keys="Esc" onPress={onLeave}>Back</Button>
+          <Keys press={['Esc']} />
         </div>
         {typed !== '' && !isNothing && (
           <div className="search-kinds">

@@ -863,7 +863,7 @@ test.describe('the page of an issue', () => {
     const tie = async (how: string, typed: string) => {
       await button(page, /^(Link issue|Add another)$/).click()
       await page.mouse.move(3, 3)
-      await page.getByRole('menuitem', { name: how }).click()
+      await page.getByRole('menuitem', { name: new RegExp(`^${how}`) }).click()
       await page.keyboard.type(typed)
       await page.getByRole('menuitem', { name: /Card the fleece/ }).click()
     }
@@ -898,7 +898,7 @@ test.describe('the page of an issue', () => {
     const tie = async (how: string) => {
       await button(page, /^(Link issue|Add another)$/).click()
       await page.mouse.move(3, 3)
-      await page.getByRole('menuitem', { name: how }).click()
+      await page.getByRole('menuitem', { name: new RegExp(`^${how}`) }).click()
       await page.keyboard.type('fleece')
       await page.getByRole('menuitem', { name: /Card the fleece/ }).click()
     }
