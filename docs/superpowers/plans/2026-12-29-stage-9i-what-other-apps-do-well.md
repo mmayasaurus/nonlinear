@@ -475,11 +475,11 @@ The first 24 are about apps for coding agents, the others about apps for documen
 
 ## Later, by name
 
-The 31 next in line of the comparison, in its order. No task builds them.
+The 31 next in line of the comparison, in its order. No task builds them, except those that say "Planned since".
 
 | | What | Where it would fit |
 |---|---|---|
-| 1 | Find your place in a long chat | 12, Task 6 |
+| 1 | Find your place in a long chat | Planned since: 12, Task 7b |
 | 2 | A web address for the app you are building, while it runs | 11, Task 12, with Where it runs |
 | 3 | Look through the whole code for security holes, as a list | 9c, as a kind of review |
 | 4 | Black out a secret in a text and in its older versions | 7, Task 4, with the trash |
@@ -491,21 +491,21 @@ The 31 next in line of the comparison, in its order. No task builds them.
 | 10 | Pages close to what you are reading | Finding things, Task 6 |
 | 11 | Put a page away with a reason, while its links work | 7, Task 5 |
 | 12 | Words inside pictures can be found | Finding things, Task 5 |
-| 13 | Choose your own keys, and press a key to see what it does | 4, with `keys.ts` |
+| 13 | Choose your own keys, and press a key to see what it does | Planned since: 12, Task 7b, second half |
 | 14 | A goal that is a number | 6, Task 10 |
-| 15 | Fix an old message, and bring back what you typed | Task 4 here |
+| 15 | Fix an old message, and bring back what you typed | Task 4 here. Bringing back is planned since: 12, Task 7b |
 | 16 | Watch whether a change works after it went out | 9b, releases |
 | 17 | Automations that end on a day | 9b, Task 6 |
 | 18 | Sounds for done and waiting | 1b's notices |
 | 19 | All open boxes from all pages in one list | 7, Task 12 |
 | 20 | Say how finished a page is | Task 22 here, as a field |
-| 21 | Pieces of text to use again | 9a, Task 3 |
+| 21 | Pieces of text to use again | 9a, Task 3. In chats planned since: 12, Task 7b, second half |
 | 22 | Tidy up the shared brain by itself, with undo | 1b, Task 13 |
 | 23 | Hide private things while the screen is shared | 9f |
-| 24 | Named arrangements of the window | 4, Task 14 |
+| 24 | Named arrangements of the window | Planned since: 4, Task 14b |
 | 25 | Many pages as a public website | 9d, Task 16 |
 | 26 | Take over the browser for one step, then hand it back | Planned since, with the Browser: [Watching agents](2026-12-29-watching-agents.md), Task 4 |
-| 27 | Mark as unread again, and a line where the new begins | 1b's Inbox |
+| 27 | Mark as unread again, and a line where the new begins | 1b's Inbox. In chats planned since: 12, Task 7b |
 | 28 | A page as a well laid out PDF | 7, Task 10 |
 | 29 | Cut a page in two, or make two pages one | 7, Task 5 |
 | 30 | Filters that mean "me" and "the page I stand on" | 9h, Task 5 |

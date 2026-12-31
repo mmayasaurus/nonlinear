@@ -112,6 +112,16 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ViewNew` | Save, edit or save a view as new | begun | issues/screen.tsx, saved-views.tsx | The dialog has a name and icon, but no color or folder picker. |
 | `FavoriteFolder` | Dragging a favorite item into another folder | built | shell.tsx, live-favorites.tsx, favorites-list.tsx | |
 | `Tabs`, `TabsSmall` | Multi-tab top bar with pinned tabs and menu | not built | shell.tsx | Back and Forward are live. Window tabs and pinning are missing. |
+| `TabsEverything`, `TabsEverythingDark`, `TabsEverythingSmall` | One row for pages, chats, rooms, canvases and projects | not built | shell.tsx | Pins in named sidebar sections, pin and menu at the head of a page. |
+| `TabsRightClick` | Right-click on a project in the sidebar | not built | shell.tsx | Open in new tab, Open beside, Pin to sidebar, Copy link. |
+| `TabsBeside` | A conversation beside a wiki page | not built | shell.tsx | A joined tab and a close button on each side. |
+| `TabsLayout`, `TabsLayoutDark`, `TabsLayoutSmall` | A conversation beside a wiki page and an issue | not built | shell.tsx | The conversation has the keys. In the smallest window the issue goes back into the row. |
+| `TabsDrop` | Dragging NON-14 below the wiki page | not built | shell.tsx | The lower half of the page lights up and names the destination. |
+| `LayoutSave` | Saving the arrangement as Morning | not built | shell.tsx | An earlier layout is pinned in Every morning. |
+| `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | not built | shell.tsx | Places in a new order, two named sections, Projects and the fixed foot. |
+| `SidebarMenu` | Menus for a place and a section | not built | shell.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. |
+| `RightClickTab` | Right-click on the Claims and status tab | not built | shell.tsx | Pin to sidebar and Keep at the left are separate actions. |
+| `RightClickMessage` | Marked words in a room message | not built | | Copy, quote, make an issue or ask an agent about the selection. |
 | `Snooze`, `SnoozeDark`, `SnoozeSmall` | Snooze picker and held-claim confirmation on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
 | `Snoozed` | Snoozed banner and sidebar fact on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
 | `SnoozedList` | Filtered list of snoozed issues with Wake buttons | built | issues/list.tsx, row.tsx, snoozed-row.tsx | |
@@ -128,6 +138,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 |---|---|---|---|---|
 | `StartYou` | First start step 1: owner name | built | `/welcome`, welcome.tsx | |
 | `StartTeam` | First start step 2: first team | built | `/welcome`, welcome.tsx | |
+| `BringSetup` | Bring in from another AI during setup | not built | welcome.tsx | Continue while Claude prepares an export and drop the file later. |
 | `StartBackup`, `StartBackupDark`, `StartBackupSmall` | First start step 3: second backup folder | built | `/welcome`, welcome.tsx | |
 | `StartAgent` | First start step 4: first agent | replaced | Replaced by `StartNon` | |
 | `TeamSwitch`, `TeamSwitchSmall` | Top-left team switcher menu with counts | built | switch.tsx | |
@@ -189,6 +200,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `TeamProof`, `TeamProofSmall` | Team Proof levels and Who checks summary | built | `/team/:team/settings/proof`, proof.tsx | Inline full table instead of `Per project, type or pull requests…` link; no folded `More options` (`Required before moving`, `Branch checks`) |
 | `ProjectMenu` | Project menu with Rules and Settings on the title and in `/projects` | built | project/top.tsx, project/menu.tsx, projects/live-actions.tsx | |
 | `ProjectSettings`, `ProjectSettingsDark`, `ProjectSettingsSmall` | Project settings: name, goal, mark, state, dates, lead | built | `/project/:project/settings`, settings.tsx | `From, to` uses one combined button instead of two separate start/end buttons |
+| `ProjectWho`, `ProjectWhoDark`, `ProjectWhoSmall` | Project settings, People | not built | settings.tsx | Four audiences with counts, one list of teams and people, separate choice for agent conversations. |
+| `ProjectCode` | Project settings, Code | not built | settings.tsx | Two folders on this Mac, one linked to GitHub. |
 | `ProjectTrash` | Dialog confirming putting project in trash | built | putting.tsx | |
 | `TeamGitHub` | Team GitHub linked repositories and missing repo | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubAdd` | Dialog searching and linking GitHub repositories | built | `/team/:team/settings/github`, github.tsx | |
@@ -401,6 +414,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Chats`, `ChatsDark`, `ChatsSmall` | Multiple chats tiled beside each other with tabs | `begun` | `/chats`, live.tsx, many.tsx, chat.tsx | The agent’s issue and pull request strip and tool steps are missing. |
 | `ChatNew` | New chat model picker and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | The company header lacks an account switcher. Work in a project is disabled. |
 | `ChatNewWork` | New local-model chat set to work in project | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
+| `ChatNewCode` | A new conversation in a project | not built | chat.tsx | Change the folder, starting branch or copy above the first message. |
 | `ChatMove` | Dragging a chat tile to another drop zone | `built` | `/chats`, many.tsx, carry.ts | |
 | `ChatFloat` | Floating chat with menu; command approval in chat | `begun` | `/chats`, many.tsx, chat.tsx | Command approval is missing. Work in a project is disabled. |
 | `ChatTune` | Model tuning popover from chat composer | `begun` | `/chats`, chat.tsx, tune.tsx | No permission choices for project work or link to What may cost money. |
@@ -429,6 +443,11 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LeadNone` | Project Plan empty state without an orchestrator | `page ready` | lead-set.tsx | |
 | `LeadSet` | Dialog assigning project orchestrator, face, and model | `page ready` | lead-set.tsx | Custom face `+` slot; model/effort pickers sit above account list rather than inline on the selected account card |
 | `LeadChat` | Orchestrator chat in Chats with goal summary sidebar | `begun` | talk.tsx | Right-hand goal progress sidebar (`Open the plan`, `Pause`, working agents, `At once`/`Runs on`/`Used of the week`, `What it may do by itself`) |
+| `LeadAgents`, `LeadAgentsDark` | Goal and agents beside the main conversation | not built | talk.tsx | Needs you, Working, Waiting with reasons, Finished folded. |
+| `LeadAgentOpen` | An agent’s conversation in the panel | not built | talk.tsx | Issue, pull request, Open as a tab and a field to write in. |
+| `LeadHelperOpen` | A helper’s instructions and answer | not built | talk.tsx | Read only. Write to the agent that started it. |
+| `LeadAgentAsk` | Writing to an agent about its helper | not built | talk.tsx | The agent’s own text field, with the helper named in it. |
+| `LeadSideBySide` | Four agents beside the main conversation | not built | talk.tsx | Two rows of two conversations under one row of window tabs. |
 | `LeadMay` | Orchestrator permissions page ("What it may do") | `not built` | | Entire permissions page missing |
 | `GoalPlan`, `GoalPlanSmall` | Proposed goal plan awaiting approval beside chat | `page ready` | plan-waits.tsx | |
 | `GoalRun`, `GoalRunDark` | Running goal plan grouped by status beside chat | `page ready` | plan-runs.tsx | |
@@ -700,6 +719,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `WhoCanSeeThis` | Old-backup guard and reusable Who can see picker | not built | | |
 | `BudgetAndTool`, `BudgetAndToolDark` | Shared API-key budget and lent tool confirmation panes | not built | | |
 | `TeamPeopleRoles`, `TeamPeopleRolesDark`, `TeamPeopleRolesSmall` | Team people list with editable role ticks | not built | | |
+| `TeamBothKinds` | One team with people on this board and people with their own Nonlinear | not built | | One list with the same choices for both. |
 | `TeamMakePrivate` | Making a team private and who loses access | not built | | |
 | `TeamPage` | Team home page with people, crew, docs, links | not built | | |
 | `ProfileMine` | Own profile with per-section visibility pickers | not built | | |
@@ -708,6 +728,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ProfileCard` | Hover card on a person's face | not built | | |
 | `ProfileAgent` | Agent profile page with program and owner badge | not built | | |
 | `PeopleList` | Organization directory grid of 25 people | not built | | |
+| `PersonNoProject` | Somebody you share no project with | not built | | Shared teams, Write, Share and Add to a project. |
 | `WhoSeesWhat` | Preferences list of everything visible to others | not built | | |
 | `ProfilePhone` | Another person's profile page on phone | not built | | |
 | `WhoCanGetIn`, `WhoCanGetInDark`, `WhoCanGetInSmall` | All six kinds of connections with Close buttons | not built | | |
@@ -823,6 +844,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `WalkHalfDone` | Resuming a half-finished guided setup after restart | page ready | half-page.tsx, walk.tsx | Gallery only |
 | `WalkConnectHere` | Missing-setup callout card on Preferences, Phones | page ready | connect-here.tsx, walk.tsx | Gallery only |
 | `ChatsBringIn`, `ChatsBringInDark` | Five sources for importing old AI conversations | not built | | |
+| `BringOtherAi` | Choose a source and what to bring in | not built | | Replaces the first choice in ChatsBringIn. Conversations, projects and what the AI remembers are separate choices. |
+| `BringRemembers`, `BringRemembersDark` | Review seven lines pasted from Claude | not built | | Choose who gets each note. The email address and another person’s name start unchecked. |
 | `ChatsBringClaude` | Importing a Claude export with drop zone and missing file | not built | | |
 | `ChatsBringMac` | Local Claude Code and Codex chats found on Mac | not built | | |
 | `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking conversations to import with search and project | not built | | |
