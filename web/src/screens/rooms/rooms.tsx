@@ -51,7 +51,7 @@ export function Rooms({ list, room: given }: { list: RoomsProps; room: RoomProps
   // What isn't on the screen isn't there at all: nobody has seen what is in it.
   const room = list.open !== null || hasBoth ? given : null
   // Without a choice a large window shows the first one.
-  const open = list.open ?? (hasBoth ? (list.rooms[0]?.room ?? null) : null)
+  const open = list.open ?? (hasBoth && given ? given.here.room : null)
   return (
     <div ref={watch} className="rooms-screen">
       <div className="rooms-inside" data-chosen={list.open !== null || undefined}>

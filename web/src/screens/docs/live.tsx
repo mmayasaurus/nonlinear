@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
@@ -23,6 +24,7 @@ const asks = (page: number, version: number | null = null) => ({ page: { page, v
 const follows = { parts: ['pages'] } as const
 /** In the address, in the place of the number of a page. */
 const HOME = 'home'
+const pageNumber = /^[1-9]\d{0,15}$/
 
 function usePage(page: number, needsAbout: boolean): OpenPage {
   const { answer, isGone, problem } = useAnswer(asks(page), follows)
@@ -70,7 +72,12 @@ function useDocs(project: number | null) {
   const store = useStore()
   const { crew, retired, projects, owner_name } = useBasics()
   const off = useNotNow()
-  const { answer, problem } = useAnswer({ pages: { project, words: '' } }, follows)
+  const list = { pages: { project, words: '' } }
+  const { answer, problem } = useAnswer(list, follows)
+  const waiting = problem ? <>
+    <Problem>{problem}</Problem>
+    <Button onPress={() => { void store.askAgain(list).catch(() => { /* The watch shows the error. */ }) }}>Try again</Button>
+  </> : <p className="docs-waits" role="status" aria-busy="true">Loading pages…</p>
   // Any issue can get a file, or go into a project.
   const { answer: files } = useAnswer({ window: { project_files: { project } } }, { anyIssue: true, parts: ['trash'] })
   const [view, onView] = useKept<DocsView>('docs.view', ALL_DOCS)
@@ -84,7 +91,7 @@ function useDocs(project: number | null) {
       toast({ text: 'Couldn’t export the pages.', note: why instanceof Error ? why.message : String(why), wrong: true })
     })
   }
-  return { pages: answer, files, fileHref, view, onView, problem, projects, onExport, crew: crew.map(({ name }) => name), onNew, ownerName: owner_name ?? 'You', faceOf, off, hrefOf, projectHref }
+  return { pages: answer, files, fileHref, view, onView, waiting, projects, onExport, crew: crew.map(({ name }) => name), onNew, ownerName: owner_name ?? 'You', faceOf, off, hrefOf, projectHref }
 }
 
 export function LiveDocs() {
@@ -93,8 +100,8 @@ export function LiveDocs() {
   const docs = useDocs(null)
   const [fresh, setFresh] = useState<number>()
   const newFromHome = fresh === undefined ? undefined : { id: fresh, seen: () => { setFresh(undefined) } }
-  if (chosen) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
-  if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
+  if (pageNumber.test(chosen)) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
+  if (!docs.pages) return <Screen title="Docs">{docs.waiting}</Screen>
   return <Docs {...docs} pages={docs.pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
     setFresh(id)
     go.to(hrefOf({ id, project: null }))
@@ -113,7 +120,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const newIssues = useNewIssues()
   const go = useGo()
   const [folded, onFold] = useKept<string[]>('docs.folded', [])
-  if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
+  if (!docs.pages) return docs.waiting
   const its = docs.projects.find(({ id }) => id === project)
   const pages = docs.pages.filter((line) => line.project === project)
   const change = (page: number, action: PageAction) => send({ owner: { change_page: { page, change: action } } }).then(() => undefined)
@@ -137,7 +144,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
         else select(HOME)
       }}
       home={its ? { ...docs, pages, name: its.name, goal: its.goal } : null}
-      open={chosen && chosen !== HOME ? Number(chosen) : null}
+      open={pageNumber.test(chosen) ? Number(chosen) : null}
       onOpen={(id) => { select(String(id)) }}
       {...{ usePage, usePageVersions, isAboutOpen, onAbout, isVersionsOpen, onVersions }}
       onOwner={(page, owner) => change(page, { owner })}

@@ -274,7 +274,6 @@ export function Article(props: ArticleProps) {
             )}
             <YouWereWriting
               drafts={writing.drafts}
-              canDrop={(where) => !where.startsWith('text-')}
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}

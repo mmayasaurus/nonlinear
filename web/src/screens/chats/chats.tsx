@@ -168,5 +168,5 @@ function useGoTo(open: ReadonlySet<number>, shows: 'new' | 'find' | null) {
 
 /** After a chat went to the trash: it says so, and offers the way back. */
 export function sayTrashed(name: string, onPutBack: () => void) {
-  toast({ text: `“${name}” is in the trash`, icon: 'trash', action: { name: 'Put it back', icon: 'undo', onPress: onPutBack } })
+  toast({ text: `“${name}” is in Trash`, icon: 'trash', action: { name: 'Put it back', icon: 'undo', onPress: onPutBack } })
 }

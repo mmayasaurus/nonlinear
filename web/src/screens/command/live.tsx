@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
-import { capsFor, issueViews } from '../../keys.ts'
+import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
@@ -68,7 +68,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const here = issueAt(path)
   const at = offered && find(offered, path)
   const place = at && lookUp(at.screen, at.parts, basics, path)
-  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
+  const isMine = place?.to === 'screen' && place.screen.address === '/mine'
+  const canSwitch = place?.to === 'screen' && (isMine || place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
     (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
   // Wait for ⌘K before looking up names. A recent file may be on its way to the trash.
   const { issues: recentIssues, files: latelyFiles } = useMemo(
@@ -243,7 +244,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           ...(isChosen ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
           ...(canSwitch ? [{
             title: 'Switch view',
-            commands: issueViews.map(({ name, icon, key }) => ({
+            commands: (isMine ? mineViews : issueViews).map(({ name, icon, key }) => ({
               id: key, words: `Show ${name} view`, icon, caps: capsFor(key), onDo: () => { press(key) },
             })),
           }] : []),

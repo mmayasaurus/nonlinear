@@ -18,6 +18,8 @@ import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { ShowTexts } from '../history/texts.tsx'
+import { listed } from '../../parts/listed.ts'
+import { roomExtras } from '../rooms/write.tsx'
 import { PairHere } from '../rooms/pair-here.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
 import { Reactions } from '../yours/reactions.tsx'
@@ -81,7 +83,7 @@ export function Activity({ days, isMore, people, to, writing, commentField, ...d
           </li>
         ))}
       </ol>
-      <Say writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
+      <Say room={to.room} writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
     </Part>
   )
 }
@@ -293,7 +295,7 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 }
 
 /** The line to write a comment in. What is written stays until it is sent. */
-function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField'>) {
+function Say({ room, writing, commentIsGoing, onComment, onAttach, commentField }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField'> & { room: string | undefined }) {
   const ownField = useRef<HTMLTextAreaElement>(null)
   const field = commentField ?? ownField
   const draft = writing.drafts.comment?.text ?? ''
@@ -301,6 +303,12 @@ function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pic
   const off = use(AllOff)
   const sendWith = useSendWith()
   const guard = useSendGuard(isSaving)
+  const extras = Object.entries(roomExtras).flatMap(([name, label]) => writing.drafts[name]?.text ? [label] : [])
+  if (extras.length) return (
+    <p className="issue-quiet" role="status">
+      Your draft includes {listed(extras)}. {room && <TextLink href={room}>Finish it in the room</TextLink>}
+    </p>
+  )
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same
     // words are never a second comment: while one is on its way nothing is sent, and after a

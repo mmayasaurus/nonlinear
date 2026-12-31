@@ -86,7 +86,7 @@ export function SideLayout({
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isComposing(event)) return
-    if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+    if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .pop, .veil')) return
     const root = rootRef.current
     const target = event.target instanceof Node ? event.target : null
     const targetInSelf = root && target ? root.contains(target) : false

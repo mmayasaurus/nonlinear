@@ -209,8 +209,8 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
 
   // Move to trash, then undo via the toast.
   await button(page, 'More about Release notes').click()
-  await page.getByRole('menuitem', { name: 'Move to the trash' }).click()
-  await expect(page.getByText('“Release notes” is in the trash.')).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
+  await expect(page.getByText('“Release notes” is in Trash.')).toBeVisible()
   await button(page, 'Undo').click()
 
   // Reload and open it again from "All chats".

@@ -118,7 +118,7 @@ export function Triage(props: TriageProps) {
     if (was?.id === shown?.id && was?.away === null && shown?.away) {
       // It stays open. So its line has to be in sight, and the focus goes there with it.
       setUnfolded(true)
-      setSaid(`${shown.id} was deferred${forHowLong(shown.away.until_ms ?? shown.away.until, today)}`)
+      setSaid(`${shown.id} was snoozed${forHowLong(shown.away.until_ms ?? shown.away.until, today)}`)
     }
   }
   /** What waits now, for an answer that comes later. */
@@ -302,11 +302,11 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
             }}
           >
             <span className="triage-away-caret"><Icon name="chevron" size={13} color="mut" /></span>
-            <strong>Deferred</strong>
+            <strong>Snoozed</strong>
             <span className="triage-away-note">{awaySays}</span>
           </MayBeOff>
           <div id={awayId} className="triage-away-lines" hidden={!isUnfolded}>
-            {below.length > 0 && <PaneLines label="Deferred" groups={below} open={open} onOpen={onOpen} />}
+            {below.length > 0 && <PaneLines label="Snoozed" groups={below} open={open} onOpen={onOpen} />}
           </div>
         </>
       )}
@@ -319,8 +319,8 @@ function whatHappened(id: string, answer: TriageAnswer, today: string): string {
   if ('take' in answer) return `Moved ${id} to ${answer.take.to}.`
   if ('decline' in answer) return `Declined ${id}.`
   if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
-  if ('ask_back' in answer) return `You asked about ${id}. It’s deferred${forHowLong(null, today)}`
-  return `Deferred ${id}${forHowLong(answer.put_away.until_ms ?? answer.put_away.until, today)}`
+  if ('ask_back' in answer) return `You asked about ${id}. It’s snoozed${forHowLong(null, today)}`
+  return `Snoozed ${id}${forHowLong(answer.put_away.until_ms ?? answer.put_away.until, today)}`
 }
 
 /** The end of a sentence that says that one is put away. */
@@ -329,7 +329,7 @@ const forHowLong = (until: string | number | null, today: string) => (until === 
 /** After a no, what became of the issue. Mostly somebody else has answered it meanwhile. */
 function whatNow(now: InTriage | undefined, id: string): string {
   if (!now) return `Couldn’t save your answer for ${id}. It is no longer in Triage.`
-  return now.away ? `Couldn’t save your answer for ${id}. It’s deferred.` : `${id} needs your answer again.`
+  return now.away ? `Couldn’t save your answer for ${id}. It’s snoozed.` : `${id} needs your answer again.`
 }
 
 /** Around what is open: it goes with its issue, also while the focus is in it. */
