@@ -1,15 +1,19 @@
-import { use, type ReactNode } from 'react'
+import { createContext, use, type ReactNode } from 'react'
 import { LabelDot, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Day, When } from '../../parts/ago.tsx'
+import { IconButton } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { isOverdue } from '../issues/flags.ts'
 import { Look } from '../issues/row.tsx'
 import { marksIn } from '../issues/search.ts'
-import { Face, statusOf, whoName } from '../issues/words.tsx'
+import { Face, statusOf, waited, whoName } from '../issues/words.tsx'
 import type { CellProps } from './columns.ts'
 import { ownValue } from './own.ts'
+
+/** Opens inline title editing for a row, provided by `IssueTable`. */
+export const RenameTitle = createContext<((id: string) => void) | null>(null)
 
 // What stands in a cell while nobody changes it. Each is one line, and ends with "…" if there
 // is no room for all of it.
@@ -31,7 +35,27 @@ export function IdCell({ row: { id } }: CellProps) {
 
 export function TitleCell({ row }: CellProps) {
   const { words = '' } = use(Look)
-  return <span className="table-title"><Title lines={1} found={marksIn(row.title, words)}>{row.title}</Title></span>
+  const onRename = use(RenameTitle)
+  return (
+    <>
+      <span className="table-title"><Title lines={1} found={marksIn(row.title, words)}>{row.title}</Title></span>
+      {onRename && (
+        <span
+          className="table-rename"
+          onPointerDown={(event) => { event.stopPropagation() }}
+          onClick={(event) => { event.stopPropagation() }}
+        >
+          <IconButton
+            icon="write"
+            size={26}
+            iconSize={13}
+            label={`Rename ${row.id}`}
+            onPress={() => { onRename(row.id) }}
+          />
+        </span>
+      )}
+    </>
+  )
 }
 
 /** One that is stuck says so here: it stands with the others of its status. */
@@ -130,4 +154,9 @@ export function DoneCell({ row: { done_means: [met, of] } }: CellProps) {
 
 export function WhenCell({ row, column: { id } }: CellProps) {
   return <span className="table-words"><When at={id === 'created' ? row.created_at : row.updated_at} form="day" /></span>
+}
+
+export function WaitedCell({ row: { status_since } }: CellProps) {
+  const { today } = use(Look)
+  return <span className="table-words">{waited(status_since, today)}</span>
 }

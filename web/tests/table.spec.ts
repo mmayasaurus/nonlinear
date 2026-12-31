@@ -125,7 +125,8 @@ test('it says itself to VoiceOver: headings, groups with their sums, and each va
       - gridcell "Select Bring issues over from another tracker":
         - checkbox "Select Bring issues over from another tracker"
       - gridcell "TST-21"
-      - rowheader "Bring issues over from another tracker"
+      - rowheader "Bring issues over from another tracker":
+        - button "Rename TST-21"
       - gridcell "Stuck , In progress"
       - gridcell "agent-c"
       - gridcell /, overdue$/:
@@ -474,6 +475,7 @@ test('the arrow up from the first group leads to the heading of the same column,
   await page.keyboard.press('ArrowUp')
   await expect(heading(page, 'Hours saved').locator('.table-name')).toBeFocused()
   await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   await expect(heading(page, 'Hours saved')).toHaveAttribute('aria-sort', 'ascending')
   const first = (await ids(page))[0] ?? ''
   await page.keyboard.press('ArrowDown')
@@ -1011,7 +1013,7 @@ test('while it is asked, the cell shows what it would say, and the second answer
   await asked(page, 3).getByRole('button', { name: 'Only TST-15' }).click()
   expect(await sent(page)).toEqual([['TST-15 own {"1":10}']])
   await isAt(page, 'TST-15 own 1')
-  await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
+  await expect(page.getByText(/Press a heading to sort/)).toBeVisible()
 })
 
 async function openStatusForAll(page: Page, claim: 'far' | 'covered' | 'partly covered') {
@@ -1850,11 +1852,12 @@ test('the edge between two columns is 24 px wide, its line stays 2 px, and it ne
   for (const one of metrics) {
     expect(one).toEqual({ resizerWidth: 24, lineWidth: 2, overlaps: false, nameHit: true, resizerHit: true })
   }
-  // Clicking the right edge of a heading label sorts, while dragging the left edge of the 24 px resizer widens.
+  // Clicking the right edge of a heading label opens its column menu, while dragging the left edge of the 24 px resizer widens.
   const due = heading(page, 'Due')
   const nameBox = await due.locator('.table-name').boundingBox()
   if (!nameBox) throw new Error('There is no heading label.')
   await page.mouse.click(nameBox.x + nameBox.width - 3, nameBox.y + nameBox.height / 2)
+  await page.getByRole('button', { name: 'Sort high to low' }).click()
   await expect(due).toHaveAttribute('aria-sort', 'descending')
 
   const hours = heading(page, 'Hours saved')
@@ -1912,10 +1915,12 @@ test('a heading sorts, a field of one’s own too, and what is empty stays last'
   await open(page)
   const hours = () => page.locator('[data-issue]').evaluateAll((all) => all.slice(0, 5).map((one) => one.querySelector('[data-column="own 2"]')?.textContent))
   await heading(page, 'Hours saved').click()
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   await expect(heading(page, 'Hours saved')).toHaveAttribute('aria-sort', 'ascending')
   await expect.poll(hours).toEqual(['2', '3', '4', '6', '12'])
   await heading(page, 'Hours saved').locator('.table-name').focus()
   await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Sort high to low' }).click()
   await expect(heading(page, 'Hours saved')).toHaveAttribute('aria-sort', 'descending')
   await expect.poll(hours).toEqual(['12', '6', '4', '3', '2'])
   expect((await kept(page)).sort).toEqual({ by: 'own 2', isDown: true })
@@ -1924,13 +1929,16 @@ test('a heading sorts, a field of one’s own too, and what is empty stays last'
   await expect(page.getByRole('button', { name: /Sort by/ })).toContainText('Hours saved')
   await page.keyboard.press('Escape')
   await heading(page, 'Due').click()
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   expect((await kept(page)).sort).toBeUndefined()
   expect(await page.evaluate(() => (window as unknown as Page_).table.view.sortBy)).toBe('due')
 
   await heading(page, 'How much it helps').click()
+  await page.getByRole('button', { name: 'Sort low to high' }).click()
   // Of the five in progress, one has nothing there.
   await expect.poll(async () => (await ids(page))[4]).toBe('TST-15')
   await heading(page, 'How much it helps').locator('.table-name').press('Enter')
+  await page.getByRole('button', { name: 'Sort high to low' }).click()
   await expect.poll(async () => (await ids(page))[4]).toBe('TST-15')
 })
 

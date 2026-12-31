@@ -58,6 +58,7 @@ test('a day before the start is found, and the start can come along', () => {
   expect(move.early.map(({ row }) => row.id)).toEqual(['TST-1'])
   // The start goes first, so that it is never after the end.
   expect(said(move.withStarts)).toEqual(['TST-1: starts_on "2027-01-02" > "2026-12-27", due_on "2027-01-05" > "2026-12-30"', 'TST-2: due_on "2027-01-06" > "2026-12-31"'])
+  expect(said(move.withoutStarts)).toEqual(['TST-1: starts_on "2027-01-02" > null, due_on "2027-01-05" > "2026-12-30"', 'TST-2: due_on "2027-01-06" > "2026-12-31"'])
   // On its start it is in time.
   expect(toDay([planned], planned, '2027-01-02').early).toEqual([])
   const none = issue('TST-3', null, { starts_on: '2027-01-02' })

@@ -84,9 +84,11 @@ test('what is empty stands at the end in both directions, and what is alike keep
 test('a heading and the order of a list are the same thing where a list has that order', () => {
   expect(sortShown('due', {})).toEqual({ by: 'due', isDown: false })
   expect(sortShown('updated', {})).toEqual({ by: 'updated', isDown: true })
+  expect(sortShown('in_status', {})).toEqual({ by: 'in_status', isDown: true })
   expect(sortShown('hand', {})).toBeUndefined()
   expect(sortShown('due', { sort: { by: 'own 2', isDown: true } })).toEqual({ by: 'own 2', isDown: true })
   expect(sortInAList({ by: 'due', isDown: false })).toBe('due')
+  expect(sortInAList({ by: 'in_status', isDown: true })).toBe('in_status')
   expect(sortInAList({ by: 'due', isDown: true })).toBeUndefined()
   expect(sortInAList({ by: 'own 2', isDown: false })).toBeUndefined()
 })

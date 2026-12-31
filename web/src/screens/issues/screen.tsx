@@ -30,6 +30,7 @@ import { LiveTimeline } from '../timeline/live.tsx'
 import { useWithFinished } from './finished.ts'
 import { Issues, type IssuesProps } from './issues.tsx'
 import { useKeptView } from './kept-view.ts'
+import { LiveFlagWhy } from './live-why.tsx'
 import { LiveLook } from './look-inside.tsx'
 import { usualView } from './view.ts'
 
@@ -151,6 +152,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
     usual: usualView,
     showsProject: project === undefined,
     looks: LiveLook,
+    why: (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />,
     onOpen: (id) => { go.to(addressOf('/issue/:issue', { issue: id })) },
     onPlace: (to) => {
       const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))

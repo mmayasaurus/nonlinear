@@ -18,6 +18,8 @@ export interface Move {
   early: { row: PlannedRow; starts_on: string; due: string }[]
   /** The same edits, with a new start for each of those. */
   withStarts: Edit[]
+  /** The same edits, clearing the start date of each of those so only the due date stays. */
+  withoutStarts: Edit[]
   /** The day of the one that is held, or `null` if the dates were taken away. */
   day: string | null
   /** By how many days the dates move, if they had any before. */
@@ -30,7 +32,7 @@ export interface Move {
 export function toDay(rows: readonly PlannedRow[], held: PlannedRow, day: string | null): Move {
   const by = day === null || held.due_on === null ? null : daysTo(day, held.due_on)
   const outAs = held.due_on === null ? 'has one' : 'has none'
-  const move: Move = { edits: [], out: [], outAs, early: [], withStarts: [], day, by }
+  const move: Move = { edits: [], out: [], outAs, early: [], withStarts: [], withoutStarts: [], day, by }
   for (const row of rows) {
     const { due_on, starts_on } = row
     let due: string | null = null
@@ -47,12 +49,14 @@ export function toDay(rows: readonly PlannedRow[], held: PlannedRow, day: string
     move.edits.push(edit(change))
     if (due === null || starts_on === null || due >= starts_on) {
       move.withStarts.push(edit(change))
+      move.withoutStarts.push(edit(change))
       continue
     }
     move.early.push({ row, starts_on, due })
     const start = by === null ? due : later(starts_on, { days: by })
     // First the start. The other way around the end would be before it for a moment.
     move.withStarts.push(edit({ field: 'starts_on', from: starts_on, to: start > due ? due : start }, change))
+    move.withoutStarts.push(edit({ field: 'starts_on', from: starts_on, to: null }, change))
   }
   return move
 }

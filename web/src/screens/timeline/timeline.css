@@ -62,7 +62,7 @@
   }
   .timeline-rules {
     position: absolute;
-    inset: 52px 0 0 var(--names);
+    inset: 52px 0 26px var(--names);
     overflow: hidden;
     pointer-events: none;
 
@@ -166,7 +166,8 @@
     border: 1px solid;
     border-radius: 5px;
 
-    &[data-kind='project'] {
+    &[data-kind='project'],
+    &[data-cut] {
       top: 8px;
       height: 22px;
       border-width: 1.5px;
@@ -181,6 +182,9 @@
       border-right: 0;
       border-start-end-radius: 0;
       border-end-end-radius: 0;
+    }
+    &[data-kind='issue'][data-end='open'] {
+      mask-image: linear-gradient(to right, var(--ink) 50%, transparent 98%);
     }
   }
   .timeline-bar[data-can],
@@ -249,6 +253,9 @@
   .timeline-inside {
     position: absolute;
     top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     height: 22px;
     overflow: hidden;
     font-size: 13px;
@@ -262,18 +269,251 @@
     color: var(--prog);
     font-weight: 600;
   }
-  /* A project that begins later than there is room for. */
+  /* Bars ending before the left edge or starting after the right edge: clickable jump pills. */
+  .timeline-behind,
   .timeline-ahead {
     position: absolute;
-    top: 4px;
-    right: 14px;
+    top: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--mut);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    --ko: var(--card);
+
+    &:hover,
+    &[data-hovered] {
+      border-color: color-mix(in srgb, var(--ink) 24%, var(--line));
+      color: var(--ink);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+  .timeline-behind {
+    left: 10px;
+  }
+  .timeline-ahead {
+    right: 12px;
+  }
+  .timeline-turn {
+    display: inline-flex;
+    rotate: 180deg;
+  }
+
+  /* ---------- Display switch ---------- */
+
+  .timeline-display-switch {
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 28px;
+    justify-content: space-between;
+    padding-top: 8px;
+  }
+
+  /* ---------- Horizontal scrollbar ---------- */
+
+  .timeline-rail {
+    flex: none;
+    display: flex;
+    align-items: center;
+    height: 26px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .timeline-rail-count {
+    flex: none;
+    width: var(--names);
+    padding: 0 14px;
+    border-right: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 25px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .timeline-rail-track {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+  }
+  .timeline-rail-edge {
+    flex: none;
     color: var(--mut);
     font-size: 13px;
     white-space: nowrap;
+  }
+  .timeline-rail-bar {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 5px 0;
+      border-radius: 3px;
+      background: var(--well);
+    }
+  }
+  .timeline-rail-thumb {
+    position: absolute;
+    top: 5px;
+    height: 6px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--mut) 55%, transparent);
+    cursor: grab;
+    touch-action: none;
+
+    &:hover,
+    &[data-held] {
+      background: color-mix(in srgb, var(--mut) 80%, transparent);
+    }
+    &[data-held] {
+      cursor: grabbing;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ---------- Undated popover ---------- */
+
+  .timeline-loose-trigger {
+    display: inline-flex;
+    align-items: center;
+  }
+  .timeline-loose-pop {
+    display: flex;
+    flex-direction: column;
+    padding: 10px 10px 9px;
+  }
+  .timeline-loose-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 6px 8px;
+  }
+  .timeline-loose-project {
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .timeline-loose-count {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .timeline-loose-find {
+    margin-left: auto;
+    width: 148px;
+    flex: none;
+
+    .field-box {
+      padding: 0 8px;
+      font-size: 13px;
+
+      input {
+        height: 26px;
+      }
+    }
+  }
+  .timeline-loose-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 204px;
+    overflow-y: auto;
+  }
+  .timeline-loose-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 6px 0 8px;
+    border-radius: 6px;
+
+    &[data-active] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+  .timeline-loose-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+      border-radius: 4px;
+    }
+  }
+  .timeline-loose-id {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .timeline-loose-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .timeline-loose-set {
+    flex: none;
+    opacity: 0;
+  }
+  .timeline-loose-row:is(:hover, :focus-within, [data-active]) .timeline-loose-set {
+    opacity: 1;
+  }
+  .timeline-loose-empty {
+    margin: 0;
+    padding: 18px 8px;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: center;
+  }
+  .timeline-loose-foot {
+    margin: 6px 6px 0;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
 
   @media (width <= 1000px) {

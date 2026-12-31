@@ -35,7 +35,9 @@ export function crewNowOf(crew: readonly CrewView[], members: readonly CrewMembe
     .map(({ id: number, name, portrait, on_shift }): CrewNow => {
       const its = members?.find((one) => one.crew.id === number)
       const onShift = its?.crew.on_shift ?? on_shift
-      const now = its && onShift ? (its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).word) : onShift ? 'On shift' : 'Not on shift'
+      const now = its && onShift
+        ? (its.work.waiting_on_you === 0 && its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).words)
+        : onShift ? 'On shift' : 'Not on shift'
       return { name, portrait, onShift, now }
     })
 }

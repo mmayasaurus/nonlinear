@@ -36,6 +36,10 @@ export interface IssueDraft {
   owners: readonly string[]
   startsOn: string | null
   dueOn: string | null
+  /** Optional type (e.g. "bug", "feature") chosen under More. */
+  kind?: string | null | undefined
+  /** Optional area chosen under More. */
+  area?: string | null | undefined
   /** Sent already, see `Saved`. */
   files: readonly { sha: string; name: string }[]
   /** When set, `description` holds a pasted list of issues, and this names which field it was
@@ -100,7 +104,7 @@ export function intoTeam(
   if (team === draft.team) return draft
   const statusesOf = (prefix: string) => teams.find((one) => one.prefix === prefix)?.statuses ?? []
   const kind = statusesOf(draft.team).find(({ id }) => id === draft.status)?.kind
-  return {
+  const next: IssueDraft = {
     ...draft,
     team,
     project: null,
@@ -108,6 +112,8 @@ export function intoTeam(
     labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
     owners: draft.owners.filter((name) => name === YOU || crewOf(crew, team).some((one) => one.name === name)),
   }
+  if ('area' in next) delete next.area
+  return next
 }
 
 /** As the server takes it. All of it goes with this one call: nothing has to follow. */
@@ -117,8 +123,8 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     team: draft.team,
     title: draft.title.trim(),
     description: draft.description,
-    kind: null,
-    area: null,
+    kind: draft.kind ?? null,
+    area: draft.area ?? null,
     priority: draft.priority,
     project: draft.project,
     parent: draft.parent,

@@ -1,11 +1,13 @@
-import { useCallback, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
-import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useStore } from '../../store/hooks.tsx'
+import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
+import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { GoingFiles } from '../files/files.tsx'
 import { useSending } from '../files/live.ts'
 import { useLook, useSettled } from '../find/look.ts'
+import { typeName } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { keepInEntry, readEntry, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
@@ -21,6 +23,8 @@ export function useNewIssues(): NewIssues {
 }
 
 const none: readonly IssueRow[] = []
+const NO_CHOICE = ' none'
+const defaultTypes = ['bug', 'feature', 'chore', 'docs']
 /** Maximum IDs accepted per `rows.these` request (`AT_ONCE` in `crates/core/src/sizes.rs`). */
 const ROWS_AT_ONCE = 1_000
 /** Name under which a sub-issue parent's team and project are kept on the history entry across a reload. */
@@ -94,6 +98,70 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const draft = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
   // By these names the keyboard stays in its line while the texts come and go.
   if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
+
+  const teamRows = useRows({ team: draft.team })
+  const teamView = basics.teams.find(({ prefix }) => prefix === draft.team)
+  const types = useMemo(() => {
+    const ruled = Object.keys(teamView?.proof_rules ?? {}).filter((one) => one !== '*')
+    return [...new Set([...defaultTypes, ...ruled, ...teamRows.map(({ type }) => type), draft.kind ?? null])].filter((one): one is string => one !== null)
+  }, [teamView, teamRows, draft.kind])
+  const areas = useMemo(
+    () => [...new Set([...teamRows.map(({ area }) => area), draft.area ?? null])].filter((one): one is string => one !== null).sort(),
+    [teamRows, draft.area],
+  )
+  const more = (
+    <>
+      <SubMenu
+        icon="shape"
+        label="Type"
+        right={draft.kind != null ? typeName(draft.kind) : undefined}
+        {...(types.length > 8 && { search: 'Find a type' })}
+      >
+        <MenuSection
+          label="Type"
+          value={draft.kind ?? NO_CHOICE}
+          onChange={(next) => {
+            const updated = { ...draft }
+            if (next === NO_CHOICE) delete updated.kind
+            else updated.kind = next
+            its.change(updated, draft)
+          }}
+        >
+          <MenuItem id={NO_CHOICE}>None</MenuItem>
+          {types.map((one) => (
+            <MenuItem key={one} id={one}>
+              {typeName(one)}
+            </MenuItem>
+          ))}
+        </MenuSection>
+      </SubMenu>
+      <SubMenu
+        icon="folder"
+        label="Area"
+        right={draft.area ?? undefined}
+        {...(areas.length > 8 && { search: 'Find an area' })}
+        foot={areas.length === 0 ? 'Areas appear once issues in this team have one.' : undefined}
+      >
+        <MenuSection
+          label="Area"
+          value={draft.area ?? NO_CHOICE}
+          onChange={(next) => {
+            const updated = { ...draft }
+            if (next === NO_CHOICE) delete updated.area
+            else updated.area = next
+            its.change(updated, draft)
+          }}
+        >
+          <MenuItem id={NO_CHOICE}>None</MenuItem>
+          {areas.map((one) => (
+            <MenuItem key={one} id={one}>
+              {one}
+            </MenuItem>
+          ))}
+        </MenuSection>
+      </SubMenu>
+    </>
+  )
 
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
@@ -193,6 +261,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}
       onAttach={(files) => { its.attach(id, files) }}
       coming={<GoingFiles going={coming} {...{ onStop, onAgain, onTakeAway }} off={notNow} />}
+      more={more}
       off={off}
     />
   )

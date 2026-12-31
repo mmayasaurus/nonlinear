@@ -2,7 +2,7 @@ import { use, useLayoutEffect, useRef, useState, type ContextType, type ReactNod
 import { MenuStateContext } from 'react-aria-components/Menu'
 import { setInteractionModality } from 'react-aria/useFocusVisible'
 import { articles } from '../../guide/articles.ts'
-import { Flag, flagKind, FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Flag, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { capsFor } from '../../keys.ts'
 import { Button, Lead } from '../../parts/button.tsx'
@@ -17,8 +17,10 @@ import { isByWheel, MOVED, WHEELED } from '../../parts/press.ts'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useToday } from '../brain/today.ts'
 import { findArticles, wordsOf } from '../guide/search.ts'
-import { finishes } from '../issues/flags.ts'
+import { flagsOf } from '../issues/flags.ts'
+import { FlagWords } from '../issues/words.tsx'
 import { arrange, canDo, fromTheGuide, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
 import { lineAt, useSteadyPress } from './steady-press.ts'
 import './command-menu.css'
@@ -59,6 +61,7 @@ export function CommandMenu(props: CommandMenuProps) {
 
 /** It is there only while the menu is open, so it begins anew each time. */
 function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts, onGuide }: CommandMenuProps) {
+  const today = useToday()
   const [typed, setTyped] = useState('')
   const [opened, setOpened] = useState(isWaiting ? undefined : groups)
   if (!opened && !isWaiting) setOpened(groups)
@@ -318,7 +321,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                         <StatusMark kind={issue.status_kind} size={17} />
                       </LineLead>
                     }
-                    right={<About issue={issue} crew={crew} />}
+                    right={<About issue={issue} crew={crew} today={today} />}
                     onAction={choose(id)}
                   >
                     <span className="command-issue">
@@ -365,12 +368,13 @@ function LineLead({ listRef, children }: { listRef: RefObject<ListState | null>;
 }
 
 /** That somebody outside wrote it, the first flag, and who has it. */
-function About({ issue: { flags: [flag], status_kind, claim, outside }, crew }: { issue: IssueRow; crew: readonly CrewView[] }) {
+function About({ issue, crew, today }: { issue: IssueRow; crew: readonly CrewView[]; today: string }) {
+  const [flag] = flagsOf(issue, today)
   return (
     <>
-      {outside && <FromOutside />}
-      {flag !== undefined && !finishes(status_kind) && <Flag kind={flagKind(flag)} />}
-      {claim && <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} />}
+      {issue.outside && <FromOutside />}
+      {flag !== undefined && <Flag kind={flag}><FlagWords kind={flag} row={issue} /></Flag>}
+      {issue.claim && <Portrait name={issue.claim.crew} face={crew.find(({ name }) => name === issue.claim?.crew)?.portrait} size={20} />}
     </>
   )
 }

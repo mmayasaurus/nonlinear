@@ -9,7 +9,7 @@ import { statusesOf, words } from '../issues/arrange.ts'
 import { choicesFor, labelChoices, NONE, projectChoices, type Choice } from '../issues/choices.tsx'
 import { onAndOff, pickedLabels, toPriority, toProject, toStatus } from '../issues/edits.ts'
 import type { Known } from '../issues/view.ts'
-import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WhenCell, WhoCell } from './cells.tsx'
+import { CountCell, DayCell, DoneCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WaitedCell, WhenCell, WhoCell } from './cells.tsx'
 import type { Compare, TableChoice } from './order.ts'
 import { ownEdit, ownValue, type OwnField } from './own.ts'
 
@@ -198,6 +198,7 @@ const builtIn: readonly Column[] = [
   { id: 'comments', name: 'Comments', sign: 'comment', width: 100, side: 'right', Cell: CountCell, compare: by(({ comments }) => comments || null) },
   { id: 'created', name: 'Created', sign: 'calendar', width: 108, Cell: WhenCell, compare: by(({ created_at }) => created_at) },
   { id: 'updated', name: 'Last changed', sign: 'calendar', width: 118, Cell: WhenCell, compare: by(({ updated_at }) => updated_at) },
+  { id: 'in_status', name: 'How long it has waited', sign: 'away', width: 148, Cell: WaitedCell, compare: () => ({ of: (one, other) => other.status_since - one.status_since, isEmpty: () => false }) },
 ]
 
 const looks: Record<OwnField['kind'], { icon: IconName; width: number; narrow?: number; side?: 'right' | 'middle'; Cell: ComponentType<CellProps> }> = {
@@ -322,4 +323,14 @@ export function withMoved<T extends Chosen>(table: T, id: string, to: string, pl
 /** A width is only that. Which columns show stays as it was, also in a window of another size. */
 export function withWidth<T extends Chosen>(table: T, id: string, width: number): T {
   return { ...table, widths: { ...table.widths, [id]: width } }
+}
+
+/** Resets one column back to its default width. */
+export function withoutWidth<T extends Chosen>(table: T, id: string): T {
+  if (!table.widths || !(id in table.widths)) return table
+  const rest = Object.fromEntries(Object.entries(table.widths).filter(([key]) => key !== id))
+  const next = { ...table }
+  if (Object.keys(rest).length === 0) delete next.widths
+  else next.widths = rest
+  return next
 }

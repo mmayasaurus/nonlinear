@@ -18,13 +18,13 @@ import { LookPanel, LookSaid, useLooking, type Looks } from '../issues/look.tsx'
 import { Look, RowInside, type RowsLook } from '../issues/row.tsx'
 import { useRows, type Changing } from '../issues/rows.ts'
 import { SeveralBar } from '../issues/several.tsx'
-import type { Known } from '../issues/view.ts'
+import type { Known, Show } from '../issues/view.ts'
 import { rowSaid } from '../issues/words.tsx'
 import '../issues/issues.css'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import './mine.css'
 
-export interface MyIssuesProps extends Pick<RowsLook, 'onWho' | 'whoIsOpen'> {
+export interface MyIssuesProps extends Pick<RowsLook, 'onWho' | 'whoIsOpen' | 'why'> {
   beside?: ReactNode
   /** `groupMine` makes these. */
   own: readonly IssueRow[]
@@ -35,6 +35,10 @@ export interface MyIssuesProps extends Pick<RowsLook, 'onWho' | 'whoIsOpen'> {
   known: Known
   /** Like "2026-12-26": for what is overdue. */
   today: string
+  /** What shows on each row, from Display. */
+  show?: readonly Show[] | undefined
+  /** Highlighted search words from in-view search. */
+  words?: string | undefined
   /** Nothing: there is no page of an issue yet, and a row leads nowhere. */
   hrefOf?: ((issue: string) => string | undefined) | undefined
   /** Opens an issue. Without it, `hrefOf` makes each row a link instead. */
@@ -73,7 +77,7 @@ interface Head {
   count: number
 }
 
-const show = ['priority', 'number', 'who'] as const
+const defaultShow: readonly Show[] = ['priority', 'number', 'who']
 /** For so long a line that goes or comes counts as moved by what was pressed here, in ms. */
 const OWN = 1000
 const nothing = () => undefined
@@ -81,7 +85,7 @@ const nothing = () => undefined
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, looks, bar, filtered, off, onWho, whoIsOpen, beside }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, known, today, show = defaultShow, words, why, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, looks, bar, filtered, off, onWho, whoIsOpen, beside }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
@@ -105,7 +109,7 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
             </Empty>
           </Quiet>
         ) : (
-          <Lines ref={back} {...{ lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, onWho, whoIsOpen }} />
+          <Lines ref={back} {...{ lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, onWho, whoIsOpen }} />
         )}
         {beside && <IssuesStrip returnTo={() => back.current?.()}>{beside}</IssuesStrip>}
       </div>
@@ -116,8 +120,8 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
 /** A part of its own, because `useLines` begins to listen when the list is there: not before
     the first issue is. */
 function Lines({
-  lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, onWho, whoIsOpen, ref,
-}: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'looks' | 'off' | 'onWho' | 'whoIsOpen'> & { lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
+  lines, known, today, show, words, why, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, onWho, whoIsOpen, ref,
+}: Pick<MyIssuesProps, 'known' | 'today' | 'words' | 'why' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'looks' | 'off' | 'onWho' | 'whoIsOpen'> & { show: readonly Show[]; lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
   const place = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const rows = useMemo(() => lines.filter((line): line is IssueRow => !('count' in line)), [lines])
@@ -213,7 +217,7 @@ function Lines({
   return (
     <ClaimQuestion rows={rows} shown={rows} known={known} onEdit={send} returnTo={returnTo} off={off}>
       <div className="issues-place" ref={place}>
-        <Look value={{ known, today, show, showsProject: true, onWho, whoIsOpen, onEdit: send, off, returnTo, isChoosing: chosen.size > 0 }}>
+        <Look value={{ known, today, show, words, why, showsProject: true, onWho, whoIsOpen, onEdit: send, off, returnTo, isChoosing: chosen.size > 0 }}>
           <div className="issue-list-around" {...around}>
             <GridList
               aria-label="My issues"
@@ -221,7 +225,7 @@ function Lines({
               data-place="mine"
               data-choosing={chosen.size > 0 || undefined}
               items={lines}
-              dependencies={[known, today]}
+              dependencies={[known, today, show, words]}
               {...listWithoutAction}
               {...(onOpen && { onAction })}
             >
@@ -233,7 +237,7 @@ function Lines({
                     <span className="unseen">{item.count === 1 ? 'issue' : 'issues'}</span>
                   </GridListItem>
                 ) : (
-                  <GridListItem id={item.id} {...linkTo(onOpen ? undefined : hrefOf?.(item.id))} textValue={rowSaid(item, known, today)} className="issue-row" data-issue={item.id}>
+                  <GridListItem id={item.id} {...linkTo(onOpen ? undefined : hrefOf?.(item.id))} textValue={rowSaid(item, known, today, undefined, show.includes('in_status'))} className="issue-row" data-issue={item.id}>
                     {({ isSelected }) => <RowInside row={item} isChosen={isSelected} />}
                   </GridListItem>
                 )

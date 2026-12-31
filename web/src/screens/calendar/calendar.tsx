@@ -15,6 +15,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { Switch } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -61,6 +62,10 @@ export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'word
   ways?: ReactNode
   /** The day that a week begins with. Without it, it is as in the Mac's region. */
   begins?: Begins | undefined
+  onBegins?: ((begins: Begins | undefined) => void) | undefined
+  /** Whether project span bars show across the weeks (default true). */
+  showsProjectBars?: boolean | undefined
+  onShowsProjectBars?: ((show: boolean) => void) | undefined
   /** A month at once, or a week. Without these two it is forgotten when the screen goes. */
   zoom?: CalendarZoom | undefined
   onZoom?: ((zoom: CalendarZoom) => void) | undefined
@@ -85,6 +90,7 @@ const NARROW = 900
 /** Until it is measured. */
 const USUAL = { width: 1194, height: (SHOWN / 7) * (HEAD + LANE + MOST * LOW) }
 const zooms = [{ id: 'month', name: 'Month' }, { id: 'week', name: 'Week' }] as const
+const weekDayShort: Record<Begins, string> = { sun: 'Sun', mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat' }
 
 interface Held {
   /** As they were when somebody took them. */
@@ -107,9 +113,17 @@ interface Dating extends Held {
 export function Calendar(props: CalendarProps) {
   const { rows, projects, view, onView, usual, kept, ways, known, today, showsProject, off, onOpen, onMove, onCopy, empty } = props
   const { locale } = useLocale()
-  const begins = props.begins ?? weekBegins(locale)
+  const macBegins = weekBegins(locale)
+  const [ownBegins, setOwnBegins] = useState<Begins | undefined>(undefined)
+  const chosenBegins = props.onBegins ? props.begins : (props.begins ?? ownBegins)
+  const setBegins = props.onBegins ?? setOwnBegins
+  const begins = chosenBegins ?? macBegins
+  const [ownProjectBars, setOwnProjectBars] = useState(true)
+  const showsProjectBars = props.showsProjectBars ?? ownProjectBars
+  const setShowsProjectBars = props.onShowsProjectBars ?? setOwnProjectBars
   const place = useRef<HTMLDivElement>(null)
   const todayButton = useRef<HTMLButtonElement>(null)
+  const besidesButton = useRef<HTMLButtonElement>(null)
   const weeksBox = useRef<HTMLDivElement>(null)
   const [ownZoom, setOwnZoom] = useState<CalendarZoom>('month')
   const zoom = props.zoom ?? ownZoom
@@ -125,9 +139,10 @@ export function Calendar(props: CalendarProps) {
   }
   const { typed, setTyped, isAll, setIsAll } = useLoose()
   const isNarrow = useSize(place, true, USUAL).width < NARROW
-  /** In a narrow window a week leaves it out, until somebody asks for it. */
+  /** In a narrow window both Month and Week collapse Late/Without a date into an overlay drawer. */
   const [isSideOpen, setIsSideOpen] = useState(false)
-  const hasSide = !isWeek || !isNarrow || isSideOpen
+  const isDrawer = isNarrow
+  const hasSide = !isDrawer || isSideOpen
   /** Somebody saw the days once: from then on they stay, also if the last date goes. */
   const [isBegun, setIsBegun] = useState(false)
   const hasProjectDates = useMemo(() => projects.some(({ starts_on, due_on }) => (due_on ?? starts_on) !== null), [projects])
@@ -141,7 +156,8 @@ export function Calendar(props: CalendarProps) {
 
   const { groups, matches: inView, inPlace, count, control, note } = useViewSearch(props)
   const from = isWeek ? weekShown(at, begins) : monthShown(month, begins)
-  const bands = useMemo(() => bandsIn(projects, from, isWeek ? 1 : SHOWN / 7, today), [projects, from, isWeek, today])
+  const shownProjects = useMemo(() => (showsProjectBars ? projects : []), [showsProjectBars, projects])
+  const bands = useMemo(() => bandsIn(shownProjects, from, isWeek ? 1 : SHOWN / 7, today), [shownProjects, from, isWeek, today])
   const weeks = useMemo(
     () =>
       bands.map((its, i) => {
@@ -454,7 +470,36 @@ export function Calendar(props: CalendarProps) {
           <span className="issues-bar-end">
             {control}
             <FilterMenu {...filtering} />
-            <DisplayMenu {...{ view, onView: setView, usual, kept, known, showsProject }} without={['groups', 'show']} />
+            <DisplayMenu
+              {...{ view, onView: setView, usual, kept, known, showsProject }}
+              without={['groups', 'show']}
+              sortLabel="Sort within a day"
+              before={
+                <div className="calendar-display-week">
+                  <span aria-hidden="true">Week begins on</span>
+                  <Segments
+                    label="Week begins on"
+                    choices={[
+                      { id: 'mac', name: `Mac (${weekDayShort[macBegins]})` },
+                      { id: 'sun', name: 'Sun' },
+                      { id: 'mon', name: 'Mon' },
+                      { id: 'sat', name: 'Sat' },
+                    ]}
+                    value={chosenBegins ?? 'mac'}
+                    onChange={(next) => { setBegins(next === 'mac' ? undefined : next) }}
+                  />
+                </div>
+              }
+              after={
+                <div className="issue-display-part calendar-display-switch">
+                  <Switch label="Project bars" isSelected={showsProjectBars} onChange={setShowsProjectBars} />
+                </div>
+              }
+              onReset={() => {
+                setBegins(undefined)
+                setShowsProjectBars(true)
+              }}
+            />
           </span>
         </div>
         <FilterBar {...filtering} found={count} of={inPlace} />
@@ -468,8 +513,8 @@ export function Calendar(props: CalendarProps) {
             today={todayButton}
           >
             <span className="calendar-zoom"><Segments label="How much shows at once" choices={zooms} value={zoom} onChange={props.onZoom ?? setOwnZoom} /></span>
-            {isWeek && isNarrow && (besides > 0 || isSideOpen) && (
-              <Besides count={besides} isOpen={isSideOpen} onOpenChange={setIsSideOpen} returnTo={() => todayButton.current} />
+            {isNarrow && (besides > 0 || isSideOpen) && (
+              <Besides count={besides} isOpen={isSideOpen} onOpenChange={setIsSideOpen} buttonRef={besidesButton} returnTo={() => todayButton.current} />
             )}
           </Turner>
         )}
@@ -580,6 +625,11 @@ export function Calendar(props: CalendarProps) {
                   }}
                   dragging={dragging}
                   onNoDate={(ids) => { drop(null, ids) }}
+                  isDrawer={isDrawer}
+                  onClose={isDrawer ? () => {
+                    setIsSideOpen(false)
+                    requestAnimationFrame(() => { (besidesButton.current ?? todayButton.current)?.focus() })
+                  } : undefined}
                 />}
               </div>
               )}
@@ -627,10 +677,11 @@ export function Calendar(props: CalendarProps) {
             anchor={asksOn}
             returnTo={returnTo}
             off={off}
-            onAnswer={(isYes) => {
+            onAnswer={(answer) => {
               setAsking(null)
               setLanded({ id: asking.held.id })
-              if (isYes && isAsBefore(asking)) go(asking.move.withStarts, asking.move)
+              if (answer === 'move' && isAsBefore(asking)) go(asking.move.withStarts, asking.move)
+              else if (answer === 'clear' && isAsBefore(asking)) go(asking.move.withoutStarts, asking.move)
             }}
             onClose={() => {
               setAsking(null)
@@ -647,16 +698,17 @@ export function Calendar(props: CalendarProps) {
 
 /** In a small week: how many issues stand beside it, and whether they show. Agents can take away all
     that it counts while it has the focus. */
-function Besides({ count, isOpen, onOpenChange, returnTo }: {
+function Besides({ count, isOpen, onOpenChange, buttonRef, returnTo }: {
   count: number
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
+  buttonRef: RefObject<HTMLButtonElement | null>
   returnTo: () => HTMLElement | null
 }) {
   const box = useGoesAway<HTMLSpanElement>(returnTo)
   return (
     <span className="calendar-besides" ref={box}>
-      <Button size="small" aria-expanded={isOpen} onPress={() => { onOpenChange(!isOpen) }}>
+      <Button ref={buttonRef} size="small" aria-expanded={isOpen} onPress={() => { onOpenChange(!isOpen) }}>
         {count} late or without a date
       </Button>
     </span>
@@ -716,14 +768,14 @@ function EarlyAsk({ move, rows, held, today, anchor, returnTo, off, onAnswer, on
   anchor: { readonly current: Element | null }
   returnTo: () => HTMLElement | null
   off: string | undefined
-  onAnswer: (isYes: boolean) => void
+  onAnswer: (answer: 'move' | 'clear' | 'leave') => void
   /** It closed without an answer. */
   onClose: () => void
 }) {
   const wasAnswered = useRef(false)
-  const answer = (isYes: boolean) => {
+  const answer = (choice: 'move' | 'clear' | 'leave') => {
     wasAnswered.current = true
-    onAnswer(isYes)
+    onAnswer(choice)
   }
   const [first] = move.early
   if (!first) return null
@@ -740,14 +792,15 @@ function EarlyAsk({ move, rows, held, today, anchor, returnTo, off, onAnswer, on
       onClose={() => { if (!wasAnswered.current) onClose() }}
       answers={
         <>
-          <Button look="primary" off={off} onPress={() => { answer(true) }}>Move the {early.length === 1 ? 'start' : 'starts'} too</Button>
-          <Button onPress={() => { answer(false) }}>Leave {isAlone ? held.id : `all ${String(rows.length)}`}</Button>
+          <Button look="primary" off={off} onPress={() => { answer('move') }}>Move the {early.length === 1 ? 'start' : 'starts'} too</Button>
+          <Button off={off} onPress={() => { answer('clear') }}>Keep only the due {early.length === 1 ? 'date' : 'dates'}</Button>
+          <Button look="quiet" onPress={() => { answer('leave') }}>Leave {isAlone ? held.id : `all ${String(rows.length)}`}</Button>
         </>
       }
     >
       {early.length === 1
         ? `It is planned to start on ${day(first.starts_on)}, and would be due on ${day(first.due)}.`
-        : 'Their starts can move with them.'}
+        : 'Their starts can move with them, or be cleared.'}
     </Ask>
   )
 }

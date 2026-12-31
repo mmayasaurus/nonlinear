@@ -7,6 +7,7 @@ const begins = { team: 'TST', project: 7, priority: 2, parent: null } as const
 const sha = (letter: string) => letter.repeat(64)
 const full: IssueDraft = {
   id: 'a', team: 'WEB', title: ' Say who has it ', description: '\nMore\n\nteam TST', project: 3, parent: 'TST-1', status: 10, priority: 4,
+  kind: 'bug', area: 'core',
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '' }, { id: '3', text: '- with a dash' }],
   labels: [1, 2], owners: ['agent-a', 'owner'], startsOn: '2026-12-20', dueOn: '2026-12-31', files: [{ sha: sha('a'), name: 'two words.csv' }],
 }

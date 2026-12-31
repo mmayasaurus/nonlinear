@@ -27,7 +27,7 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, parent, status, priority, labels, owners, startsOn, dueOn, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     project !== null && `project ${String(project)}`,
@@ -36,6 +36,8 @@ function picksOf({ team, project, parent, status, priority, labels, owners, star
     priority !== 0 && `priority ${String(priority)}`,
     startsOn !== null && `start ${startsOn}`,
     dueOn !== null && `due ${dueOn}`,
+    kind != null && `type ${kind}`,
+    area != null && `area ${area}`,
     list !== undefined && `list ${list}`,
     round !== undefined && `round ${String(round)}`,
     ...(listTicks?.on.map((key) => `tick ${key}`) ?? []),
@@ -115,6 +117,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     const [, sha, name] = /^([0-9a-f]{64}) (.+)$/.exec(value) ?? []
     return sha !== undefined && name !== undefined ? [{ sha, name }] : []
   })
+  const kind = one('type')
+  const area = one('area')
   const priority = priorities.find((level) => String(level) === one('priority'))
   const list = one('list')
   const tickOn = once(last.filter((pair) => pair.name === 'tick').map(({ value }) => value))
@@ -135,6 +139,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     status: number(one('status') ?? '') ?? null,
     startsOn: one('start') ?? null,
     dueOn: one('due') ?? null,
+    ...(kind !== undefined ? { kind } : {}),
+    ...(area !== undefined ? { area } : {}),
     labels: several('label').flatMap((value) => number(value) ?? []),
     owners: several('owner'),
     files,

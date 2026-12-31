@@ -1,4 +1,5 @@
 import { use, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
+import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
@@ -7,7 +8,7 @@ import { textOf } from '../../parts/drafts.ts'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
-import { useNextLine } from '../../parts/lines.ts'
+import { lettersAreShortcuts, useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
@@ -18,6 +19,7 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { NoFile } from '../files/no-file.tsx'
+import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
 import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
@@ -30,10 +32,11 @@ interface MeansProps {
   to: To
   writing: Writing
   onMeans: (change: MeansChange, then: () => void) => void
+  onRestoreFile?: ((id: number) => void) | undefined
 }
 
 /** What has to be so for the issue to be done, line by line, each with what shows it. */
-export function Means({ issue, to, writing, onMeans }: MeansProps) {
+export function Means({ issue, to, writing, onMeans, onRestoreFile }: MeansProps) {
   const { done_means: lines, status_kind: kind } = issue
   const off = use(AllOff)
   /** The field that "Add a line" opened, by its place. */
@@ -52,6 +55,21 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const list = useNextLine(isMine)
   const adds = useRef<HTMLButtonElement>(null)
   const then = afterTheWork(issue)
+  const moving = useMoving({
+    isDisabled: off !== undefined || lines.length < 2,
+    keys: lines.map(({ id }) => placeOf('line', id)),
+    nameOf: (key) => lines.find(({ id }) => placeOf('line', id) === key)?.text ?? '',
+    onMove: ([moved], target, place) => {
+      if (moved === undefined || off !== undefined) return
+      const movedId = lines.find(({ id }) => placeOf('line', id) === moved)?.id
+      const targetId = lines.find(({ id }) => placeOf('line', id) === target)?.id
+      if (movedId === undefined || targetId === undefined || movedId === targetId) return
+      const others = lines.filter(({ id }) => id !== movedId)
+      const toIndex = others.findIndex(({ id }) => id === targetId)
+      if (toIndex < 0) return
+      onMeans({ do: 'move', id: movedId, to: place === 'before' ? toIndex : toIndex + 1 }, nothing)
+    },
+  })
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
   // or refused, while the next one is written, and none of them is lost.
@@ -112,23 +130,38 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
         </StillWrites>
       }
     >
-      {lines.length + places.length > 0 && (
-        <ul ref={list} className="issue-lines">
-          {lines.map((line, i) => (
-            <Line
-              key={line.id}
-              line={line}
-              at={i}
-              last={lines.length - 1}
-              issue={issue}
-              to={to}
-              writing={writing}
-              onMeans={onMeans}
-              onTake={() => {
-                did('done_means', placeOf('line', line.id))
-              }}
-            />
-          ))}
+      {lines.length > 0 && (
+        <GridList
+          {...moving}
+          {...lettersAreShortcuts}
+          aria-label="Done means"
+          className="issue-lines"
+          items={lines}
+          dependencies={[lines, writing, issue.outside, off, onRestoreFile]}
+        >
+          {(line) => {
+            const i = lines.indexOf(line)
+            return (
+              <Line
+                key={line.id}
+                line={line}
+                at={i}
+                last={lines.length - 1}
+                issue={issue}
+                to={to}
+                writing={writing}
+                onMeans={onMeans}
+                onRestoreFile={onRestoreFile}
+                onTake={() => {
+                  did('done_means', placeOf('line', line.id))
+                }}
+              />
+            )
+          }}
+        </GridList>
+      )}
+      {places.length > 0 && (
+        <ul ref={list} className={lines.length > 0 ? 'issue-lines issue-lines-new' : 'issue-lines'}>
           {places.map((place) =>
             isComing(place) ? (
               <li key={place} data-key={place} className="issue-line">
@@ -190,11 +223,11 @@ interface LineProps extends MeansProps {
   onTake: () => void
 }
 
-function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps) {
-  const { id, text, met_at: metAt } = line
+function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, onTake }: LineProps) {
+  const { id, text, met_at: metAt, gone_file: goneFile } = line
   const place = placeOf('line', id)
   const box = useRef<HTMLDivElement>(null)
-  const row = useRef<HTMLLIElement>(null)
+  const row = useRef<HTMLDivElement>(null)
   /** Whether somebody ticked it here. Its ring goes then, and the line itself gets the focus. */
   const { did, isMine } = useOwnDoing(writing)
   const neighbor = useNeighbor()
@@ -239,9 +272,11 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   }
   const isEmpty = it.shown.trim() === ''
   const tick = placeOf('tick', id)
+  const restorePlace = goneFile ? placeOf('file', goneFile.id) : null
   /** A tick is on its way, or taking one back. Until the server has answered, there is no
       second one. */
   const isGoing = isOnItsWay(writing, tick)
+  const isRestoring = restorePlace !== null && isOnItsWay(writing, restorePlace)
   const [file, setFile] = useState<File | null>(null)
   /** The file that was sent with the last tick. */
   const [sentFile, setSentFile] = useState<File | null>(null)
@@ -260,7 +295,8 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   }
   const words = <Words>{it.shown}</Words>
   return (
-    <li ref={row} data-key={place} tabIndex={-1} className="issue-line">
+    <GridListItem ref={row} id={place} textValue={it.shown} className="issue-line">
+      {last > 0 && <MoveGrip name={text} className="issue-grip" />}
       {metAt === null ? (
         <Goes returnTo={() => row.current} isOwn={() => isMine(tick)}>
           <Show
@@ -290,8 +326,10 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         {it.isWriting ? (
           <div
             className="issue-line-field"
+            data-keeps-escape=""
             onBlur={it.around.onBlur}
             onKeyDown={(event) => {
+              event.stopPropagation()
               it.around.onKeyDown(event, true)
             }}
           >
@@ -336,7 +374,26 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             setTicking(true)
           }}
         />
+        {restorePlace !== null && <SavingNote place={restorePlace} writing={writing} />}
       </div>
+      {goneFile && !goneFile.removed && onRestoreFile && restorePlace !== null && (
+        <span className="issue-line-action">
+          <Goes returnTo={() => row.current} isOwn={() => isMine(restorePlace)}>
+            <Button
+              size="small"
+              icon="undo"
+              isPending={isRestoring}
+              label={`Restore the file with proof for “${text}”`}
+              onPress={() => {
+                did(restorePlace, restorePlace)
+                onRestoreFile(goneFile.id)
+              }}
+            >
+              Restore
+            </Button>
+          </Goes>
+        </span>
+      )}
       <Menu
         label={`Requirement ${String(at + 1)}`}
         width={236}
@@ -423,7 +480,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
       >
         It was shown for <Words>{`“${text}”`}</Words>.
       </Ask>
-    </li>
+    </GridListItem>
   )
 }
 

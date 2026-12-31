@@ -1,6 +1,7 @@
 /* The table of issues: `PlanTable` and `PlanTableSmall` in docs/mockups. */
 @layer screens {
   .table-place {
+    position: relative;
     flex: 1;
     min-height: 0;
     container: table / inline-size;
@@ -45,8 +46,13 @@
     &[data-sort-direction] {
       color: var(--ink);
     }
-    &[data-hovered] {
+    &[data-hovered],
+    &[data-menu-open] {
       color: var(--ink);
+    }
+    &[data-menu-open] {
+      background: var(--sel);
+      --ko: var(--sel);
     }
     &:is([data-focus-visible], [data-press-held]),
     &:has(.table-name:focus-visible) {
@@ -96,6 +102,151 @@
     &:is([data-hovered], [data-focus-visible], [data-resizing])::after {
       background: var(--acc);
     }
+    &[data-resizing] {
+      background: linear-gradient(to left, color-mix(in srgb, var(--acc) 18%, transparent) 9px, transparent 9px);
+
+      &::after {
+        width: 3px;
+      }
+    }
+  }
+  .table-resize-pill {
+    position: absolute;
+    top: -12px;
+    z-index: 6;
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--acc);
+    color: var(--onacc);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .table-col-drop {
+    position: absolute;
+    top: -3px;
+    bottom: 0;
+    z-index: 5;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--acc);
+    pointer-events: none;
+
+    &::before {
+      position: absolute;
+      top: -2px;
+      left: -3px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--acc);
+      content: '';
+    }
+  }
+  .table-col-ghost {
+    position: absolute;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    transform: translate(-50%, 8px) rotate(-1.5deg);
+    border: 1.5px solid var(--acc);
+    border-radius: 7px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    --ko: var(--card);
+  }
+  .table-col-badge {
+    position: absolute;
+    z-index: 6;
+    padding: 3px 9px;
+    transform: translateX(-50%);
+    border-radius: 6px;
+    background: var(--ink);
+    color: var(--card);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .table-col-menu {
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    font-size: 14px;
+  }
+  .table-col-group {
+    display: flex;
+    flex-direction: column;
+
+    > .button {
+      justify-content: flex-start;
+      width: 100%;
+      height: 32px;
+      padding: 0 9px;
+      font-weight: 500;
+
+      &[aria-pressed='true'] {
+        background: var(--sel);
+        color: var(--ink);
+        font-weight: 600;
+        --ko: var(--sel);
+      }
+    }
+  }
+  .table-col-turn {
+    display: inline-flex;
+
+    &[data-dir='up'] {
+      rotate: -90deg;
+    }
+    &[data-dir='down'] {
+      rotate: 90deg;
+    }
+    &[data-dir='left'] {
+      rotate: 180deg;
+    }
+  }
+  .table-col-rule {
+    margin: 5px 9px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .table-col-width {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 9px;
+  }
+  .table-col-width-label {
+    flex: 1;
+    font-weight: 500;
+  }
+  .table-col-width-field {
+    width: 60px;
+
+    .field-box {
+      padding: 0 7px;
+    }
+    input {
+      height: 28px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .table-col-px {
+    color: var(--mut);
+    font-size: 13px;
   }
 
   /* ---------- The rows ---------- */
@@ -189,8 +340,27 @@
     white-space: nowrap;
   }
   .table-title {
+    flex: 1;
     min-width: 0;
     font-weight: 500;
+  }
+  .table-rename {
+    flex: none;
+    display: flex;
+    margin-right: -4px;
+    opacity: 0;
+
+    .table-row:hover &,
+    .table-cell[data-column='title']:focus-within &,
+    &:focus-within {
+      opacity: 1;
+    }
+    .icon-button {
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      --ko: var(--card);
+    }
   }
   .table-id {
     color: var(--mut);
@@ -308,6 +478,37 @@
   }
   .table-editor {
     display: contents;
+  }
+  .table-who-pop {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .table-who-nobody {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--well);
+    --ko: var(--well);
+  }
+  .table-who-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+
+    > strong {
+      display: block;
+      font-weight: 600;
+    }
+  }
+  .table-who-note {
+    display: block;
+    color: var(--mut);
+    font-size: 13px;
   }
 
   /* ---------- Nothing here yet ---------- */

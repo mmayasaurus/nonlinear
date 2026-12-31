@@ -32,6 +32,7 @@ import type { ListPreview } from '../../wire/ListPreview.ts'
 import type { NewIssue as WireNewIssue } from '../../wire/NewIssue.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
+import { typeName } from '../said/said.ts'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
@@ -1183,6 +1184,16 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           </Button>
         }
       />
+      {draft.kind != null && (
+        <Button size="snug" icon="shape" look="secondary" onPress={() => { set({ kind: null }) }} label={`Clear type ${typeName(draft.kind)}`}>
+          {typeName(draft.kind)}
+        </Button>
+      )}
+      {draft.area != null && (
+        <Button size="snug" icon="folder" look="secondary" onPress={() => { set({ area: null }) }} label={`Clear area ${draft.area}`}>
+          <Words>{draft.area}</Words>
+        </Button>
+      )}
       {more && (
         <Menu label="More about it" side="bottom start" button={<Button size="snug" icon="more" look="quiet">More</Button>}>
           {more}

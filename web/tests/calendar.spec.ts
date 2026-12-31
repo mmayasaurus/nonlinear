@@ -590,6 +590,8 @@ test('in the smallest window a day that shows only “3 more” is reached and o
   const more = (name: string) => page.getByRole('button', { name: `${name}, show all` })
   await page.getByRole('radio', { name: 'Month' }).focus()
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '11 late or without a date' })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(more('3 more on Monday, December 28')).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(more('2 more on Tuesday, December 29')).toHaveCount(0)

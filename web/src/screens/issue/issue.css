@@ -322,19 +322,62 @@
   .issue-lines {
     margin-top: 3px;
   }
+  .issue-lines-new {
+    margin-top: 0;
+  }
+  .issue-lines .react-aria-DropIndicator[data-drop-target] {
+    outline: 1px solid var(--acc);
+  }
   .issue-reasons .issue-lines {
     margin-top: 0;
   }
   .issue-line {
+    position: relative;
     display: flex;
     gap: 11px;
     padding: 7px 0 8px;
     border-top: 1px solid var(--line);
     line-height: 1.4;
+    outline-offset: -2px;
 
+    &[data-dragging] {
+      opacity: 0.45;
+    }
     > .icon-button {
       margin-top: -3px;
       color: var(--mut);
+    }
+  }
+  .issue-grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    align-self: flex-start;
+    width: 24px;
+    height: 28px;
+    margin: -3px -7px 0 -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--mut);
+    cursor: grab;
+    opacity: 0;
+
+    circle {
+      fill: currentcolor;
+    }
+    .issue-line:hover &,
+    .issue-line:focus-within &,
+    &[data-focus-visible],
+    &[data-hovered] {
+      opacity: 1;
+    }
+    &[data-hovered] {
+      background: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
     }
   }
   .issue-ring {
@@ -815,6 +858,54 @@
   }
   .issue-about-only {
     font-weight: 500;
+  }
+
+  .issue-pulls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .issue-pull-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    line-height: 1.35;
+    --ko: var(--card);
+
+    > .mark {
+      flex: none;
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .issue-pull-label {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+
+    strong {
+      font-weight: 600;
+    }
+  }
+  .issue-pull-state {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
   }
 
   .issue-status-row {

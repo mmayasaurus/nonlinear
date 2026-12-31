@@ -20,6 +20,14 @@ interface DisplayProps {
   /** Another way to look at the issues that has no groups, or shows the same on each: what
       would change nothing there isn't offered. */
   without?: readonly ('groups' | 'show')[]
+  /** Extra controls placed above Sort/Finished (e.g. Calendar week start). */
+  before?: React.ReactNode
+  /** Extra controls placed below Finished (e.g. Calendar project bars, Timeline undated count). */
+  after?: React.ReactNode
+  /** Custom label for the Sort row (defaults to "Sort by"). */
+  sortLabel?: string | undefined
+  /** Runs when "Back to the usual" is pressed, for view-specific controls in `before`/`after`. */
+  onReset?: (() => void) | undefined
 }
 
 const sortNames: Record<SortBy, string> = {
@@ -53,11 +61,12 @@ function idOf(by: GroupBy): string {
 
 /** The button "Display" with what it opens: how the issues are grouped and sorted, and what
     shows on each. Flags always show, so nothing here is about them. */
-export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns, without = [] }: DisplayProps) {
+export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns, without = [], before, after, sortLabel = 'Sort by', onReset }: DisplayProps) {
   const ways = groupings(known, showsProject)
   return (
-    <Popup label="Display" width={columns ? 330 : 312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
+    <Popup label="Display" width={columns || before ? 330 : 312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
       <div className="issue-display">
+        {before}
         {!without.includes('groups') && <Line name="Group by">
           <Picker
             label="Group by" none="Another way" caret width={214} choices={ways}
@@ -67,10 +76,10 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>}
-        <Line name="Sort by">
+        <Line name={sortLabel}>
           {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label="Sort by" none={columns?.sortedBy ?? ''} caret width={190} choices={pickable(sortNames)}
+            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={pickable(sortNames)}
             value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
               if (columns) columns.onSortBy(sortBy)
@@ -86,6 +95,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>
+        {after}
         {columns ? columns.list : !without.includes('show') && (
         <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
           <p>Show on each {view.layout === 'board' ? 'card' : 'row'}</p>
@@ -112,6 +122,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             onPress={() => {
               onView({ ...usual, filter: view.filter, layout: view.layout })
               columns?.onUsual()
+              onReset?.()
             }}
           >
             Back to the usual

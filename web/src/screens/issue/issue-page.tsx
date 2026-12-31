@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import { FromOutside } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -14,6 +15,7 @@ import { useBelowToasts } from '../../parts/toast.tsx'
 import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { PullView } from '../../wire/PullView.ts'
 import { DropFiles, mayAttach } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
@@ -115,7 +117,7 @@ function OneIssue(props: IssuePageProps) {
 
   const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
-  const ties = { onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
+  const ties = { onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
   const attach = (files: File[]) => {
     if (mayAttach(files, 0, off)) uploads.onAttach(files)
@@ -234,9 +236,17 @@ function OneIssue(props: IssuePageProps) {
                       }}
                     />
                     {waitsForYou && <LastWords issue={issue} />}
-                    <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
+                    <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />
                     <Ties {...ties} />
-                    <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />
+                    <Files
+                      {...uploads}
+                      files={issue.attachments}
+                      fileHref={({ id }) => to.file(id, null)}
+                      large={issue.status_kind === 'needs_check'}
+                      picture={props.filePicture}
+                      player={props.filePlayer}
+                      off={off}
+                    />
                     <FirstTies {...ties} />
                     <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
                     <Activity
@@ -290,6 +300,7 @@ function OneIssue(props: IssuePageProps) {
                   >
                     <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
                   </ClaimQuestion>
+                  <PullCards pulls={issue.pulls} />
                 </aside>
               </div>
             </Beside>
@@ -335,6 +346,34 @@ function useScrolled() {
     }
   }, [])
   return { page, top, isDown }
+}
+
+const pullStateNames: Record<PullView['state'], string> = {
+  draft: 'Draft',
+  open: 'Open',
+  merged: 'Merged',
+  closed: 'Closed',
+}
+
+/** Pull requests linked to this issue, at the bottom of the right sidebar. */
+function PullCards({ pulls }: { pulls: readonly PullView[] }) {
+  if (pulls.length === 0) return null
+  return (
+    <ul className="issue-pulls" aria-label="Pull requests">
+      {pulls.map((pull) => (
+        <li key={`${pull.repo}#${String(pull.number)}`}>
+          <Leads href={pull.url} className="issue-pull-card">
+            <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
+            <span className="issue-pull-label">
+              <strong>Pull request {pull.number}</strong>
+              {pull.from_outside && <FromOutside />}
+            </span>
+            <span className="issue-pull-state">{pullStateNames[pull.state]}</span>
+          </Leads>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** What somebody said when they finished it. */

@@ -25,18 +25,19 @@ export interface Sort {
 }
 
 /** The order of a list that a heading stands for. A list has the newest first. */
-const asInAList: Record<Exclude<SortBy, 'hand' | 'in_status'>, Sort> = {
+const asInAList: Record<Exclude<SortBy, 'hand'>, Sort> = {
   priority: { by: 'priority', isDown: false },
   due: { by: 'due', isDown: false },
   title: { by: 'title', isDown: false },
   updated: { by: 'updated', isDown: true },
   created: { by: 'created', isDown: true },
   oldest: { by: 'created', isDown: false },
+  in_status: { by: 'in_status', isDown: true },
 }
 
 /** Which heading says that the rows go by it. */
 export function sortShown(sortBy: SortBy, { sort }: TableChoice): Sort | undefined {
-  return sort ?? (sortBy === 'hand' || sortBy === 'in_status' ? undefined : asInAList[sortBy])
+  return sort ?? (sortBy === 'hand' ? undefined : asInAList[sortBy])
 }
 
 /** The same order as one of a list, if there is one. It stays then when somebody goes on to

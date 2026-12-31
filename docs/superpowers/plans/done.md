@@ -84,10 +84,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
 | 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
 | 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181, #0 | The table uses real issues and keeps column choices. Custom fields still need Task 4. |
-| 4/11 | begun | #148, #0 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
-| 4/12 | begun | #148, #0 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
-| 4/13 | begun | #140, #0 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
+| 4/10 | begun | #150, #181, #0 | The table uses real issues, keeps column choices, and has heading menus, header drag-reorder, live resize width badges, title rename, time-in-status column and claim info. Custom fields still need Task 4. |
+| 4/11 | begun | #148, #0 | Calendar uses team and project issues, with week-start/project-bars display controls, narrow Month/Week drawer, and due-only move confirmation. The live drag and undo still need a WebKit check. |
+| 4/12 | begun | #148, #0 | Timeline uses issue and project dates, with horizontal scrolling, left/right off-screen jump pills, undated-count display toggle, and searchable undated popover with Set dates. Moving bars in the live window still needs a WebKit check. |
+| 4/13 | begun | #140, #0 | Map uses live dependencies across teams, with collapse back to longest chain / fold again, circle box labels, and filtered-empty tie action. Drawing a link and undoing it still need a WebKit check. |
 | 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
@@ -128,7 +128,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201, #222 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/8 | begun | #201, #222, #0 | `issues.status_since`, `WindowOp::InStatuses`, the list, board and table column display, filter and sort, and time in each status on an issue are built. The 9b measure and showing how long beside Stuck are missing. |
 | 9h/9 | finished | #224 | |
 | 9h/10 | finished | #205 | |
 | 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |

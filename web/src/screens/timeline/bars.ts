@@ -26,7 +26,7 @@ export type Bar =
   | { kind: 'project'; id: string; project: ProjectView | null; span: Span; late: number; count: number; lateOnes: number }
   | { kind: 'issue'; id: string; row: PlannedRow; span: Span; late: number }
   /** The issues of a project that have no date at all. */
-  | { kind: 'loose'; id: string; rows: PlannedRow[] }
+  | { kind: 'loose'; id: string; project: ProjectView | null; rows: PlannedRow[] }
 
 /** The names of the lines that are no issue. */
 export const projectKey = (id: number | null) => `project ${String(id ?? 'none')}`
@@ -70,7 +70,7 @@ export function bars(groups: readonly Group[], projects: readonly ProjectView[],
       if (span.to === null) loose.push(row)
       else lines.push({ kind: 'issue', id: row.id, row, span, late: row.due_on !== null && isOverdue(row, today) ? daysTo(today, row.due_on) : 0 })
     }
-    if (loose.length > 0) lines.push({ kind: 'loose', id: `${key} loose`, rows: loose })
+    if (loose.length > 0) lines.push({ kind: 'loose', id: `${key} loose`, project, rows: loose })
     return lines
   }
   return [...projects.flatMap(ofProject), ...(by.has(null) ? ofProject(null) : [])]

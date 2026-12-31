@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type FocusEvent } from 'react'
 import { GridList, GridListItem, type Selection } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { StatusMark } from '../../icons/marks.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { daysTo } from '../../parts/days.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -35,25 +35,49 @@ interface SideProps extends Omit<RowsProps, 'groups'> {
   /** What is held comes down here, and has no date then. */
   onNoDate: (ids: Promise<string[]>) => void
   onFirst: () => void
+  /** Narrow window overlay drawer mode, with a close button and Escape to dismiss. */
+  isDrawer?: boolean | undefined
+  onClose?: (() => void) | undefined
 }
 
 /** Beside the month: what is late, and what has no date yet. */
-export function Side({ late, loose, looseCount, found, typed, onType, onAll, dragging, onNoDate, onFirst, ...props }: SideProps) {
+export function Side({ late, loose, looseCount, found, typed, onType, onAll, dragging, onNoDate, onFirst, isDrawer = false, onClose, ...props }: SideProps) {
   const word = typed.trim()
   const taking = useTaking('Without a date', dragging.isHeld, onNoDate)
   const [isWriting, setIsWriting] = useState(false)
   const around = useRef<HTMLElement>(null)
+  const closeButton = onClose && (
+    <span className="calendar-side-close">
+      <IconButton icon="close" size={26} iconSize={14} label="Close late and without a date" onPress={onClose} />
+    </span>
+  )
   return (
-    <aside className="calendar-side" ref={around} aria-label="Late, and without a date">
+    <aside
+      className="calendar-side"
+      ref={around}
+      aria-label="Late, and without a date"
+      data-drawer={isDrawer || undefined}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && onClose && !event.defaultPrevented && (typed === '' || !(event.target instanceof HTMLInputElement))) {
+          event.preventDefault()
+          event.stopPropagation()
+          onClose()
+        }
+      }}
+    >
       {late.length > 0 && (
         <>
-          <h3 className="calendar-side-head">Late <span>{late.length}</span></h3>
+          <h3 className="calendar-side-head">
+            <span>Late <span className="calendar-side-count">{late.length}</span></span>
+            {closeButton}
+          </h3>
           <Cards {...props} label={`Late, ${counted(late.length)}`} rows={late} dragging={dragging} isLate />
         </>
       )}
       <div {...taking} className="calendar-loose">
       <h3 className="calendar-side-head">
-        Without a date <span role="status">{word === '' ? looseCount : `${String(found)} of ${String(looseCount)}`}</span>
+        <span>Without a date <span className="calendar-side-count" role="status">{word === '' ? looseCount : `${String(found)} of ${String(looseCount)}`}</span></span>
+        {late.length === 0 && closeButton}
       </h3>
       {/* An agent can give the last one a date while somebody writes here. The field stays then, or
           the rest of the word would be keys of the page. */}
