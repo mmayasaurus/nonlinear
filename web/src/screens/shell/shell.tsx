@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
-import { useSnoozed } from '../yours/live-snooze.ts'
+import { useLoadedSnoozed } from '../yours/live-snooze.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
@@ -117,7 +117,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const standing = useStanding()
   const notNow = useNotNow()
   const rows = useRows()
-  const snoozed = useSnoozed()
+  const snoozed = useLoadedSnoozed()
   const address = useAddress()
   const canForward = useCanGoForward(address)
   const go = useGo()
@@ -255,7 +255,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites, favoriteFor } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined)
+  const { star, list: favorites, hasFavorites, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -522,8 +522,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    favorite: star, favoriteFor, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [star, favoriteFor, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
+  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])

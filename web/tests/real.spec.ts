@@ -70,6 +70,9 @@ test.describe('the list and the board', () => {
 
   test('opening a saved view again keeps its layout and leaves unsaved edits out', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Review the schedule')
+    await nonlinear.call({ owner: { set_favorites: { from: [], to: [
+      { id: 1, href: null, name: 'Weekly', position: 1, folder: null },
+    ] } } })
     const page = await openWindow({ path: '/team/TST/issues?view=table' })
     await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
     const sizeHeading = (p: Page) => p.getByRole('columnheader', { name: /^Size/ })
@@ -92,9 +95,12 @@ test.describe('the list and the board', () => {
     await button(page, 'Sort low to high').click()
     await button(page, /^Save as a view$/).click()
     await field(page, 'View name').fill('By date')
+    await button(page, /Don’t add to Favorites/).press('Enter')
+    await page.getByRole('option', { name: 'Weekly' }).click()
     await button(page, /^Save$/).click()
     await expect(page).toHaveURL(/\/view\/\d+/)
     const path = new URL(page.url()).pathname
+    await expect.poll(async () => (await nonlinear.call({ window: 'favorites' })).find(({ href }) => href === path)?.folder).toBe(1)
     await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
     await board(page)
     await expect(button(page, 'Unsaved changes')).toBeVisible()

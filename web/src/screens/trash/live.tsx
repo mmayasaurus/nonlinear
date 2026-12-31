@@ -51,7 +51,7 @@ export function TrashScreen() {
   const drafts = sent && removing.shown !== undefined && removing.refused !== undefined
     ? { these: sent.these, message: removing.refused, shown: removing.shown, changed: sent.drafts !== undefined }
     : sent?.drafts
-  const isBack = useUntilShown<TrashItem>(at, data)
+  const isBack = useUntilShown<TrashItem[]>(at, data)
   // The page says these, whoever sent them and whenever the answer comes. One that stood here long
   // enough to be read is over when somebody goes on. The others the window says then, and all of
   // them as long as the page has nothing to show.
@@ -74,26 +74,31 @@ export function TrashScreen() {
   if (!trash) return <TrashNotHere problem={problem} />
 
   const refused = unsaved.filter(wasRefused)
-  const onPutBack = (item: TrashItem) => {
-    const isIt = (one: TrashId) => isSame(one, item)
-    if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some(isIt)) || isBack.has((one) => keyOf(one) === keyOf(item))) return
+  const onPutBack = (items: TrashItem[]) => {
+    const first = items[0]
+    if (!first || data !== store.whichData()) return
+    const keys = new Set(items.map(keyOf))
+    const isIt = (one: TrashId) => items.some((item) => isSame(one, item))
+    if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some(isIt)) || isBack.has((batch) => batch.some((one) => keys.has(keyOf(one))))) return
     for (const one of refused) if (putBackBy(one)?.some(isIt)) one.drop()
-    const { kind, id } = item
-    const issue = kind === 'issue' ? id : item.on
+    const put_back = items.map(({ kind, id }) => ({ kind, id }))
+    const issues = items.flatMap((item) => item.kind === 'issue' ? item.id : item.on ?? [])
+    const what = items.length === 1 ? calledInTrash(first) : counted(items.length, 'item')
     // A no is in the store, and said from there.
-    undoing.sent(store.send({ owner: { put_back: [{ kind, id }] } }, (back) => {
+    undoing.sent(store.send({ owner: { put_back } }, (back) => {
       const events = back?.events ?? []
-      isBack.note(item, events[0])
-      undoing.changed(`Restored ${calledInTrash(item)}.`, events, issue === null ? [] : [issue], withoutAccount(back?.needs_account ?? []))
+      isBack.note(items, events[0])
+      undoing.changed(`Restored ${what}.`, events, [...new Set(issues)], withoutAccount(back?.needs_account ?? []))
     }).answer)
   }
   const going = unsaved.filter(isOnItsWay).flatMap((one) => putBackBy(one) ?? [])
   return (
     <>
       <Trash
+        key={data}
         trash={trash}
         onPutBack={onPutBack}
-        puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done]}
+        puttingBack={[...trash.items.filter((item) => going.some((one) => isSame(one, item))), ...isBack.done.flat()]}
         onEmpty={() => {
           removing.forget()
           // A disk may have been unplugged since the list was opened, without an event.
@@ -101,10 +106,11 @@ export function TrashScreen() {
           begin()
         }}
         refused={refused.map((one) => {
-          const item = trash.items.find((other) => putBackBy(one)?.some((it) => isSame(it, other)))
+          const sent = putBackBy(one) ?? []
+          const item = trash.items.find((other) => sent.some((it) => isSame(it, other)))
           return {
             key: one.key,
-            ...(item && { what: calledInTrash(item) }),
+            ...(sent.length > 1 ? { what: counted(sent.length, 'item') } : item && { what: calledInTrash(item) }),
             says: one.says,
             onDrop: one.canDrop ? () => { one.drop() } : undefined,
           }

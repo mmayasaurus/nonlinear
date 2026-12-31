@@ -40,6 +40,11 @@ function groupOf(value: unknown): GroupBy | undefined {
   return labels === null || typeof labels === 'string' ? { labels } : oneOf(groups, value)
 }
 
+export function newerView(kept: JsonValue) {
+  const { v } = named(kept)
+  return typeof v === 'number' && v > usualView.v
+}
+
 /** A view as it was kept. Whatever in it this version can't read is as usual: a view that an
     older or a newer version kept never keeps a list from opening. */
 export function viewFrom(kept: JsonValue, usual: View = usualView): View {
@@ -83,8 +88,7 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
     setHad({ data, value: next })
     if (snapshot !== undefined) return
     mine.views.set(key, next)
-    const { v } = named(kept)
-    if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
+    if (notNow === undefined && !newerView(kept)) keep(next as JsonValue)
   }]
 }
 

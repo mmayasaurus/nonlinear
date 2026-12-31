@@ -22,6 +22,10 @@ export interface AroundAScreen {
   favorite?: ReactNode
   /** The same action as the star, for a page that isn't open. */
   favoriteFor?: (href: string) => FavoriteAction
+  favoriteFolders?: {
+    folders: readonly { id: number; name: string }[]
+    putIn: (href: string, into: number | null) => void
+  } | undefined
   /** Only the screen in front offers the guide, in its head or in its dialog. */
   guide?: { isOpen: boolean; toggle: () => void; dialog?: boolean } | undefined
   /** The name of the entry of the history that is shown. */

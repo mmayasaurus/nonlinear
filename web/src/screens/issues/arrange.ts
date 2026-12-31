@@ -52,11 +52,7 @@ export function arrange(rows: readonly IssueRow[], view: View, today: string, kn
   const statuses = statusGroups(known, view.layout)
   const isBoard = view.layout === 'board'
   const goesFirst = view.groupBy === 'nothing' ? noGroups : groupsBy(view.groupBy, known, statuses)
-  const isIn = (row: IssueRow) =>
-    isRecent(row, view.finished, today) &&
-    // A team that hides a status wants it on no board.
-    !(isBoard && statuses.hidden.has(row.status)) &&
-    view.filter.every((condition) => holds(row, condition, today))
+  const isIn = fitsView(view, today, statuses.hidden)
 
   const found = new Map<string, Ranked>()
   const add = (group: Ranked) => {
@@ -83,6 +79,14 @@ export function arrange(rows: readonly IssueRow[], view: View, today: string, kn
 }
 
 // ---------- What shows ----------
+
+export function fitsView(view: View, today: string, hidden: ReadonlySet<number>) {
+  return (row: IssueRow) =>
+    isRecent(row, view.finished, today) &&
+    // A team that hides a status wants it on no board.
+    !(view.layout === 'board' && hidden.has(row.status)) &&
+    view.filter.every((condition) => holds(row, condition, today))
+}
 
 /** Whether an issue shows at all, as far as it is finished. */
 export function isRecent({ status_kind, finished_at }: IssueRow, finished: View['finished'], today: string): boolean {

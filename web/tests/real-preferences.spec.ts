@@ -1408,6 +1408,21 @@ test.describe('the trash', () => {
     await page.locator('.toast').filter({ hasText: `Restored ${one}, Dye the wool.` }).getByRole('button', { name: 'Undo' }).click()
     await expect(lines(page)).toHaveCount(2)
     await expect.poll(() => trashed(nonlinear)).toHaveLength(2)
+
+    await lines(page).first().getByRole('checkbox').press('Space')
+    const search = page.getByRole('textbox', { name: 'Search Trash' })
+    await search.fill('no matches')
+    await expect(lines(page)).toHaveCount(0)
+    await search.fill('THE')
+    await page.getByRole('button', { name: /All kinds/ }).click()
+    await page.getByRole('option', { name: 'Issue', exact: true }).click()
+    await expect(lines(page)).toHaveCount(2)
+    await expect(lines(page).getByRole('checkbox', { checked: true })).toHaveCount(0)
+    for (const line of await lines(page).all()) await line.getByRole('checkbox').press('Space')
+    await page.getByRole('button', { name: 'Restore 2 items' }).press('Enter')
+    await expect(page.getByText('Trash is empty')).toBeVisible()
+    await page.locator('.toast').filter({ hasText: 'Restored 2 items.' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(lines(page)).toHaveCount(2)
   })
 
   test('a no that comes when somebody is back in the trash is said there, and can be let go', async ({ nonlinear, openWindow }) => {

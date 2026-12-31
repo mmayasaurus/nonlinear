@@ -10,7 +10,6 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { chatCommandsNow } from '../chats/live.tsx'
 import { useIssueCopies } from '../issues/live-actions.tsx'
-import { plainName } from '../files/kinds.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
@@ -28,7 +27,7 @@ import { settingCommands } from './settings.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type Command, type CommandGroup, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
-import { latelyIds, resolveLately, useLatelyFiles, useLatelyPageFiles, type LatelyIcon, type LatelyPlace } from './lately.ts'
+import { latelyIds, pageFileNames, resolveLately, useLatelyFiles, useLatelyPageFiles, type LatelyIcon } from './lately.ts'
 
 /** So many issues at most stand in the menu. For the others there is Search. */
 const MOST = 30
@@ -197,15 +196,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
   const latelyGroup: CommandGroup[] = useMemo(() => {
     if (isSettingUp || !isOpen || !lately || !offered || lately.addresses.length === 0) return []
-    const named = new Map<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>()
+    const named = pageFileNames(pageAnswers)
     for (const { name, address, line } of reach) {
       if (line.address === '/view/:view') named.set(address, { words: name, icon: line.icon ?? 'list' })
     }
     for (const page of docs ?? []) {
       named.set(pageHref(page), { words: page.name, icon: 'docs', note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs' })
-    }
-    for (const [id, { answer, isGone }] of pageAnswers) {
-      if (answer && !isGone) named.set(addressOf('/file/:file', { file: id }), { words: plainName(answer.file.name), icon: 'file', note: answer.name })
     }
     const items = resolveLately(lately.addresses, lately.current, {
       named,

@@ -1046,7 +1046,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
                 <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save' }) }}>Save as…</MenuItem>
                 <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send' }) }}>Send to…</MenuItem>
-                <MenuItem icon="link" onAction={() => { copyLater('the canvas link', Promise.resolve(canvasHref(canvas.id))) }}>Copy link to this canvas</MenuItem>
+                <MenuItem icon="link" onAction={() => { copyLater('the canvas link', Promise.resolve(canvasHref(canvas.id))) }}>Copy link</MenuItem>
                 <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links' }) }}>Linked places…</MenuItem>
                     <MenuItem icon="brush" off={props.project === undefined ? 'This canvas isn’t in a project.' : undefined} onAction={() => { setHasLook(true) }}>Colors and fonts…</MenuItem>
                 <MenuRule />
