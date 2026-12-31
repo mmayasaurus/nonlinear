@@ -1,11 +1,15 @@
 import { FakeNode, mountOrUpdate, stage, type Fiber } from '../../../scripts/chat-render.ts'
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { expect, test, vi } from 'vitest'
 import { Changes, type Marked, type NotesHere } from './changes.tsx'
+import { Boxes } from './note-box.tsx'
 
 // Marking lines, and where a note stands among them. The browser test does it with a real page.
 
-vi.mock('../appearance/wear.ts', () => ({ useMedia: () => false }))
+const wide = vi.hoisted(() => ({ is: false }))
+vi.mock('../appearance/wear.ts', () => ({ useMedia: () => wide.is }))
+vi.mock('./note-box.tsx', async (original) => ({ ...await original<typeof import('./note-box.tsx')>(), NoteBox: ({ children }: { children: ReactNode }) => children }))
+vi.mock('../../parts/while-here.tsx', () => ({ WhileHere: ({ children }: { children: ReactNode }) => children }))
 vi.mock('../../icons/icon.tsx', () => ({ Icon: () => null }))
 const box = vi.hoisted((): { current: unknown } => ({ current: null }))
 vi.mock('./stays.ts', () => ({ useStays: () => ({ ref: box, onScroll: () => undefined }) }))
@@ -43,9 +47,9 @@ test('marked lines become a note, and a note stands under its lines however far 
   }
   const draw = (now: string, more: Partial<NotesHere> = {}, before = lines.join('')) => {
     page = (
-      <Changes path="a.rs" summary={null} writer={undefined} comparedWith="" head={(more) => more} side="one" onSide={() => undefined} stay={() => undefined}
+      <Changes path="a.rs" summary={null} writer={undefined} comparedWith="" head={(more) => more} side={wide.is ? 'two' : 'one'} onSide={() => undefined} stay={() => undefined}
         file={{ kind: 'text', before, now, cut: false, notes: [] }}
-        notes={{ places: [], sign: (n) => <Tag name={`sign-${String(n)}`} />, open: null, lost: null, writing: null, act: 'Add note', onMark: (spot) => { marked = spot }, off: undefined, ...more }} />
+        notes={{ places: [], sign: (n) => <Tag name={`sign-${String(n)}`} />, open: null, lost: null, writing: null, act: 'Add note', boxes: new Boxes(), onMark: (spot) => { marked = spot }, off: undefined, ...more }} />
     )
     stage.rerender?.()
   }
@@ -101,4 +105,12 @@ test('marked lines become a note, and a note stands under its lines however far 
   key('n')
   expect(buttons.get('Add note')?.isDisabled).toBe(true)
   expect(marked).toBeUndefined()
+
+  // Side by side the old lines are marked at the left, also those that are the same on both sides.
+  wide.is = true
+  draw(changed.join(''))
+  press('501', '501')
+  press('500', undefined, true)
+  key('n')
+  expect(marked).toMatchObject({ side: 'before', from: 500, to: 501, quote: { lines: 'line 500\nline 501' } })
 })

@@ -683,11 +683,6 @@ pub(crate) async fn answer(
     .await?
 }
 
-/// What the disk refused, for the store to say if it hasn't answered the same request before.
-fn as_error(refusal: Refusal) -> CoreError {
-    CoreError::Invalid(refusal.message)
-}
-
 /// Does what a call asks for, once it is its turn.
 fn work_on(
     app: &App,
@@ -1168,7 +1163,7 @@ impl Asked<'_> {
                 }
                 if let nonlinear_wire::PinnedTo::Lines(spot) = &new.pin {
                     let spot = crate::code::lines_of(self.app, ctx, spot);
-                    return value(store.add_note_on_lines(ctx, &new, spot.map_err(as_error)));
+                    return value(store.add_note_on_lines(ctx, &new, spot));
                 }
                 value(store.add_note(ctx, new))
             }
@@ -1534,7 +1529,7 @@ impl Asked<'_> {
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
             OwnerOp::PlaceNote { note, at } => {
                 let spot = crate::code::lines_of(self.app, ctx, &at);
-                value(store.place_note(ctx, note, &at, spot.map_err(as_error)))
+                value(store.place_note(ctx, note, &at, spot))
             }
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {

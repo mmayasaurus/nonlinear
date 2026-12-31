@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use nonlinear_core::code::{Fenced, find_lines, holds_passwords, inside, quote, side};
-use nonlinear_core::{Actor, Ctx};
+use nonlinear_core::code::{
+    Fenced, find_lines, holds_passwords, inside, may_be_quoted, quote, side,
+};
+use nonlinear_core::{Actor, CoreError, Ctx};
 use nonlinear_wire::{
     Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, CodeSide, CodeSpot,
-    NotePlace, NoteState, NoteView, NotesOf, PinnedTo, QuotedCode, WindowOp,
+    Found, NotePlace, NoteState, NoteView, NotesOf, PinnedTo, QuotedCode, WindowOp,
 };
 use serde_json::{Value, json};
 
@@ -66,7 +68,7 @@ pub(crate) fn read(app: &App, op: WindowOp) -> Result<Value, Refusal> {
         } => {
             let root = folder(app, &id, &n)?;
             let mut file = Folder::at(app, &root)?.file(against, &path, was.as_deref(), anyway)?;
-            file.notes = in_file(app, &id, &n, [Some(&*path), was.as_deref()], &file)?;
+            file.notes = in_file(app, &id, &n, &root, [Some(&*path), was.as_deref()], &file)?;
             Ok(json!(file))
         }
         WindowOp::CodeTree { id, folder: n } => Folder::at(app, &folder(app, &id, &n)?)?.tree(),
@@ -468,6 +470,31 @@ fn empty(kind: CodeKind) -> CodeFile {
     }
 }
 
+/// The text of a file, as much of it as is shown, and whether that is only its beginning.
+fn as_text(mut bytes: Vec<u8>) -> Result<(String, bool), ()> {
+    let mut cut = false;
+    if bytes.len() > BYTES {
+        cut = true;
+        bytes.truncate(BYTES);
+        if let Err(e) = str::from_utf8(&bytes)
+            && e.error_len().is_none()
+        {
+            bytes.truncate(e.valid_up_to());
+        }
+    }
+    if bytes.contains(&0) {
+        return Err(());
+    }
+    let mut s = String::from_utf8(bytes).map_err(|_| ())?;
+    if let Some((end, _)) = s.match_indices('\n').nth(19_999)
+        && end + 1 < s.len()
+    {
+        s.truncate(end + 1);
+        cut = true;
+    }
+    Ok((s, cut))
+}
+
 fn show(
     path: &str,
     old: &str,
@@ -499,33 +526,17 @@ fn show(
             notes: Vec::new(),
         };
     }
-    let mut cut = false;
-    let mut text = |mut bytes: Vec<u8>| {
-        if bytes.len() > BYTES {
-            cut = true;
-            bytes.truncate(BYTES);
-            if let Err(e) = str::from_utf8(&bytes)
-                && e.error_len().is_none()
-            {
-                bytes.truncate(e.valid_up_to());
-            }
-        }
-        if bytes.contains(&0) {
-            return Err(());
-        }
-        let mut s = String::from_utf8(bytes).map_err(|_| ())?;
-        if let Some((end, _)) = s.match_indices('\n').nth(19_999)
-            && end + 1 < s.len()
-        {
-            s.truncate(end + 1);
-            cut = true;
-        }
-        Ok(s)
-    };
-    let (Ok(before), Ok(now)) = (before.map(&mut text).transpose(), now.map(text).transpose())
-    else {
+    let (Ok(before), Ok(now)) = (
+        before.map(as_text).transpose(),
+        now.map(as_text).transpose(),
+    ) else {
         return empty(CodeKind::Other);
     };
+    let cut = [&before, &now]
+        .into_iter()
+        .flatten()
+        .any(|(_, is_cut)| *is_cut);
+    let (before, now) = (before.map(|(text, _)| text), now.map(|(text, _)| text));
     let name = path.rsplit('/').next().unwrap_or_default();
     let first = now
         .as_ref()

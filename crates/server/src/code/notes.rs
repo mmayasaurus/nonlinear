@@ -16,11 +16,11 @@ fn shown_in<'f>(app: &App, id: &str, n: &str, folders: &'f [CodeFolder]) -> Opti
     own.or_else(|| folders.iter().find(is_there))
 }
 
-/// The text of a file as it is on the disk, or its beginning. Nothing if it isn't there.
+/// The text of a file as it is on the disk, as the window shows it. Nothing if it isn't there.
 fn now(root: &Fenced, path: &str) -> Result<Option<String>, Refusal> {
     let mut bytes = Vec::new();
     match root.file(path) {
-        Ok(file) => file.take(BYTES as u64).read_to_end(&mut bytes),
+        Ok(file) => file.take(BYTES as u64 + 1).read_to_end(&mut bytes),
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(missing()),
     }
@@ -28,23 +28,36 @@ fn now(root: &Fenced, path: &str) -> Result<Option<String>, Refusal> {
     if holds_passwords(path, &bytes) {
         return Err(refused());
     }
-    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+    let (text, _) = as_text(bytes)
+        .map_err(|()| Refusal::invalid("This file isn’t text, so a note can’t quote it."))?;
+    Ok(Some(text))
 }
 
-/// What the file is called now, if git knows that it has another name.
-fn renamed(app: &App, root: &Fenced, path: &str) -> Option<String> {
-    let at = Folder::at(app, root).ok()?;
+/// What files are called now, by the names that they had when the work began, as far as git knows it.
+fn renamed(app: &App, root: &Fenced, until: Instant) -> Option<BTreeMap<String, String>> {
+    let mut at = Folder::at(app, root).ok()?;
+    at.until = at.until.min(until);
     let (base, _) = at.base(Against::Start).ok()?;
     let mut said = Said::default();
     let changes = at.changes(&base, &[], &mut said).ok()?;
-    let mut all = changes.files.iter();
-    all.find(|(name, (was, _))| *was == Some(path) && !changes.hidden.contains(*name))
-        .map(|(name, _)| (*name).to_owned())
+    let all = changes.files.iter();
+    let all = all.filter(|(name, _)| !changes.hidden.contains(*name));
+    Some(
+        all.filter_map(|(name, (was, _))| Some(((*was)?.to_owned(), (*name).to_owned())))
+            .collect(),
+    )
 }
 
 /// The lines that a new note is about. A window has marked them, and sends what it showed. For
 /// anybody else they are read here.
-pub(crate) fn lines_of(app: &App, ctx: &Ctx, spot: &CodeSpot) -> Result<CodeSpot, Refusal> {
+pub(crate) fn lines_of(app: &App, ctx: &Ctx, spot: &CodeSpot) -> Result<CodeSpot, CoreError> {
+    // Before anything is opened. The store says the same once more, after its look for an earlier answer.
+    app.store.may_see_code(ctx.actor, &spot.issue)?;
+    // What was refused is for the store to say, if it hasn't answered the same request before.
+    read_lines(app, ctx, spot).map_err(|refusal| CoreError::Invalid(refusal.message))
+}
+
+fn read_lines(app: &App, ctx: &Ctx, spot: &CodeSpot) -> Result<CodeSpot, Refusal> {
     let mut spot = spot.clone();
     let folders = app.store.code_folders(&spot.issue)?;
     if spot.folder.is_empty() {
@@ -101,20 +114,33 @@ pub(crate) fn in_file(
     app: &App,
     id: &str,
     n: &str,
+    root: &Fenced,
     names: [Option<&str>; 2],
     file: &CodeFile,
 ) -> Result<Vec<NotePlace>, Refusal> {
     if !matches!(file.kind, CodeKind::Text | CodeKind::Generated) {
         return Ok(Vec::new());
     }
+    let until = Instant::now() + LONGEST;
     let mut places = Vec::new();
     let mut folders = None;
+    let mut names_now = None;
     for note in app.store.notes(Actor::Owner, NotesOf::Issue(id.into()))? {
         let PinnedTo::Lines(spot) = note.pin else {
             continue;
         };
         if !names.contains(&Some(&spot.path)) {
-            continue;
+            // Compared with the last commit, nothing says any more that this file had another name.
+            let is_gone =
+                || matches!(root.file(&spot.path), Err(e) if e.kind() == ErrorKind::NotFound);
+            if names[1].is_some() || !is_gone() {
+                continue;
+            }
+            let known = names_now.get_or_insert_with(|| renamed(app, root, until));
+            let known = known.as_ref().and_then(|all| all.get(&spot.path));
+            if known.map(String::as_str) != names[0] {
+                continue;
+            }
         }
         if spot.folder != n {
             let folders: &mut Vec<CodeFolder> = match &mut folders {
@@ -131,6 +157,39 @@ pub(crate) fn in_file(
     Ok(places)
 }
 
+/// What was looked up for one work folder, and is asked only once for all of its notes.
+struct There {
+    n: String,
+    root: Fenced,
+    names: Option<Option<BTreeMap<String, String>>>,
+    /// By the name in the note, with the name now.
+    texts: BTreeMap<String, Option<(String, String)>>,
+}
+
+impl There {
+    fn text(&mut self, app: &App, path: &str, until: Instant) -> Option<&(String, String)> {
+        if !self.texts.contains_key(path) {
+            let text = match now(&self.root, path) {
+                Ok(Some(text)) => Some((path.to_owned(), text)),
+                Ok(None) => {
+                    let root = &self.root;
+                    let names = self.names.get_or_insert_with(|| renamed(app, root, until));
+                    match names.as_ref().and_then(|all| all.get(path)) {
+                        Some(name) => {
+                            let text = now(root, name).ok().flatten();
+                            text.map(|text| (name.clone(), text))
+                        }
+                        None => Some((path.to_owned(), String::new())),
+                    }
+                }
+                Err(_) => None,
+            };
+            self.texts.insert(path.to_owned(), text);
+        }
+        self.texts.get(path).and_then(Option::as_ref)
+    }
+}
+
 /// Says of each note on code where its lines are now. What can't be read stays as it was saved: a
 /// note is never held back for the disk.
 pub(crate) fn find_all(app: &App, notes: &mut [NoteView]) {
@@ -139,8 +198,8 @@ pub(crate) fn find_all(app: &App, notes: &mut [NoteView]) {
     }
     let until = Instant::now() + LONGEST;
     let mut folders: BTreeMap<String, Vec<CodeFolder>> = BTreeMap::new();
-    // By issue, folder and name, with the name that it has now.
-    let mut texts: BTreeMap<[String; 3], Option<(String, String)>> = BTreeMap::new();
+    // By issue and the folder that the note names.
+    let mut all: BTreeMap<[String; 2], Option<There>> = BTreeMap::new();
     for note in notes {
         let PinnedTo::Lines(spot) = &mut note.pin else {
             continue;
@@ -155,25 +214,31 @@ pub(crate) fn find_all(app: &App, notes: &mut [NoteView]) {
         let its = folders
             .entry(spot.issue.clone())
             .or_insert_with(|| app.store.code_folders(&spot.issue).unwrap_or_default());
-        let Some(its) = shown_in(app, &spot.issue, &spot.folder, its) else {
+        let there = all
+            .entry([spot.issue.clone(), spot.folder.clone()])
+            .or_insert_with(|| {
+                let its = shown_in(app, &spot.issue, &spot.folder, its)?;
+                Some(There {
+                    root: folder(app, &spot.issue, &its.n).ok()?,
+                    n: its.n.clone(),
+                    names: None,
+                    texts: BTreeMap::new(),
+                })
+            });
+        let Some(there) = there else { continue };
+        let n = there.n.clone();
+        let Some((path, text)) = there.text(app, &spot.path, until) else {
             continue;
         };
-        let key = [spot.issue.clone(), its.n.clone(), spot.path.clone()];
-        let text = texts.entry(key).or_insert_with(|| {
-            let root = folder(app, &spot.issue, &its.n).ok()?;
-            if let Some(text) = now(&root, &spot.path).ok()? {
-                return Some((spot.path.clone(), text));
-            }
-            match renamed(app, &root, &spot.path) {
-                Some(path) => now(&root, &path).ok()?.map(|text| (path, text)),
-                None => Some((spot.path.clone(), String::new())),
-            }
-        });
-        let Some((path, text)) = text else { continue };
-        let there = place(note.id, spot, text);
+        let now = place(note.id, spot, text);
         spot.path.clone_from(path);
-        spot.folder.clone_from(&its.n);
-        (spot.from, spot.to) = (there.from, there.to);
-        note.found = there.found;
+        spot.folder = n;
+        (spot.from, spot.to) = (now.from, now.to);
+        note.found = now.found;
+        if now.found == Found::Guess {
+            note.now = quote(text, now.from, now.to)
+                .ok()
+                .filter(|lines| may_be_quoted(path, lines).is_ok());
+        }
     }
 }

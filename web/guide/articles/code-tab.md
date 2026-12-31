@@ -15,9 +15,9 @@ The **Code** tab on an issue and the **Changes** tab in a chat or room sidebar s
 
 1. In the **Code** tab, click a line number, or drag across several.
 2. Press `button:Add note`, write your note, and press `button:Send`. The agent working on the issue reads it at its next step.
-3. The answer appears under the same lines. Press `button:Looks good, settle` when you’re happy, or `button:Not yet` to say what’s missing.
+3. The answer appears under the same lines. Press `button:Approve and resolve` when you’re happy, or `button:Not yet` to say what’s missing.
 
-A note stays with its lines when they move. If they changed so much that Nonlinear isn’t sure, the note has a question mark, and the list of notes asks whether it’s still in the right place. If the lines are gone, the note keeps them as they were until you settle it.
+A note stays with its lines when they move. If they changed so much that Nonlinear isn’t sure, the note has a question mark, and the list of notes asks whether it’s still in the right place. If the lines are gone, the note keeps them as they were until you resolve it.
 
 Files that may hold passwords can’t have notes. A note can be about up to 200 lines.
 

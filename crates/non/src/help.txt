@@ -59,7 +59,7 @@ Find and work on issues:
   create       File a new issue
 Canvases and notes:
   canvas       List, read, create or edit canvases
-  notes        Read canvas notes and replies
+  notes        Read notes on canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
 Ask and tell:

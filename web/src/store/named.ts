@@ -158,6 +158,7 @@ const calls: Record<string, (id: string) => string> = {
   add_note: () => 'A new note',
   answer_note: () => 'A reply to a note',
   settle_note: () => 'A note’s status',
+  place_note: () => 'Where a note belongs',
   note_to_issue: () => 'A new issue',
   pick_to_issue: () => 'A new issue',
   learn: () => 'A new line of the shared brain',

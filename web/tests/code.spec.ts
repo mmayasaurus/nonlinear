@@ -116,7 +116,7 @@ test('a note on lines reaches the agent, stays at its lines, and is answered the
   await expect(list.getByText('let line_10 = store.take(10);')).toBeVisible()
   await expectNoBarriers(page)
   // Its heading names other lines once those are gone.
-  await page.getByRole('dialog', { name: /Note 1, one\.rs/ }).getByRole('button', { name: 'Looks good, settle' }).click()
+  await page.getByRole('dialog', { name: /Note 1, one\.rs/ }).getByRole('button', { name: 'Approve and resolve' }).click()
   await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible()
 })
 
