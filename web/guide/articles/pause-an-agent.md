@@ -13,7 +13,7 @@ You can pause new claims while you review an agent’s changes in Nonlinear and 
 ## Steps
 
 1. Open `screen:/crew/crew`. In the agent’s menu, choose `button:Pause new work…`. Check **One agent** and the name, choose how long to pause and confirm. The agent can keep working on claimed issues and still receives messages.
-2. To review earlier work, open the same menu and choose `button:Undo changes since…`. Under **Since when**, choose a starting time or select **Another time…**.
+2. To review earlier work, open the same menu and choose `button:Undo changes since…`. Beside **Changes by … since**, choose a starting time or select **Another time…**.
 3. Compare **Will undo** with **Will keep**. Under **Edited again**, choose what to keep. Some changes must be undone together.
 4. Check the count on the **Undo** button before you press it. If the list changes, review it again before you confirm.
 5. To let the agent claim issues again, find its entry under **Paused** and choose `button:Resume`.

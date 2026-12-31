@@ -13,7 +13,7 @@ Use Favorites to keep links to the pages you use most at the top of the sidebar.
 
 1. Open an issue, project or [saved view](guide:saved-views). Choose the star labeled **Add to Favorites**.
 2. Under **Favorites**, drag a link to put it where you want it.
-3. To group links, choose `button:New folder`, enter a name and choose `button:Add folder`. Drag links into the folder.
+3. To group links, choose the plus beside **Favorites**, enter a name and choose `button:Add folder`. Drag links into the folder.
 4. To remove a link, open the page and select the star again. To remove a folder, open its menu and choose `button:Remove from Favorites`. Its links stay in Favorites.
 
 ## Good to know

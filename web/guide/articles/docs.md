@@ -15,6 +15,6 @@ Docs brings together pages and files from all your projects.
 
 - Open `screen:/docs` in the sidebar. Under **Project wikis**, choose a project and then **Wiki home** to see its goal, pages and files. Choose a page to read it.
 - To start writing, pick a project or leave **All projects** selected. Choose `button:New page` and give it a name. To keep it to yourself from the start, choose `button:New private page` instead.
-- Open **More about this page** and choose `button:Add a subpage` to keep related pages together. See [Pages](guide:pages) for blocks, live issue lists, sharing and earlier versions.
-- Choose **Files** to find attachments or **Needs a check** to see pages due for review. If something’s missing, choose **Everything** and `button:Clear filters`.
+- On a page, open the three-dot menu, **More about this page**, and choose `button:Add a subpage` to keep related pages together. See [Pages](guide:pages) for blocks, live issue lists, sharing and earlier versions.
+- Choose **Files** to find what’s attached to your projects’ issues, or **Needs a check** to see pages due for review. If something’s missing, choose **Everything** and `button:Clear filters`.
 - To read files where they already live, [add a folder from your Mac](guide:mac-folders). To keep a copy of one page outside Nonlinear, open its menu and choose `button:Export as Markdown…`.
