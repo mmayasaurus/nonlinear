@@ -242,7 +242,14 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
       axe.include(inside)
       await showOnly(inside)
     }
+    // The letter in a portrait is a picture, and VoiceOver passes over it. To axe it is a word that
+    // the name of its button lacks.
+    const letters = (visibility: string) => page.locator('svg.portrait[aria-hidden="true"] > text').evaluateAll((all, to) => {
+      for (const one of all) (one as SVGElement).style.visibility = to
+    }, visibility)
+    await letters('hidden')
     const { violations, incomplete, passes } = await axe.analyze()
+    await letters('')
     if (inside) await showOnly(undefined)
     // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
     // those have are in themes.test.ts.

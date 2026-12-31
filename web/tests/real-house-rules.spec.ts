@@ -5,7 +5,7 @@ import { expect, expectRefusalIsSaid, expectWellMade, looks, test } from './nonl
 const rule = (words: string, on = true) => ({ id: 0, words, is_for: ['everybody' as const], on })
 
 test('a rule is written, changed, switched off, thrown away and brought back, and its agent hears it', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/crew/rules' })
+  const page = await openWindow({ path: '/crew/rules', mayComplain: true })
   const agent = await nonlinear.asAgent('agent-a')
   const told = async () => (await agent.call('rules')).text
 
@@ -48,11 +48,14 @@ test('a rule is written, changed, switched off, thrown away and brought back, an
   await every.getByRole('button', { name: /^Edit rule/ }).click()
   await edit.fill('Mine too')
   await edit.press('Escape')
+  await expect(edit).toHaveCount(0)
   await nonlinear.call({ owner: { trash: [{ kind: 'house_rule', id: '1' }] } })
   await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Mine too')
   await page.getByRole('button', { name: 'Discard my draft' }).click()
   await nonlinear.call({ owner: { put_back: [{ kind: 'house_rule', id: '1' }] } })
   await expect(every.getByRole('listitem')).toHaveCount(1)
+  // The keys rest for 0.4 seconds after a line came by itself.
+  await page.waitForTimeout(500)
   await expectRefusalIsSaid(page, () => every.getByRole('switch').press('Space'))
 })
 

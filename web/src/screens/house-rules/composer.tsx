@@ -76,6 +76,8 @@ function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: '
             else writing.write(WORDS, text, from)
           }}
           onKeyDown={(event) => {
+            // Escape is for the form around it.
+            if (event.key === 'Escape') event.continuePropagation()
             if (!sendsHere(event, 'command')) return
             event.preventDefault()
             if (!event.repeat && words.trim() !== '' && off === undefined && conflict === undefined) onSave(words, false, false)
