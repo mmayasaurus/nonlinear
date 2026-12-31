@@ -148,7 +148,11 @@ fn the_files_of_a_font_are_as_safe_as_attached_ones() {
     );
     let its = &b.store.looks().unwrap().fonts[0];
     assert_eq!((its.name.as_str(), its.files.len()), ("Lexend", 2));
-    assert!(b.store.outside_chats(&shas[0], None).is_err());
+    assert!(
+        b.store
+            .outside_chats(&shas[0], nonlinear_core::Actor::ReadOnly, false)
+            .is_err()
+    );
     let text = send(b"Not a font at all");
     let refused = b
         .store
@@ -184,7 +188,9 @@ fn the_files_of_a_font_are_as_safe_as_attached_ones() {
     // One of them is attached to an issue as well. Only the other one goes with the font.
     let issue = b.issue("One");
     common::bin::attach(&b, &owner_ctx(), &issue, "Lexend.ttf", &one);
-    b.store.outside_chats(&shas[0], None).unwrap();
+    b.store
+        .outside_chats(&shas[0], nonlinear_core::Actor::ReadOnly, false)
+        .unwrap();
     empty(&b, &[(TrashKind::Font, &font)]);
     assert_eq!(there(b.dir.path()), [true, false]);
     assert_eq!(

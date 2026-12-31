@@ -2460,7 +2460,7 @@ fn whoever_sent_a_file_of_another_database_can_attach_it_even_after_an_unrelated
         }
         let (_, same) = with_file(&b, new_chat(&b), "one", bytes);
         assert_eq!(sha, same);
-        let can_attach = |who| b.store.outside_chats(&sha, Some(who));
+        let can_attach = |who| b.store.outside_chats(&sha, who, true);
         assert!(can_attach(b.agent("agent-b", "one").ctx().actor).is_err());
         can_attach(sender.ctx().actor)
             .unwrap_or_else(|why| panic!("emptied: {empty_first}: {why}"));

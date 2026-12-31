@@ -478,7 +478,7 @@ impl Store {
     pub fn ask(&self, ctx: &Ctx, new: NewAsk) -> Result<i64, CoreError>;
     pub fn open_asks(&self) -> Result<Vec<AskView>, CoreError>;                              // oldest first
     pub fn answer(&self, ctx: &Ctx, ask: i64, answer: &str) -> Result<(), CoreError>;        // owner only
-    pub fn report_answer(&self, ctx: &Ctx, issue: &str, answer: Option<&str>) -> Result<(), CoreError>;
+    pub fn report_answer(&self, ctx: &Ctx, issue: &str, answer: Option<&str>) -> Result<AskView, CoreError>; // team member, issue holder or asker
     pub fn reject_report(&self, ctx: &Ctx, ask: i64) -> Result<(), CoreError>;               // owner only, reopens
     pub fn notice_for(&self, crew: i64) -> Result<Option<String>, CoreError>;                // one line, then marks told
     pub fn system_notice(&self, text: &str) -> Result<(), CoreError>;                        // a question with no issue
@@ -616,8 +616,9 @@ impl Store {
 ```rust
 pub const MAX_FILE: u64 = 500 * 1024 * 1024;
 impl Store {
-    pub fn save_blob(&self, from: impl Read) -> Result<(String, u64), CoreError>;     // sha and size
-    pub fn attach(&self, ctx: &Ctx, issue: &str, name: &str, sha: &str) -> Result<i64, CoreError>;  // same name: new version
+    pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError>; // window
+    pub fn save_for_issue(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError>; // records the sender
+    pub fn attach(&self, ctx: &Ctx, issue: &str, name: &str, sha: &str) -> Result<Attached, CoreError>;  // same name: new version
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError>;
 }
 ```
