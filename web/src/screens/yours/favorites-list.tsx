@@ -19,6 +19,7 @@ import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useOff } from '../../parts/off.tsx'
+import { counted } from '../said/said.ts'
 import type { OnShiftAgent } from '../shell/settings-find.ts'
 import { AgentsOnShift } from '../shell/sidebar.tsx'
 import { focusAfterMove } from './after-move.ts'
@@ -206,10 +207,11 @@ interface LineProps {
 
 function Line({ id, line, editor, onRename, renameOff, isHere, canMove, portraitOf, onRemove }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
+  const count = line.is === 'favorite' ? line.favorite.count : undefined
   const said =
     line.is === 'folder'
       ? `${name}, folder, ${line.isOpen ? 'open' : `closed, ${String(line.holds)} in it`}`
-      : isHere ? `${name}, the page that is open` : name
+      : `${name}${count === undefined ? '' : `, ${counted(count, 'issue')}`}${isHere ? ', the page that is open' : ''}`
   return (
     <GridListItem
       id={id}
@@ -230,7 +232,7 @@ function Line({ id, line, editor, onRename, renameOff, isHere, canMove, portrait
           <span className="side-name"><Title lines={1}>{name}</Title></span>
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
-          {line.is === 'favorite' && line.favorite.count !== undefined && <span className="side-count">{line.favorite.count}</span>}
+          {count !== undefined && <span className="side-count">{count}</span>}
           {canMove && (line.is === 'folder' && onRename ? (
             <Menu label={name} width={214} button={<IconButton icon="more" label={`More about ${name}`} size={26} />}>
               <MenuItem icon="write" off={renameOff} onAction={onRename}>Rename folder</MenuItem>

@@ -567,7 +567,7 @@ function withLetters(address: string): string {
 const InLink = createContext(false)
 
 /** A path pasted as a word of its own. Only localLink decides whether it can open. */
-export const pastedPath = /(?<![^\s("'“‘])\/[a-zA-Z0-9/?=&-]{1,100}(?=$|[\s)"'”’\],;:!]|\.(?:\s|$))/g
+export const pastedPath = /(?<![^\s("'“‘])\/(?:[a-zA-Z0-9/=&-]|\?(?=[a-zA-Z])){1,100}(?=$|[\s)"'”’\],;:!]|\?(?![a-zA-Z])|\.(?=[\s)"'”’\]]|$))/g
 
 /** Only addresses the window copies, never arbitrary routes or extra options. */
 export function localLink(to: string, picture: boolean) {
@@ -1216,8 +1216,8 @@ const optionsFor = (watch: Watch, known: string): Options => {
   return {
     // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
     // `findIssues`: it goes by where each word stands in the text as it was written. `findPages`
-    // before `findNames`, or a name would cut the name of a page in two.
-    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], findPaths, [findPages, pages], [findNames, names], [findIssues, issues]],
+    // before `findPaths` and `findNames`, so neither cuts the name of a page in two.
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], [findPages, pages], findPaths, [findNames, names], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
     rehypePlugins: [[countAll, watch], breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.

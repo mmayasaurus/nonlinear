@@ -12,8 +12,8 @@ import { same } from '../../store/shown.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { copyLater } from '../copying.ts'
-import { viewFrom } from '../issues/kept-view.ts'
-import { usualView, type View } from '../issues/view.ts'
+import { newerView, viewFrom } from '../issues/kept-view.ts'
+import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
@@ -82,8 +82,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     setScope(saved.team ?? 0)
     setRestored(saved)
   }
-  const later = base?.view && typeof base.view === 'object' && !Array.isArray(base.view) && base.view['v']
-  const blocked = typeof later === 'number' && later > usualView.v ? 'Open this view in a newer version.' :
+  const blocked = base && newerView(base.view) ? 'Open this view in a newer version.' :
     saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
   const close = () => {
     sending.forget()

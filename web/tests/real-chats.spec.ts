@@ -215,8 +215,11 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await expect(page.getByText('“Release notes” is in Trash.')).toBeVisible()
   await button(page, 'Undo').click()
 
-  // Reload and open it again from "All chats".
+  // Close the restored tab so only the link can bring the chat back.
   await page.reload()
+  await page.getByRole('tab', { name: /Release notes/ }).press('Delete')
+  await expect(page.getByRole('region', { name: 'Chat: Release notes' })).toHaveCount(0)
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['chats.page']).toMatchObject({ tabs: [] })
   await button(page, 'All chats').click()
   await expect(page.getByRole('option', { name: /Release notes/ })).toBeVisible()
   await page.goto(nonlinear.withKey(`/chats?chat=${id}`))

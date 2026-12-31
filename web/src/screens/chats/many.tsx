@@ -55,7 +55,12 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
     in the tabs, or in windows of their own. */
 export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, ref, ...chats }: ManyChatsProps) {
   const { list, more = {}, models, off } = chats
-  const { page, change } = useKeptPage(kept)
+  const saved = useKeptPage(kept)
+  // Opening a chat in a backup or while offline mustn't queue a layout change for later.
+  const [local, setLocal] = useState<typeof saved.page>()
+  if (local && off === undefined) setLocal(undefined)
+  const page = local ?? saved.page
+  const change = off === undefined ? saved.change : (by: Change) => { setLocal((before) => by(before ?? saved.page)) }
   const [placesBox, places] = useRoom()
   const { room } = places
   const root = useRef<HTMLDivElement>(null)

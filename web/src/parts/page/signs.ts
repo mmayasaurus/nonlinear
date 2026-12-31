@@ -45,6 +45,7 @@ const SIGNS = new RegExp(
     String.raw`(?<tag>(?<![\p{L}\p{N}&/#])#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)`,
     String.raw`(?<mark>(?<=\s)\^[\p{L}\p{N}-]+$)`,
     String.raw`(?<address>(?:https?:\/\/|www\.)[^\s<>]+)`,
+    `(?<path>${pastedPath.source})`,
   ].join('|'),
   'gu',
 )
@@ -72,12 +73,6 @@ const quiet = (from: number, to: number) => Decoration.inline(from, to, { class:
 function inWords(text: string, at: number, known: Known): Decoration[] {
   const out: Decoration[] = []
   const roomIssues = new Set<number>()
-  for (const { 0: path, index } of text.matchAll(pastedPath)) {
-    if (!localLink(path, false)) continue
-    out.push(Decoration.inline(at + index, at + index + path.length, { class: 'page-leads', 'data-leads': path }))
-    // The ID in a room address belongs to the room link.
-    if (path.startsWith('/rooms?room=')) roomIssues.add(index + '/rooms?room='.length)
-  }
   for (const match of text.matchAll(SIGNS)) {
     const [kind = '', words = ''] = Object.entries<string | undefined>(match.groups ?? {}).find(([, value]) => value !== undefined) ?? []
     const from = at + match.index
@@ -98,6 +93,11 @@ function inWords(text: string, at: number, known: Known): Decoration[] {
     } else if (kind === 'marked') {
       mark({ class: 'page-marked' })
       out.push(quiet(from, from + 2), quiet(to - 2, to))
+    } else if (kind === 'path') {
+      if (!localLink(words, false)) continue
+      out.push(Decoration.inline(from, to, { class: 'page-leads', 'data-leads': words }))
+      // The ID in a room address belongs to the room link.
+      if (words.startsWith('/rooms?room=')) roomIssues.add(match.index + '/rooms?room='.length)
     } else if (kind === 'address') {
       const address = words.replace(/[.,;:!?)\]}'"*_]+$/, '')
       const url = webAddress(address.startsWith('www.') ? `https://${address}` : address)

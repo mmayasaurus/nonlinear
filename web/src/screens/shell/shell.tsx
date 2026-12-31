@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
-import { useSnoozed } from '../yours/live-snooze.ts'
+import { useLoadedSnoozed } from '../yours/live-snooze.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
@@ -116,7 +116,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const standing = useStanding()
   const notNow = useNotNow()
   const rows = useRows()
-  const snoozed = useSnoozed()
+  const snoozed = useLoadedSnoozed()
   const address = useAddress()
   const canForward = useCanGoForward(address)
   const go = useGo()

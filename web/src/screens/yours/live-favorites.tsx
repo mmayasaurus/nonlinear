@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { toast } from '../../parts/toast.tsx'
@@ -12,7 +12,7 @@ import { roomKey } from '../../store/ops.ts'
 import { byRoom } from '../rooms/live.tsx'
 import { useOlder } from '../history/titles.ts'
 import { fitsView, rowsBySnooze } from '../issues/arrange.ts'
-import { viewFrom } from '../issues/kept-view.ts'
+import { newerView, viewFrom } from '../issues/kept-view.ts'
 import { useGo } from '../shell/router.tsx'
 import type { Built } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -23,7 +23,7 @@ import { useOwnKey } from './own-key.ts'
 import { viewAddress } from './saved-views.tsx'
 
 export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined,
-  rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown>) {
+  rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown> | undefined) {
   const { answer } = useAnswer({ window: 'favorites' }, { parts: ['views', 'teams', 'trash'] })
   const basics = useBasics()
   const store = useStore()
@@ -52,10 +52,11 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const paths = new Set(answer.map(({ href }) => href && splitAddress(href).path))
     const hidden = new Set(basics.teams.flatMap(({ statuses }) => statuses.filter((s) => s.hidden).map((s) => s.id)))
     for (const saved of views) {
-      if (!paths.has(viewAddress(saved.id))) continue
-      const view = viewFrom(saved.view)
+      if (!paths.has(viewAddress(saved.id)) || newerView(saved.view)) continue
+      const stored = viewFrom(saved.view)
+      const view = stored.layout === 'map' ? { ...stored, finished: 'none' as const } : stored
       // Older finished issues aren't in the window. Don't give a partial count.
-      if (view.finished === 'all') continue
+      if (view.finished === 'all' || (!snoozed && view.snoozed !== 'show')) continue
       const project = basics.projects.find(({ id }) => id === saved.project)
       const team = basics.teams.find(({ id }) => id === saved.team)
       if ((saved.project !== null && !project) || (saved.team !== null && !team)) continue
@@ -169,12 +170,20 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
     }), 'Moved a favorite.')
   }
+  // A save can finish after another window has changed Favorites.
+  const latest = useRef({ answer, favorites, folders, move, add })
+  useLayoutEffect(() => { latest.current = { answer, favorites, folders, move, add } })
   const putIn = (href: string, into: number | null) => {
-    const selected = favorites.find((one) => one.href === href)
+    const now = latest.current
+    if (!now.answer || (into !== null && !now.folders.some(({ id }) => id === into))) {
+      toast({ text: 'The view was saved. Choose a folder in Favorites again.', wrong: true })
+      return
+    }
+    const selected = now.favorites.find((one) => splitAddress(one.href).path === href)
     if (selected?.folder === into) return
     const sent = selected
-      ? move({ what: { favorite: selected.id }, into, before: null })
-      : add(href, '', undefined, into)
+      ? now.move({ what: { favorite: selected.id }, into, before: null })
+      : now.add(href, '', undefined, into)
     if (!sent) toast({ text: 'The view was saved. Open it and try updating Favorites again.', wrong: true })
   }
   const favoriteFor = (href: string) => {
