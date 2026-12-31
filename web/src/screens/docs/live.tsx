@@ -4,6 +4,8 @@ import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
+import type { Store } from '../../store/store.ts'
+import type { NewPage } from '../../wire/NewPage.ts'
 import type { PageAction } from '../../wire/PageAction.ts'
 import type { PageView } from '../../wire/PageView.ts'
 import { useNewIssues } from '../new/live.tsx'
@@ -23,7 +25,7 @@ import { ALL_DOCS } from './docs-table.tsx'
 import { DocsFolders } from '../folders/live.tsx'
 import { Docs } from './home.tsx'
 import type { DocsView, OldVersions, OpenPage, ProjectFile } from './made-of.ts'
-import { Pages, type PagesProps } from './pages.tsx'
+import { Pages } from './pages.tsx'
 
 const asks = (page: number, version: number | null = null) => ({ page: { page, version, section: null } })
 const follows = { parts: ['pages'] } as const
@@ -37,14 +39,13 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const { answer, isGone, problem } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
-  const { all, names, href } = usePageNames()
+  const { all, names, href, problem: noNames } = usePageNames(answer?.targets)
   // About lists backlinks. The editor can suggest any issue.
   const { answer: named, problem: notNamed } = useAnswer(needsAbout ? { window: { page_named_in: { page } } } : { page_versions: { page } }, needsAbout ? { ...follows, anyIssue: true } : follows)
   const issues = named?.flatMap((one) => ('status_kind' in one ? [one] : []))
   const rows = useRows()
   const go = useGo()
   const files = usePageFiles({ id: page, project: answer?.line.project ?? null }, answer?.files ?? noFiles)
-  const targets = new Map(answer?.targets)
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
@@ -52,28 +53,35 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
     text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
     pageFiles: files,
     blocks,
-    linked: all && ((name) => href(name, targets.get(name))),
-    problem: answer ? noVersions : problem,
+    linked: all && ((name) => href(name)),
+    problem: answer ? noVersions ?? notNamed ?? noNames : problem,
     page: answer ? {
       ...answer.line, text: answer.text, checked_at: answer.checked_at,
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
       here: answer.readers.map(({ name, issue }) => ({ name, doing: issue === null ? null : `Reading for ${issue}` })),
       needs_work: wrong && { text: wrong.words, at: wrong.at }, changed: null, left_out: null,
     } : isGone ? null : undefined,
-    about: needsAbout && answer && versions && all && (issues ?? notNamed) !== undefined ? {
+    about: needsAbout && answer && versions && all && issues ? {
       versions,
       links: [
         ...all.filter(({ id }) => answer.links.includes(id)).map((line) => ({ kind: 'page', name: line.name, href: hrefOf(line) }) as const),
-        ...(issues ?? []).map(({ issue, title, status_kind }) => ({ kind: 'issue', name: `${issue}, ${title}`, href: addressOf('/issue/:issue', { issue }), status: status_kind }) as const),
+        ...issues.map(({ issue, title, status_kind }) => ({ kind: 'issue', name: `${issue}, ${title}`, href: addressOf('/issue/:issue', { issue }), status: status_kind }) as const),
       ],
     } : undefined,
   }
 }
 
 function usePageVersions(page: number, version: number | null): OldVersions {
+  // Versions replaces the editor. Keep watching the page whose saved text Restore will check.
+  const { answer: current, problem: noPage } = useAnswer(asks(page), follows)
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
   const { answer: compare, problem } = useAnswer(version === null ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows)
-  return { versions, compare: compare && 'stretches' in compare ? compare : undefined, problem: versions ? problem : noVersions }
+  const matches = current && current.version === versions?.[0]?.version
+  const failed = noVersions ?? noPage ?? problem
+  return {
+    versions, from: current?.sha, problem: failed,
+    compare: matches && !failed && compare && 'stretches' in compare ? compare : undefined,
+  }
 }
 
 const fileHref = ({ id, issue }: ProjectFile) => addressOf('/issue/:issue/file/:file', { issue, file: String(id) })
@@ -93,7 +101,8 @@ function useDocs(project: number | null) {
   const [view, onView] = useKept<DocsView>('docs.view', ALL_DOCS)
   const faceOf = (name: string) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null
   const send = useSaidHere(true)
-  const onNew = (name: string, parent?: number) => send({ new_page: { name, project, parent: parent ?? null, text: '', private: false } })
+  const onNew = (name: string, choices: Pick<NewPage, 'private'> & Partial<Pick<NewPage, 'parent' | 'project'>>) =>
+    send({ new_page: { name, project, parent: null, text: '', ...choices } })
   const onExport = (page: number | null) => {
     void store.call({ window: { export_pages: { page } } }).then((folder) => {
       if (folder !== null) toast({ text: 'Exported the saved Markdown.', icon: 'check' })
@@ -104,29 +113,44 @@ function useDocs(project: number | null) {
   return { pages: answer, files, fileHref, view, onView, waiting, projects, onExport, crew: crew.map(({ name }) => name), onNew, ownerName: owner_name ?? 'You', faceOf, off, hrefOf, projectHref }
 }
 
+// Opening a project leaves Docs. Only this window should start editing the new page's name.
+const madeHere = new WeakMap<Store, { id: number; data: number }>()
+
 export function LiveDocs() {
   const [chosen] = useWords('doc')
+  const { entry } = useAddress()
   const go = useGo()
   const docs = useDocs(null)
-  const [fresh, setFresh] = useState<number>()
-  const newFromHome = fresh === undefined ? undefined : { id: fresh, seen: () => { setFresh(undefined) } }
-  if (pageNumber.test(chosen)) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
+  const store = useStore()
+  const data = useWhichData()
+  if (pageNumber.test(chosen)) return <Screen title="Docs"><ProjectPages project={null} /></Screen>
   if (!docs.pages) return <Screen title="Docs">{docs.waiting}</Screen>
   const pages = docs.pages
-  return <DocsFolders>{(folders, empty) => <Docs {...docs} folders={folders} noFolders={empty} pages={pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
-    setFresh(id)
-    go.to(hrefOf({ id, project: null }))
+  return <DocsFolders>{(folders, empty) => <Docs {...docs} key={data} canChoose folders={folders} noFolders={empty} pages={pages} files={docs.files} onNew={(name, choices) => docs.onNew(name, choices).then((id) => {
+    if (entryNow() !== entry || store.whichData() !== data) return
+    madeHere.set(store, { id, data })
+    go.to(hrefOf({ id, project: choices.project }))
   })} />}</DocsFolders>
 }
 
-export function ProjectPages({ project, newFromHome }: { project: number | null } & Pick<PagesProps, 'newFromHome'>) {
+export function ProjectPages({ project }: { project: number | null }) {
   const docs = useDocs(project)
   const store = useStore()
   const data = useWhichData()
   const { entry } = useAddress()
   const [chosen, select] = useWords('doc')
+  const fresh = madeHere.get(store)
+  const newFromHome = fresh?.data === data && String(fresh.id) === chosen ? {
+    id: fresh.id,
+    seen: () => { if (madeHere.get(store) === fresh) madeHere.delete(store) },
+  } : undefined
   const [isAboutOpen, onAbout] = useState(false)
-  const [isVersionsOpen, onVersions] = useState(false)
+  // Following a link in the comparison opens the other page itself.
+  const [versionsAt, setVersionsAt] = useState<string>()
+  const isVersionsOpen = versionsAt === entry
+  const onVersions = (open: boolean) => {
+    setVersionsAt((at) => open ? entry : at === entry ? undefined : at)
+  }
   const undoing = useUndoing()
   const send = useSaidHere(true)
   const newIssues = useNewIssues()
@@ -140,12 +164,13 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const its = docs.projects.find(({ id }) => id === project)
   const pages = docs.pages.filter((line) => line.project === project)
   const change = (page: number, action: PageAction) => send({ owner: { change_page: { page, change: action } } }).then(() => undefined)
-  const from = (page: number) => (store.answered(asks(page)).answer as PageView | undefined)?.sha ?? ''
+  const saved = (page: number) => store.answered(asks(page)).answer as PageView | undefined
   const takeBack = (page: number, version: number) => change(page, { take_back: { version } })
   const list = (
     <Pages
       {...docs}
       key={data}
+      canChoose
       newFromHome={newFromHome}
       pages={pages}
       project={its?.name}
@@ -161,21 +186,23 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       }}
       home={its ? { ...docs, pages, name: its.name, goal: its.goal } : null}
       open={pageNumber.test(chosen) ? Number(chosen) : null}
-      onOpen={(id) => { select(String(id)) }}
+      onOpen={(id) => { if (entryNow() === entry) select(String(id)) }}
       {...{ usePage, usePageVersions, isAboutOpen, onAbout, isVersionsOpen, onVersions }}
       onOwner={(page, owner) => change(page, { owner })}
       onAccess={(page, access) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write' } })}
       onCheck={(page, until, how) => send({ check_page: { page, until, how } }).then(() => undefined)}
       onKeepWords={(page, words) => send({ page_wrong: { page, words } }).then(() => undefined)}
-      onIssue={(_, words) => {
-        newIssues.begin(words)
+      onIssue={(page, words) => {
+        const where = saved(page)?.line.project
+        const inProject = where === undefined ? its : docs.projects.find(({ id }) => id === where)
+        newIssues.begin(words, inProject && { team: inProject.team, project: inProject.id, priority: 0, parent: null })
         go.to('/new')
         return Promise.resolve(false)
       }}
       onTakeBack={(page, version) => takeBack(page, version).then(() => ({ stayed: 0 }))}
       onPutPiecesBack={takeBack}
-      onSettle={(page, id, how) => change(page, { settle: { id, how, from: from(page) } })}
-      onPutBack={(page, version) => change(page, { put_back: { version, from: from(page) } })}
+      onSettle={(page, id, how) => change(page, { settle: { id, how, from: saved(page)?.sha ?? '' } })}
+      onPutBack={(page, version, seen) => change(page, { put_back: { version, from: seen ?? '' } })}
       onMove={(page, to, isShown) => {
         const name = pages.find(({ id }) => id === page)?.name ?? 'The page'
         const inside = pages.find(({ id }) => id === to.parent)?.name ?? 'another page'
@@ -189,7 +216,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
         return answer.then(() => undefined)
       }}
       onDuplicate={(page) => {
-        send({ owner: { duplicate_page: { page } } }).then((id) => {
+        store.call({ owner: { duplicate_page: { page } } }).then((id) => {
           if (entryNow() !== entry) return
           select(String(id))
           toast({ text: 'This is the duplicate.', icon: 'docs' })
@@ -205,11 +232,12 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       }}
     />
   )
-  if (project === null || pages.length === 0 || isVersionsOpen) return list
+  if (project === null || isVersionsOpen) return list
+  // Keep Pages mounted when the first page arrives. It knows whose name to focus.
   const ways = <Segments label="Page layout" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
   return (
     <div className="docs-ways">
-      {isMap ? (
+      {isMap && pages.length > 0 ? (
         <PagesMap
           key={data}
           ways={ways}
@@ -220,7 +248,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
           hrefOf={(page) => hrefOf(page)}
           {...{ folded, onFold }}
         />
-      ) : <><div className="docs-ways-bar">{ways}</div>{list}</>}
+      ) : <>{pages.length > 0 && <div className="docs-ways-bar">{ways}</div>}{list}</>}
     </div>
   )
 }

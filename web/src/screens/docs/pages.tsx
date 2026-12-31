@@ -5,11 +5,12 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import type { NewPage } from '../../wire/NewPage.ts'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { Article, type ArticleProps } from './article.tsx'
-import { WikiHome, type WikiHomeProps } from './home.tsx'
+import { NewPageButtons, WikiHome, type WikiHomeProps } from './home.tsx'
 import type { OldVersions, OpenPage, PageChanges, PageLine } from './made-of.ts'
 import type { PlaceOfPage } from './moving.ts'
 import { PageTree, type PageTreeProps, type PageTreeRef } from './page-tree.tsx'
@@ -37,7 +38,8 @@ export interface PagesProps extends PageChanges, Pick<PageTreeProps, 'homeName' 
   onAbout: (isOpen: boolean) => void
   /** Makes a page at the top of the list with this name, and gives back which one it is. As the
       others that change something, it ends in the sentence of the server if that says no. */
-  onNew: (name: string, parent?: number) => Promise<number>
+  onNew: (name: string, choices: Pick<NewPage, 'private' | 'parent'>) => Promise<number>
+  canChoose?: boolean
   /** Puts a page somewhere else in the list. `isShown`: whoever did it sees where it went. */
   onMove?: ((page: number, to: PlaceOfPage, isShown: boolean) => Promise<void>) | undefined
   /** Whether all versions of the open page show, in the place of the list and the page. The head of
@@ -130,10 +132,10 @@ export function Pages(props: PagesProps) {
   })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
-  const make = (parent?: number) => {
+  const make = (parent: number | null, onlyMe: boolean) => {
     const from = at
     send('new', async () => {
-      const made = await onNew(NEW, parent)
+      const made = await onNew(NEW, { parent, private: onlyMe })
       // Whoever went to another page meanwhile stays there.
       if (now.current.at !== from) return
       setFresh(made)
@@ -157,7 +159,7 @@ export function Pages(props: PagesProps) {
     ;(place?.querySelector<HTMLElement>('.docs-name-words') ?? place)?.focus()
   }, [named, isAtList])
 
-  const id = shown === null || isHome ? null : Number(shown)
+  const id = shown === null || isHome || isNothing ? null : Number(shown)
   const name = pages.find((page) => page.id === id)?.name
   const isLost = props.isVersionsOpen && name === undefined
   const closeVersions = useEffectEvent(() => {
@@ -167,8 +169,9 @@ export function Pages(props: PagesProps) {
   useEffect(() => {
     if (isLost) closeVersions()
   }, [isLost])
-  if (isNothing) {
-    return <None onMake={make} {...{ isSending, off, refused }} />
+  const buttons = { isSending, off, onMake: () => { make(null, false) }, onPrivate: props.canChoose ? () => { make(null, true) } : undefined }
+  if (isNothing && !props.files.length) {
+    return <None actions={<><NewPageButtons primary {...buttons} />{refused}</>} />
   }
   const linked = (to: string) => {
     const matches = pages.filter((one) => one.name === to)
@@ -193,7 +196,7 @@ export function Pages(props: PagesProps) {
       />
     )
   }
-  const isAtPage = named !== null && !isAtList
+  const isAtPage = named !== null && !isAtList && (!isNothing || isHome)
   const inside = id === null ? [] : insideOf(whole, id)
   return (
     <Panes>
@@ -213,14 +216,12 @@ export function Pages(props: PagesProps) {
         />
         <div className="docs-list-foot">
           {refused}
-          <Button icon="plus" off={off} isPending={isSending} onPress={() => { make() }}>
-            New page
-          </Button>
+          <NewPageButtons {...buttons} />
           {props.onMove && pages.length > 1 && <p className="docs-list-hint">Drag, or press <Keys press={['⌥↑']} /> <Keys press={['⌥↓']} /> to move.</p>}
         </div>
       </section>
       <div className="docs-open" tabIndex={-1} data-behind={!isAtPage || undefined}>
-        {isHome && props.home && (
+        {(isHome || isNothing) && props.home && (
           <WikiHome
             {...props.home}
             onList={() => {
@@ -243,7 +244,8 @@ export function Pages(props: PagesProps) {
               // The list comes, and the button goes with the page.
               wantsLine.current = id
             }}
-            onInside={() => { make(id) }}
+            onInside={() => { make(id, false) }}
+            onPrivateInside={props.canChoose ? () => { make(id, true) } : undefined}
             isNew={fresh === id || props.newFromHome?.id === id}
             onSeen={() => {
               if (fresh === id) setFresh(null)
@@ -282,6 +284,7 @@ export function Pages(props: PagesProps) {
 
 interface OpenedProps extends PagesProps {
   onInside: () => void
+  onPrivateInside: (() => void) | undefined
   id: number
   linked: (name: string) => string | undefined
   onList: () => void
@@ -328,7 +331,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
           drop={drop}
         />
         <Quiet>
-          <Empty icon="file" color="mut" title="This page is no longer available">
+          <Empty icon="file" color="mut" title="This page is no longer available" actions={<Button href="/trash">Open Trash</Button>}>
             The page may be in Trash. You can restore it there.
           </Empty>
         </Quiet>
@@ -353,8 +356,8 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
   )
 }
 
-/** No page yet: what pages are for, and the one thing to do. */
-function None({ onMake, isSending, off, refused }: { onMake: () => void; isSending: boolean; off: string | undefined; refused: ReactNode }) {
+/** No page yet: what pages are for, and how to start one. */
+function None({ actions }: { actions: ReactNode }) {
   // If somebody else makes the first page, the button goes. The list has one like it.
   const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>('.docs-list-foot button'))
   return (
@@ -363,14 +366,7 @@ function None({ onMake, isSending, off, refused }: { onMake: () => void; isSendi
         <Empty
           icon="docs"
           title="No pages yet"
-          actions={
-            <>
-              <Button look="primary" size="medium" icon="plus" off={off} isPending={isSending} onPress={onMake}>
-                New page
-              </Button>
-              {refused}
-            </>
-          }
+          actions={actions}
           note={
             <>
               Your agents can read and edit pages.

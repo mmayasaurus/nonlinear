@@ -1,13 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { editorStateCtx, parserCtx } from '@milkdown/kit/core'
 import type { Node } from '@milkdown/kit/prose/model'
-import { TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
+import { NodeSelection, TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
 import { expect, test, vi } from 'vitest'
 import { carry } from './carry.ts'
 import { addBelow, insertLine, insertTable, moveBy, removeBlock, setLink, toggleBox, toggleHighlight, toggleLook, turnInto } from './commands.ts'
 import { bare, keptText } from './keep.ts'
 import { insertIssues } from './live-blocks.ts'
 import { made } from './milkdown.ts'
+import { changePicture, leavePicture } from './pictures.ts'
 import { putFile } from './uploads.ts'
 
 // Some of these walk through hundreds of changes, and beside other work on the Mac that takes a while.
@@ -212,6 +213,19 @@ test('what is done to a block is the Markdown that everybody knows, done in one 
   expect(await after(two, 1, 4, setLink('https://example.com/'))).toBe('[One](https://example.com/)\n\nTwo\n')
 })
 
+test('moving a row stops at the edges of a table, even with other blocks around it', async () => {
+  const { state, textOf } = await open('Before\n\n| Head |\n| - |\n| First |\n| Last |\n\nAfter\n')
+  const rows = new Map<string, number>()
+  state.doc.descendants((node, pos) => { if (node.isText) rows.set(node.textContent, pos) })
+  const at = (word: string) => state.apply(state.tr.setSelection(TextSelection.create(state.doc, rows.get(word) ?? 0)))
+  expect(moveBy(-1)(at('Head'))).toBe(false)
+  expect(moveBy(1)(at('Last'))).toBe(false)
+  const last = at('Last')
+  let now = last
+  moveBy(-1)(last, (tr) => { now = last.apply(tr) })
+  expect(textOf(now)).toBe('Before\n\n| Head |\n| - |\n| Last |\n| First |\n\nAfter\n')
+})
+
 test('a file that has come is in the text, wherever its place has gone meanwhile', async () => {
   const chance = byChance(7)
   for (const { name, text } of short) {
@@ -224,6 +238,26 @@ test('a file that has come is in the text, wherever its place has gone meanwhile
       now.doc.check()
     }
   }
+})
+
+test('turning a paragraph into code cannot silently remove a picture or a file elsewhere on its line', async () => {
+  for (const link of ['![Caption](/file/1)', '[Notes](/file/2)']) {
+    const text = `Before ${link} after.\n`
+    const { state, textOf } = await open(text)
+    let now = state
+    turnInto('code')(state, (tr) => { now = state.apply(tr) })
+    expect(textOf(now)).toContain(link)
+  }
+})
+
+test('the first words after finishing a caption leave the picture in place', async () => {
+  const { state, textOf } = await open('![](/file/1)\n')
+  let now = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, 1)))
+  const apply = (tr: Transaction) => { now = now.apply(tr) }
+  changePicture({ alt: 'Caption' })(now, apply)
+  leavePicture(now, apply)
+  apply(now.tr.insertText('Next'))
+  expect(textOf(now)).toBe('![Caption](/file/1)Next\n')
 })
 
 test('a file goes below the row or the point that its place is in, and not into another one', async () => {

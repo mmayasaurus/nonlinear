@@ -6,6 +6,7 @@ export interface BrainLine {
   outside?: boolean
   /** Without a project it counts for a team or everywhere. */
   project: number | null
+  team?: string | null
   kind: 'rule' | 'decision' | 'learned'
   text: string
   /** Who wrote it. `null` is the owner. */
