@@ -13,6 +13,7 @@ import type { IssuePageProps } from './props.ts'
 
 type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onSaveTemplate' | 'onMoveTeam'> & {
   id: string
+  onCopyBrief?: IssuePageProps['onCopyBrief']
   onCopyMarkdown?: (() => void) | undefined
   onCopyBranch?: (() => void) | undefined
   onTrash?: (() => void) | undefined
@@ -30,7 +31,7 @@ type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onSaveTemplate' | 'onMoveTea
 }
 
 /** The menu of the whole issue. What only reads works while nothing can be changed. */
-export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, onWake, off, onSaveTemplate, onMoveTeam, onCopyMarkdown, onCopyBranch, asksTrash, onTrash, row, children }: IssueMenuProps) {
+export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, onWake, off, onSaveTemplate, onMoveTeam, onCopyMarkdown, onCopyBrief, onCopyBranch, asksTrash, onTrash, row, children }: IssueMenuProps) {
   const more = useRef<HTMLButtonElement>(null)
   const [isOpen, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -66,6 +67,7 @@ export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, onWake, of
         <MenuRule />
         {issueCopies(ids).map(({ id, words, icon, onDo }) => <MenuItem key={id} icon={icon} onAction={onDo}>{words}</MenuItem>)}
         {onCopyMarkdown && <MenuItem icon="docs" onAction={onCopyMarkdown}>Copy as Markdown</MenuItem>}
+        {onCopyBrief && <MenuItem icon="docs" onAction={onCopyBrief}>Copy brief</MenuItem>}
         {onCopyBranch && <MenuItem icon="pr" onAction={onCopyBranch}>Copy branch name</MenuItem>}
         {(onMoveTeam || onTrash) && <MenuRule />}
         {onMoveTeam && <MenuItem icon="folder" off={off} onAction={onMoveTeam}>

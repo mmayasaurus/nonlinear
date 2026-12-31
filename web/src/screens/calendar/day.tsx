@@ -5,7 +5,7 @@ import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
 import { useDragList } from '../../parts/drag.ts'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { TickBox } from '../../parts/tick.tsx'
@@ -92,7 +92,24 @@ export function TakeIt({ isStop = true }: { isStop?: boolean }) {
   )
 }
 
-interface DayProps {
+export interface NewOnDay {
+  onNewDay?: ((day: string) => void) | undefined
+  off?: string | undefined
+  newStop: string | undefined
+}
+
+export function DayNumber({ day, today, children, onNewDay, off, newStop }: NewOnDay & { day: string; today: string; children: React.ReactNode }) {
+  if (!onNewDay) return <span className="calendar-number">{children}</span>
+  const label = `New issue due ${dayInWords(day, today, 'date')}`
+  return (
+    <MayBeOff className="calendar-number" aria-label={label} data-new-day={day} excludeFromTabOrder={day !== newStop}
+      off={off} onPress={() => { onNewDay(day) }}>
+      {children}
+    </MayBeOff>
+  )
+}
+
+interface DayProps extends NewOnDay {
   one: OneDay
   /** All that are due on this day, for what "2 more" opens. */
   all: () => readonly IssueRow[]
@@ -118,7 +135,7 @@ interface DayProps {
 }
 
 /** One day of the month, with what is due on it. */
-export function Day({ one: { day, issues, more }, all, today, known, isFar, isFirst, late, isHigh, chosen, isStop, list, dragging, onDrop, onOpen, returnTo }: DayProps) {
+export function Day({ onNewDay, off, newStop, one: { day, issues, more }, all, today, known, isFar, isFirst, late, isHigh, chosen, isStop, list, dragging, onDrop, onOpen, returnTo }: DayProps) {
   const dragAndDropHooks = useDragging(issues, dragging)
   const [, month = '', date = ''] = day.split('-')
   const number = Number(date)
@@ -136,9 +153,9 @@ export function Day({ one: { day, issues, more }, all, today, known, isFar, isFi
       data-now={day === today || undefined}
       data-high={isHigh || undefined}
     >
-      <span className="calendar-day-head" aria-hidden="true">
+      <span className="calendar-day-head" aria-hidden={!onNewDay || undefined}>
         {/* The first day of the next month says which one that is. */}
-        <span className="calendar-number">{number === 1 && isFar && !isFirst && `${shortMonths[Number(month) - 1] ?? ''} `}{number}</span>
+        <DayNumber {...{ day, today, onNewDay, off, newStop }}>{number === 1 && isFar && !isFirst && `${shortMonths[Number(month) - 1] ?? ''} `}{number}</DayNumber>
         {late > 0 && <span className="calendar-late">{late} late</span>}
       </span>
       <GridList

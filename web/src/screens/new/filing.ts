@@ -328,6 +328,11 @@ export class NewIssues {
     this.#set({ open: id, begins })
   }
 
+  /** A column, day or milestone starts a fresh draft, leaving any words in the previous one. */
+  readonly beginAt = (place: Omit<Begins, 'parent' | 'priority'>) => {
+    this.#goTo(this.#newId(), { ...place, priority: 0, parent: null })
+  }
+
   /** The next one is open: an empty one, or one with this title and optional description.
       `after`: another of its kind. */
   readonly begin = (title = '', after?: Begins, description = '') => {

@@ -62,6 +62,7 @@ export interface OverviewProps {
   projectHref: (id: number) => string
   onShow: OnShow
   onShowIssues: OnShowIssues
+  onNewIssue?: MilestonesProps['onNewIssue']
   onSaveMilestone: MilestonesProps['onSave']
   onMoveMilestone: MilestonesProps['onMove']
   onTrashMilestone: MilestonesProps['onTrash']
@@ -108,7 +109,7 @@ function Inside(props: OverviewProps) {
           {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} returnTo={() => list.current} />}
           {isNarrow && (props.waiting ?? update) && <UpdateInShort update={update} draft={props.waiting?.draft} whole={whole} />}
           <section ref={list} tabIndex={-1} aria-label="Milestones">
-            <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
+            <Milestones ref={list} onNewIssue={props.onNewIssue} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
             {(isPlanned || project.state === 'started') && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
                 This project depends on <Words>{listed(waits)}</Words>. Agents see its issues last in each group, urgent and non-urgent. They can still claim them.

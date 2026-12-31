@@ -1,11 +1,18 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { Button as Handle } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
+import { IconButton } from '../../parts/button.tsx'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { toast } from '../../parts/toast.tsx'
+import '../../parts/after-drag.ts'
+import type { Place } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { sizeName, summedUp } from '../estimates/scale.ts'
 import type { Estimates } from '../planning/made-of.ts'
+import { MoveGrip, useMoving } from '../table/moving.tsx'
+import { placeIn } from './carry.ts'
 import type { Group } from './arrange.ts'
 import { Look, RowInside } from './row.tsx'
 import { useRows, type RowsProps } from './rows.ts'
@@ -16,35 +23,86 @@ import './issues.css'
 interface ListProps extends RowsProps {
   /** What it is a list of, for VoiceOver. */
   label: string
+  onPlace?: ((to: Place) => void) | undefined
+  visible?: readonly Group[]
+  onFold?: ((id: string) => void) | undefined
 }
 
 /** The issues of a view in one long list. Only what is in sight is drawn, so it can have
     thousands. The heads of the groups are lines of the same list: an issue that goes to
     another group stays the same element then, and keeps the focus. */
-export function IssueList({ label, ...props }: ListProps) {
+export function IssueList({ label, visible, onFold, onPlace, ...props }: ListProps) {
   const { groups, chosen, known, today, snoozing, estimates } = props
   const waiting = props.show.includes('in_status')
-  const { around, list } = useRows(props)
+  const open = visible ?? groups
+  const { around, list } = useRows({ ...props, groups: open })
+  const heads = useMemo(() => groups.map(({ id }) => id), [groups])
+  const expanded = useMemo(() => new Set(open.map(({ id }) => id)), [open])
   const lines = useMemo(
-    () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : [group, ...group.rows])),
-    [groups],
+    () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : expanded.has(group.id) ? [group, ...group.rows] : [group])),
+    [groups, expanded],
   )
+  const taken = useRef<IssueRow | undefined>(undefined)
+  const canMove = onPlace !== undefined && props.off === undefined && chosen.size < 2
+  const moving = useMoving({
+    isDisabled: !canMove,
+    keys: useMemo(() => open.flatMap(({ rows }) => rows.map(({ id }) => id)), [open]),
+    nameOf: (key) => key,
+    onTake: (key) => { taken.current = lines.find((line): line is IssueRow => !('of' in line) && line.id === key) },
+    onMove: (keys, to, side) => {
+      const row = taken.current
+      if (!canMove || !row || keys.size !== 1 || !keys.has(row.id) || to === row.id) return
+      const group = open.find(({ rows }) => rows.some((one) => one.id === row.id && one.status === row.status && one.order === row.order))
+      const target = lines.findIndex(({ id }) => id === to)
+      if (!group || target < 0) {
+        toast({ text: `The list changed. Check ${row.id} and try again.` })
+        return
+      }
+      // A gap can be named by either neighbor, including the heading of the next group.
+      const gap = target + (side === 'after' ? 1 : 0)
+      const at = gap - lines.indexOf(group.rows[0] ?? group)
+      if (group.rows[at]?.status !== row.status && group.rows[at - 1]?.status !== row.status) {
+        toast({ text: 'Move the issue within its group and status.' })
+        return
+      }
+      const from = group.rows.findIndex(({ id }) => id === row.id)
+      const place = placeIn(group.rows, row, at > from ? at - 1 : at, row.status, true)
+      if (place) onPlace(place)
+    },
+  })
   return (
     <Look value={{ ...props, isChoosing: chosen.size > 0 }}>
       <div className="issue-list-around" {...around}>
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           <GridList aria-label={label} className="issue-list" data-place="issues"
-            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing, estimates, waiting]} {...list}>
+            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing, estimates, waiting, expanded, onFold, canMove]} {...list}
+            {...(onPlace && moving)}
+            disabledKeys={heads} disabledBehavior={onFold ? 'selection' : 'all'}
+            onAction={(key) => {
+              if (heads.includes(String(key))) onFold?.(String(key))
+              else list.onAction(key)
+            }}>
             {(line) =>
               'of' in line ? (
-                <GridListItem id={line.id} isDisabled textValue={[headSaid(line, known), ...(estimates ? [sumSaid(line, estimates.of)] : [])].filter((part) => part !== '').join(', ')} className="issue-group">
+                <GridListItem id={line.id} textValue={[headSaid(line, known), ...(estimates ? [sumSaid(line, estimates.of)] : [])].filter((part) => part !== '').join(', ')} className="issue-group">
+                  {onPlace && <Handle slot="drag" hidden isDisabled />}
+                  {onFold && (
+                    <IconButton icon="chevron" size={26} iconSize={13} aria-expanded={expanded.has(line.id)}
+                      label={`${expanded.has(line.id) ? 'Fold' : 'Open'} ${groupHead(line.of, known).title}`}
+                      onPress={() => { onFold(line.id) }} />
+                  )}
                   <GroupHead group={line} known={known} />
                   {estimates && <GroupSum group={line} of={estimates.of} />}
                   {waiting && line === groups[0] && <span className="issue-waited-head">In this status for</span>}
                 </GridListItem>
               ) : (
                 <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id), waiting) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
-                  {({ isSelected }) => <RowInside row={line} isChosen={isSelected} />}
+                  {({ isSelected }) => (
+                    <>
+                      {onPlace && (canMove ? <MoveGrip name={line.id} /> : <Handle slot="drag" hidden isDisabled />)}
+                      <RowInside row={line} isChosen={isSelected} />
+                    </>
+                  )}
                 </GridListItem>
               )
             }

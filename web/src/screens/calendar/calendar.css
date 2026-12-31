@@ -131,6 +131,23 @@
     font-size: 13px;
     pointer-events: none;
   }
+  button.calendar-number {
+    pointer-events: auto;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    font-size: inherit;
+    cursor: pointer;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 1px;
+    }
+    &[data-hovered] {
+      text-decoration: underline;
+    }
+  }
   .calendar-number {
     display: grid;
     place-items: center;
@@ -305,7 +322,7 @@
     &[data-narrow] > span {
       padding-inline: 4px;
     }
-    strong {
+    .calendar-number {
       display: grid;
       flex: none;
       place-items: center;
@@ -314,20 +331,20 @@
       border-radius: 12px;
       font-weight: 600;
     }
-    span > span {
+    span > span:not(.calendar-number) {
       overflow: hidden;
       color: var(--mut);
       text-overflow: ellipsis;
     }
-    [data-over] > strong {
+    [data-over] > .calendar-number {
       color: var(--mut);
     }
-    [data-now] > strong {
+    [data-now] > .calendar-number {
       background: var(--acc);
       color: var(--onacc);
       font-weight: 700;
     }
-    [data-now] > span {
+    [data-now] > span:not(.calendar-number) {
       color: var(--ink);
       font-weight: 600;
     }

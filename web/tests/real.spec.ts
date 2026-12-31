@@ -340,6 +340,44 @@ test.describe('the list and the board', () => {
     await expect(row(page, other)).toBeFocused()
   })
 
+  test('New issue starts with the column, day or milestone it came from', async ({ nonlinear, openWindow }) => {
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const step = { id: 0, project, name: 'First pair', note: '', due_on: null, due_by: 'day' as const }
+    await nonlinear.call({ owner: { save_milestone: { from: null, to: step, before: null } } })
+    const day = dayAt(Date.now())
+    await file(nonlinear.call, 'Card the fleece', { project, due_on: day })
+    const form = (page: Page) => page.getByRole('dialog', { name: 'New issue' })
+    const cards = await openWindow({ path: '/team/TST/issues?view=board' })
+    await button(cards, 'New issue with status In progress').click()
+    await expect(form(cards).getByRole('button', { name: /In progress/ })).toBeVisible()
+
+    const calendar = await openWindow({ path: '/team/TST/issues?view=calendar' })
+    await calendar.locator(`[data-new-day="${day}"]`).click()
+    await expect(form(calendar).locator(`time[datetime="${day}"]`)).toBeVisible()
+
+    const plan = await openWindow({ path: `/project/${String(project)}` })
+    await button(plan, 'More about First pair').click()
+    await plan.mouse.move(3, 3)
+    await plan.getByRole('menuitem', { name: 'New issue' }).click()
+    await expect(form(plan).getByRole('button', { name: /First pair/ })).toBeVisible()
+    await expect(form(plan).getByRole('button', { name: /Wool/ })).toBeVisible()
+  })
+
+  test('the list keeps the order set with the grip and the keyboard', async ({ nonlinear, openWindow }) => {
+    const { first, second } = await two(nonlinear)
+    const page = await openWindow({ path: '/team/TST/issues?view=list' })
+    const list = page.locator('.issue-list')
+    await expect.poll(() => inOrder(list)).toEqual([second, first])
+    await drag(button(page, `Move ${first}`), row(page, second), { x: 60, y: 3 })
+    await expect.poll(() => inOrder(list)).toEqual([first, second])
+    await seen(page)
+    await row(page, first).focus()
+    await page.keyboard.press('Tab')
+    await expect(button(page, `Move ${first}`)).toBeFocused()
+    for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key)
+    await expect.poll(() => inOrder(list)).toEqual([second, first])
+  })
+
   test('a card goes to another column, by the pointer and by the keys, and into a folded one', async ({ nonlinear, openWindow }) => {
     const { first, second } = await two(nonlinear)
     const page = await openWindow({ path: '/team/TST/issues?view=board' })
@@ -489,6 +527,12 @@ test.describe('the list and the board', () => {
     await expect(other.locator('.issue-group')).toContainText(['To do'])
     const third = await openWindow({ path: '/team/TST/issues' })
     await expect(third.locator('.issue-group')).toContainText(['No priority'])
+    await third.getByRole('button', { name: 'Fold No priority' }).click()
+    await expect(row(third, first)).toHaveCount(0)
+    await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['list.folded.team-1'], ['priority 0'])
+    await third.reload()
+    await third.getByRole('button', { name: 'Open No priority' }).click()
+    await expect(row(third, first)).toBeVisible()
 
     await seen(one)
     await row(one, second).focus()
@@ -921,6 +965,13 @@ test.describe('the page of an issue', () => {
     await has(nonlinear, id).toBe({ blocked_by: [other], priority: 2 })
     await undo(page)
     await has(nonlinear, id).toBe({ blocked_by: [], priority: 2 })
+
+    await tie('Mark as duplicate and close')
+    await has(nonlinear, id).toBe({ status: 'Duplicate' })
+    await expect(part(page, 'Linked issues')).toContainText('Duplicate of')
+    await undo(page)
+    await has(nonlinear, id).toBe({ status: 'To do' })
+    await expect(part(page, 'Linked issues')).toHaveCount(0)
 
     // What it belongs to, and what belongs to it: that is a change of the other issue.
     await tie('Sub-issue of')
