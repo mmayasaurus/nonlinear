@@ -272,7 +272,7 @@ test('the project, its issue and Chats share one private conversation and one re
   await panel.getByRole('link', { name: 'Review issues…' }).click()
   const found = page.getByRole('list', { name: 'What was found' })
   await found.getByRole('textbox').first().fill('Check both drafts')
-  await found.getByRole('checkbox').last().uncheck()
+  await found.getByRole('checkbox').last().press('Space')
   await button(page, 'Not now').click()
   await panel.getByRole('link', { name: 'Review issues…' }).click()
   await expect(found.getByRole('textbox').first()).toHaveValue('Check both drafts')
