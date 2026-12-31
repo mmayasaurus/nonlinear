@@ -116,7 +116,7 @@ export function CodeScreens() {
               body: 'What this does (crates/core/src/claims.rs): The first agent gets the issue. The next one sees who has it and which issues are still open.' }],
           }} folders={there} folder={one} onFolder={setFolder} against={against} onAgainst={compare}
             look={show === 'waits' || show === 'unreadable' ? undefined : look} problem={problem}
-            notes={{ count: notes.length, countIn: ({ path: its }) => notes.filter(({ pin }) => pin.lines.path === its).length, isListed, list, waits: null,
+            notes={{ count: notes.length, countIn: ({ path: its }) => notes.filter(({ pin }) => pin.lines.path === its).length, isListed, list, waits: () => null,
               ...(isListed && { aside: <NotesAside {...{ notes }} open={opened} onOpen={({ id }) => { openNote(id) }} onRight={nothing} onPlace={nothing} onClose={() => { list(false) }} stateOf={() => ({ isSending: false })} off={undefined} /> }) }}
             path={path} onOpen={open} follows={follows} onFollow={follow} openIn={<Button size="snug">Open in…</Button>}
             open={(file, details) => {

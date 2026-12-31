@@ -109,6 +109,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
   const latest = newest(files)
   const chosen = follows ? latest?.path : path
   const current = chosen === undefined ? first(files) : files.find((file) => file.path === chosen)
+  const waits = notes?.waits(current)
   const [query, search] = useState('')
   const matches = useMemo(() => {
     const word = query.trim().toLowerCase()
@@ -211,7 +212,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
             {notes && <Button size="snug" icon="comment" data-lists-notes="" aria-expanded={notes.isListed} onPress={() => { notes.list(!notes.isListed) }}>{countOf(notes.count)}</Button>}
             {openIn}
           </div>}
-          {notes?.waits && <WhileHere className="scode-mark-bar" returnTo={readingIn}><small>{notes.waits.says}</small><Button size="snug" onPress={notes.waits.does}>{notes.waits.act}</Button></WhileHere>}
+          {waits && <WhileHere className="scode-mark-bar" returnTo={readingIn}><small>{waits.says}</small><Button size="snug" onPress={waits.does}>{waits.act}</Button></WhileHere>}
           {problem !== undefined && look && <p className="code-message" role={statusRole}>{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
           {problem !== undefined && !look && <Empty icon="folder" title="Can’t show this folder">{problem}</Empty>}
           {/* A note can be read and answered wherever its file went. */}

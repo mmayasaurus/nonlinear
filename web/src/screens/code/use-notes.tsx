@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { isOnCode, type CodeNote } from '../../parts/notes/said.ts'
-import { useAnswer, useBasics, useDrafts, useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { CodeChange } from '../../wire/CodeChange.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
@@ -27,6 +27,13 @@ const none: readonly CodeNote[] = []
 const [TEXT, PLACE, TO] = ['code note', 'code note place', 'code note for']
 
 type Draft = Pick<CodeSpot, 'folder' | 'path'> & Marked
+
+const isFile = (path: string, change: CodeChange) => path === change.path || path === change.was
+
+/** The form and "Continue writing" must agree, even after a rename or a switch of folders. */
+export function noteOnFile(place: Pick<CodeSpot, 'folder' | 'path'> | null, folder: string, change: CodeChange | undefined) {
+  return place?.folder === folder && change !== undefined && isFile(place.path, change)
+}
 
 function readPlace(text: string | undefined): Draft | null {
   if (!text) return null
@@ -76,9 +83,7 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   const say = useSaidHere(true)
   const undoing = useUndoing()
   const { send, stateOf } = useSendingTold()
-  const standing = useStanding()
-  const notNow = useNotNow()
-  const off = standing.is === 'here' ? undefined : notNow
+  const off = useNotNow()
   const { notes, problem, isLoading } = useNotesOf(id, look)
   const drafting = useDrafts(id)
   const [open, setOpen] = useKept<number | null>('code-note', null)
@@ -158,7 +163,13 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
   )
   const opened = notes.find((note) => note.id === open)
 
-  const isFile = (path: string, change: CodeChange) => path === change.path || path === change.was
+  const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null && noteOnFile(place, folder.n, change)
+  const resume = () => {
+    if (!place) return
+    write()
+    const file = look?.files.find((change) => noteOnFile(place, folder.n, change))
+    goTo(file?.path ?? place.path, place.folder)
+  }
   const forFile = (change: CodeChange, file: CodeFile | undefined): NotesHere => {
     const byId = new Map(notes.map((note) => [note.id, note]))
     // The places came with the text, so they fit it whatever the list of notes says by now.
@@ -169,7 +180,6 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
     const its = all.find(({ note }) => note.id === open)
     const now = its && its.at.found !== 'lost'
       ? linesOf((its.at.side === 'now' ? file?.now : file?.before) ?? '').slice(its.at.from - 1, its.at.to).join('') : ''
-    const isHere = !isPaused && placing === null && place !== null && place.folder === folder.n && isFile(place.path, change)
     return {
       places: all.flatMap(({ at }) => at.found === 'lost' ? [] : [at]),
       sign: (id) => {
@@ -182,7 +192,7 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
       lost: all.some(({ at }) => at.found === 'lost') && (
         <LostNotes notes={all.flatMap(({ at, note }) => at.found === 'lost' ? [note] : [])} open={open} onOpen={openIt} />
       ),
-      writing: isHere ? {
+      writing: place && writingHere(change) ? {
         spot: place,
         form: (
           <Writing
@@ -223,10 +233,10 @@ export function useCodeNotes({ id, issue, folder, look, goTo }: {
     isListed,
     list,
     /** What stands above the file: a note that waits for its text, or for its place. */
-    waits: placing !== null
+    waits: (current: CodeChange | undefined) => placing !== null
       ? { says: `Select the lines for note ${String(placing)}, then press N.`, act: 'Cancel', does: () => { setPlacing(null) } }
-      : place !== null && isPaused && text !== ''
-        ? { says: 'You have an unsent note.', act: 'Continue writing', does: () => { write(); goTo(place.path, place.folder) } }
+      : place !== null && text !== '' && !writingHere(current)
+        ? { says: 'You have an unsent note.', act: 'Continue writing', does: resume }
         : null,
     aside: isListed ? (
       <NotesAside

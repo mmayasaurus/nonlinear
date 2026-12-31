@@ -1,5 +1,7 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import { weekdayName } from '../screens/planning/words.ts'
+import type { CycleSettings } from '../wire/CycleSettings.ts'
 import type { CanvasPick } from '../wire/CanvasPick.ts'
 import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
@@ -259,6 +261,11 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
   if (field === 'status') {
     const status = statusNumber(value)
     if (typeof status === 'number') return nameOfStatus(status, teams)
+  }
+  if (field === 'cycles') {
+    if (value === null) return 'off'
+    const { weeks, weekday, ahead, carry } = value as CycleSettings
+    return `${weeks === 1 ? '1 week' : `${String(weeks)} weeks`}, starting ${weekdayName(weekday)}, ${String(ahead)} ahead, ${carry ? 'move' : 'leave'} unfinished issues`
   }
   if (field === 'who_checks') {
     const line = asLine(value)
