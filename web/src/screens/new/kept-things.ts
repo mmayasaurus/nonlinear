@@ -289,7 +289,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       ...((!its || (milestone?.startsWith('milestone ') === true && !its.milestones?.some(({ id }) => milestone === `milestone ${String(id)} `))) && { isGone: true }),
     }
     const at: Said['at'] =
-      name === 'agreement' || name === 'new rule' || name === 'new decision'
+      name === 'agreement' || kind !== undefined
         ? { screen: '/project/:project/:page?', parts: { project: what.project, page: 'brain' } }
         : name === 'name' || name === 'goal' || name === 'shown_name'
           ? { screen: '/project/:project/settings', parts: { project: what.project } }

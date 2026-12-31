@@ -20,12 +20,10 @@ export interface Overlap {
   together: number
 }
 
-/** The one that this project would overlap by the most days. Without days nobody can tell. If this
-    project goes on by those, none of the others is in its way either. One that has begun can't begin
-    any later, so nothing is said about it. */
-export function overlap(planned: PlannedProject, others: readonly PlannedProject[]): Overlap | null {
+/** The longest delay first. A project that has begun can't begin any later. */
+export function overlaps(planned: PlannedProject, others: readonly PlannedProject[]): Overlap[] {
   const { state, starts_on: starts, due_on } = planned.project
-  if (starts === null || state !== 'planned') return null
+  if (starts === null || state !== 'planned') return []
   const all = waitsFor(planned, others).flatMap((other): Overlap[] => {
     const ends = other.project.due_on
     const days = ends === null ? 0 : daysTo(ends, starts)
@@ -34,7 +32,7 @@ export function overlap(planned: PlannedProject, others: readonly PlannedProject
     const to = due_on !== null && due_on < ends ? due_on : ends
     return [{ other, starts, ends, days, from, together: Math.max(0, daysTo(to, from)) }]
   })
-  return all.sort((one, two) => two.days - one.days)[0] ?? null
+  return all.sort((one, two) => two.days - one.days)
 }
 
 /** The months between two days, each with its first day there. */

@@ -18,6 +18,7 @@ interface Rows {
   problem: string | undefined
   /** What has to be asked. Nothing if there is nothing to ask for. */
   parts: readonly These[]
+  pages: readonly RowsPage[]
   /** By the ID of the issue. One in the trash has none. */
   rows: ReadonlyMap<string, IssueRow>
 }
@@ -44,7 +45,7 @@ export function rowsOf(answered: (part: These) => Answered<RowsPage>) {
         if (row !== undefined) rows.set(id, row)
       }
     })
-    last = { data, of, used, read: { parts, rows, isLoading: used.includes(undefined), problem } }
+    last = { data, of, used, read: { parts, rows, pages: used.filter((page) => page !== undefined), isLoading: used.includes(undefined), problem } }
     return last.read
   }
 }
@@ -57,15 +58,23 @@ export function useOlderRows(issues: readonly string[]): ReadonlyMap<string, Iss
 
 export function useOlder(issues: readonly string[]): Rows {
   const store = useStore()
+  return useTheseRows([...new Set(issues)].filter((id) => store.row(id) === undefined).sort())
+}
+
+/** Keep the requested order of the parts, including issues that have since moved to another team. */
+export function useTheseRows(issues: readonly string[]): Rows {
+  const store = useStore()
   const data = useWhichData()
   const read = useMemo(() => rowsOf((part) => store.answered(part) as Answered<RowsPage>), [store])
-  const others = [...new Set(issues)].filter((id) => store.row(id) === undefined).sort()
-  const result = useSyncExternalStore(store.subscribe, () => read(others, data))
+  const result = useSyncExternalStore(store.subscribe, () => read(issues, data))
   const asked = JSON.stringify(result.parts)
   useEffect(() => {
     const ends = (JSON.parse(asked) as These[]).map((part) => store.watch(part, { issues: part.window.rows.these }))
     return () => {
-      for (const end of ends) end()
+      // Give the next list time to watch the pages it keeps before the store forgets them.
+      queueMicrotask(() => {
+        for (const end of ends) end()
+      })
     }
   }, [store, asked])
   return result

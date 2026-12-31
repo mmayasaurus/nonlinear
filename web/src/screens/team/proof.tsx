@@ -128,6 +128,8 @@ interface WhoProps extends Pick<ProofProps, 'team' | 'off' | 'edit'> {
   levelOf: (kind: string) => string
 }
 
+const pullChoices = [{ id: 'same', name: 'Same as issues' }, ...whoChoices] as const
+
 /** The one setting, on this page and nowhere else: the team's choice, and below it every project
     and type of work that has another one. */
 function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: WhoProps) {
@@ -166,7 +168,7 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
         <strong>Pull requests</strong>
         <Segments<WhoChecks | 'same'>
           label="Who checks pull requests"
-          choices={[{ id: 'same', name: 'Same as issues' }, ...whoChoices]}
+          choices={pullChoices}
           value={own.pulls ?? 'same'}
           off={off}
           onChange={(to) => { set(own, own.issues, to === 'same' ? null : to) }}
@@ -190,7 +192,7 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
             color={projects.find(({ id }) => id === line.project)?.color}
             level={line.type === null ? undefined : ways.find(({ id }) => id === levelOf(line.type ?? OTHERS))}
             off={off}
-            onChange={(issues) => { set(line, issues) }}
+            onChange={(issues, pulls) => { set(line, issues, pulls) }}
           />
         ))}
         {others.length === 0 && <li className="team-list-none">No exceptions yet. All projects and types of work use the setting above.</li>}
@@ -216,7 +218,7 @@ interface OtherProps {
   /** The level of proof that its type has by the rules above, if the line is about one type. */
   level: (typeof ways)[number] | undefined
   off: string | undefined
-  onChange: (issues: WhoChecks | null) => void
+  onChange: (issues: WhoChecks | null, pulls?: WhoChecks | null) => void
 }
 
 /** One project or type of work that has another choice than its team. */
@@ -235,18 +237,19 @@ function Other({ line, name, color, level, canChange, off, onChange }: OtherProp
         )}
         {level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
       </span>
-      <Picker
-        label={`Who checks: ${name}`}
-        look="pill"
-        caret
-        none="Who checks"
-        choices={whoChoices}
-        value={line.issues}
-        isDisabled={!canChange}
-        off={off}
-        side="bottom end"
-        onChange={onChange}
-      />
+      <div className="who-reviewers">
+        <div>
+          <span aria-hidden="true">Finished issues</span>
+          <Picker label={`Who checks: ${name}`} caret none="Who checks" choices={whoChoices} value={line.issues}
+            isDisabled={!canChange} off={off} side="bottom end" onChange={(issues) => { onChange(issues) }} />
+        </div>
+        <div>
+          <span aria-hidden="true">Pull requests</span>
+          <Picker<WhoChecks | 'same'> label={`Who checks pull requests: ${name}`} caret none="Who checks" choices={pullChoices}
+            value={line.pulls ?? 'same'} isDisabled={!canChange} off={off} side="bottom end"
+            onChange={(to) => { onChange(line.issues, to === 'same' ? null : to) }} />
+        </div>
+      </div>
       <Button look="quiet" off={off} label={`Remove: ${name}`} onPress={() => { onChange(null) }}>Remove</Button>
     </li>
   )

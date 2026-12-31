@@ -10,6 +10,7 @@ import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
+import { Opens } from '../../parts/numbers.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -29,6 +30,7 @@ import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
 
 export interface LabelsProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'edit'> {
   team: TeamView
+  onIssues: (label: LabelView) => void
   /** Those of the team, and those of every team. */
   labels: readonly LabelView[]
   /** How many issues each has, and which one means that the owner looks. Nothing until the
@@ -225,7 +227,7 @@ function GroupName({ name, team, off, useDrafts, onClose, onSave, returnTo }: Gr
 /** What stands for "in no group" where one can be chosen. No group has an empty name. */
 const NONE = ''
 
-function Row({ label, groups, counts, off, edit, useField, useUnsaved, onJoin, onTrash }: LabelsProps & { label: LabelView; groups: readonly LabelGroup[] }) {
+function Row({ onIssues, label, groups, counts, off, edit, useField, useUnsaved, onJoin, onTrash }: LabelsProps & { label: LabelView; groups: readonly LabelGroup[] }) {
   const { id, name, color, group } = label
   const writing = useField({ label: id }, 'name', name)
   const isSaving = isBeingSaved(useUnsaved({ label: id }))
@@ -245,7 +247,9 @@ function Row({ label, groups, counts, off, edit, useField, useUnsaved, onJoin, o
       <span className="team-line-note">
         {isOwnLook ? 'Only you can say that such an issue is done' : label.team === null ? 'For every team' : ''}
       </span>
-      <span className="team-line-count">{issues !== undefined && issues > 0 && counted(issues, 'issue')}</span>
+      <span className="team-line-count">{issues !== undefined && issues > 0 && (
+        <Opens label={`${counted(issues, 'issue')} with ${name}: show the issues`} onPress={() => { onIssues(label) }}>{counted(issues, 'issue')}</Opens>
+      )}</span>
       <Menu label={name} width={248} button={<IconButton icon="more" label={`More about ${name}`} size={30} iconSize={18} />}>
         {!isOwnLook && <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>Rename</MenuItem>}
         <SubMenu label="Change color" icon="brush" off={off}>

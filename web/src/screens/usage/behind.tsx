@@ -1,8 +1,14 @@
+import { useRef, useState } from 'react'
+import { Button } from '../../parts/button.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
-import { useAnswer, useLast } from '../../store/hooks.tsx'
+import { number } from '../../parts/number.ts'
+import { useLast, useWhichData } from '../../store/hooks.tsx'
+import { AT_ONCE, useTheseRows } from '../history/titles.ts'
+import { Goes } from '../issue/pieces.tsx'
+import type { Finished } from '../issues/finished.ts'
 import { many } from './words.ts'
 
 /** The issues behind a number, and what they have in common. */
@@ -14,35 +20,40 @@ export interface Behind {
 
 interface IssuesBehindProps {
   behind: Behind | null
+  finished?: Finished | undefined
   issueHref: (id: string) => string
   onClose: () => void
 }
 
-/** The server gives so many rows by their IDs at once. */
-const MOST = 1_000
-
 /** The issues behind a number that was pressed. */
-export function IssuesBehind({ behind, issueHref, onClose }: IssuesBehindProps) {
+export function IssuesBehind({ behind, issueHref, onClose, finished }: IssuesBehindProps) {
   if (!behind) return null
   return (
     <Dialog title={behind.title} isOpen={behind.isOpen} onClose={onClose} close="Close">
-      <Rows ids={behind.issues} issueHref={issueHref} />
+      <Rows issues={behind.issues} issueHref={issueHref} finished={finished} />
     </Dialog>
   )
 }
 
-function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => string }) {
-  const these = ids.slice(0, MOST)
-  const { answer: now, problem } = useAnswer({ window: { rows: { these } } }, { issues: these })
-  // More of them can arrive while somebody reads. The list stays until the longer one is there.
-  const answer = useLast(now)
-  if (!answer) return <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
-  // By the IDs that they have now: one can have gone to another team since it was counted.
-  const { rows, gone: { length: gone } } = answer
+function Rows({ issues, issueHref, finished }: Pick<IssuesBehindProps, 'issueHref' | 'finished'> & { issues: string[] }) {
+  const [limit, show] = useState(AT_ONCE)
+  const list = useRef<HTMLUListElement>(null)
+  const data = String(useWhichData())
+  // A new page boundary can leave a gap while the older issues load again.
+  const waiting = finished && (finished.problem || finished.pages.length < finished.begins.length)
+  const ids = useLast(waiting ? undefined : issues, data)
+  const { pages, isLoading, problem: reading } = useTheseRows(ids?.slice(0, limit) ?? [])
+  const problem = finished?.problem ?? reading
+  // Keep the button and its focus until the new links are there.
+  const shown = useLast(isLoading || !ids ? undefined : pages, data)
+  if (!ids || !shown || (shown.length === 0 && isLoading)) return <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
+  const gone = shown.reduce((sum, page) => sum + page.gone.length, 0)
+  const more = shown.length === 0 ? 0 : Math.min(AT_ONCE, ids.length - shown.length * AT_ONCE)
+  const next = () => list.current?.querySelector<HTMLElement>(`[data-part="${String(shown.length)}"] a`) ?? list.current
   return (
     <>
-      <ul className="behind">
-        {rows.map(({ id, title, status_kind }) => {
+      <ul ref={list} tabIndex={-1} className="behind">
+        {shown.map(({ rows }, part) => rows.map(({ id, title, status_kind }) => {
           const href = issueHref(id)
           const line = (
             <>
@@ -52,11 +63,14 @@ function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => st
             </>
           )
           // Without a page of the issue it is only a line.
-          return <li key={id}>{href === '' ? <span className="behind-issue">{line}</span> : <Leads href={href} className="behind-issue">{line}</Leads>}</li>
-        })}
+          return <li key={id} data-part={part}>{href === '' ? <span className="behind-issue">{line}</span> : <Leads href={href} className="behind-issue">{line}</Leads>}</li>
+        }))}
       </ul>
-      {ids.length > MOST && <p className="behind-says">These are the first {MOST.toLocaleString('en-US')} of {ids.length.toLocaleString('en-US')}.</p>}
       {gone > 0 && <p className="behind-says">{many(gone, 'issue')} {gone === 1 ? 'isn’t' : 'aren’t'} here any more.</p>}
+      {problem && <p className="behind-says" role="status">{problem}</p>}
+      {more > 0 && <Goes key={shown.length} returnTo={next}>
+        <Button isPending={isLoading} onPress={() => { show(limit + AT_ONCE) }}>Show {number(more)} more</Button>
+      </Goes>}
     </>
   )
 }

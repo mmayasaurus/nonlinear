@@ -62,10 +62,10 @@ export function CycleNow(props: CycleNowProps) {
   )
 }
 
-export function cycleTabs({ nowHref, nextHref, finishedHref }: CycleHrefs, now: Cycle | null, next: Cycle | null): PageTab[] {
+export function cycleTabs({ nowHref, nextHref, finishedHref }: CycleHrefs, now: Cycle | null, next: Cycle | null, later = false): PageTab[] {
   return [
     ...(now ? [{ id: 'now', name: `Cycle ${String(now.number)}, now`, href: nowHref }] : []),
-    ...(next && nextHref !== undefined ? [{ id: 'next', name: `Cycle ${String(next.number)}, next`, href: nextHref }] : []),
+    ...(next && nextHref !== undefined ? [{ id: 'next', name: later ? 'Planned' : `Cycle ${String(next.number)}, next`, href: nextHref }] : []),
     ...(finishedHref === undefined ? [] : [{ id: 'over', name: 'Finished', href: finishedHref }]),
   ]
 }

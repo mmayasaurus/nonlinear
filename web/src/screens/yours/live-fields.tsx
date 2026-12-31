@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { useWithFinished } from '../issues/finished.ts'
+import { useFinished, withFinished } from '../issues/finished.ts'
 import { showThere } from '../issues/kept-view.ts'
-import { usualView, type OwnBy } from '../issues/view.ts'
+import { usualView, type Condition, type OwnBy } from '../issues/view.ts'
 import { useGo } from '../shell/router.tsx'
 import { IssuesBehind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
@@ -60,9 +60,16 @@ export function useFieldEditor(team: TeamView, fields: readonly Pick<OwnField, '
   return { dialog, onAdd, open, sending, save, undoing, off }
 }
 
+export function openTeamTable(go: ReturnType<typeof useGo>, team: TeamView, condition: Condition, data: number) {
+  showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', groupBy: 'nothing', finished: 'all', snoozed: 'show', filter: [condition] }, data)
+  go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
+}
+
 export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
+  const store = useStore()
   const { fields, problem, loading } = useFields(team.prefix)
-  const rows = useWithFinished(useRows(), true, () => true)
+  const finished = useFinished(true)
+  const rows = withFinished(useRows(), finished, () => true)
   const go = useGo()
   /** The field whose issues are shown. Its list grows while the older ones are still coming. */
   const [behind, setBehind] = useState<number | null>(null)
@@ -86,9 +93,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             setBehind(id)
             return
           }
-          const by = `own ${String(id)}` as OwnBy
-          showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', finished: 'all', snoozed: 'show', filter: [{ by, is: false, any: [null] }] })
-          go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
+          openTeamTable(go, team, { by: `own ${String(id)}` as OwnBy, is: false, any: [null] }, store.whichData())
         }}
         onAdd={onAdd}
         onName={(id, name, from) => {
@@ -112,7 +117,8 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             undoing.changed('Moved the field to Trash.', events ?? [], [])
           })
         }} />
-      <IssuesBehind behind={shown ? { title: `Issues with ${shown.name}`, issues: filled(shown.id).map((row) => row.id), isOpen: true } : null} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
+      <IssuesBehind finished={finished} behind={shown ? { title: `Issues with ${shown.name}`, issues: filled(shown.id).map((row) => row.id), isOpen: true } : null}
+        issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
       {dialog}
     </>

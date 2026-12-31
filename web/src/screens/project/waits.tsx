@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
@@ -6,19 +6,23 @@ import { Button } from '../../parts/button.tsx'
 import { daysTo, later } from '../../parts/days.ts'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
+import { Goes } from '../issue/pieces.tsx'
 import type { PlannedProject } from '../planning/made-of.ts'
 import { monthOf, whenIn } from '../planning/words.ts'
 import { monthsIn, type Overlap } from './overlap.ts'
+import type { OverviewProps } from './overview.tsx'
 import './waits.css'
 
 interface WaitsNoteProps {
   planned: PlannedProject
   overlap: Overlap
   today: string
-  /** Moves both days of this project, and nothing else. */
-  onShift: (days: number) => Promise<unknown>
+  shifting?: boolean
+  following?: readonly PlannedProject['project'][]
+  onShift: OverviewProps['onShift']
   onWaitsFor: (project: number, on: boolean) => Promise<unknown>
   /** Where the focus goes once it is settled. */
   returnTo: () => HTMLElement | null
@@ -26,12 +30,13 @@ interface WaitsNoteProps {
 }
 
 /** It would begin before the one that it waits for ends. Both ways out stand beside it. */
-export function WaitsNote({ planned: { project }, overlap: { other, starts, ends, days }, today, onShift, onWaitsFor, returnTo, off }: WaitsNoteProps) {
-  const [going, setGoing] = useState<'move' | 'free' | null>(null)
+export function WaitsNote({ planned: { project }, overlap: { other, starts, ends, days }, today, shifting = false, following = [], onShift, onWaitsFor, returnTo, off }: WaitsNoteProps) {
+  const [going, setGoing] = useState<'move' | 'free' | 'all' | null>(null)
   const sentIt = useSentIt(going !== null)
   const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
-  const send = (how: 'move' | 'free', by: () => Promise<unknown>) => () => {
-    if (going !== null) return
+  const delay = useRef<HTMLButtonElement>(null)
+  const send = (how: 'move' | 'free' | 'all', by: () => Promise<unknown>) => () => {
+    if (going !== null || (shifting && how !== 'free')) return
     setGoing(how)
     sentIt.sent()
     const over = () => { setGoing(null) }
@@ -44,16 +49,22 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
   }
   const long = `${number(days)} ${days === 1 ? 'day' : 'days'}`
   return (
-    <section ref={box} role="status" aria-label="Overlapping project dates" className="waits-note">
+    <section ref={box} role="status" aria-label={`Overlapping project dates with ${other.project.name}`} className="waits-note">
       <Icon name="blocked" size={21} color="prog" />
       <div>
         <h2>This project starts {long} before <Words>{other.project.name}</Words> ends</h2>
         <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It starts on {dayInWords(starts, today, 'plain')}, but the other project ends {whenIn(ends, other.due_by, today)}.</p>
         <div className="waits-note-ways">
-          <Button off={off} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
+          <Button ref={delay} off={off} isDisabled={shifting && going !== 'move'} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
           <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>Remove dependency</Button>
-          <span className="plan-quiet">No other dates move.</span>
+          {following.length === 0 && <span className="plan-quiet">No other dates move.</span>}
         </div>
+        {following.length > 0 && <div className="waits-note-ways">
+          <Goes returnTo={() => delay.current} isOwn={() => false}>
+            <Button data-key={following.map(({ id }) => id).join(',')} off={off} isDisabled={shifting && going !== 'all'} isPending={going === 'all'} onPress={send('all', () => onShift(days, following))}>Delay together by {long}</Button>
+          </Goes>
+          <span className="plan-quiet">Moves this project and <Words>{listed(following.map(({ name, team }) => `${name} (${team})`))}</Words>.</span>
+        </div>}
       </div>
     </section>
   )
@@ -86,9 +97,9 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, t
   const months = monthsIn(first, last)
   const about = `${other.project.name} ends on ${dayInWords(ends, today, 'plain')}. ${project.name} starts on ${dayInWords(starts, today, 'plain')}${together > 0 ? `: ${long}` : ''}.`
   return (
-    <section ref={useGoesAway<HTMLElement>(returnTo)} aria-label="On the timeline">
+    <section ref={useGoesAway<HTMLElement>(returnTo)} aria-label={`On the timeline with ${other.project.name}`}>
       <div className="course-head">
-        <h2>On the timeline</h2>
+        <h2 aria-label={`On the timeline with ${other.project.name}`}>On the timeline</h2>
         {timelineHref !== undefined && <TextLink href={timelineHref} look="words">Open the timeline</TextLink>}
       </div>
       <div className="waits-time" role="img" aria-label={about}>

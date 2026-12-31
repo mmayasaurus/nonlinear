@@ -27,9 +27,10 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, cycle, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, feedback, cycle, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
+    feedback !== undefined && `feedback ${JSON.stringify(feedback)}`,
     template !== undefined && `template ${String(template)}`,
     cycle != null && `cycle ${String(cycle)}`,
     project !== null && `project ${String(project)}`,
@@ -118,6 +119,16 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   const one = (name: string) => last.findLast((pair) => pair.name === name)?.value
   const several = (name: string) => once(pairs(picks).filter((pair) => pair.name === name).map(({ value }) => value))
   const team = one('team')
+  const note = one('feedback')
+  let feedback: IssueDraft['feedback']
+  if (note) {
+    try {
+      const saved = JSON.parse(note) as Partial<NonNullable<typeof feedback>> | null
+      if (typeof saved?.page === 'number' && typeof saved.words === 'string') feedback = { page: saved.page, words: saved.words }
+    } catch {
+      // If the link was lost, leave the page's draft alone.
+    }
+  }
   const files = several('file').flatMap((value) => {
     const [, sha, name] = /^([0-9a-f]{64}) (.+)$/.exec(value) ?? []
     return sha !== undefined && name !== undefined ? [{ sha, name }] : []
@@ -137,6 +148,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     title,
     description,
     doneMeans: linesIn(done_means, before),
+    ...(feedback && { feedback }),
     ...(one('template') && { template: number(one('template') ?? '') }),
     team: team ?? begins.team,
     ...(team === undefined && begins.cycle && { cycle: begins.cycle }),

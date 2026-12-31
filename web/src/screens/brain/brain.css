@@ -80,6 +80,14 @@
     line-height: 1.42;
   }
 
+  .brain-lines > [data-match] {
+    border-radius: 8px;
+    outline: 2px solid var(--acc);
+    outline-offset: 3px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+
   .brain-nothing {
     padding: 11px 0;
     border-top: 1px solid var(--line);
