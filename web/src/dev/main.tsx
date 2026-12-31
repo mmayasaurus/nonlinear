@@ -26,7 +26,6 @@ const drawn = { rows: 0 }
 
 const Row = memo(function Row({ id }: { id: string }) {
   const row = useRow(id)
-  // eslint-disable-next-line react-hooks/immutability -- that is what it is for
   drawn.rows += 1
   return (
     <span>

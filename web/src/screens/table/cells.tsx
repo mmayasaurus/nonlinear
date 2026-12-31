@@ -1,4 +1,4 @@
-import { createContext, use, type ReactNode } from 'react'
+import { createContext, use, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { LabelDot, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Day, When } from '../../parts/ago.tsx'
 import { IconButton } from '../../parts/button.tsx'
@@ -36,9 +36,14 @@ export function IdCell({ row: { id } }: CellProps) {
 export function TitleCell({ row }: CellProps) {
   const { words = '' } = use(Look)
   const onRename = use(RenameTitle)
+  const titleRef = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    // Keep the rowheader's accessible name to the title itself, excluding the inline Rename button.
+    titleRef.current?.closest('[role="rowheader"]')?.setAttribute('aria-label', row.title)
+  }, [row.title])
   return (
     <>
-      <span className="table-title"><Title lines={1} found={marksIn(row.title, words)}>{row.title}</Title></span>
+      <span ref={titleRef} className="table-title"><Title lines={1} found={marksIn(row.title, words)}>{row.title}</Title></span>
       {onRename && (
         <span
           className="table-rename"

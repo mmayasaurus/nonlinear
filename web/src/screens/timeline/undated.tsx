@@ -3,6 +3,7 @@ import { Button as Pressed } from 'react-aria-components/Button'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
@@ -19,12 +20,13 @@ interface UndatedMenuProps {
   rows: readonly PlannedRow[]
   known: Known
   off?: string | undefined
+  returnTo?: ReturnTo | undefined
   onOpen: (id: string) => void
   onSetDates: (row: PlannedRow, anchor: Element | null) => void
 }
 
 /** Searchable popover for a project's undated issues on the timeline, with inline "Set dates…". */
-export function UndatedMenu({ project, rows, known, off, onOpen, onSetDates }: UndatedMenuProps) {
+export function UndatedMenu({ project, rows, known, off, returnTo, onOpen, onSetDates }: UndatedMenuProps) {
   const [isOpen, setIsOpen] = useState(false)
   const trigger = useRef<HTMLSpanElement>(null)
   const words = `${String(rows.length)} without dates`
@@ -36,6 +38,7 @@ export function UndatedMenu({ project, rows, known, off, onOpen, onSetDates }: U
         width={456}
         isOpen={isOpen}
         onOpenChange={setIsOpen}
+        returnTo={returnTo}
         button={<Button look="quiet" size="small">{words}</Button>}
       >
         {(close) => (

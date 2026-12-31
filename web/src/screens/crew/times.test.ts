@@ -85,7 +85,7 @@ describe('a time of one’s own', () => {
   it('says what is wrong', () => {
     expect(read('2:00', 'ahead')).toEqual({ wrong: 'That is over already. Choose a later time.' })
     expect(read('5 pm', 'behind')).toEqual({ wrong: 'That is still to come. Choose an earlier time.' })
-    expect(read('later', 'behind')).toEqual({ wrong: 'That isn’t a time. Try “6:30 PM” or “18:30”.' })
+    expect(read('later', 'behind')).toEqual({ wrong: 'Enter a valid time. Try “6:30 PM” or “18:30”.' })
   })
 })
 

@@ -161,8 +161,10 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   const open = openRow && openColumn ? given : null
   const [whoOpen, setWhoOpen] = useState<string | null>(null)
   const whoRow = whoOpen !== null && columns.some(({ id }) => id === 'who') ? rows.find(({ id }) => id === whoOpen) ?? null : null
-  const [headingMenu, setHeadingMenu] = useState<string | null>(null)
-  const menuColumn = headingMenu !== null ? columns.find(({ id }) => id === headingMenu) ?? null : null
+  const [headingMenu, setHeadingMenu] = useState<{ id: string; width: number } | null>(null)
+  const menuColumn = headingMenu !== null ? columns.find(({ id }) => id === headingMenu.id) ?? null : null
+  if (whoOpen !== null && whoRow === null) setWhoOpen(null)
+  if (headingMenu !== null && menuColumn === null) setHeadingMenu(null)
   const [colDrag, setColDrag] = useState<{
     id: string
     name: string
@@ -176,12 +178,6 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   useEffect(() => {
     if (isGone) setOpen(null)
   }, [isGone, setOpen])
-  useEffect(() => {
-    if (whoOpen !== null && whoRow === null) setWhoOpen(null)
-  }, [whoOpen, whoRow])
-  useEffect(() => {
-    if (headingMenu !== null && menuColumn === null) setHeadingMenu(null)
-  }, [headingMenu, menuColumn])
   // The list keeps the table's state even while the table itself is gone.
   useEffect(() => () => {
     setOpen(null)
@@ -216,6 +212,15 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
     setOpen((now) => (now?.id === from.row && now.column === from.column ? null : now))
   }
   const heading = (column: string) => box.current?.querySelector<HTMLElement>(`[data-heading="${CSS.escape(column)}"]`) ?? null
+  const toggleHeadingMenu = (id: string) => {
+    setHeadingMenu((now) => {
+      if (now?.id === id) return null
+      const col = columns.find((one) => one.id === id)
+      const fallback = col ? (col.chosen ?? (isNarrow ? (col.narrow ?? col.width) : col.width)) : LEAST.other
+      const measured = heading(id)?.closest<HTMLElement>('.table-heading')?.offsetWidth
+      return { id, width: measured && measured > 0 ? measured : fallback }
+    })
+  }
   /** Why a row doesn't show. Only of an issue that is gone it says so. */
   const whereIs = (id: string) => {
     const group = groups.find((one) => one.rows.some((row) => row.id === id))
@@ -452,7 +457,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
                 justDraggedHeading.current = false
                 return
               }
-              setHeadingMenu((now) => (now === headingId ? null : headingId))
+              toggleHeadingMenu(headingId)
               return
             }
             const its = isForCell(event)
@@ -471,7 +476,7 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             if (headingId !== undefined && isKey) {
               event.preventDefault()
               event.stopPropagation()
-              setHeadingMenu((now) => (now === headingId ? null : headingId))
+              toggleHeadingMenu(headingId)
               return
             }
             if (its && isKey && (target === its.cell || its.column !== TICK)) {
@@ -523,8 +528,8 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
                 {...(sort && { sortDescriptor: { column: sort.by, direction: sort.isDown ? 'descending' as const : 'ascending' as const } })}
                 onSortChange={() => undefined}
               >
-                <TableHeader columns={headings} dependencies={[widths, isNarrow, most[ID], most[TITLE], headingMenu]}>
-                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} most={most[one.id]} isNarrow={isNarrow} isMenuOpen={headingMenu === one.id} /> : one.id === TICK ? (
+                <TableHeader columns={headings} dependencies={[widths, isNarrow, most[ID], most[TITLE], headingMenu?.id]}>
+                  {(one) => ('name' in one ? <Heading column={one} width={widths?.get(one.id)} most={most[one.id]} isNarrow={isNarrow} isMenuOpen={headingMenu?.id === one.id} /> : one.id === TICK ? (
                     <Column id={TICK} width={TICK_WIDTH} minWidth={TICK_WIDTH} className="table-heading" data-stays>
                       <span className="unseen">Select</span>
                       <Hands onState={(state) => { hands.current = state }} onResizing={onResizing} />
@@ -576,11 +581,11 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
             </>
           )}
         </div>
-        {menuColumn && (
+        {menuColumn && headingMenu && (
           <HeadingMenu
             key={menuColumn.id}
             column={menuColumn}
-            currentWidth={heading(menuColumn.id)?.closest<HTMLElement>('.table-heading')?.offsetWidth ?? menuColumn.chosen ?? (isNarrow ? (menuColumn.narrow ?? menuColumn.width) : menuColumn.width)}
+            currentWidth={headingMenu.width}
             minWidth={menuColumn.id === TITLE ? (isNarrow ? LEAST.narrowTitle : LEAST.title) : LEAST.other}
             maxWidth={most[menuColumn.id]}
             sort={sort}
@@ -596,8 +601,14 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
               onTable(withMoved(table, menuColumn.id, neighbor.id, direction === 'left' ? 'before' : 'after', fields))
               requestAnimationFrame(() => { heading(menuColumn.id)?.focus() })
             }}
-            onWidth={(nextWidth) => { onTable(withWidth(table, menuColumn.id, nextWidth)) }}
-            onResetWidth={() => { onTable(withoutWidth(table, menuColumn.id)) }}
+            onWidth={(nextWidth) => {
+              onTable(withWidth(table, menuColumn.id, nextWidth))
+              setHeadingMenu((now) => (now ? { ...now, width: nextWidth } : null))
+            }}
+            onResetWidth={() => {
+              onTable(withoutWidth(table, menuColumn.id))
+              setHeadingMenu((now) => (now ? { ...now, width: isNarrow ? (menuColumn.narrow ?? menuColumn.width) : menuColumn.width } : null))
+            }}
             onHide={() => {
               const index = movableColumns.findIndex(({ id }) => id === menuColumn.id)
               const nextFocus = movableColumns[index + 1]?.id ?? movableColumns[index - 1]?.id ?? TITLE

@@ -1,14 +1,13 @@
-import { use, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
-import { GridList, GridListItem } from 'react-aria-components/GridList'
+import { use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { FromOutside, Grip, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
-import { lettersAreShortcuts, useNextLine } from '../../parts/lines.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
@@ -19,7 +18,6 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { NoFile } from '../files/no-file.tsx'
-import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
 import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
@@ -53,23 +51,89 @@ export function Means({ issue, to, writing, onMeans, onRestoreFile }: MeansProps
   /** Whether a line was taken away from here. Then nobody is surprised that it goes. */
   const { did, isMine } = useOwnDoing(writing)
   const list = useNextLine(isMine)
+  const listBox = useRef<HTMLUListElement | null>(null)
+  const listRef = useCallback((el: HTMLUListElement | null) => {
+    listBox.current = el
+    return list(el)
+  }, [list])
   const adds = useRef<HTMLButtonElement>(null)
   const then = afterTheWork(issue)
-  const moving = useMoving({
-    isDisabled: off !== undefined || lines.length < 2,
-    keys: lines.map(({ id }) => placeOf('line', id)),
-    nameOf: (key) => lines.find(({ id }) => placeOf('line', id) === key)?.text ?? '',
-    onMove: ([moved], target, place) => {
-      if (moved === undefined || off !== undefined) return
-      const movedId = lines.find(({ id }) => placeOf('line', id) === moved)?.id
-      const targetId = lines.find(({ id }) => placeOf('line', id) === target)?.id
-      if (movedId === undefined || targetId === undefined || movedId === targetId) return
-      const others = lines.filter(({ id }) => id !== movedId)
-      const toIndex = others.findIndex(({ id }) => id === targetId)
-      if (toIndex < 0) return
-      onMeans({ do: 'move', id: movedId, to: place === 'before' ? toIndex : toIndex + 1 }, nothing)
-    },
-  })
+  const [drag, setDrag] = useState<{ id: number; over: { id: number; place: 'before' | 'after' } | null } | null>(null)
+  const stopDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    stopDrag.current?.()
+  }, [])
+  const moveByKey = (id: number, to: number, focusGrip: boolean) => {
+    onMeans({ do: 'move', id, to }, nothing)
+    if (focusGrip) {
+      requestAnimationFrame(() => {
+        listBox.current?.querySelector<HTMLElement>(`[data-line-id="${String(id)}"] .issue-grip`)?.focus()
+      })
+    }
+  }
+  const startDrag = (id: number, fromIndex: number, startY: number) => {
+    stopDrag.current?.()
+    let started = false
+    let latestOver: { id: number; place: 'before' | 'after' } | null = null
+    const findOver = (clientY: number): { id: number; place: 'before' | 'after' } | null => {
+      const box = listBox.current
+      if (!box) return null
+      const items = [...box.querySelectorAll<HTMLElement>('.issue-line[data-line-id]')]
+      if (items.length === 0) return null
+      let hit = items[items.length - 1]
+      for (const item of items) {
+        const rect = item.getBoundingClientRect()
+        if (clientY <= rect.bottom) {
+          hit = item
+          break
+        }
+      }
+      if (!hit) return null
+      const targetId = Number(hit.dataset['lineId'])
+      if (Number.isNaN(targetId) || targetId === id) return null
+      const rect = hit.getBoundingClientRect()
+      return { id: targetId, place: clientY < rect.top + rect.height / 2 ? 'before' : 'after' }
+    }
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      window.removeEventListener('keydown', onEscape, true)
+      stopDrag.current = null
+      setDrag(null)
+    }
+    const onMove = (ev: PointerEvent) => {
+      if (!started && Math.abs(ev.clientY - startY) < 4) return
+      started = true
+      latestOver = findOver(ev.clientY)
+      setDrag({ id, over: latestOver })
+    }
+    const onUp = () => {
+      const over = latestOver
+      const wasStarted = started
+      stop()
+      if (!wasStarted || !over) return
+      const others = lines.filter((one) => one.id !== id)
+      const targetIndex = others.findIndex((one) => one.id === over.id)
+      if (targetIndex < 0) return
+      const to = over.place === 'before' ? targetIndex : targetIndex + 1
+      if (to !== fromIndex) onMeans({ do: 'move', id, to }, nothing)
+    }
+    const onCancel = () => {
+      stop()
+    }
+    const onEscape = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      stop()
+    }
+    stopDrag.current = stop
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onCancel, true)
+    window.addEventListener('keydown', onEscape, true)
+  }
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
   // or refused, while the next one is written, and none of them is lost.
@@ -130,38 +194,43 @@ export function Means({ issue, to, writing, onMeans, onRestoreFile }: MeansProps
         </StillWrites>
       }
     >
-      {lines.length > 0 && (
-        <GridList
-          {...moving}
-          {...lettersAreShortcuts}
-          aria-label="Done means"
+      {lines.length + places.length > 0 && (
+        <ul
+          ref={listRef}
           className="issue-lines"
-          items={lines}
-          dependencies={[lines, writing, issue.outside, off, onRestoreFile]}
-        >
-          {(line) => {
-            const i = lines.indexOf(line)
-            return (
-              <Line
-                key={line.id}
-                line={line}
-                at={i}
-                last={lines.length - 1}
-                issue={issue}
-                to={to}
-                writing={writing}
-                onMeans={onMeans}
-                onRestoreFile={onRestoreFile}
-                onTake={() => {
-                  did('done_means', placeOf('line', line.id))
-                }}
-              />
-            )
+          onPointerDown={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || off !== undefined) return
+            const grip = event.target instanceof Element ? event.target.closest<HTMLElement>('.issue-grip') : null
+            const item = grip?.closest<HTMLElement>('.issue-line[data-line-id]')
+            if (!item) return
+            const id = Number(item.dataset['lineId'])
+            const fromIndex = lines.findIndex((one) => one.id === id)
+            if (fromIndex < 0) return
+            event.preventDefault()
+            startDrag(id, fromIndex, event.clientY)
           }}
-        </GridList>
-      )}
-      {places.length > 0 && (
-        <ul ref={list} className={lines.length > 0 ? 'issue-lines issue-lines-new' : 'issue-lines'}>
+        >
+          {lines.map((line, i) => (
+            <Line
+              key={line.id}
+              line={line}
+              at={i}
+              last={lines.length - 1}
+              issue={issue}
+              to={to}
+              writing={writing}
+              onMeans={onMeans}
+              onRestoreFile={onRestoreFile}
+              isDragging={drag?.id === line.id}
+              drop={drag?.over?.id === line.id ? drag.over.place : undefined}
+              onMoveByKey={(toIndex, focusGrip) => {
+                moveByKey(line.id, toIndex, focusGrip)
+              }}
+              onTake={() => {
+                did('done_means', placeOf('line', line.id))
+              }}
+            />
+          ))}
           {places.map((place) =>
             isComing(place) ? (
               <li key={place} data-key={place} className="issue-line">
@@ -219,15 +288,19 @@ interface LineProps extends MeansProps {
   /** Counted from 0. */
   at: number
   last: number
+  isDragging: boolean
+  drop: 'before' | 'after' | undefined
+  onMoveByKey: (to: number, focusGrip: boolean) => void
   /** It is about to be taken away from here. */
   onTake: () => void
 }
 
-function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, onTake }: LineProps) {
+function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, isDragging, drop, onMoveByKey, onTake }: LineProps) {
   const { id, text, met_at: metAt, gone_file: goneFile } = line
+  const off = use(AllOff)
   const place = placeOf('line', id)
   const box = useRef<HTMLDivElement>(null)
-  const row = useRef<HTMLDivElement>(null)
+  const row = useRef<HTMLLIElement>(null)
   /** Whether somebody ticked it here. Its ring goes then, and the line itself gets the focus. */
   const { did, isMine } = useOwnDoing(writing)
   const neighbor = useNeighbor()
@@ -295,8 +368,43 @@ function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, onTa
   }
   const words = <Words>{it.shown}</Words>
   return (
-    <GridListItem ref={row} id={place} textValue={it.shown} className="issue-line">
-      {last > 0 && <MoveGrip name={text} className="issue-grip" />}
+    <li
+      ref={row}
+      data-key={place}
+      data-line-id={id}
+      data-dragging={isDragging || undefined}
+      data-drop={drop}
+      tabIndex={-1}
+      className="issue-line"
+      onKeyDown={(event) => {
+        if (last === 0 || off !== undefined || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable]')) return
+        const next = event.key === 'ArrowUp' ? at - 1 : at + 1
+        if (next < 0 || next > last) return
+        event.preventDefault()
+        event.stopPropagation()
+        onMoveByKey(next, event.target instanceof Element && event.target.closest('.issue-grip') !== null)
+      }}
+    >
+      {last > 0 && (
+        <MayBeOff
+          className="issue-grip"
+          aria-label={`Reorder requirement ${String(at + 1)}`}
+          aria-description="Drag or press Option with Up or Down to move"
+          onKeyDown={(event) => {
+            if (off !== undefined || event.metaKey || event.ctrlKey || event.shiftKey) return
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+            const next = event.key === 'ArrowUp' ? at - 1 : at + 1
+            if (next < 0 || next > last) return
+            event.preventDefault()
+            event.stopPropagation()
+            onMoveByKey(next, true)
+          }}
+        >
+          <Grip />
+        </MayBeOff>
+      )}
       {metAt === null ? (
         <Goes returnTo={() => row.current} isOwn={() => isMine(tick)}>
           <Show
@@ -326,10 +434,8 @@ function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, onTa
         {it.isWriting ? (
           <div
             className="issue-line-field"
-            data-keeps-escape=""
             onBlur={it.around.onBlur}
             onKeyDown={(event) => {
-              event.stopPropagation()
               it.around.onKeyDown(event, true)
             }}
           >
@@ -480,7 +586,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, onTa
       >
         It was shown for <Words>{`“${text}”`}</Words>.
       </Ask>
-    </GridListItem>
+    </li>
   )
 }
 

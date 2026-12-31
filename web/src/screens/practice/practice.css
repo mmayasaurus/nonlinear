@@ -132,33 +132,29 @@
       margin: 0;
       padding: 0;
       list-style: none;
-      counter-reset: key-step;
       display: flex;
       flex-direction: column;
       gap: 9px;
 
       li {
-        position: relative;
-        padding: 0 0 0 28px;
-        counter-increment: key-step;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
         line-height: 1.45;
-
-        &::before {
-          content: counter(key-step);
-          position: absolute;
-          top: 1px;
-          left: 0;
-          display: grid;
-          place-items: center;
-          width: 20px;
-          height: 20px;
-          border-radius: 10px;
-          background: var(--well);
-          --ko: var(--well);
-          box-shadow: 0 0 0 1px var(--line);
-          font-size: 12px;
-          font-weight: 700;
-        }
+      }
+      .practice-key-num {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        margin-top: 1px;
+        border-radius: 10px;
+        background: var(--well);
+        --ko: var(--well);
+        box-shadow: 0 0 0 1px var(--line);
+        font-size: 12px;
+        font-weight: 700;
       }
     }
   }
@@ -518,10 +514,12 @@
     > .practice-line {
       padding: 9px 0;
     }
-    > .practice-line.practice-fold-row {
+    > .practice-fold-row {
+      display: flex;
+      align-items: center;
       padding: 0;
     }
-    > .practice-line + .practice-line {
+    > :is(.practice-line, .practice-fold-row) + :is(.practice-line, .practice-fold-row) {
       border-top: 1px solid var(--line);
     }
     .practice-line > div:first-child {

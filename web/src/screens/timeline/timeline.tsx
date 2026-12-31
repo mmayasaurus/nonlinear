@@ -109,6 +109,7 @@ interface Around {
   onOpen: (id: string) => void
   onReveal: (day: string, edge: 'left' | 'right') => void
   onSetDates: (row: PlannedRow, project: ProjectView | null, count: number, anchor: Element | null) => void
+  returnTo: () => HTMLElement | null
   onMoved: (before: PlannedRow | ProjectView, days: number, which: Which) => void
   /** The bar left the page while the pointer still held it. */
   onLostHold: (before: PlannedRow | ProjectView) => void
@@ -334,7 +335,7 @@ export function Timeline(props: TimelineProps) {
   let instead = empty
   if (noResults) instead = noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} />
   else if (isNone && all.length > 0) instead = <NoBars off={off} onDates={props.onDates} />
-  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onReveal, onSetDates, onMoved: move, onLostHold }
+  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onReveal, onSetDates, returnTo, onMoved: move, onLostHold }
   const railCount = projects.length > 0 ? `${String(projects.length)} ${projects.length === 1 ? 'project' : 'projects'}` : counted(shown.length)
   return (
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
@@ -503,7 +504,7 @@ function barSaid(bar: Bar, known: Known, today: string, isFolded: boolean): stri
 // ---------- One line ----------
 
 function Line({ bar }: { bar: Bar }) {
-  const { known, off, isFolded, onOpen, onSetDates } = useShared()
+  const { known, off, isFolded, onOpen, onSetDates, returnTo } = useShared()
   if (bar.kind === 'loose') {
     return (
       <span className="timeline-name">
@@ -513,6 +514,7 @@ function Line({ bar }: { bar: Bar }) {
           rows={bar.rows}
           known={known}
           off={off}
+          returnTo={returnTo}
           onOpen={onOpen}
           onSetDates={(row, anchor) => { onSetDates(row, bar.project, bar.rows.length, anchor) }}
         />

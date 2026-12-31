@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -95,7 +95,7 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, em
   const { groups, chosen } = props
   // A card that is held has left its column only for the eye.
   const real = hand?.groups ?? groups
-  const only = useMemo(() => (room === 'least' ? onlyOpen(real) : undefined), [room, real])
+  const only = room === 'least' ? onlyOpen(real) : undefined
   // What is folded can't be chosen.
   const opened = groups.filter((group) => isColumnOpen(group, open, room, only))
   const emptyCardIn = emptyBoard

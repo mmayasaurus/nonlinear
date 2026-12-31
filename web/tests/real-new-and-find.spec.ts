@@ -985,14 +985,17 @@ test.describe('the command menu', () => {
     // Nothing was changed that could be taken back, and Enter does what the first line says.
     await expect(line(page, /^Undo last change/)).toHaveAttribute('aria-disabled', 'true')
     await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'priority', from: 0, to: 1 }] }] })
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye the wool blue' }] }] })
     await page.waitForTimeout(300)
     await page.keyboard.press('Meta+k')
     const undo = line(page, /^Undo last change/)
     await expect(undo).toContainText(`${id}, you changed the title: Dye the wool → Dye the wool blue`)
+    await expect(menu(page).getByRole('searchbox')).toBeFocused()
     // Typing and Enter never do it.
     await page.keyboard.type('undo')
+    await expect(menu(page).getByRole('menuitem').first()).toHaveText(/^Undo last change/)
     await page.keyboard.press('Enter')
     await expect(menu(page)).toBeVisible()
     expect((await there(nonlinear, id)).title).toBe('Dye the wool blue')

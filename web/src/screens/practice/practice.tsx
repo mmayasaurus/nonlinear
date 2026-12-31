@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
@@ -119,10 +119,10 @@ export function Practice(props: PracticeProps & {
         <h3>How to make a read-only key</h3>
         <Button href={security} icon="link">Open Linear’s Security &amp; Access</Button>
         <ol className="practice-key-steps">
-          <li>In Linear, open <strong>Settings</strong>, then <strong>Account</strong>, then <strong>Security &amp; Access</strong>.</li>
-          <li>Under personal keys, press <strong>New key</strong> and give it a name.</li>
-          <li>Choose <strong>Read</strong> only and pick the teams it may see.</li>
-          <li>Copy the whole key, then press <strong>Paste the key…</strong> to enter it in the Mac’s own window.</li>
+          <li><span className="practice-key-num" aria-hidden="true">1</span><span>In Linear, open <strong>Settings</strong>, then <strong>Account</strong>, then <strong>Security &amp; Access</strong>.</span></li>
+          <li><span className="practice-key-num" aria-hidden="true">2</span><span>Under personal keys, press <strong>New key</strong> and give it a name.</span></li>
+          <li><span className="practice-key-num" aria-hidden="true">3</span><span>Choose <strong>Read</strong> only and pick the teams it may see.</span></li>
+          <li><span className="practice-key-num" aria-hidden="true">4</span><span>Copy the whole key, then press <strong>Paste the key…</strong> to enter it in the Mac’s own window.</span></li>
         </ol>
         <p className="practice-key-foot">Don’t see personal keys? Whoever runs your workspace can allow them.</p>
       </section>
@@ -327,23 +327,18 @@ function Running({ progress: run, expectedIssues, saved, pending, off, send, res
   const stopped = run.phase === 'stopped'
   const until = stopped ? null : run.waits_until
   const pct = progressPercent(run, expectedIssues)
+  const now = useClock((t) => t)
   const [first, setFirst] = useState<{ at: number; pct: number } | null>(null)
-  useEffect(() => {
-    if (stopped || until !== null) {
-      setFirst(null)
-      return
-    }
-    setFirst((prev) => prev ?? { at: Date.now(), pct })
-  }, [stopped, until, pct])
-  const rightStatus = useClock((now) => {
-    if (until !== null) return waitCountdown(until, now)
-    if (first && now - first.at >= 15_000 && pct - first.pct >= 5 && pct < 95) {
-      const leftMs = ((now - first.at) / (pct - first.pct)) * (100 - pct)
-      const mins = Math.max(1, Math.round(leftMs / 60_000))
-      return `About ${counted(mins, 'minute')} left`
-    }
-    return `${String(pct)}%`
-  })
+  if (stopped || until !== null) {
+    if (first !== null) setFirst(null)
+  } else if (first === null) {
+    setFirst({ at: now, pct })
+  }
+  const rightStatus = until !== null
+    ? waitCountdown(until, now)
+    : first && now - first.at >= 15_000 && pct - first.pct >= 5 && pct < 95
+      ? `About ${counted(Math.max(1, Math.round((((now - first.at) / (pct - first.pct)) * (100 - pct)) / 60_000)), 'minute')} left`
+      : `${String(pct)}%`
   const doingCount = activeCount(run, expectedIssues)
   const summary = fetchedSummary(run)
   return <>

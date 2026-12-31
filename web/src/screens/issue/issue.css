@@ -322,12 +322,6 @@
   .issue-lines {
     margin-top: 3px;
   }
-  .issue-lines-new {
-    margin-top: 0;
-  }
-  .issue-lines .react-aria-DropIndicator[data-drop-target] {
-    outline: 1px solid var(--acc);
-  }
   .issue-reasons .issue-lines {
     margin-top: 0;
   }
@@ -342,6 +336,22 @@
 
     &[data-dragging] {
       opacity: 0.45;
+    }
+    &[data-drop='before']::before,
+    &[data-drop='after']::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      left: 0;
+      height: 2px;
+      background: var(--acc);
+      pointer-events: none;
+    }
+    &[data-drop='before']::before {
+      top: -1px;
+    }
+    &[data-drop='after']::after {
+      bottom: -1px;
     }
     > .icon-button {
       margin-top: -3px;

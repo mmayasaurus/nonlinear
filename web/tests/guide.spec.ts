@@ -265,6 +265,8 @@ test('⌘K opens the guide for this screen and lists From the guide last', async
   const lastGroup = menu.getByRole('group').last()
   await expect(lastGroup.getByRole('presentation').first()).toContainText('From the guide')
   await expect(lastGroup.getByRole('presentation').first()).toContainText('Opens in guide')
+  // The earlier press on “Trash” left the pointer at this spot, and what comes up under a resting pointer takes no press.
+  await page.mouse.move(5, 5)
   await lastGroup.getByRole('menuitem', { name: /Restore an item from Trash/ }).click()
   await expect(menu).toHaveCount(0)
   const article = guide.getByRole('heading', { name: 'Restore an item from Trash', exact: true })

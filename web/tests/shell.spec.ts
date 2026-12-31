@@ -88,6 +88,7 @@ for (const { name, ...look } of looks) {
         - region "Projects":
           - heading "Projects" [level=2]:
             - button "Projects" [expanded]
+          - link "Add a project"
           - list:
             - listitem:
               - link "project 0"
@@ -95,6 +96,29 @@ for (const { name, ...look } of looks) {
               - link "project 1"
             - listitem:
               - link "project 2"
+        - heading "On shift now" [level=2]:
+          - button "On shift now" [expanded]
+        - list "Agents on shift":
+          - listitem:
+            - link /agent-a:? Waiting on you/
+          - listitem:
+            - link /agent-b:? Checking/
+          - listitem:
+            - link /agent-c:? Waiting on you/
+          - listitem:
+            - link /agent-d:? On shift/
+          - listitem:
+            - link /agent-e:? Waiting on you/
+          - listitem:
+            - link /agent-f:? On shift/
+          - listitem:
+            - link /agent-g:? Waiting on you/
+          - listitem:
+            - link /agent-h:? On shift/
+          - listitem:
+            - link /agent-i:? On shift/
+          - listitem:
+            - link /agent-j:? On shift/
         - list:
           - listitem:
             - link "Crew and accounts"
@@ -102,10 +126,11 @@ for (const { name, ...look } of looks) {
             - link "Trash"
           - listitem:
             - link "Preferences"
-        - separator "Width of the sidebar"
+        - separator "Sidebar width"
       - main "Waiting on you":
         - heading "Waiting on you" [level=1]
         - button "Change something"
+        - button "Open guide for this screen"
         - text: A note
         - textbox "A note"
         - paragraph:

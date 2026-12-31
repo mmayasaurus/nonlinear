@@ -186,7 +186,7 @@ export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'c
         <>
           {topPeople.map(personRow)}
           {foldedPeople.length > 0 && (
-            <div className="practice-line practice-fold-row">
+            <div className="practice-fold-row">
               <MayBeOff className="practice-fold" aria-expanded={showUnmatched} onPress={() => { setShowUnmatched(!showUnmatched) }}>
                 <Icon name="chevron" size={12} color="mut" />
                 <strong>{foldedPeople.length.toLocaleString('en')} more {foldedPeople.length === 1 ? 'keeps name' : 'keep names'} only</strong>
@@ -225,7 +225,7 @@ export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'c
         </div>
       })}
       {!isSearchingStatuses && autoAll.length > 0 && (
-        <div className="practice-line practice-fold-row">
+        <div className="practice-fold-row">
           <MayBeOff className="practice-fold" aria-expanded={showAuto} onPress={() => { setShowAuto(!showAuto) }}>
             <Icon name="chevron" size={12} color="mut" />
             <strong>{counted(autoAll.length, 'other')} matched automatically</strong>

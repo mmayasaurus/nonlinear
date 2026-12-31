@@ -146,7 +146,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   await open(page, { rows: '5000', all: '' })
   const drawn = page.getByRole('row')
   await expect(page.locator('[data-issue]').first()).toBeVisible()
-  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '28')
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '29')
   const took = await page.evaluate(async () => {
     const { table } = window as unknown as Page_
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
@@ -501,7 +501,7 @@ for (const { how, key, size, all } of [
       if (key === 'Shift+Tab') {
         // In a day Tab leads to its month, a box is never open, and some can't be changed.
         const has = (await at(page))?.slice('TST-14 '.length) ?? ''
-        const opens = !['start', 'due', 'who', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
+        const opens = !['start', 'due', 'who', 'in_status', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
         if (opens) {
           await page.keyboard.press('Enter')
           await isOpen(page, has)
@@ -2007,6 +2007,9 @@ test('a press on the ID, the title or who has it opens the issue, and so does En
   await cell(page, 'TST-14', 'title').click()
   await cell(page, 'TST-15', 'id').click()
   await cell(page, 'TST-34', 'who').click()
+  const claim = page.getByRole('dialog', { name: 'Claim on TST-34' })
+  await expect(claim).toContainText('Claims change on the issue page.')
+  await claim.getByRole('button', { name: 'Open TST-34' }).click()
   expect(await opened()).toEqual(['TST-14', 'TST-15', 'TST-34'])
   await goTo(page, 'TST-12', 'id')
   await page.keyboard.press('ArrowLeft')

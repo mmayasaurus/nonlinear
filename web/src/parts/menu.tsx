@@ -171,7 +171,7 @@ function List({ label, children, head, startsAtFirst = false, lines, onClose, ..
   return (
     <>
       {head && <div className="pop-head"><AnyWords inRow>{head}</AnyWords></div>}
-      <Searched {...searching}>
+      <Searched {...searching} disableAutoFocusFirst={lines !== undefined}>
         <MenuAround value={its}>
           <Lines
             // New lines are a new list. React Aria has no other way to take a mark away, and
@@ -199,13 +199,18 @@ export function Searched({
   onSearch,
   filter = true,
   foot,
+  disableAutoFocusFirst = false,
   children,
-}: Searching & { children: ReactNode }) {
+}: Searching & { disableAutoFocusFirst?: boolean; children: ReactNode }) {
   const { contains } = useFilter({ sensitivity: 'base' })
   return (
     <>
       {search ? (
-        <Autocomplete {...(filter && { filter: contains })} {...(onSearch && { onInputChange: onSearch })}>
+        <Autocomplete
+          {...(filter && { filter: contains })}
+          {...(onSearch && { onInputChange: onSearch })}
+          {...(disableAutoFocusFirst && { disableAutoFocusFirst: true })}
+        >
           <SearchLine words={search} note={searchNote} />
           <Reached>{children}</Reached>
         </Autocomplete>
