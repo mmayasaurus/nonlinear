@@ -711,7 +711,9 @@ fn history_checks_the_whole_list_once_and_explains_why_undo_stopped() {
         let step = history[0].step;
         for line in lines_after(&b, before).iter().filter(|l| l.step == step) {
             assert!(
-                !line.can_undo && line.why_not.as_deref().is_some_and(|s| s.contains("trash")),
+                !line.can_undo
+                    && line.why_not.as_deref()
+                        == Some("To remove these issues, move them to Trash."),
                 "{change} {line:?}"
             );
         }

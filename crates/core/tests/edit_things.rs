@@ -312,9 +312,14 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
                 let edit = [edit(what.clone(), *field, from.clone(), to.clone())];
                 let error = b.store.edit(&owner_ctx(), &edit).unwrap_err();
                 assert_eq!(newest_event(&b), at, "{field:?} {odd}");
-                let CoreError::Invalid(message) = &error else {
+                let CoreError::InvalidField {
+                    field: named,
+                    message,
+                } = &error
+                else {
                     panic!("{field:?} {odd}: {error:?}")
                 };
+                assert_eq!(named, field);
                 let wanted = format!("The {} has to be ", field.called());
                 assert!(message.starts_with(&wanted), "{field:?} {odd}: {message}");
             }

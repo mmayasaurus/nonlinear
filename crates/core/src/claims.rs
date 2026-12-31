@@ -216,7 +216,7 @@ impl Store {
         self.write(ctx, "claim", &(id, anyway, with), |tx| {
             let others = others?;
             let (session, limit) = own_session(tx.conn, tx.ctx, true)?.ok_or_else(|| {
-                CoreError::Invalid(
+                CoreError::SignOnRequired(
                     "You must be on shift to claim an issue. Sign on first, then try again.".into(),
                 )
             })?;

@@ -70,11 +70,21 @@ impl Store {
     /// The window puts a name from the history beside this answer only at the same event.
     pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, Option<crate::Newest>), CoreError> {
         self.read(|conn| {
+            let view = self.view_in(conn, id, None).map_err(|error| {
+                // An old link can name an issue that changed teams before it went to Trash.
+                if let CoreError::NotFound(message) = error {
+                    if let Ok((found, false)) = crate::issues::known_issue(conn, id) {
+                        return CoreError::HiddenIssue {
+                            id: found.name,
+                            message,
+                        };
+                    }
+                    return CoreError::NotFound(message);
+                }
+                error
+            })?;
             // A damaged history must leave the issue readable.
-            Ok((
-                self.view_in(conn, id, None)?,
-                crate::changes::newest(conn).ok(),
-            ))
+            Ok((view, crate::changes::newest(conn).ok()))
         })
     }
 

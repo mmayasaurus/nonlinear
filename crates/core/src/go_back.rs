@@ -1320,7 +1320,7 @@ fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<
         rusqlite::params![FROM_BEFORE, serde_json::to_string(&all)?],
     )?;
     let words = format!(
-        "Nonlinear went back to a backup. Everything as it was before is in the folder \
+        "Nonlinear went back to a backup. Your data from just before the restore is in the folder \
          \"{name}\", beside the data folder."
     );
     tx.event(
@@ -1358,7 +1358,7 @@ pub(crate) fn said_at_a_refused_start(error: CoreError, data: &Path) -> CoreErro
     let place = match folder_before_restore(data) {
         Ok(None) => return error,
         Ok(Some(name)) => format!(
-            "Everything as it was before that is in the folder \"{name}\", beside the data folder, \
+            "Your data from just before the restore is in the folder \"{name}\", beside the data folder, \
              and nothing in it was changed."
         ),
         Err(_) => MISSING_BEFORE.to_owned(),
@@ -1561,12 +1561,12 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "These attachments are missing because the backup didn't contain complete copies",
     );
     let later = if note.added_states == 0 && (note.states.files.is_empty() || note.states_stayed) {
-        "What was done after the backup is only in there."
+        "Work since the backup is only in that folder."
     } else {
         "Other work since the backup is only in that folder."
     };
     let text = format!(
-        "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
+        "{}{answers} The backup was made {}. Your data from just before the restore is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} {later} Every claim that was open in the backup was ended, \
          with a note for whoever had it.{}{again}{accounts}{folders}{missing} {undo}{missing_now}{states}{unchecked} {} The folder is here:",
         WENT_BACK.what,
@@ -1804,7 +1804,7 @@ mod state_tests {
                 .iter()
                 .any(|q| q.question.contains("states folder")
                     && q.question.contains("lists")
-                    && !q.question.contains("after the backup is only in there"))
+                    && !q.question.contains("Work since the backup is only"))
         );
     }
 }

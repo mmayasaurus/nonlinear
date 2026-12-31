@@ -158,12 +158,24 @@ impl From<CoreError> for Refusal {
                 nothing_done: false,
             },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
+            CoreError::HiddenIssue { id, message } => Refusal {
+                detail: json!({ "issue": id }),
+                ..Refusal::new(StatusCode::NOT_FOUND, message)
+            },
             CoreError::DamagedFile(message) => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
                 message,
                 detail: json!({ "damaged": true }),
                 nothing_done: false,
+            },
+            CoreError::SignOnRequired(message) => Refusal {
+                detail: json!({ "sign_on_required": true }),
+                ..Refusal::invalid(message)
+            },
+            CoreError::InvalidField { field, message } => Refusal {
+                detail: json!({ "invalid_field": field }),
+                ..Refusal::invalid(message)
             },
             CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
                 Refusal::invalid(message)

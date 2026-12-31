@@ -60,8 +60,14 @@ pub enum CoreError {
     },
     #[error("{0}")]
     NotFound(String),
+    #[error("{message}")]
+    HiddenIssue { id: String, message: String },
     #[error("{0}")]
     Invalid(String),
+    #[error("{message}")]
+    InvalidField { field: Field, message: String },
+    #[error("{0}")]
+    SignOnRequired(String),
     /// The stored file on disk does not match its hash; the owner may still ask for it as it is.
     #[error("{0}")]
     DamagedFile(String),

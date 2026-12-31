@@ -47,7 +47,7 @@ impl Store {
         self.read(|conn| {
             // As a claim asks it, so that the two can't disagree.
             let Some((session, waits_for_me)) = own_session(conn, ctx, true)? else {
-                return Err(CoreError::Invalid(
+                return Err(CoreError::SignOnRequired(
                     "You must be on shift to get work. Sign on first, then try again.".into(),
                 ));
             };

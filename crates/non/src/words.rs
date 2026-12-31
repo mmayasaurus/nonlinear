@@ -1,8 +1,7 @@
 //! What `non` says of what came of a command, and which command helps.
 
 use nonlinear_wire::{
-    AskView, CRASHED, ClaimReply, HeldIssue, Me, NameCounts, Outcome, Role, for_a_shell, quoted,
-    quoted_from,
+    AskView, ClaimReply, HeldIssue, Me, NameCounts, Outcome, Role, for_a_shell, quoted, quoted_from,
 };
 use serde_json::Value;
 
@@ -486,7 +485,7 @@ pub(crate) fn before_the_start(failed: &Failed) -> String {
 pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
     let hint = match (failed.stand_down.as_deref()?, command) {
-        ("name_in_use", _) if failed.message.contains("--take-over") => return None,
+        ("name_in_use", Command::SignOff) if !same_place(failed) => return None,
         // There is nothing else for it to do.
         (nonlinear_wire::RETIRED | "waits_for_me", _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
@@ -567,10 +566,7 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
     let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
-    if !body.nothing_done
-        || body.message == CRASHED
-        || text.iter().all(|word| word.trim().is_empty())
-    {
+    if !body.nothing_done || text.iter().all(|word| word.trim().is_empty()) {
         return None;
     }
     // Whoever lost the issue can still comment on it, but not in the trash.
@@ -642,7 +638,7 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         }
         ClientError::Refused(body) => {
             let mut hint = None;
-            if body.stand_down.is_none() && body.message.contains("Sign on first") {
+            if body.detail["sign_on_required"] == true {
                 hint = Some("To sign on: non sign-on".into());
             }
             Failed {

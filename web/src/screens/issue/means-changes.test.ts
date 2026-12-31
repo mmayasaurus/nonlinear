@@ -175,7 +175,7 @@ const stores: Store[] = []
 afterEach(() => {
   for (const store of stores.splice(0)) store.close()
 })
-const FAULT = 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'
+const FAULT = 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.'
 
 /** The issue `id` on a server that has its lines, and that says no as the core does if they aren't
     those that a change names. Each test has an issue of its own: the window remembers what was sent. */

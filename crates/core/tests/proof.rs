@@ -3677,6 +3677,10 @@ fn a_waiting_check_and_its_undo_stay_put_in_the_trash() {
         );
         assert!(!shown.can_undo);
         assert_eq!(shown.why_not, Some(format!("{id} is in Trash.")));
+        assert_eq!(
+            shown.undo_reason,
+            Some(nonlinear_wire::UndoReason::CheckInTrash)
+        );
         assert_eq!(common::newest_event(&b), at);
         put_back(&b, TrashKind::Issue, &id);
         assert!(line().can_undo);

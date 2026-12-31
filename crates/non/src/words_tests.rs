@@ -208,8 +208,8 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
     assert_eq!(said(&["TST"], &["OTH"]), "You can work in: TST.");
     assert_eq!(
         said(&[], &["OTH"]),
-        "You can't work anywhere now: OTH is in the trash, and you are in no other team. Ask the \
-         owner for one."
+        "All your teams are in Trash (OTH). Ask the owner to assign you to an active team before \
+         working."
     );
 }
 

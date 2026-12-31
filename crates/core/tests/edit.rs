@@ -356,6 +356,10 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
                         continue;
                     }
                     Err(CoreError::Changed { field: named, .. }) => assert_eq!(named, *field),
+                    Err(CoreError::InvalidField { field: named, .. }) => {
+                        refused += 1;
+                        assert_eq!(named, *field);
+                    }
                     Err(CoreError::Invalid(message)) => {
                         refused += 1;
                         let named = message.contains(field.called());

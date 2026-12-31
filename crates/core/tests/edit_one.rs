@@ -250,7 +250,7 @@ fn a_tie_goes_back_also_if_the_other_issue_is_in_the_trash() {
             assert_eq!(row_count(&b), 0, "{kind}, {gone}");
             // And there again, which is the other direction.
             let again = undo(undone.events[0]).unwrap();
-            let wait = format!("until {gone} is out of the trash");
+            let wait = format!("until {gone} is restored from Trash");
             assert!(again.message.contains(&wait), "{}", again.message);
             assert!(!undone.message.contains(&wait));
             assert_eq!(row_count(&b), 1, "{kind}, {gone}");

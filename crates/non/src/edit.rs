@@ -364,11 +364,9 @@ fn to_leave_it_empty(failed: &Failed) -> Option<String> {
         (Field::Estimate, "estimate"),
         (Field::Project, "project"),
     ];
-    let is_about = |field: Field| {
-        let begins = format!("The {} has to be ", field.called());
-        failed.message.starts_with(&begins)
-    };
-    let (_, name) = fields.into_iter().find(|(field, _)| is_about(*field))?;
+    let (_, name) = fields
+        .into_iter()
+        .find(|(field, _)| failed.detail["invalid_field"] == json!(field))?;
     Some(format!("To leave it empty: --clear {name}"))
 }
 

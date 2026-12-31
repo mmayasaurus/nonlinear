@@ -872,9 +872,8 @@ impl Told {
     }
 
     fn tied(&mut self, side: &Value, again: bool, hidden: Option<String>) {
-        if let Some(tie) = relation(side) {
-            let so = if again { "again" } else { "no longer" };
-            let mut tie = format!("It is {so} so that {tie}.");
+        if let Some(mut tie) = relation(side, !again) {
+            tie.push_str(if again { " again." } else { "." });
             if let Some(issue) = hidden {
                 tie.push_str(&format!(
                     " You won't see the relationship until {issue} is restored from Trash."

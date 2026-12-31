@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use nonlinear_wire::UndoReason;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::CoreError;
@@ -338,6 +339,23 @@ pub(crate) fn goes_back(op: &str) -> bool {
     CALLS.iter().any(|(name, way)| *name == op && way.is_ok())
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Refusal {
+    Removed,
+    Account,
+    Other(&'static str),
+}
+
+impl Refusal {
+    fn message(self) -> &'static str {
+        match self {
+            Self::Removed => REMOVED,
+            Self::Account => GONE_ACCOUNT,
+            Self::Other(why) => why,
+        }
+    }
+}
+
 /// What can be done about the events of one call.
 #[derive(Debug, Clone)]
 pub(crate) struct Verdict {
@@ -351,17 +369,22 @@ pub(crate) struct Verdict {
     pub check_in_trash: Option<String>,
     /// A direct request can still work when the history points elsewhere.
     not_offered: Option<&'static str>,
-    refused: Option<&'static str>,
+    refused: Option<Refusal>,
 }
 
 impl Verdict {
     /// Why this event can't be taken back. Nothing if it can.
     pub(crate) fn why_not(&self, event: i64) -> Option<&'static str> {
-        let came_along = || {
-            let its = |(id, way): &&(i64, Way)| *id == event && *way != Way::None;
-            self.ways.iter().find(its).is_none().then_some(CAME_ALONG)
-        };
-        self.refused.or_else(came_along)
+        self.refused
+            .map(Refusal::message)
+            .or_else(|| self.came_along(event).then_some(CAME_ALONG))
+    }
+
+    fn came_along(&self, event: i64) -> bool {
+        !self
+            .ways
+            .iter()
+            .any(|(id, way)| *id == event && *way != Way::None)
     }
 
     /// Whether something went into the trash or came back.
@@ -419,15 +442,16 @@ impl Verdict {
                 _ => way(&kind),
             };
             refused = refused.or(if row.get(4)? {
-                Some(REMOVED)
+                Some(Refusal::Removed)
             } else {
                 match call {
-                    None => Some(UNKNOWN),
+                    None => Some(Refusal::Other(UNKNOWN)),
                     // Nobody asked it, so nobody went on from the answer.
-                    Some((_, Err(_))) if row.get(8)? => Some(CLOSED),
-                    Some((_, Err(why))) => Some(*why),
-                    Some(("check", _)) if way == Way::Never => Some(CHECKED),
-                    Some(_) if way == Way::Never => Some(UNKNOWN),
+                    Some((_, Err(_))) if row.get(8)? => Some(Refusal::Other(CLOSED)),
+                    Some(("remove_account", _)) => Some(Refusal::Account),
+                    Some((_, Err(why))) => Some(Refusal::Other(why)),
+                    Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),
+                    Some(_) if way == Way::Never => Some(Refusal::Other(UNKNOWN)),
                     Some(_) => None,
                 }
             });
@@ -445,34 +469,38 @@ impl Verdict {
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
-                    refused = refused.or(Some(NEW));
+                    refused = refused.or(Some(Refusal::Other(NEW)));
                 }
             }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
                 // An unchanged warning is written last. If it came first, it stands alone.
                 "issue.outside" if along && id == step => {
-                    refused = refused.or(Some(
+                    refused = refused.or(Some(Refusal::Other(
                         "The issue was already marked as having outside text. This only confirmed \
                          the warning, so there is no separate change to take back.",
-                    ));
+                    )));
                 }
-                "account.remove" if refused == Some(GONE_ACCOUNT) => {
-                    refused = Some(why_it_stays(conn, row.get(9)?)?);
+                "account.remove" if matches!(refused, Some(Refusal::Account)) => {
+                    refused = Some(Refusal::Other(why_it_stays(conn, row.get(9)?)?));
                 }
                 "mac_model.away" => {
-                    refused = Some("This model was put away. Bring it back instead.");
+                    refused = Some(Refusal::Other(
+                        "This model was put away. Bring it back instead.",
+                    ));
                 }
                 "mac_model.back" => {
-                    refused = Some("This model was brought back. Put it away instead.");
+                    refused = Some(Refusal::Other(
+                        "This model was brought back. Put it away instead.",
+                    ));
                 }
                 // Both lines of the step show the same reason.
                 "mac_model.open" => {
-                    refused = Some(if op.as_deref() == Some("mac_model_add") {
+                    refused = Some(Refusal::Other(if op.as_deref() == Some("mac_model_add") {
                         "Undo can't remove a new model or change what it may open. Put it away instead."
                     } else {
                         "Undo can't change what a model may open. Change the model's settings instead."
-                    });
+                    }));
                 }
                 "issue.trash" | "issue.put_back" if !along => {
                     put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
@@ -500,7 +528,7 @@ impl Verdict {
         }
         // Even a step since removed for good may have been taken back first.
         let (latest, undone_by) = match refused {
-            None | Some(REMOVED) => undone_by(conn, step)?,
+            None | Some(Refusal::Removed) => undone_by(conn, step)?,
             Some(_) => (step, None),
         };
         // A restored filing can be taken back again only while nothing else has happened to it.
@@ -542,7 +570,7 @@ impl Verdict {
             of_the_crew,
             check_in_trash,
             not_offered,
-            refused: refused.or(undone_by.is_some().then_some(UNDONE)),
+            refused: refused.or(undone_by.is_some().then_some(Refusal::Other(UNDONE))),
             undone_by,
         })
     }
@@ -570,14 +598,28 @@ pub(crate) fn step_of(conn: &Connection, event: i64) -> Result<Option<Option<i64
 
 /// The history sends the owner to the trash so they can see what goes with the issue.
 /// The Undo shown just after filing still works by the event the owner got back.
-pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Option<&str> {
+pub(crate) fn why_not_in_history(
+    verdict: Option<&Verdict>,
+    event: i64,
+) -> Option<(&str, Option<UndoReason>)> {
     let Some(verdict) = verdict else {
-        return Some(OWN);
+        return Some((OWN, None));
     };
+    if let Some(refusal) = verdict.refused {
+        let reason = matches!(refusal, Refusal::Removed).then_some(UndoReason::Removed);
+        return Some((refusal.message(), reason));
+    }
     // Before "take that one back": the other line has no Undo here either.
-    (verdict.refused.or(verdict.not_offered))
-        .or_else(|| verdict.why_not(event))
-        .or(verdict.check_in_trash.as_deref())
+    if let Some(why) = verdict.not_offered {
+        return Some((why, None));
+    }
+    if verdict.came_along(event) {
+        return Some((CAME_ALONG, Some(UndoReason::CameAlong)));
+    }
+    verdict
+        .check_in_trash
+        .as_deref()
+        .map(|why| (why, Some(UndoReason::CheckInTrash)))
 }
 
 /// What can be done about an event, or why nothing can.

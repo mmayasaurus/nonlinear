@@ -1964,6 +1964,10 @@ fn lately_keeps_our_pages_filters_whats_gone_and_never_touches_a_backup() {
         json!([format!("/issue/{keep}")])
     );
 
+    let hidden = s.window(&json!({ "view": { "id": moved } }));
+    hidden.refused(404);
+    assert_eq!(hidden.json()["detail"]["issue"], "OTH-1");
+
     // A broken file reads empty and isn't overwritten until the next keep.
     let path = s.store.dir().join("lately.json");
     fs::write(&path, "broken {").unwrap();

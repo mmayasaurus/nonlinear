@@ -54,7 +54,7 @@ fn stood_down<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (StandDownCod
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result {
-        Err(CoreError::Invalid(message)) => message,
+        Err(CoreError::Invalid(message) | CoreError::SignOnRequired(message)) => message,
         other => panic!("expected it to be invalid, not {other:?}"),
     }
 }

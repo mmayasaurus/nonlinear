@@ -1027,7 +1027,9 @@ fn next_is_for_an_agent_on_shift() {
     let message = invalid(b.store.next(&owner_ctx(), None, 0));
     assert!(message.contains("List open issues"), "{message}");
     b.store.sign_off(&a.ctx()).unwrap();
-    let message = invalid(b.store.next(&a.ctx(), None, 0));
+    let CoreError::SignOnRequired(message) = b.store.next(&a.ctx(), None, 0).unwrap_err() else {
+        panic!("expected a request to sign on");
+    };
     assert!(message.contains("Sign on"), "{message}");
 }
 

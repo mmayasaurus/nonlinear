@@ -449,7 +449,9 @@ impl Store {
 
 fn record_reason(error: CoreError) -> CoreError {
     match error {
-        CoreError::NotFound(why) => CoreError::Invalid(why),
+        CoreError::NotFound(why) | CoreError::InvalidField { message: why, .. } => {
+            CoreError::Invalid(why)
+        }
         CoreError::Internal(why) if why == crate::error::AGAINST_A_RULE => {
             CoreError::Invalid("It conflicts with another record.".into())
         }

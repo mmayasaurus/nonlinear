@@ -438,7 +438,7 @@ fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     let refuse = |folder: &Path| {
         let refused = take_away_leftover(folder).unwrap_err().to_string();
         assert!(
-            refused.contains("isn't one that Nonlinear prepared"),
+            refused.contains("Nonlinear didn’t prepare the folder below for a backup restore."),
             "{refused}"
         );
     };
@@ -518,7 +518,7 @@ fn in_the_moment_after_the_change_the_folder_from_before_is_nobodys_to_take_away
         );
         let refused = take_away_leftover(&waiting).unwrap_err().to_string();
         assert!(
-            refused.contains("isn't one that Nonlinear prepared"),
+            refused.contains("Nonlinear didn’t prepare the folder below for a backup restore."),
             "{refused}"
         );
         let store = open_with(&top, clock.clone());
@@ -2554,8 +2554,8 @@ fn a_start_that_is_refused_after_going_back_says_that_it_went_back() {
     fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(
         refused.contains(&format!(
-            "Nonlinear just restored a backup. Everything as it was before \
-             that is in the folder \"{name}\", beside the data folder, and nothing in it was \
+            "Nonlinear just restored a backup. Your data from just before the \
+             restore is in the folder \"{name}\", beside the data folder, and nothing in it was \
              changed."
         )),
         "{refused}"

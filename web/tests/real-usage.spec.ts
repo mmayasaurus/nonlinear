@@ -292,7 +292,7 @@ test.describe('the page of a file', () => {
     await nonlinear.call({ owner: { trash: [{ kind: 'file', id: String(number) }] } })
     await expect(heading(page, 'This file is in Trash')).toBeVisible()
     go()
-    await expect(going(page)).toContainText(`File number ${String(number)} is in the trash, so it got no new version. Put it back first.`)
+    await expect(going(page)).toContainText(`File ${String(number)} is in Trash. No new version was added. Restore the file first.`)
     expect(await names(nonlinear, id)).toEqual([])
     // It is no warning: its words look like those of any other page.
     const color = (at: string) => page.locator(at).first().evaluate((one) => getComputedStyle(one).color)
@@ -317,7 +317,7 @@ test.describe('the page of a file', () => {
     await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: since }] } })
     await expect(heading(page, `This file isn’t on ${id}`)).toBeVisible()
     go()
-    await expect(going(page)).toContainText(`File number ${String(number)} was removed for good, so it got no new version.`)
+    await expect(going(page)).toContainText(`File ${String(number)} was permanently removed. No new version was added.`)
     await expect(going(page).getByRole('button')).toHaveCount(1)
     const leaves = () => page.evaluate(() => {
       const detail: { how: string; state?: string } = { how: 'begin' }
@@ -360,7 +360,7 @@ test.describe('the page of a file', () => {
     await button(page, 'Stop a.txt').click()
     await expect(going(page)).toContainText('Stopped, so it isn’t attached')
     answer()
-    await expect(going(page)).toContainText('Stopped, so it isn’t attached. The file itself is back from the trash')
+    await expect(going(page)).toContainText('Stopped, so it isn’t attached. The file was restored from Trash')
     await expectNothingCutOff(page)
     await picture(page, testInfo.outputPath('stopped-and-back.png'))
     expect(await names(nonlinear, id)).toEqual(['a.txt 1'])
@@ -541,7 +541,7 @@ test.describe('the page of a file', () => {
     await nonlinear.call({ owner: { empty_trash: [{ kind: 'file', id: String(number), event: (await nonlinear.call({ window: 'trash' })).items[0]?.event ?? 0 }] } })
     for (const window of [page, other]) {
       await expect(window.getByRole('heading', { name: `This file isn’t on ${id}` })).toBeVisible()
-      await expect(window.getByText(`File number ${String(number)} was removed for good.`)).toBeVisible()
+      await expect(window.getByText(`File number ${String(number)} was permanently removed.`)).toBeVisible()
       await expect(button(window, 'Restore file')).toHaveCount(0)
     }
   })

@@ -4847,7 +4847,7 @@ fn what_comes_back_is_left_out_with_a_word_if_somebody_has_decided_it_here() {
             assert!(
                 said.is_none_or(|said| said.contains(ID)
                     && said.contains("changed here")
-                    && said.contains("by hand")),
+                    && said.contains("Add it manually")),
                 "{said:?}"
             );
         }

@@ -763,7 +763,7 @@ test.describe('the page of an issue', () => {
     await page.mouse.move(3, 3)
     await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
     await expect(heading(page, 'All issues')).toBeVisible()
-    await expect(second.getByRole('heading', { name: 'WEB-1 is in the trash' })).toBeVisible()
+    await expect(second.getByRole('heading', { name: 'WEB-1 is in Trash' })).toBeVisible()
     await page.locator('.toast', { hasText: 'to Trash' }).getByRole('button', { name: 'Undo' }).click()
     await expect(heading(second, 'Dye the wool')).toBeVisible()
   })
@@ -821,7 +821,7 @@ test.describe('the page of an issue', () => {
     await button(page, 'Restore').click()
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await undo(page)
-    await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
+    await expect(page.getByRole('heading', { name: `${id} is in Trash` })).toBeVisible()
     // The button has come up under the pointer again.
     await page.mouse.move(3, 3)
     await button(page, 'Restore').click()

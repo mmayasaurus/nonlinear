@@ -1086,7 +1086,10 @@ impl Asked<'_> {
                 if open {
                     return Ok(Value::Null);
                 }
-                Err(Refusal::invalid("No active session here. Sign on first."))
+                Err(
+                    CoreError::SignOnRequired("No active session here. Sign on first.".into())
+                        .into(),
+                )
             }
             Op::Run(report) => {
                 let Some(who) = &self.visitor else {

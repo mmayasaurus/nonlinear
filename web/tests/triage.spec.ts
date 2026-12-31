@@ -789,7 +789,7 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
   await answered(page)
   await expect(sent(page)).toHaveText([settle('label-4', true, noLabels), settle('said-7', true, 0)])
   await expect(ideas(page).getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByRole('listitem', { name: 'Label Database' })).toContainText('Nothing was changed. The label is in the trash.')
+  await expect(page.getByRole('listitem', { name: 'Label Database' })).toContainText('Nothing was changed. The label is in Trash.')
 })
 
 test('a suggestion that comes back after it was taken can be taken again', async ({ page }) => {

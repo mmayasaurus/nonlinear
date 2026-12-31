@@ -38,7 +38,7 @@ const labels: PickerChoice<number>[] = [
   { id: 2, name: 'Screens', group: 'Area', right: 14 },
   { id: 3, name: 'Small', group: 'Size', right: 12 },
   { id: 4, name: 'Big', group: 'Size', right: 5 },
-  { id: 5, name: 'Old idea', group: 'Ungrouped', right: 11, isDisabled: true, note: 'It is in the trash' },
+  { id: 5, name: 'Old idea', group: 'Ungrouped', right: 11, isDisabled: true, note: 'It’s in Trash' },
 ]
 const crew: PickerChoice<string>[] = [
   { id: 'a', name: 'agent-a', icon: <Portrait name="agent-a" face="sheep-white" size={20} silent /> },

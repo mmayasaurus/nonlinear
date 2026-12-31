@@ -383,7 +383,7 @@ async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly st
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
-  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in the trash$/ })).toBeVisible()
+  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in Trash$/ })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
 }
 const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
@@ -560,7 +560,7 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
-  await expect(page.getByRole('heading', { name: 'TST-36 is in the trash' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-36 is in Trash' })).toBeVisible()
   // From something in that screen, which goes with it.
   await page.getByRole('main').getByRole('link', { name: /^Go to / }).focus()
   await page.goBack()
@@ -765,7 +765,7 @@ test('an issue that comes back from the trash has its name again', async ({ nonl
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
-  await expect(page.getByRole('heading', { name: 'TST-7 is in the trash' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-7 is in Trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
