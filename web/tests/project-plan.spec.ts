@@ -322,6 +322,8 @@ test('a milestone that changes in another window while it is written here says s
   await enter(page, 'Use the saved version')
   await expect(name).toHaveValue('Theirs')
   await expect(name).toBeFocused()
+  // They rest once more, because the line went.
+  await page.waitForTimeout(500)
   await enter(page, 'Undo')
   await expect(name).toHaveValue('Mine')
   await expect(steps(page).getByRole('alert')).toContainText('the name “Theirs”')
