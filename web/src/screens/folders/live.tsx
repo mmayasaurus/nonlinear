@@ -13,10 +13,11 @@ import type { DocsRead } from '../../wire/DocsRead.ts'
 import { plainName } from '../files/kinds.ts'
 import { folderHref } from '../find/leads.ts'
 import { useSettled } from '../find/look.ts'
+import { Screen } from '../panes/panes.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import { useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AddFolder } from './add-folder.tsx'
 import { Folders } from './folders.tsx'
@@ -35,11 +36,13 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
   const data = useWhichData()
   const off = useNotNow()
   const go = useGo()
+  const { entry } = useAddress()
   const [id] = useWords('folder')
   const [path] = useWords('path')
   const [settings] = useWords('settings')
-  const [choice, choose] = useState<(DocsChoice & { data: number }) | null>(null)
-  const chosen = choice?.data === data ? choice : null
+  const [choice, choose] = useState<(DocsChoice & { data: number; entry: string }) | null>(null)
+  const chosen = choice?.data === data && choice.entry === entry ? choice : null
+  if (choice && !chosen) choose(null)
   const { answer, problem } = useAnswer(typeof copy === 'object' ? undefined : 'folders', { parts: ['pages', 'trash', 'projects'] })
   const tell = useSaidHere(true)
   const undoing = useUndoing()
@@ -48,7 +51,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
   if (typeof copy === 'object') return children(null, true)
   const place = answer?.find((one) => String(one.id) === id)
   const onChoose = () => store.call({ window: { pick_docs_folder: { replace: null } } }).then((picked) => {
-    if (picked) choose({ ...picked, data })
+    if (picked && entryNow() === entry) choose({ ...picked, data, entry })
   })
   const editing = settings && place?.path && !chosen ? place : undefined
   const onCancel = () => {
@@ -60,6 +63,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
     const saved = chosen ? tell({ window: { add_docs_folder: { ...share, pick: chosen.pick } } })
       : tell({ window: { change_docs_folder: { ...share, id: Number(id), from: editing?.revision ?? -1, pick: null } } })
     return saved.then((number) => {
+      if (entryNow() !== entry) return
       choose(null)
       go.to(folderHref(number, chosen ? '' : path))
     })
@@ -76,6 +80,11 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
       choice={chosen ?? { name: editing?.name ?? '', path: editing?.path ?? '' }}
       {...(editing && { current: { ...editing, agents: access(editing) }, onRemove })} />
   }
+  const failure = problem && <>
+    <Refused what="Couldn’t load folders.">{problem}</Refused>
+    <Button off={off} onPress={() => { void store.askAgain('folders').catch(() => { /* The watch shows the error. */ }) }}>Try again</Button>
+  </>
+  if (id && !answer) return <Screen title="Docs">{failure || <p className="docs-waits" role="status" aria-busy="true">Loading folder…</p>}</Screen>
   if (place) {
     const onReplace = () => store.call({ window: { pick_docs_folder: { replace: place.id } } }).then((picked) => {
       if (!picked) return
@@ -83,7 +92,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
       return tell({ window: { change_docs_folder: { id, agents, hidden, project, from, pick: picked.pick } } })
         .then(() => { go.to(folderHref(id)) })
     })
-    return <Browse key={JSON.stringify([data, id, place.revision])} {...{ place, path, onChoose, onReplace }} />
+    return <Browse key={JSON.stringify([data, id])} {...{ place, path, onChoose, onReplace }} />
   }
   return children(
     <section aria-labelledby="docs-folders">
@@ -92,7 +101,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
         <Button icon="folder" off={off} isPending={adding.isSending} onPress={() => { send('add', onChoose) }}>Add a folder…</Button>
       </div>
       {adding.problem && <Refused what="Couldn’t add the folder.">{adding.problem}</Refused>}
-      {problem && <Refused what="Couldn’t load folders.">{problem}</Refused>}
+      {failure}
       {id && answer && <Refused what="This folder isn’t in Docs.">Choose another folder or check Trash.</Refused>}
       {!answer && !problem && <p aria-busy="true">Loading folders…</p>}
       {!!answer?.length && <ul className="docs-wikis">
@@ -114,7 +123,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
 const read = (id: number, path: string, known: string | null = null, offset = 0, words = '', reveal = false, visible: string[] = []) =>
   ({ window: { read_docs_folder: { id, path, known, offset, words, reveal, visible } } })
 
-function useMatches(id: number, words: string) {
+function useMatches({ id, revision }: DocsPlace, words: string) {
   const store = useStore()
   const settled = useSettled(words)
   const online = useStanding().is === 'here'
@@ -125,11 +134,13 @@ function useMatches(id: number, words: string) {
     store.call(read(id, '', null, 0, settled)).then((answer) => {
       if (here) setFound({ words: settled, entries: typeof answer === 'object' && 'listing' in answer ? answer.listing.entries : 'Reconnect the folder and try again.' })
     }).catch((why: unknown) => {
-      if (here && !(why instanceof Lost)) setFound({ words: settled, entries: why instanceof Error ? why.message : 'Try again in a moment.' })
+      if (here) setFound({ words: settled, entries: why instanceof Error ? why.message : 'Try again in a moment.' })
     })
     return () => { here = false }
-  }, [store, id, settled, online])
-  return found?.words === words ? found.entries : undefined
+  }, [store, id, revision, settled, online])
+  if (!words) return undefined
+  if (found?.words === words) return found.entries
+  return online ? undefined : 'Search will resume when Nonlinear reconnects.'
 }
 
 type Open = { path: string; answer?: DocsRead; problem?: string }
@@ -157,6 +168,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const settingsHref = hrefOf(path) + '&settings=1'
   const onOpen = (to: string) => { go.to(hrefOf(to)) }
   const stamps = useRef(new Map<string, string>())
+  // Changing which files are visible doesn't change the date of a folder.
+  useEffect(() => { stamps.current.clear() }, [place.revision])
   // The parent can watch an open file or a refused name without opening it again.
   // A refusal has no stamp until the first check. A missing name has a null stamp.
   const waiting = useRef(new Map<string, string | null | undefined>())
@@ -176,11 +189,11 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
     watching.observe(row)
     return () => { watching.unobserve(row); rows.delete(row) }
   }, [])
-  const load = async (at: string, active: () => boolean) => {
+  const load = async (at: string, active: () => boolean): Promise<string | undefined> => {
     const current = at === path
     const previous = Object.hasOwn(seen, at) ? seen[at] : undefined
-    const more = current && listing?.next === offset
-    const known = current ? file?.stamp ?? listing?.stamp : stamps.current.get(at)
+    const known = current && !listing ? file?.stamp : stamps.current.get(at)
+    const more = current && listing?.next === offset && known === listing.stamp
     const rows = current && listing ? [...visible.current].map((row) => row.dataset['key']?.split('/').at(-1) ?? '') : []
     const watched = [...waiting.current.keys()].filter((one) => one !== '' && folderOf(one) === at)
     const names = watched.map((one) => one.slice(at ? at.length + 1 : 0))
@@ -200,6 +213,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
         const since = Date.now()
         setAway((before) => before ?? { disk: place.name, seen_at: since })
         setOpened({ path, answer: result })
+        return 'Reconnect the disk and try again.'
       }
       return
     }
@@ -249,47 +263,58 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
       if (typeof result === 'object' && 'file' in result) waiting.current.set(path, result.file.stamp)
       setOpened({ path, answer: result })
     }
+    return undefined
   }
-  const onLook = (at: string) => at === path ? Promise.resolve() : load(at, () => true)
-  const refresh = useEffectEvent((active: () => boolean) => {
+  const onLook = (at: string) => at === path ? Promise.resolve() : load(at, () => true).then(() => undefined)
+  const refresh = useEffectEvent(async (active: () => boolean) => {
     const current = () => load(path, active).catch((why: unknown) => {
+      const message = why instanceof Error ? why.message : 'Try again in a moment.'
       if (active() && !(why instanceof Lost) && store.standing().is === 'here') {
         setAway(null)
-        setOpened({ path, problem: why instanceof Error ? why.message : 'Try again in a moment.' })
+        setOpened({ path, problem: message })
       }
+      return message
     })
     const parents = [...new Set(['', ...waysTo(path), ...expanded])].filter((at) => at !== path)
     const paused = waiting.current.has(path)
     const requests = parents.filter((at) => !waiting.current.has(at)).map((at) => load(at, active))
-    if (!paused) requests.push(current())
-    return Promise.allSettled(requests).then(() => {
-      if (paused && active() && !waiting.current.has(path)) return current()
-      return undefined
-    })
+    const result = paused ? undefined : current()
+    await Promise.allSettled(requests)
+    if (paused && active() && !waiting.current.has(path)) return current()
+    return result
   })
   const [again, check] = useState(0)
-  const onLookAgain = () => { check((n) => n + 1); return Promise.resolve() }
+  const retry = useRef<() => Promise<string | undefined>>(null)
+  const onLookAgain = async () => {
+    const problem = retry.current ? await retry.current() : off
+    if (problem) throw new Error(problem)
+  }
   useEffect(() => {
     let here = true
     if (!online) return
     waiting.current.clear()
-    let busy = false
+    let pending: Promise<string | undefined> | undefined
+    const run = () => {
+      pending ??= refresh(() => here).finally(() => { pending = undefined })
+      return pending
+    }
+    retry.current = run
     const look = () => {
-      if (busy || document.hidden) return
-      busy = true
-      refresh(() => here).catch((why: unknown) => {
+      if (pending || document.hidden) return
+      run().catch((why: unknown) => {
         if (here) setOpened({ path, problem: why instanceof Error ? why.message : 'Try again in a moment.' })
-      }).finally(() => { busy = false })
+      })
     }
     look()
     const timer = setInterval(look, 1_000)
     document.addEventListener('visibilitychange', look)
     return () => {
       here = false
+      retry.current = null
       clearInterval(timer)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [store, id, path, offset, again, online])
+  }, [store, id, place.revision, path, offset, again, online])
   const show = (target: string, open_in: boolean) => store.call({ window: { show_docs_item: { id, path: target, open_in } } }).then(() => undefined)
   const openIn = () => {
     show(path, true).catch((why: unknown) => {
@@ -319,7 +344,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   ) : here?.problem ? (
     <div className="folder-column">
       <Refused what="Couldn’t open this item.">{here.problem}</Refused>
-      <Button onPress={() => { check((n) => n + 1) }}>Check again</Button>
+      <Button off={off} onPress={() => { check((n) => n + 1) }}>Check again</Button>
     </div>
   )
     : <Preview key={answer === 'protected' ? JSON.stringify([path, entry?.at]) : path} {...{ name, answer, reveal, hrefOf }} onClose={() => { onOpen(folderOf(path)) }} />
@@ -331,7 +356,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
       onAddFolder={onChoose}
       {...(!different && { onShowInFinder: (target: string) => show(target, false) })}
       onOpenIn={canOpen ? openIn : undefined}
-      useFound={function useFound(words) { return useMatches(id, words) }}
+      useFound={function useFound(words) { return useMatches(place, words) }}
     />
   )
 }

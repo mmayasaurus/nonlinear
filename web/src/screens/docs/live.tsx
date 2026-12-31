@@ -10,7 +10,7 @@ import { useNewIssues } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
-import { useChoice, useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/leads.ts'
 import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -123,6 +123,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const docs = useDocs(project)
   const store = useStore()
   const data = useWhichData()
+  const { entry } = useAddress()
   const [chosen, select] = useWords('doc')
   const [isAboutOpen, onAbout] = useState(false)
   const [isVersionsOpen, onVersions] = useState(false)
@@ -189,6 +190,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       }}
       onDuplicate={(page) => {
         send({ owner: { duplicate_page: { page } } }).then((id) => {
+          if (entryNow() !== entry) return
           select(String(id))
           toast({ text: 'This is the duplicate.', icon: 'docs' })
           // The window says what was refused.
