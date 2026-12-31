@@ -179,6 +179,10 @@ pub(crate) fn wake_due(tx: &Tx) -> Result<(), CoreError> {
     let mut q = tx.conn.prepare(
         "SELECT s.issue_id,s.until,s.until_ms,
         (SELECT kind FROM events e WHERE e.issue_id=s.issue_id AND e.id>s.since_event
+          AND e.op IS NOT 'automation_run' AND e.op IS NOT 'undo_automation'
+          AND (e.undoes IS NULL OR NOT EXISTS (
+            SELECT 1 FROM events original WHERE original.step=e.undoes AND original.issue_id=e.issue_id
+              AND original.kind=e.kind AND original.op='automation_run'))
           AND e.kind IN ('comment.add','attachment.add','ask.new','ask.answer','ask.report','pull.new','pull.change','issue.status')
           ORDER BY e.id LIMIT 1) AS activity
         FROM snoozed s JOIN issues i ON i.id=s.issue_id JOIN teams t ON t.id=i.team_id

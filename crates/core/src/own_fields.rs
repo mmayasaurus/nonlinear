@@ -60,7 +60,10 @@ fn changed() -> CoreError {
     CoreError::Invalid("This field changed. Check the current value and try again.".into())
 }
 
-fn definitions(conn: &Connection, team: Option<i64>) -> Result<Vec<OwnField>, CoreError> {
+pub(crate) fn definitions(
+    conn: &Connection,
+    team: Option<i64>,
+) -> Result<Vec<OwnField>, CoreError> {
     let mut q = conn.prepare_cached(
         "SELECT f.id,f.name,t.prefix,f.kind,f.choices,f.agents_may_set,f.position,f.revision
         FROM own_fields f LEFT JOIN teams t ON t.id=f.team_id
@@ -432,7 +435,7 @@ pub(crate) fn values(conn: &Connection, issue: i64) -> Result<Value, CoreError> 
 }
 
 // The window sends an integral number without a decimal point.
-fn same_value(a: &Value, b: &Value) -> bool {
+pub(crate) fn same_value(a: &Value, b: &Value) -> bool {
     if a == b {
         return true;
     }

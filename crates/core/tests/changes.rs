@@ -1917,6 +1917,50 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .unwrap()
     });
     seen.insert(lines[0].1.clone());
+    let mut rule = common::edited::automation("Notify me");
+    rule.on = true;
+    let mut record = |change: &dyn Fn()| seen.extend(each(change).into_iter().map(|line| line.1));
+    record(&|| {
+        done(
+            b.store
+                .save_automation(&owner(), None, &rule, None)
+                .unwrap(),
+        )
+    });
+    record(&|| drop(b.issue("First filing")));
+    let run = b.store.automation_runs("TST").unwrap().remove(0);
+    record(&|| {
+        drop(
+            b.store
+                .undo_automation(&owner(), run.automation, &[run.event], None)
+                .unwrap(),
+        )
+    });
+    // The second filing in a minute stops this automation.
+    record(&|| drop(b.issue("Second filing")));
+    let off = b.store.automations("TST").unwrap().remove(0);
+    rule.id = off.id;
+    rule.then.clear();
+    rule.when = nonlinear_wire::When::Clock(nonlinear_wire::Schedule {
+        template: id.parse().unwrap(),
+        every: nonlinear_wire::Frequency::Day,
+        first_on: None,
+        due_after_days: None,
+        turns: Vec::new(),
+        wait: false,
+        at: "10:00".into(),
+    });
+    record(&|| {
+        done(
+            b.store
+                .save_automation(&owner(), Some(&off), &rule, None)
+                .unwrap(),
+        )
+    });
+    let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    record(&|| trash(b, TrashKind::Automation, rule.id));
+    record(&|| put_back(b, TrashKind::Automation, rule.id));
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

@@ -183,7 +183,11 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                     .notes(nonlinear_core::Actor::Owner, nonlinear_wire::NotesOf::All)
                     .unwrap()
             ),
-            Part::Teams => format!("{:?}", basics.teams),
+            Part::Teams => format!(
+                "{:?} {}",
+                basics.teams,
+                rows("SELECT * FROM automations ORDER BY id")
+            ),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
             Part::Crew => {

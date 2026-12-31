@@ -509,7 +509,7 @@ impl Binned {
 
 /// Only claims the owner saw may end. A claim that began since then is another one,
 /// even if it belongs to the same agent.
-fn nobody_works_there(
+pub(crate) fn nobody_works_there(
     conn: &Connection,
     these: &[Binned],
     agreed: &[(i64, &ToTrash)],

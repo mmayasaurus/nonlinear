@@ -1365,9 +1365,11 @@ impl Asked<'_> {
                 value(store.save_automation(ctx, from.as_ref(), &to, before))
             }
             OwnerOp::SkipAutomation { rule, at } => value(store.skip_automation(ctx, rule, at)),
-            OwnerOp::UndoAutomation { rule, events } => {
-                value(store.undo_automation(ctx, rule, &events))
-            }
+            OwnerOp::UndoAutomation {
+                rule,
+                events,
+                anyway,
+            } => value(store.undo_automation(ctx, rule, &events, anyway.as_deref())),
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }

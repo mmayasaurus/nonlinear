@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
-import { choicesFor, filters, labelChoices, projectChoices, type Choice } from '../issues/choices.tsx'
-import type { Known } from '../issues/view.ts'
+import { choicesFor, filters, kindOf as filterKind, labelChoices, projectChoices, type Choice } from '../issues/choices.tsx'
+import { isOwn, type Known, type OwnBy } from '../issues/view.ts'
+import { ownChoices } from '../table/columns.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Face, OWNER, whoName } from '../issues/words.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { Effect, RuleBy } from './made-of.ts'
@@ -11,6 +13,7 @@ import { added } from './words.ts'
 /** What the rules of a team can ask and set. */
 export interface RuleKnown {
   known: Known
+  rows?: readonly IssueRow[] | undefined
   team: TeamView
   types: readonly string[]
   areas: readonly string[]
@@ -27,14 +30,27 @@ const crewOf = (known: Known, id: (name: string) => string): Choice[] =>
 /** "No priority" is none that somebody would set. */
 const levels = (known: Known) => choicesFor('priority', [], known)
 
-export const conditions: Record<RuleBy, { name: string; icon: IconName | ReactElement }> = {
+const conditions: Record<Exclude<RuleBy, OwnBy>, { name: string; icon: IconName | ReactElement }> = {
   type: filters.type, label: filters.label, area: filters.area, project: filters.project, priority: filters.priority,
   filed_by: { name: 'Who filed it', icon: 'person' },
 }
 
+export const conditionKind = (by: RuleBy, known: Known) => isOwn(by) ? filterKind(by, known) : conditions[by]
+
 /** What a condition can be, one line for each. */
 export function conditionChoices(by: RuleBy, given: RuleKnown): Choice[] {
   const known = ofTeam(given)
+  if (isOwn(by)) {
+    const field = known.fields?.find((one) => one.id === Number(by.slice(4)))
+    const options = choicesFor(by, given.rows ?? [], known)
+    if (!field) return options
+    const none = options.filter((one) => one.values[0] === null)
+    if (field.kind === 'yes_no') return [
+      { id: 'true', name: 'Yes', icon: 'check', values: ['true'] },
+      { id: 'false', name: 'No', icon: 'close', values: ['false'] }, ...none,
+    ]
+    return field.choices.length ? [...ownChoices(field), ...none] : options
+  }
   switch (by) {
     case 'type': return plain(given.types, 'shape')
     case 'area': return plain(given.areas, 'folder')
@@ -45,7 +61,7 @@ export function conditionChoices(by: RuleBy, given: RuleKnown): Choice[] {
       return [
         { id: 'agents', values: ['agents'], name: 'An agent', icon: 'crew' },
         { id: 'owner', values: ['owner'], name: 'You', icon: <Face name={OWNER} known={known} size={18} /> },
-        { id: 'outside', values: ['outside'], name: 'Somebody outside', icon: 'cloud' },
+        { id: 'outside', values: ['outside'], name: 'Someone outside the team', icon: 'cloud' },
         ...crewOf(known, (name) => `crew ${name}`),
       ]
   }
@@ -62,13 +78,15 @@ export const effects: Record<EffectKind, { name: string; icon: IconName | ReactE
 
 /** What a rule never sets on something from outside, and why. The core sees to it. */
 export const notOutside: Partial<Record<EffectKind, string>> = {
+  type: 'Choose a type when you accept the issue.',
+  team: 'Outside reports stay in Triage until you accept them.',
   status: 'Rules can’t set the status of outside submissions. They need your approval.',
   project: 'Rules can’t set the project for outside submissions. Choose a project when you accept the issue.',
   owner: 'Rules can’t set the owner for outside submissions. Choose an owner when you accept the issue.',
 }
 
 /** What an effect can set, one line for each. Teams are the others: it is in this one already. */
-export function effectChoices(kind: EffectKind, given: RuleKnown): Choice[] {
+export function effectChoices(kind: EffectKind, given: RuleKnown, outside = false): Choice[] {
   const known = ofTeam(given)
   switch (kind) {
     case 'status':
@@ -77,7 +95,7 @@ export function effectChoices(kind: EffectKind, given: RuleKnown): Choice[] {
     case 'team': return known.teams.filter(({ prefix }) => prefix !== given.team.prefix).map(({ prefix, name }) => ({ id: prefix, values: [prefix], name, icon: 'crew' }))
     case 'project': return projectChoices(known)
     case 'priority': return levels(known).filter(({ values }) => values[0] !== 0)
-    case 'label': return labelChoices(known)
+    case 'label': return labelChoices(known).filter((choice) => !outside || choice.group !== undefined || choice.name.toLowerCase() !== 'i want to see it')
     case 'owner': return [{ id: OWNER, values: [OWNER], name: whoName(OWNER), icon: <Face name={OWNER} known={known} size={18} /> }, ...crewOf(known, (name) => name)]
     case 'type': return plain(given.types, 'shape')
   }

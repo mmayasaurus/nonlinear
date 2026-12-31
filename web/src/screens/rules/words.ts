@@ -1,8 +1,10 @@
 import { labelName, priorities, priorityName } from '../../icons/marks.tsx'
 import { repeatWords } from '../repeats/words.ts'
-import type { Known } from '../issues/view.ts'
+import { isOwn, type OwnBy, type Known } from '../issues/view.ts'
+import { ownName } from '../issues/arrange.ts'
+import { wordsOf } from '../yours/field-values.ts'
 import { whoName } from '../issues/words.tsx'
-import { conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleValue, type RuleView } from './made-of.ts'
+import type { Effect, RuleBy, RuleCondition, RuleDraft, RuleValue, RuleView } from './made-of.ts'
 
 /** Words of a sentence. What somebody chose stands out in it. */
 export interface Piece {
@@ -21,6 +23,7 @@ export function added(to: unknown): unknown {
 /** What a value of a condition is called. */
 export function valueName(by: RuleBy, value: RuleValue, known: Known): string {
   if (value === null) return 'nothing'
+  if (isOwn(by)) return ownName(known, by, value)
   if (by === 'label') {
     const label = known.labels.find(({ id }) => id === value)
     return label ? labelName(label) : GONE
@@ -30,14 +33,15 @@ export function valueName(by: RuleBy, value: RuleValue, known: Known): string {
   if (by !== 'filed_by') return String(value)
   if (value === 'owner') return 'You'
   if (value === 'agents') return 'An agent'
-  if (value === 'outside') return 'Somebody outside'
+  if (value === 'outside') return 'Someone outside the team'
   return String(value).replace(/^crew /, '')
 }
 
 /** What an effect sets, by which two rules can be in each other's way. A label is only added, and
     a comment too, so those never are. */
-export type Sets = 'where' | 'type' | 'project' | 'priority' | 'owners'
+export type Sets = OwnBy | 'where' | 'type' | 'project' | 'priority' | 'owners'
 export function setsOf(effect: Effect): Sets | null {
+  if ('own' in effect) return `own ${String(effect.own)}` as OwnBy
   if ('leave_triage' in effect || 'to_team' in effect) return 'where'
   if ('set' in effect && effect.set.field !== 'labels') return effect.set.field
   return null
@@ -45,13 +49,17 @@ export function setsOf(effect: Effect): Sets | null {
 
 /** What it is after that: "Urgent", "To do", the name of a team. */
 export function effectName(effect: Effect, known: Known): string {
+  if ('own' in effect) {
+    const field = known.fields?.find((f) => f.id === effect.own)
+    return !field ? 'Field unavailable' : effect.value === null ? 'Choose a value' : wordsOf(field, effect.value)
+  }
   if ('leave_triage' in effect) return effect.leave_triage.to
   if ('to_team' in effect) return known.teams.find(({ prefix }) => prefix === effect.to_team)?.name ?? GONE
   if ('comment' in effect) return effect.comment
   if ('tell' in effect) return effect.tell
   if ('accept' in effect) return effect.accept
-  if ('answer' in effect) return effect.answer.question
   if ('field' in effect) return effect.field.set.field.replaceAll('_', ' ')
+  if ('wake' in effect) return 'the issue'
   if ('trash' in effect) return 'Trash'
   const { field } = effect.set
   const to = added(effect.set.to)
@@ -69,7 +77,7 @@ export function effectName(effect: Effect, known: Known): string {
 function filedSaid(value: RuleValue, is: boolean, known: Known): Piece[] {
   if (value === 'owner') return [{ text: is ? 'you filed it' : 'you didn’t file it' }]
   if (value === 'agents') return [{ text: is ? 'an agent found it' : 'no agent found it' }]
-  if (value === 'outside') return [{ text: is ? 'somebody outside sent it' : 'nobody outside sent it' }]
+  if (value === 'outside') return [{ text: is ? 'it came from outside the team' : 'it came from the team' }]
   return [chosen(valueName('filed_by', value, known)), { text: is ? ' found it' : ' didn’t find it' }]
 }
 
@@ -78,7 +86,8 @@ const between = (all: readonly Piece[][], last: string): Piece[] =>
 
 function conditionSaid({ by, is, any }: RuleCondition, known: Known): Piece[] {
   if (by === 'filed_by') return between(any.map((value) => filedSaid(value, is, known)), is ? 'or' : 'and')
-  return [{ text: `the ${by} ${is ? 'is' : 'isn’t'} ` }, ...between(any.map((value) => [chosen(valueName(by, value, known))]), 'or')]
+  const subject = isOwn(by) ? known.fields?.find((field) => field.id === Number(by.slice(4)))?.name ?? 'Field unavailable' : `the ${by}`
+  return [{ text: `${subject} ${is ? 'is' : 'isn’t'} ` }, ...between(any.map((value) => [chosen(valueName(by, value, known))]), 'or')]
 }
 
 /** "If the label is Import, it goes to Phone app with the priority High." */
@@ -151,11 +160,12 @@ function canHoldTogether(by: RuleBy, conditions: readonly RuleCondition[]): bool
 
 /** Whether one issue can be meant by both. An issue has one type, one project, one priority,
     one area and one who filed it, and any number of labels. */
-function canBothHold(one: RuleView['only_if'], other: RuleView['only_if']): boolean {
+function canBothHold(one: RuleView['only_if'], other: RuleView['only_if'], known?: Known): boolean {
   const all = [...one, ...other].filter(({ any }) => any.length > 0)
-  return conditionKinds.every((by) => {
+  return [...new Set(all.map(({ by }) => by))].every((by) => {
     const its = all.filter((condition) => condition.by === by)
-    return its.length === 0 || canHoldTogether(by, its)
+    const several = isOwn(by) && known?.fields?.some((f) => f.id === Number(by.slice(4)) && f.kind === 'some_of')
+    return canHoldTogether(several ? 'label' : by, its)
   })
 }
 
@@ -175,16 +185,21 @@ export interface Clash {
 }
 
 /** The first rule above this one that sets the same thing to something else, and so wins. */
-export function clashOf(rules: readonly RuleView[], draft: RuleDraft): Clash | null {
+export function clashOf(rules: readonly RuleView[], draft: RuleDraft, known?: Known): Clash | null {
   /** What a rule without any condition has set already: no rule below it gets to that. */
   const settled = new Set<Sets>()
   for (const rule of above(rules, draft)) {
-    if (!rule.on || JSON.stringify(rule.options?.when) !== JSON.stringify(draft.options?.when) || !canBothHold(rule.only_if, draft.only_if)) continue
+    if (!rule.on || JSON.stringify(rule.options?.when) !== JSON.stringify(draft.options?.when) || !canBothHold(rule.only_if, draft.only_if, known)) continue
     for (const ours of draft.then) {
       const sets = setsOf(ours)
       if (sets && settled.has(sets)) continue
       const theirs = rule.then.find((effect) => sets !== null && setsOf(effect) === sets)
-      if (sets && theirs && JSON.stringify(theirs) !== JSON.stringify(ours)) return { rule, sets, theirs, ours }
+      if (sets && theirs) {
+        const same = 'own' in theirs && 'own' in ours
+          ? JSON.stringify(theirs.value) === JSON.stringify(ours.value)
+          : JSON.stringify(theirs) === JSON.stringify(ours)
+        if (!same) return { rule, sets, theirs, ours }
+      }
     }
     if (rule.only_if.every(({ any }) => any.length === 0)) {
       for (const sets of rule.then.map(setsOf)) if (sets) settled.add(sets)
@@ -193,12 +208,12 @@ export function clashOf(rules: readonly RuleView[], draft: RuleDraft): Clash | n
   return null
 }
 
-const wins: Record<Sets, string> = { where: 'says where it goes', type: 'sets the type', project: 'sets the project', priority: 'sets the priority', owners: 'sets the owner' }
+const wins: Record<Exclude<Sets, OwnBy>, string> = { where: 'says where it goes', type: 'sets the type', project: 'sets the project', priority: 'sets the priority', owners: 'sets the owner' }
 
 export function clashSaid({ rule, sets, theirs, ours }: Clash, known: Known): { what: string; why: string } {
   return {
-    what: `“${rule.name}” ${wins[sets]}, too`,
-    why: `It stands above this one, so it wins: ${effectName(theirs, known)}, not ${effectName(ours, known)}.`,
+    what: `“${rule.name}” ${isOwn(sets) ? 'sets this custom field' : wins[sets]}, too`,
+    why: `It runs first, so the value will be “${effectName(theirs, known)}” instead of “${effectName(ours, known)}”.`,
   }
 }
 
@@ -226,16 +241,17 @@ export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | '
   if (typeof trigger === 'object' && 'clock' in trigger) return `${repeatWords({ ...trigger.clock, each: 1 })}, file an issue from “${rule.name}”.`
   const start = typeof trigger === 'string' ? {
     enters_triage: 'an issue enters Triage', filed: 'an issue is filed', got_stuck: 'an issue gets stuck',
-    sent_back: 'a check is sent back twice', parts_ended: 'the last sub-issue closes',
-  }[trigger] : 'changed' in trigger ? `the ${trigger.changed.replaceAll('_', ' ')} changes` :
+    sent_back: 'an issue is sent back for the second time', parts_ended: 'the last sub-issue closes',
+  }[trigger] : 'changed' in trigger ? trigger.changed === 'own' ? 'a custom field changes' : `the ${trigger.changed.replaceAll('_', ' ')} changes` :
     `the status changes to ${known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE}`
   const conditions = plainly(between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and'))
   const actions = rule.then.map((effect) => {
-    if ('accept' in effect) return `accept “${effect.accept}” without proof`
-    if ('answer' in effect) return `answer “${effect.answer.question}”`
+    if ('own' in effect) return `set ${known.fields?.find((f) => f.id === effect.own)?.name ?? 'an unavailable field'} to ${effectName(effect, known)}`
+    if ('accept' in effect) return `mark “${effect.accept}” as met without proof`
     if ('field' in effect) return `change the ${effectName(effect, known)}`
     if ('tell' in effect) return 'notify me in Inbox'
     if ('comment' in effect) return 'add a comment'
+    if ('wake' in effect) return 'unsnooze it'
     if ('trash' in effect) return 'move it to Trash'
     const name = effectName(effect, known)
     if ('leave_triage' in effect || 'to_team' in effect) return `move it to ${name}`

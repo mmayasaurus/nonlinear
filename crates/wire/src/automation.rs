@@ -26,8 +26,8 @@ pub enum Effect {
     ToTeam(String),
     Tell(String),
     Trash,
+    Wake,
     Accept(String),
-    Answer { question: String, text: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +40,7 @@ pub enum RuleBy {
     Project,
     Priority,
     FiledBy,
+    Own(i64),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,6 +94,8 @@ pub struct AutomationRun {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AutomationTrial {
+    pub next: Vec<Ms>,
+    pub next_owner: Option<String>,
     pub looked_at: u32,
     pub not_known: u32,
     pub changed: Vec<(String, String)>,
@@ -104,6 +107,15 @@ pub struct Schedule {
     pub template: i64,
     pub every: Frequency,
     pub at: String,
+    #[serde(default)]
+    pub first_on: Option<String>,
+    #[serde(default)]
+    pub due_after_days: Option<u16>,
+    /// With no rotation the template chooses the owner.
+    #[serde(default)]
+    pub turns: Vec<String>,
+    #[serde(default)]
+    pub wait: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

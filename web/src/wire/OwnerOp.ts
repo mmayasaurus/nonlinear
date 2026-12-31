@@ -21,7 +21,7 @@ import type { TriageRule } from "./TriageRule.ts";
 /**
  * What only the owner may ask for.
  */
-export type OwnerOp = { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { rule: number, events: Array<number>, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
+export type OwnerOp = { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
 /**
  * The team's prefix.
  */

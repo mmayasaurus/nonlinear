@@ -301,7 +301,9 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
         }
     }
     let mut statement = tx.conn.prepare(
-        "SELECT id, events FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))",
+        // Undo leaves a stopped automation off. Its alert still matters.
+        "SELECT id, events FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))
+         AND NOT (kind='automation' AND (SELECT kind FROM events WHERE id=event_id)='automation.stop')",
     )?;
     let lines: Vec<(i64, String)> = statement
         .query_map([serde_json::to_string(&issues)?], |r| {
@@ -450,7 +452,7 @@ fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
 
 // An unavailable room stays unread until it comes back. Each room notice
 // has its own event, even when several arrive at the same time.
-const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
+const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
     LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN teams t ON t.id=p.team_id
     LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
     CROSS JOIN room_names n ON n.room_id=r.id
@@ -459,7 +461,10 @@ const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
     UNION SELECT n.event_id FROM room_names n JOIN messages m ON m.id=n.message_id
         WHERE m.trashed_at IS NOT NULL
     UNION SELECT n.event_id FROM room_names n JOIN comments c ON c.id=n.comment_id
-        WHERE c.trashed_at IS NOT NULL";
+        WHERE c.trashed_at IS NOT NULL
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        JOIN automations a ON a.id=e.after ->> 'automation' JOIN teams t ON t.id=a.team_id
+        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
@@ -641,7 +646,7 @@ fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
             "SELECT
                  (SELECT count(*) FROM inbox
                   WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened}
-                    AND event_id NOT IN ({HIDDEN_ROOMS}))
+                    AND event_id NOT IN ({HIDDEN_NOTICES}))
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
@@ -650,7 +655,7 @@ fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
                       UNION SELECT issue_id FROM snoozed WHERE whose='owner' AND woke_at IS NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
                   WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
-                    AND l.kind {happened} AND l.event_id NOT IN ({HIDDEN_ROOMS}))"
+                    AND l.kind {happened} AND l.event_id NOT IN ({HIDDEN_NOTICES}))"
         ),
         [],
         |r| r.get(0),
@@ -675,7 +680,7 @@ impl Store {
         self.read(|conn| {
             let kinds = kinds_of(filter);
             let sql =
-                format!("{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+                format!("{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
@@ -741,7 +746,7 @@ impl Store {
             let mut mark = tx.conn.prepare(&format!(
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
-                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_ROOMS})
+                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_NOTICES})
                    AND event_id NOT IN (
                        SELECT n.event_id FROM room_names n JOIN rooms r ON r.id=n.room_id
                        LEFT JOIN projects p ON p.id=r.project_id
@@ -851,7 +856,7 @@ impl Store {
             };
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))

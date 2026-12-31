@@ -1088,8 +1088,16 @@ pub(crate) fn inside_spelling(
     Ok(None)
 }
 
-pub(crate) fn scheduled(tx: &Tx, team: &str, template: i64) -> Result<i64, CoreError> {
+pub(crate) fn scheduled(
+    tx: &Tx,
+    team: &str,
+    template: i64,
+    owner: Option<&String>,
+    due_on: Option<String>,
+) -> Result<i64, CoreError> {
     let mut new = NewIssue {
+        owners: owner.cloned().into_iter().collect(),
+        due_on,
         team: Some(team.into()),
         ..Default::default()
     };

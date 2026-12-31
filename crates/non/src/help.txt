@@ -12,8 +12,7 @@ Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
 Exit codes: 0 success. 1 error. 2 stand down. Pick other work without retrying. Stop if retired.
 Name lookup order is --agent NAME, NONLINEAR_AGENT, FLEET_AGENT, then .fleet-agent here or in a parent folder.
 A run keeps its number only for its original name and data folder. No name means read-only access.
-Use --outside with create, edit or comment for text from outside the crew.
-For long or hard-to-quote text, pass - to read from standard input.
+Use --outside for outside text with create, edit or comment. Pass - to read text from standard input.
 Lines starting with > quote someone else's text. Nonlinear didn't write them.
 `non` never touches git. Commit and branch yourself, as your project does it.
 Your shift:
@@ -51,7 +50,7 @@ Find and work on issues:
   resolve      Record the resolution and leave the issue open
   done         Mark work as finished
   check        Pass or return someone else's work after claiming the review
-  automations  List a team’s automations with --team PREFIX
+  automations  List a team's automations with --team PREFIX
   templates    List issue templates for non create --template NAME
   create       File a new issue
 Canvases and notes:

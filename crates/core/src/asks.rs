@@ -885,7 +885,7 @@ fn record(
     tx.event(kind, question.issue_id(), before, after)
 }
 
-pub(crate) fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
+fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
     at_most(LONG, answer, "An answer", SHORTER)?;
     if answer.trim().is_empty() {
         return Err(CoreError::Invalid("An answer can't be empty.".into()));

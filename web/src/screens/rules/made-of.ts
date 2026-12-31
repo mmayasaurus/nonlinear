@@ -7,7 +7,7 @@ export const defaults: Options = { when: 'enters_triage', minute: 200, hour: 10,
 
 /** What a rule can ask about an issue that comes into Triage. */
 export const conditionKinds = ['type', 'label', 'area', 'project', 'priority', 'filed_by'] as const
-export type RuleBy = (typeof conditionKinds)[number]
+export type RuleBy = (typeof conditionKinds)[number] | import('../issues/view.ts').OwnBy
 
 /** Who filed it: `owner`, `agents` for any of them, `outside`, or one of the crew as
     "crew agent-a". Whoever was imported is `outside`, also with a name of the crew, and never
@@ -25,13 +25,14 @@ export interface RuleCondition {
     `leave_triage` the name of a status of the team. */
 export type Effect =
   | { set: { field: 'type' | 'project' | 'priority' | 'labels' | 'owners'; to: JsonValue } }
+  | { own: number; value: string | number | boolean | number[] | null; typed?: string; wrong?: string }
   | { to_team: string }
-  | { leave_triage: { to: string } }
+  | { leave_triage: { to: string; id?: number } }
   | { comment: string }
   | { tell: string }
   | { trash: true }
+  | { wake: true }
   | { accept: string }
-  | { answer: { question: string; text: string } }
   | { field: Extract<import('../../wire/Effect.ts').Effect, { set: unknown }> }
 
 /** Why Nonlinear switched a rule off by itself. `circle`: it and a rule of another team kept

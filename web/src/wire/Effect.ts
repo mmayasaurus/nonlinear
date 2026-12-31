@@ -2,4 +2,4 @@
 import type { Field } from "./Field.ts";
 import type { JsonValue } from "./serde_json/JsonValue.ts";
 
-export type Effect = { "set": { field: Field, to: JsonValue, } } | { "comment": string } | { "to_team": string } | { "tell": string } | "trash" | { "accept": string } | { "answer": { question: string, text: string, } };
+export type Effect = { "set": { field: Field, to: JsonValue, } } | { "comment": string } | { "to_team": string } | { "tell": string } | "trash" | "wake" | { "accept": string };

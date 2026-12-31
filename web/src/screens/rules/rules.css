@@ -138,7 +138,6 @@
   }
 
   .rule-why-off {
-    max-width: 660px;
     margin-top: 10px;
     padding: 12px 15px 13px;
     border: 1px solid var(--stuck);
@@ -199,7 +198,8 @@
 
     > strong {
       flex: none;
-      width: 48px;
+      min-width: 68px;
+      white-space: nowrap;
       font-size: 15px;
       line-height: 32px;
     }
@@ -391,8 +391,21 @@
     font-size: 13px;
     color: var(--mut);
   }
+  .automation-actions h2 {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .automation-history {
+    margin-block: 20px;
+
+    h3 {
+      margin-bottom: 8px;
+      color: var(--mut);
+    }
+  }
   .automation-empty,
-  .automation-run {
+  .automation-summary {
     padding: 16px;
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -400,11 +413,62 @@
     --ko: var(--card);
     line-height: 1.5;
   }
+  .automation-next {
+    background: var(--sel);
+    border-color: var(--acc);
+    --ko: var(--sel);
+  }
+  .automation-schedule {
+    > h3 {
+      margin: 20px 0 8px;
+    }
+    > .automation-actions {
+      justify-content: flex-end;
+
+      h3 {
+        margin-right: auto;
+      }
+    }
+    .repeat-form {
+      gap: 0;
+    }
+    .repeat-line {
+      padding: 9px 16px;
+    }
+    .repeat-line + .repeat-line {
+      border-top: 1px solid var(--line);
+    }
+  }
+  .automation-template {
+    padding: 16px;
+    line-height: 1.6;
+
+    .automation-meta > span {
+      margin-top: 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 2px 7px;
+    }
+    h4 {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+      color: var(--mut);
+    }
+    ul {
+      padding-left: 16px;
+      list-style: circle;
+    }
+  }
+  .automation-run + .automation-run {
+    border-top: 1px solid var(--line);
+  }
+  .automation-summary,
   .automation-run {
     display: flex;
     gap: 12px;
     align-items: center;
-    margin-block: 8px;
+    padding: 14px 16px;
 
     > div {
       flex: 1;

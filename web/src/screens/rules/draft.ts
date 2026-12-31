@@ -1,4 +1,4 @@
-import type { RuleDraft, RuleView, RuleWords } from './made-of.ts'
+import { defaults, type RuleDraft, type RuleView, type RuleWords } from './made-of.ts'
 
 // A rule while somebody makes or changes it. It is a draft of the store like any other, and a draft
 // is a text, so all of it is written as one. Then the store's rules hold for it as well: it stays
@@ -41,7 +41,12 @@ export function read(text: string): { words: RuleWords | undefined; others: stri
 export const cleaned = <T extends Pick<RuleWords, 'name' | 'only_if'>>(one: T): T => ({ ...one, name: one.name.trim(), only_if: one.only_if.filter(({ any }) => any.length > 0) })
 
 /** Whether two of them ask and do the same. */
-export const isSame = (a: RuleWords, b: RuleWords) => textOf({ ...cleaned(a), on: true, before: null }) === textOf({ ...cleaned(b), on: true, before: null })
+function content(words: RuleWords) {
+  const { when, minute, hour } = words.options ?? defaults
+  return textOf({ ...cleaned(words), options: { when, minute, hour, why: null, stopped_at: null }, on: true, before: null })
+}
+
+export const isSame = (a: RuleWords, b: RuleWords) => content(a) === content(b)
 
 /** The draft as the dialog shows it. `from`: what stood there when it was begun, and nothing for a
     new rule. */

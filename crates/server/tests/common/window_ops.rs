@@ -60,6 +60,23 @@ pub fn company_key_ops(word: &str) -> Vec<WindowOp> {
     ]
 }
 
+pub fn automation(word: &str) -> nonlinear_wire::Automation {
+    nonlinear_wire::Automation {
+        id: 0,
+        team: "TST".into(),
+        name: word.into(),
+        when: nonlinear_wire::When::Filed,
+        only_if: vec![],
+        then: vec![nonlinear_wire::Effect::Comment(word.into())],
+        on: true,
+        minute: Some(200),
+        hour: Some(10),
+        next_at: None,
+        why: None,
+        stopped_at: None,
+    }
+}
+
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
 /// Everything about a file is about the attachment with the number 1, and what could go to the
 /// trash is `TST-1`.
@@ -70,6 +87,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Basics,
         WindowOp::Favorites,
         WindowOp::SavedViews,
+        WindowOp::AutomationRuns { team: "TST".into() },
+        WindowOp::TryAutomation(automation(word)),
         WindowOp::Snoozed,
         WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
         WindowOp::RunningCounts,

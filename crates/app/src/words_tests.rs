@@ -47,10 +47,13 @@ fn a_notice_says_what_happened_and_the_issue() {
             "Nonlinear encountered a problem",
             "agent-a sent work back",
             "agent-a finished an issue",
+            "A snoozed issue is back",
+            "An agent reacted",
             "A pull request was merged",
             "agent-a sent you a message in Rooms",
             "Two agents need your help in Rooms",
             "New in Triage",
+            "Automation",
         ]
     );
 }

@@ -46,6 +46,13 @@ fn first_wins_and_one_undo_reverses_the_whole_chain() {
     assert_eq!(row(&b, &id).priority, 1);
     assert_eq!(row(&b, &id).comments, 1);
     assert_eq!(row(&b, &id).owners, ["owner"]);
+    assert!(
+        b.store
+            .automations("TST")
+            .unwrap()
+            .iter()
+            .all(|rule| rule.on)
+    );
     b.store.undo(&owner_ctx(), event, None).unwrap();
     let r = row(&b, &id);
     assert_eq!(
@@ -56,7 +63,7 @@ fn first_wins_and_one_undo_reverses_the_whole_chain() {
     let event = set(&b, &id, Field::Title, json!("Original"), json!("Again")).unwrap()[0];
     let run = &b.store.automation_runs("TST").unwrap()[0];
     b.store
-        .undo_automation(&owner_ctx(), run.automation, &[run.event])
+        .undo_automation(&owner_ctx(), run.automation, &[run.event], None)
         .unwrap();
     b.store.undo(&owner_ctx(), event, None).unwrap();
     assert_eq!(row(&b, &id).title, "Original");
@@ -101,7 +108,7 @@ fn failed_effects_roll_back_without_losing_an_agents_filing() {
     let runs = b.store.automation_runs("TST").unwrap();
     assert!(runs[0].can_undo);
     b.store
-        .undo_automation(&owner_ctx(), good, &[runs[0].event])
+        .undo_automation(&owner_ctx(), good, &[runs[0].event], None)
         .unwrap();
     assert_eq!(row(&b, &report).comments, 0);
     assert!(b.store.automation_runs("TST").unwrap()[0].undone);
@@ -150,25 +157,40 @@ fn outside_reports_stay_in_triage_even_after_another_automation() {
     assert_eq!(r.status_kind, "triage");
     assert!(r.owners.is_empty());
     assert!(b.store.view_issue(&id).unwrap().own_proof_level.is_none());
+    assert!(
+        b.store
+            .try_automation(&b.store.automations("TST").unwrap()[2])
+            .unwrap()
+            .changed
+            .is_empty()
+    );
 }
 
 #[test]
 fn a_circle_stops_both_rules_and_each_failure_is_told_once() {
     let b = Bench::quick();
     let id = b.issue("Circle");
-    rule(
+    common::seed(
         &b,
-        "First",
-        json!({"changed":"title"}),
-        json!([{"set":{"field":"priority","to":1}}]),
+        "test.label",
+        "INSERT INTO labels(id,name) VALUES(101,'Review')",
     );
-    rule(
+    for (name, add, remove) in [("Add", vec![101], vec![]), ("Remove", vec![], vec![101])] {
+        rule(
+            &b,
+            name,
+            json!({"changed":"labels"}),
+            json!([{"set":{"field":"labels","to":{"add":add,"remove":remove}}}]),
+        );
+    }
+    let event = set(
         &b,
-        "Second",
-        json!({"changed":"priority"}),
-        json!([{"set":{"field":"title","to":"Again"}}]),
-    );
-    set(&b, &id, Field::Title, json!("Circle"), json!("Start")).unwrap();
+        &id,
+        Field::Labels,
+        Value::Null,
+        json!({"add":[101],"remove":[]}),
+    )
+    .unwrap()[0];
     assert!(
         b.store
             .automations("TST")
@@ -176,11 +198,13 @@ fn a_circle_stops_both_rules_and_each_failure_is_told_once() {
             .iter()
             .all(|one| !one.on)
     );
-    set(&b, &id, Field::Title, json!("Again"), json!("End")).unwrap();
+    let runs = b.store.automation_runs("TST").unwrap();
+    assert_eq!(runs.iter().filter(|run| run.failed).count(), 2);
+    b.store.undo(&owner_ctx(), event, None).unwrap();
     assert_eq!(
         b.store
             .read(|conn| Ok(conn.query_row(
-                "SELECT count(*) FROM inbox WHERE kind='automation'",
+                "SELECT count(*) FROM inbox WHERE kind='automation' AND count>0",
                 [],
                 |r| r.get::<_, i64>(0)
             )?))
@@ -198,6 +222,7 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
         name: "Review".into(),
         shape: IssueShape {
             title: "Check the list".into(),
+            owner: Some("owner".into()),
             ..Default::default()
         },
         ..Default::default()
@@ -210,45 +235,267 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
     let id = rule(
         &b,
         "Daily",
-        json!({"clock":{"every":"day","at":"09:00","template":template}}),
+        json!({"clock":{"every":"day","at":"09:00","template":template,"due_after_days":2,"wait":true}}),
         json!([]),
     );
-    b.clock.advance(4 * 86_400_000);
+    // The cached instant could be yesterday evening after a change of time zone.
+    let due = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    common::seed(
+        &b,
+        "test.clock",
+        "UPDATE automations SET next_at=next_at-86400000",
+    );
+    b.store.tick().unwrap();
+    assert!(b.store.automation_runs("TST").unwrap().is_empty());
+    assert_eq!(b.store.automations("TST").unwrap()[0].next_at, Some(due));
+    b.clock.set(due + 4 * 86_400_000 - 3_600_000);
     b.store.tick().unwrap();
     b.store.tick().unwrap();
     let runs = b.store.automation_runs("TST").unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].title.as_deref(), Some("Check the list"));
+    let issue = row(&b, runs[0].issue.as_deref().unwrap());
+    assert_eq!(issue.owners, ["owner"]);
+    assert!(issue.due_on.is_some());
+    b.store
+        .undo_automation(&owner_ctx(), id, &[runs[0].event], None)
+        .unwrap();
     let next = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    assert!(next >= due + 5 * 86_400_000 - 3_600_000);
     b.store.skip_automation(&owner_ctx(), id, next).unwrap();
     assert!(b.store.skip_automation(&owner_ctx(), id, next).is_err());
     b.clock.advance(86_400_000);
     b.store.tick().unwrap();
     assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
+    let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    b.clock.set(at);
+    b.store.tick().unwrap();
+    let new = &b.store.automation_runs("TST").unwrap()[0];
+    let issue = new.issue.as_deref().unwrap();
+    let agent = b.agent("agent-a", "test");
+    b.store.claim(&agent.ctx(), issue, false, &[]).unwrap();
+    b.clock.advance(86_400_000);
+    b.store.tick().unwrap();
+    let runs = b.store.automation_runs("TST").unwrap();
+    assert_eq!(runs.len(), 2);
+    assert!(!runs[0].can_undo);
+    assert!(
+        b.store
+            .undo_automation(&owner_ctx(), id, &[new.event], None)
+            .is_err()
+    );
+    assert!(b.store.view_issue(issue).unwrap().claim.is_some());
 }
 
 #[test]
 fn a_sensitive_action_only_matches_the_words_the_owner_chose() {
     let b = Bench::quick();
-    let a = b.agent("agent-a", "test");
     let mut new = new_issue("Review");
     new.done_means = vec!["First".into(), "Second".into()];
     let id = common::create(&b, new);
-    b.store.ask(&a.ctx(), common::question(&id)).unwrap();
     rule(
         &b,
         "Review",
         json!({"changed":"title"}),
-        json!([{"accept":"Second"},{"answer":{"question":"Which one?","text":"The second."}}]),
+        json!([{"accept":"Second"}]),
     );
     set(&b, &id, Field::Title, json!("Review"), json!("Reviewed")).unwrap();
     let issue = b.store.view_issue(&id).unwrap();
     assert!(issue.done_means[0].met_at.is_none());
     assert!(issue.done_means[1].met_at.is_some());
-    assert!(
-        issue.asks[0]
-            .answer
-            .as_deref()
-            .is_some_and(|s| s.contains("The second.") && s.contains("Review"))
+    assert!(issue.asks.is_empty());
+}
+
+#[test]
+fn an_automatic_update_keeps_the_snooze_and_uses_the_owners_fields() {
+    use nonlinear_wire::{FieldKind, OwnField, Snooze};
+    let b = Bench::quick();
+    common::seed(
+        &b,
+        "test.triage",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
     );
+    let id = b.issue("Review");
+    b.store.set_status(&owner_ctx(), &id, "triage").unwrap();
+    b.store
+        .snooze(
+            &owner_ctx(),
+            Snooze {
+                id: id.clone(),
+                until: None,
+                wake: false,
+                end_claim: None,
+            },
+        )
+        .unwrap();
+    let field = |name: &str| {
+        b.store
+            .save_field(
+                &owner_ctx(),
+                OwnField {
+                    id: 0,
+                    revision: 0,
+                    team: Some("TST".into()),
+                    name: name.into(),
+                    kind: FieldKind::YesNo,
+                    choices: vec![],
+                    agents_may_set: false,
+                    position: 1,
+                },
+            )
+            .unwrap()
+            .0
+    };
+    let checked = field("Checked");
+    let kept = field("Kept");
+    rule(
+        &b,
+        "Comment",
+        json!({"changed":"title"}),
+        json!([{"comment":"Updated"}]),
+    );
+    set(
+        &b,
+        &id,
+        Field::Title,
+        json!("Review"),
+        json!("Review again"),
+    )
+    .unwrap();
+    b.store.tick().unwrap();
+    assert_eq!(b.store.snoozed().unwrap().len(), 1);
+    for (name, key, value) in [
+        ("Check", checked, true),
+        ("Keep", kept, true),
+        ("Later", checked, false),
+    ] {
+        rule(
+            &b,
+            name,
+            json!({"changed":"priority"}),
+            json!([{"set":{"field":"own","to":{(key.to_string()):value}}}]),
+        );
+    }
+    let follow: Automation = serde_json::from_value(json!({
+        "id":0, "name":"Move", "team":"TST", "when":{"changed":"own"},
+        "only_if":[{"by":{"own":checked},"is":true,"any":[true]}],
+        "then":[{"set":{"field":"status","to":status(&b,"TST","todo")}}],"on":true
+    }))
+    .unwrap();
+    b.store
+        .save_automation(&owner_ctx(), None, &follow, None)
+        .unwrap();
+    let event = set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap()[0];
+    let card = row(&b, &id);
+    assert_eq!(card.status_kind, "todo");
+    let values = card.fields.unwrap();
+    assert_eq!(values[&checked.to_string()], true);
+    assert_eq!(values[&kept.to_string()], true);
+    assert_eq!(b.store.snoozed().unwrap().len(), 1);
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert!(row(&b, &id).fields.unwrap_or_default().is_empty());
+    assert_eq!(b.store.snoozed().unwrap().len(), 1);
+    rule(&b, "Wake", json!({"changed":"title"}), json!(["wake"]));
+    let event = set(&b, &id, Field::Title, json!("Review again"), json!("Open")).unwrap()[0];
+    assert!(b.store.snoozed().unwrap().is_empty());
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert_eq!(b.store.snoozed().unwrap().len(), 1);
+}
+
+#[test]
+fn a_rule_can_set_its_own_field_without_starting_a_circle() {
+    let b = Bench::quick();
+    let id = b.issue("Sort");
+    rule(
+        &b,
+        "Sort",
+        json!({"changed":"priority"}),
+        json!([{"set":{"field":"priority","to":1}}]),
+    );
+    set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap();
+    assert!(b.store.automations("TST").unwrap()[0].on);
+    assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
+}
+
+#[test]
+fn trash_never_takes_an_agents_work() {
+    let b = Bench::quick();
+    let id = b.issue("Keep");
+    let a = b.agent("agent-a", "test");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    rule(
+        &b,
+        "Discard",
+        json!({"changed":"priority"}),
+        json!(["trash"]),
+    );
+    set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap();
+    assert!(b.store.view_issue(&id).unwrap().claim.is_some());
+    let runs = b.store.automation_runs("TST").unwrap();
+    assert!(!runs[0].can_undo && !runs[0].changes.is_empty());
+}
+
+#[test]
+fn preview_sees_the_labels_that_arrived_with_the_issue() {
+    let b = Bench::quick();
+    common::seed(
+        &b,
+        "test.label",
+        "INSERT INTO labels(id,name) VALUES(101,'Review')",
+    );
+    let rule: Automation = serde_json::from_value(json!({"id":0,"team":"TST","name":"Review",
+      "when":"filed","only_if":[{"by":"label","is":true,"any":[101]}],
+      "then":[{"comment":"Review"}],"on":true}))
+    .unwrap();
+    b.store
+        .save_automation(&owner_ctx(), None, &rule, None)
+        .unwrap();
+    let mut issue = new_issue("With label");
+    issue.labels.push("Review".into());
+    let id = common::create(&b, issue);
+    b.issue("Without label");
+    assert_eq!(row(&b, &id).comments, 1);
+    let trial = b.store.try_automation(&rule).unwrap();
+    assert_eq!(trial.changed, vec![(id, "With label".into())]);
+    assert_eq!(trial.not_known, 0);
+
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    common::seed(
+        &b,
+        "test.triage",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let triage = Automation {
+        when: nonlinear_wire::When::EntersTriage,
+        only_if: vec![],
+        ..rule
+    };
+    let triage_id = b
+        .store
+        .save_automation(&owner_ctx(), None, &triage, None)
+        .unwrap()
+        .id;
+    let mut todo = new_issue("To do");
+    todo.status = Some(status(&b, "TST", "todo"));
+    let todo = common::create(&b, todo);
+    let mut arriving = new_issue("Arriving");
+    arriving.team = Some("OTH".into());
+    arriving.status = Some(status(&b, "OTH", "triage"));
+    let ids = vec![common::create(&b, arriving)];
+    b.store
+        .move_to_team(&owner_ctx(), &ids, "TST", &b.shown_all(&ids))
+        .unwrap();
+    assert_eq!(row(&b, &todo).comments, 0);
+    let trial = b.store.try_automation(&triage).unwrap();
+    let actual = b
+        .store
+        .automation_runs("TST")
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.automation == triage_id)
+        .map(|r| (r.issue.unwrap(), r.title.unwrap()))
+        .collect::<Vec<_>>();
+    assert_eq!(actual.len(), 1);
+    assert_eq!(trial.changed, actual);
+    assert_eq!(trial.not_known, 0);
 }

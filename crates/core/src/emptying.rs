@@ -1160,7 +1160,21 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Automation,
-        "UPDATE automations SET name = '', body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+        "DELETE FROM inbox WHERE kind='automation' AND event_id IN
+          (SELECT id FROM events WHERE kind IN ('automation.stop','automation.tell')
+           AND after ->> 'automation' IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Automation,
+        "DELETE FROM automation_runs WHERE automation IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM automation_runs WHERE issue IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Automation,
+        "UPDATE automations SET name = '', body = '{}', next_day = NULL, next_at = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (

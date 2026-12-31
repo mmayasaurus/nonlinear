@@ -247,7 +247,7 @@ a_placeholder_that_nobody_filled_is_marked()               // `[what you see]` s
 - [ ] **Step 2: Implement the remaining forms and project templates.** A template names no milestone of a project: milestones end, and templates stay. **Commit.** `git commit -m "core, non: add templates and forms for issues and projects"`
 
 ### Task 4: Core: automations, the store and the first kind
-**Built in #0.** See `crates/core/src/automations.rs`, `crates/wire/src/automation.rs`, `0016_automations.sql` and `crates/core/tests/automations.rs`. The same team list holds event rules and scheduled filings. `Store::write` calls `follow(tx, since)` after the caller has its reply, inside the transaction. The events keep the original step. Each rule runs in a savepoint with the owner's editing rights and a system history entry. Repeating a rule in its own chain stops the circle. There is no fixed depth. Undo starts no rules. The window checks for conflicts before saving. The first rule to set a field wins. Labels can accumulate.
+**Built in #0.** See `crates/core/src/automations.rs`, `crates/wire/src/automation.rs`, `0016_automations.sql` and `crates/core/tests/automations.rs`. The same team list holds event rules and scheduled filings. `Store::write` calls `follow(tx, since)` after the caller has its reply, inside the transaction. The events keep the original step. Each rule runs in a savepoint with the owner's editing rights and a system history entry. A circle stops when an automation would repeat an actual change on the same issue in the same chain. A no-op ends the chain normally. There is no fixed depth. Undo starts no rules. The window checks for conflicts before saving. The first rule to set a field wins. Labels can accumulate.
 
 **Remaining checks and extensions.** The list below describes coverage across the full stage. Keep focused tests for silent loss, access and ordering. Check wording and other visible states by hand.
 - [ ] **Step 1: Write the failing tests:**
@@ -385,7 +385,7 @@ Commands: `non update "Shop"` prints the count, the last update, and where peopl
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: show milestones, course and updates of a project"`
 
 ### Task 12: Core and `non`: work that comes back
-**Built in #0.** `When::Clock(Schedule)` holds the template number, days and local time. `Store::tick` files one issue for all missed times and advances `automations.next_at` in that same transaction. Skip names the expected time. A restored backup advances past old dates without filing. The live dialog uses `screens/repeats/come-back.tsx` for daily, weekly and monthly schedules. The broader choices below remain.
+**Built in #0.** `When::Clock(Schedule)` holds the template number, days and local time. `Store::tick` files one issue for all missed times and advances `automations.next_at` in that same transaction. Skip names the expected time. A restored backup advances past old dates without filing. Migration 0018 keeps the next calendar day so the time follows the Mac after travel. The live page uses `screens/repeats/come-back.tsx` for daily, weekly and monthly schedules, due dates, assignments and waiting for the previous issue. The broader choices below remain.
 
 **Further interfaces:**
 ```rust

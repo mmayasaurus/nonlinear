@@ -70,6 +70,8 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
         crate::pages::index_issue_pages,
     ),
     TableFile::new(include_str!("migrations/0016_automations.sql")),
+    TableFile::new(include_str!("migrations/0017_automation_trash.sql")),
+    TableFile::new(include_str!("migrations/0018_automation_days.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.

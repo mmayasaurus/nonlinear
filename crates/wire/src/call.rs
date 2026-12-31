@@ -543,6 +543,7 @@ pub enum OwnerOp {
         at: crate::Ms,
     },
     UndoAutomation {
+        anyway: Option<String>,
         rule: i64,
         events: Vec<i64>,
     },

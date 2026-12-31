@@ -156,7 +156,8 @@ pub(crate) enum Command {
         #[arg(long, value_name = "NUMBER", default_value_t = 5)]
         limit: usize,
     },
-    /// List a team's automations in the order they run
+    /// List team automations in run order
+    #[command(after_help = "Example:\n  non automations --team ABC")]
     Automations {
         /// Team prefix, such as ABC
         #[arg(long)]

@@ -702,7 +702,14 @@ fn words(
                 }),
         ),
         "automation.stop" | "automation.tell" => return its(text("reason"), Text::Own),
-        "automation.run" | "automation.save" | "automation.undo" | "template.save" => {
+        "automation.skip" => {
+            number("at").map(|ms| format!("Next run {}", nonlinear_wire::Times::here().at(ms)))
+        }
+        "automation.undo" => side["runs"].as_array().map(|runs| match runs.len() {
+            1 => "Undid one run".into(),
+            n => format!("Undid {n} runs"),
+        }),
+        "automation.run" | "automation.save" | "template.save" => {
             return its(text("name"), Text::Own);
         }
         "team.triage" => {

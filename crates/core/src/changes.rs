@@ -144,9 +144,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Teams, Part::Inbox], Others::None)
         }
         "automation.skip" | "automation.save" | "template.save" => (&[Part::Teams], Others::None),
-        "automation.trash" | "automation.put_back" | "template.trash" | "template.put_back" => {
-            (&[Part::Teams, Part::Trash], Others::None)
+        "automation.trash" | "automation.put_back" => {
+            (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
         }
+        "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "team.triage" => (&[Part::Teams], Others::None),
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),

@@ -250,6 +250,7 @@ impl Tool {
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
                         | ("pages", "words" | "project")
+                        | ("learn" | "create" | "edit", "project")
                         | ("page", "page" | "section" | "version")
                         | ("write_page", "text")
                         | ("comment" | "resolve", "text")

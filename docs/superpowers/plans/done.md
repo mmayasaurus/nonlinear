@@ -141,17 +141,17 @@ The names of the plans, such as `1b`, stand at the head of the script.
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
 | 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. |
-| 9a/4 | begun | #0 | Team automations run in order with savepoints, undo and loop detection. Actions include matching a requirement or question by its exact text. Shared automations and the large batch timing check remain. |
+| 9a/4 | begun | #0 | Team automations run in order with savepoints, undo and loop detection. Actions can match a requirement by its exact text. The 500-issue timing check passed with 50 rules. Shared automations remain. |
 | 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. |
 | 9a/6 | begun | #0 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
 | 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Team Automations uses live data. Browser verification, estimates, forms, project templates, sub-issues and agent suggestions remain. |
 | 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |
-| 9a/12 | begun | #0 | Daily, weekly and monthly filings from templates support skipping and one catch-up after sleep. Wider intervals, rotation and waiting for the last issue remain. |
-| 9a/14 | begun | #151 | The team tab uses the recurring issue dialog. The rest of its choices and live estimate voting remain. |
+| 9a/12 | begun | #0 | Daily, weekly and monthly filings from templates follow the Mac’s local time and support skipping and one catch-up after sleep. You can set due dates, rotate assignments and wait for the last issue to close. Wider intervals remain. |
+| 9a/14 | begun | #151 | The team tab uses the recurring issue page. The rest of its choices and live estimate voting remain. |
 | 9a/17 | begun | #151 | Cycles and the roadmap are built in the gallery with made-up data. Core and server support, calendar (`.ics`) export and real data are missing. |
 | 9b/2 | begun | #0 | Seven issue triggers, schedules, configurable limits, a 30-day history check and read-only CLI and MCP access. Other triggers, replay on one issue and fuller history reconstruction remain. |
 | 9b/5 | begun | #0 | Schedules file from templates. Filing from events, grouping and the explanation in briefs remain. |
-| 9b/6 | begun | #0 | The team tab has suggestions, editing, ordering, run history and undo. Browser verification, filtering, copying and manual runs remain. |
+| 9b/6 | begun | #0 | The team tab has suggestions, editing, ordering, run history, a stopped rule’s recovery actions and undo. Browser verification, filtering, copying and manual runs remain. |
 | 9e/14 | left out | | It is part of "Tools and skills" now. |
 | 9f/1 | begun | #171 | Who can get in, the security log, sharing and people screens are drawn. Reading the plan against the code and the owner's yes to the drawings are missing. |
 | 9h/1 | begun | #72, #171 | Drawings exist for time in status and chats on the phone. Reading the plan against the code and most of the drawings in Groups 1 to 6 are missing. |

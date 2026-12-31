@@ -9,7 +9,7 @@ interface Taken {
   words: RuleWords
 }
 
-const wordsOf = ({ options, name, only_if, then, before }: RuleDraft): RuleWords => ({ options, name, only_if, then, on: true, before })
+const wordsOf = ({ options, name, only_if, then, before }: RuleDraft): RuleWords => ({ options: options && { ...options, why: null, stopped_at: null }, name, only_if, then, on: true, before })
 
 /** Saves a rule after what is on its way of it. Then it goes on from what that one saved: else the
     server would find a change of somebody else, which was the owner's own, or a new rule would be
