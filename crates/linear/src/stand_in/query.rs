@@ -134,6 +134,24 @@ impl Check<'_> {
         let mut total = 0usize;
         let mut result = Vec::new();
         for item in &set.items {
+            if let Selection::InlineFragment(fragment) = item {
+                let [directive] = fragment.directives.as_slice() else {
+                    return None;
+                };
+                let [(key, arg)] = directive.arguments.as_slice() else {
+                    return None;
+                };
+                if fragment.type_condition.is_some() || directive.name != "include" || key != "if" {
+                    return None;
+                }
+                let include = self.value("Boolean", arg)?.as_bool()?;
+                let (fields, cost) = self.walk(parent, &fragment.selection_set)?;
+                if include {
+                    result.extend(fields);
+                    total = total.checked_add(cost)?;
+                }
+                continue;
+            }
             let Selection::Field(f) = item else {
                 return None;
             };

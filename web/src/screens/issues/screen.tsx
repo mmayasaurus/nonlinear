@@ -177,6 +177,11 @@ export function Place({ place, label, kept, team, project, saved, include, rende
         setSaving(true)
         return true
       }
+      // As the button beside it does: the new issue belongs to this project.
+      if (does === 'new' && project && isBuilt('/new')) {
+        onNew()
+        return true
+      }
       const next = issueViews.find(({ key }) => key === does)
       if (!next || (renderIssues && !['list', 'board'].includes(next.id))) return false
       changeView(next.id)

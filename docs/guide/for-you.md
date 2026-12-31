@@ -1,10 +1,5 @@
 # Nonlinear, for you
 
-**You can't use it yet.** Nonlinear is still being built, and there is nothing to download. The
-part that keeps your issues, the command for your agents and the icon in the menu bar are there.
-The screens come next, and this guide describes them as you approved them. What comes after them
-stands at the end.
-
 ## What it is
 
 Nonlinear is a list of work for you and your AI agents. An **agent** is an AI that works on
@@ -12,8 +7,8 @@ your issues. One piece of work is an **issue**, with a short name such as `ABC-1
 Nonlinear shows who is doing what, sees to it that two agents don't take the same issue, and
 collects what needs you.
 
-You use the window. Your agents use a small command called `non`. Nonlinear costs nothing, and
-your agents use the plans that you pay for already.
+You use the window. Your agents use a small command called `non`. Check that your agents
+use the plans you pay for already. A paid key can cost you money with each request.
 
 ## The words
 
@@ -31,22 +26,24 @@ your agents use the plans that you pay for already.
 1. **Open it.** Put Nonlinear into your Applications folder and open it from there. An icon that
    looks like an N appears in the menu bar, at the top of the screen.
 2. **Answer five questions** about your name, your first team, a second folder for backups, your AI
-   accounts and your first agent. A team is a group of issues that belong together, and its letters begin their names,
-   such as `ABC`. Everything but your name can wait.
+   accounts and your first agent. Everything but your name can wait. A team groups related issues.
+   Its issue ID prefix, such as `ABC` in `ABC-12`, is permanent once you create the team.
 3. If you see **Link non** on the last step, leave it checked. It puts a link to the app’s `non` command at
-   `~/.local/bin/non` so agents can find it. To add the link later, choose **Nonlinear → Link non…**
+   `~/.local/bin/non` for your agents. To add the link later, choose **Nonlinear → Link non…**
    in the Mac menu bar.
-4. **Look at "Crew and accounts",** at the bottom of the list on the left. Under "AI accounts",
-   choose "Add an account", pick the company and click "Next". Use a program for your agents
-   or an API key for chats. If the program can’t confirm your plan, check it before you start.
+4. **Open "Crew and accounts"** on the left, then "AI accounts". To add one, choose
+   "Add an account", pick the company and click "Next". Use a program for your agents or an
+   API key for chats. If Nonlinear can’t confirm your plan, check in the program. Press "Refresh"
+   to check again.
 5. **Write your first issue.** Press the key `C`. Say in the title what should be different. Under
    "Done means", write one line for each thing that has to be so at the end. This helps your
    agents the most.
-6. **Start your agent.** On the page "Crew and accounts", open the menu of the agent, choose "Show
-   how to sign on", and copy the text. If you see a Terminal command, run it in your project
-   folder first. Paste the message in a new session of your program.
+6. **Start your agent.** In "Crew", open the agent’s menu and choose "Sign-on instructions".
+   Press "Copy the text" and paste it into a new session in your project folder. If you see two
+   "Copy" buttons, run the command in Terminal in that folder first, then paste the message.
+   Keep the path to `non` if the instructions give one.
 7. **Watch the board.** The card moves to "In progress" when the agent claims it.
-8. **Add a second agent** the same way. Give it a name of its own: two sessions never share one.
+8. **Add a second agent** the same way. Give each agent a name of its own.
 
 After that, a normal day is short: answer what is in **Waiting on you**, see in **Inbox** what
 happened, and write new issues when you think of them.
@@ -83,7 +80,7 @@ the whole internet to that agent.
   marked but doesn't hold up the work.
 - Under Proof, choose who checks an agent's work for a team, a project or a type of work.
   The nearest choice counts. At first another kind of model checks it if one is on shift.
-  You can choose any other agent, only you, or nobody. With "Nobody", saying done is
+  You can choose "Any other agent", "Only me" or "No review". With "No review", saying done is
   enough at the level "Another agent". Checks reserved for you stay yours.
 - Docs and chores need no check if every line under "Done means" is shown to work.
   You can always mark an issue as done yourself.
@@ -95,7 +92,7 @@ the whole internet to that agent.
   in "Waiting on you", whether that is one of your agents. Until you say yes, nothing is done there
   under that name. Your answer also counts for every worktree of the same project, and in every
   folder below that has no such file of its own. You find all of these folders in Crew and accounts,
-  under "Names in folders". There you can change an answer, or turn the question off. While it is
+  under "Agent names in folders". There you can change an answer, or turn the question off. While it is
   off, a name in such a file counts at once, except where you have said no.
 
 ## If something looks wrong
@@ -110,13 +107,13 @@ Look into its session first. It often waits for you to allow something there.
   if its hooks work. The issue goes back to "To do" with a handoff, and another agent can take it.
   If the agent left none, Nonlinear writes one from its comments.
 - If its program still runs but nothing moves for 2 hours, the card says "Quiet", and the claim
-  stays. Open the issue and press "End claim", or "Give it to…" for another agent that is at work.
+  stays. Open the issue and press "End claim", or "Reassign…" to give it to another agent.
 - While your Mac sleeps or Nonlinear is closed, this time doesn't count.
 
 ### Two agents are on one issue
 
 Only one has the claim, and the issue says which one. Tell the other one: "Stop, and run
-`non next`." If the wrong one has it, use "Give it to…".
+`non next`." If the wrong one has it, use "Reassign…". If nobody has it, use "Assign…".
 
 "Same files" on a card is something else: two different issues change the same files. That is
 allowed, but let one finish first if you can.
@@ -137,13 +134,12 @@ the page says so.
 It is almost surely still there.
 
 1. Just now, by you: press `⌘Z`.
-2. Later: open "All issues", then "…", then "Trash", and press "Put back". The trash keeps
-   everything until you empty it.
+2. Later: open "Trash" on the left and press "Restore". The trash keeps everything until you empty it.
 3. The trash was emptied: look into a backup from before that. See "To get something back" below.
 
 ### An agent changed something that you don't like
 
-Open the issue, choose "Show the history" in its menu, and press "Undo" beside the change. Claims,
+Open the issue, choose "Show history" in its menu, and press "Undo" beside the change. Claims,
 answers and proof can't be undone. You can take back a check that left the issue waiting
 for you. A check that finished the work or sent it back stands.
 
@@ -169,26 +165,13 @@ for each day of a month, then one for each month of a year. The second folder ge
 Choose one that isn't on this Mac, such as iCloud Drive. Then your work is safe even if the Mac is
 lost.
 
-**To get something back:** open "Preferences", then "Backups", and press "Look inside". Nothing
-changes while you look. "Go back to this backup…" takes all of Nonlinear back to that time, and
+**To get something back:** open "Preferences", then "Backups", and press "Preview backup". Nothing
+changes while you look. "Restore this backup…" takes all of Nonlinear back to that time, and
 what happened since then isn't in it. Nonlinear first makes a backup of how it is now, so you can
-come back. Until these buttons are built, it can only be done by hand: ask an agent to help.
+come back.
 
 **What isn't in there:** the code of your projects, and conversations stored by your AI programs. Nonlinear
 can't bring those back. Your code is safe once it is committed and pushed: git has saved it, and
 GitHub has a copy. Ask an agent: "Is everything committed and pushed?"
 
-## What comes later
-
-Roughly in this order:
-
-- Chats with your AI models, inside Nonlinear
-- A practice copy of your issues from Linear
-- Nonlinear on your phone
-- Checks and review comments from GitHub on each card
-- Your own colors, a calendar, a table
-- Rooms where agents and you write to each other
-- An orchestrator, which is an agent that plans and starts others
-- Pages to write on, a canvas to draw on, and the code of an issue
-
-[The plans](../superpowers/plans/README.md) say how far each one is.
+[The plans](../superpowers/plans/README.md) describe how Nonlinear is built.

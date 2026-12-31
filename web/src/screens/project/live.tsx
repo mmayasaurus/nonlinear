@@ -10,6 +10,7 @@ import { ProjectBrain } from '../brain/live.tsx'
 import { NewProjectCanvas, ProjectCanvases } from '../canvas/live.tsx'
 import { useToday } from '../brain/today.ts'
 import { ProjectPages } from '../docs/live.tsx'
+import { ProjectFolders } from '../folders/live.tsx'
 import { ProjectIssues } from '../issues/screen.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
@@ -27,7 +28,7 @@ import { ProjectSettings } from './settings.tsx'
 export function Project(props: ScreenProps) {
   const { project, page } = props
   if (!project) return null
-  if (page === 'pages') return <ProjectPlace project={project} page="pages"><ProjectPages project={project.id} /></ProjectPlace>
+  if (page === 'pages') return <ProjectPlace project={project} page="pages"><ProjectFolders project={project.id} /><ProjectPages project={project.id} /></ProjectPlace>
   if (page === 'canvases') return <ProjectPlace project={project} page="canvases" action={<NewProjectCanvas project={project} />}><ProjectCanvases project={project} /></ProjectPlace>
   if (page === 'room') return <ProjectRoom project={project} />
   if (page === 'issues') return <ProjectIssues {...props} />

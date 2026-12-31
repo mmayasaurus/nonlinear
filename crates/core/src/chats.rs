@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::chat_says::{first_words, said_before};
 use crate::chat_search::{self, Found};
-use crate::chat_tuning::{as_text, from_text, tuning_name, usual_of};
+use crate::chat_tuning::{as_text, from_text, never_by_itself, tuning_name, usual_of};
 use crate::files::{cant_look, look, real_folder};
 use crate::issues::one_line;
 use crate::search::all_typed;
@@ -43,7 +43,7 @@ impl Store {
     /// Begins a chat with a model, set as that model usually is. Gives back its number.
     /// Owner only, as everything about chats.
     pub fn chat_new(&self, ctx: &Ctx, new: &NewChat) -> Result<i64, CoreError> {
-        self.new_chat(ctx, new, Some(new))
+        self.new_chat(ctx, new, Some(new), None)
     }
 
     /// A window asked by number. Its list may be gone by the time it asks again.
@@ -52,8 +52,13 @@ impl Store {
         ctx: &Ctx,
         choice: u32,
         new: Option<&NewChat>,
+        tuning: Option<&Tuning>,
     ) -> Result<i64, CoreError> {
-        self.new_chat(ctx, &choice, new)
+        match tuning {
+            Some(change) => self.new_chat(ctx, &(choice, change), new, tuning),
+            // Keep the receipt of a request made before a window could send settings here.
+            None => self.new_chat(ctx, &choice, new, None),
+        }
     }
 
     fn new_chat(
@@ -61,6 +66,7 @@ impl Store {
         ctx: &Ctx,
         input: &impl serde::Serialize,
         new: Option<&NewChat>,
+        change: Option<&Tuning>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
         let (_, in_copies, _) =
@@ -68,7 +74,12 @@ impl Store {
         self.write(ctx, "chat_new", input, |tx| {
             let (place, name) = chosen(new)?;
             let model = model_name(name)?;
-            let tuning = as_text(&usual_of(tx.conn, place, &model)?)?;
+            let mut tuning = usual_of(tx.conn, place, &model)?;
+            if let Some(change) = change {
+                tuning = tuning.changed(change);
+                never_by_itself(&tuning)?;
+            }
+            let tuning = as_text(&tuning)?;
             let (program, account, mac_model) = columns_of(place);
             let chat = next_chat(tx.conn, self.dir(), in_copies)?;
             tx.conn.execute(

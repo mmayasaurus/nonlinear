@@ -16,7 +16,8 @@ fn as_read(source: &str) -> String {
         .filter(|line| !line.trim_start().starts_with("//") || line.contains("non COMMAND"))
         .collect();
     let mut text = String::new();
-    let mut parts = code.join("\n");
+    // The prefix may include the app’s path and the agent’s name.
+    let mut parts = code.join("\n").replace("{non}", "non");
     // Where a text ends, a mention in it ends too.
     parts = parts.replace("\\\"", "\u{1}").replace('"', "\u{2}");
     let mut rest = parts.as_str();

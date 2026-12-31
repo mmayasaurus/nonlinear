@@ -168,23 +168,26 @@ fn a_report_is_only_said_to_be_lost_if_that_is_known() {
     };
     let keep = "Your report wasn't saved, so keep it.";
     assert_eq!(
-        not_saved(&refused("No.", true), &done).as_deref(),
+        not_saved("non", &refused("No.", true), &done).as_deref(),
         Some(keep)
     );
-    assert_eq!(not_saved(&refused("No.", false), &done), None);
+    assert_eq!(not_saved("non", &refused("No.", false), &done), None);
     // It may have been saved before the crash, or by the try whose answer was lost.
-    assert_eq!(not_saved(&refused(CRASHED, false), &done), None);
+    assert_eq!(not_saved("non", &refused(CRASHED, false), &done), None);
     let later = ClientError::Later(Box::new(refused("No.", false)));
-    assert_eq!(not_saved(&later, &done), None);
-    assert_eq!(not_saved(&ClientError::Late(PATIENCE), &done), None);
+    assert_eq!(not_saved("non", &later, &done), None);
+    assert_eq!(not_saved("non", &ClientError::Late(PATIENCE), &done), None);
     let view = Command::View { id: "TST-1".into() };
-    assert_eq!(not_saved(&refused("No.", true), &view), None);
+    assert_eq!(not_saved("non", &refused("No.", true), &view), None);
     // Without a word there is nothing to keep.
     let bare = Command::Done {
         id: "TST-1".into(),
         text: vec![" ".into()],
     };
-    assert_eq!(not_saved(&refused("Say what you did.", true), &bare), None);
+    assert_eq!(
+        not_saved("non", &refused("Say what you did.", true), &bare),
+        None
+    );
 }
 
 /// No team at all means every team, so this has to be told apart from it.
@@ -226,12 +229,12 @@ fn a_checker_isnt_told_to_claim_accepted_work() {
         reason: Vec::new(),
     };
     assert_eq!(
-        super::hint(&refusal, &command).as_deref(),
+        super::hint("non", &refusal, &command).as_deref(),
         Some("What else there is: non next")
     );
     refusal.detail["can_claim"] = true.into();
     assert!(
-        super::hint(&refusal, &command)
+        super::hint("non", &refusal, &command)
             .unwrap()
             .contains("non claim TST-1")
     );
@@ -243,7 +246,7 @@ fn a_checker_isnt_told_to_claim_accepted_work() {
 fn somebody_who_was_retired_is_offered_nothing_else() {
     let stand_down = retired("agent-a");
     assert_eq!(stand_down.code(), 2);
-    assert_eq!(hint(&stand_down, &Command::Mine), None);
+    assert_eq!(hint("non", &stand_down, &Command::Mine), None);
     assert_eq!(
         stand_down.text(),
         "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is a mistake, \
@@ -256,7 +259,7 @@ fn a_waiting_verdict_says_who_decides() {
     let outcome = nonlinear_wire::Outcome::NeedsCheck {
         level: "owner".into(),
     };
-    let answer = crate::words::checked("TST-1", &outcome);
+    let answer = crate::words::checked("non", "TST-1", &outcome);
     assert!(
         answer.contains("Review recorded on TST-1") && answer.contains("the owner must approve it")
     );

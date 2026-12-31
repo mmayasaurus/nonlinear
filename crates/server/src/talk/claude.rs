@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::accounts::{command, ended, model, words};
 use super::forms::{self, End, Piece};
-use super::pipe::{Link, Process};
+use super::pipe::{Event, Link, Process};
 use super::{Heard, ReplyTo, Said, Talk, TalkError};
 use crate::Places;
 
@@ -295,12 +295,12 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitV
 }
 
 fn receive(
-    events: std::sync::mpsc::Receiver<Value>,
+    events: std::sync::mpsc::Receiver<Event>,
     to: &ReplyTo,
     expected: Option<&str>,
 ) -> Result<Heard, TalkError> {
     let invalid = || TalkError::Says(INIT.into());
-    let first = events.recv().map_err(|_| invalid())?;
+    let first = events.recv().map_err(|_| TalkError::Failed)??;
     let id = first["session_id"]
         .as_str()
         .filter(|s| Uuid::try_parse(s).is_ok())
@@ -330,6 +330,7 @@ fn receive(
     let mut shown = false;
     let tool = || Heard::Tool(String::new());
     for line in events {
+        let line = line?;
         if line.get("session_id").is_some_and(|other| other != id)
             || !line["parent_tool_use_id"].is_null()
             || line.get("served_by_anthropic").is_some_and(|v| v != true)
@@ -469,7 +470,7 @@ fn receive(
             _ => (),
         }
     }
-    Err(TalkError::Failed)
+    Ok(Heard::Ended(None))
 }
 
 fn full(full_again: Option<i64>) -> Heard {

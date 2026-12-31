@@ -247,15 +247,23 @@ impl Linear {
                 result => result?,
             };
             let errors = &body["errors"];
-            let code = |name: &str| {
-                errors
-                    .as_array()
-                    .is_some_and(|list| list.iter().any(|e| e["extensions"]["code"] == name))
+            // Linear's SDK identifies errors by extensions.type. Some answers
+            // give a code instead, including the examples for rate limits.
+            let has = |code: &str, kind: &str| {
+                errors.as_array().is_some_and(|list| {
+                    list.iter().any(|e| {
+                        let ext = &e["extensions"];
+                        ext["code"] == code || ext["type"] == kind
+                    })
+                })
             };
-            if status == 401 || code("UNAUTHENTICATED") || code("AUTHENTICATION_ERROR") {
+            if status == 401
+                || has("UNAUTHENTICATED", "authentication error")
+                || has("AUTHENTICATION_ERROR", "authentication error")
+            {
                 return Err(Error::Key);
             }
-            if status == 429 || code("RATELIMITED") {
+            if status == 429 || has("RATELIMITED", "ratelimited") {
                 if stop.interactive {
                     return Err(Error::Limited);
                 }
@@ -271,7 +279,9 @@ impl Linear {
                 self.wait(server_retries, stop)?;
                 continue;
             }
-            if code("FORBIDDEN") || code("FEATURE_NOT_ACCESSIBLE") {
+            if has("FORBIDDEN", "forbidden")
+                || has("FEATURE_NOT_ACCESSIBLE", "feature not accessible")
+            {
                 return Err(Error::Hidden);
             }
             if status == 403 {

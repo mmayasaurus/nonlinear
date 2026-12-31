@@ -27,11 +27,13 @@ pub(super) struct Link {
     inbox: Mutex<Inbox>,
 }
 
+pub(super) type Event = Result<Value, TalkError>;
+
 #[derive(Default)]
 struct Inbox {
     closed: bool,
     replies: BTreeMap<u64, SyncSender<Value>>,
-    turns: BTreeMap<String, (i64, SyncSender<Value>)>,
+    turns: BTreeMap<String, (i64, SyncSender<Event>)>,
 }
 
 impl Process {
@@ -87,6 +89,10 @@ impl Process {
                     }
                     // Never pass a parser error on. It can quote a line.
                     let Ok(line) = serde_json::from_slice::<Value>(&bytes) else {
+                        // A bad line is a failure even if some words came before it.
+                        for (_, to) in reading.inbox().turns.values() {
+                            let _ = to.try_send(Err(TalkError::Failed));
+                        }
                         break;
                     };
                     if !reading.route(line, codex) {
@@ -147,7 +153,7 @@ impl Link {
             if signed_out || method == Some("account/rateLimits/updated") {
                 inbox
                     .turns
-                    .retain(|_, (_, to)| to.try_send(line.clone()).is_ok());
+                    .retain(|_, (_, to)| to.try_send(Ok(line.clone())).is_ok());
                 return !signed_out;
             }
             if method == Some("mcpServer/startupStatus/updated") {
@@ -170,11 +176,11 @@ impl Link {
                 // holding the lock that Stop needs to close the connection.
                 let to = to.clone();
                 drop(inbox);
-                to.send(line).is_ok()
+                to.send(Ok(line)).is_ok()
             }
             Some((_, to)) => {
                 // A stalled chat must not break the other chats of this account.
-                if to.try_send(line).is_err() {
+                if to.try_send(Ok(line)).is_err() {
                     inbox.turns.remove(&key);
                 }
                 true
@@ -227,7 +233,7 @@ impl Link {
         result
     }
 
-    pub fn listen(&self, thread: &str, said: i64) -> Result<Receiver<Value>, TalkError> {
+    pub fn listen(&self, thread: &str, said: i64) -> Result<Receiver<Event>, TalkError> {
         // Codex shares its reader across chats. Allow a burst of deltas
         // while one chat is saving, but keep a bound for a stalled reader.
         let (to, events) = sync_channel(if thread.is_empty() { 256 } else { 8192 });

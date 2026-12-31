@@ -16,7 +16,7 @@ use crate::quit::Question;
 
 /// Where the link goes, as the owner reads it.
 pub const SHOWN: &str = "~/.local/bin/non";
-const FOLDER: &str = ".local/bin";
+const FOLDER: &str = nonlinear_wire::LOCAL_BIN;
 /// Where `non` is in an app of ours. A build for tries has the same name.
 const INSIDE: &str = "Nonlinear.app/Contents/MacOS/non";
 
@@ -57,9 +57,18 @@ pub fn status(user: &Path, non: &Path) -> NonLink {
         }
         _ => can_link(non).err(),
     };
+    let linked = there == Link::There && problem.is_none();
+    let command = if linked {
+        Some(SHOWN.into())
+    } else {
+        non.to_str()
+            .filter(|path| nonlinear_wire::is_readable_line(path))
+            .map(nonlinear_wire::for_a_shell)
+    };
     NonLink {
         path: SHOWN.into(),
-        linked: there == Link::There && problem.is_none(),
+        command,
+        linked,
         problem,
     }
 }

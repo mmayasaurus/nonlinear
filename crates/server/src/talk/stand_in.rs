@@ -124,8 +124,8 @@ impl TalkWith for Prepared {
             })
             .collect())
     }
-    fn sign_in(&self, _: &Account, _: &AtomicBool) -> SignedIn {
-        self.answers().sign_in.clone().unwrap_or(SignedIn::Plan)
+    fn sign_in(&self, _: &Account, _: &AtomicBool) -> Option<SignedIn> {
+        Some(self.answers().sign_in.clone().unwrap_or(SignedIn::Plan))
     }
     fn start(
         &self,

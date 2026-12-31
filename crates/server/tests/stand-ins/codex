@@ -58,7 +58,8 @@ for line in sys.stdin:
         tell("rawResponseItem/completed", item=item, **ids)
         tell("item/agentMessage/delta", delta="reply", itemId="1", **ids)
         tell("item/completed", item=dict(id="1",type="agentMessage",text="reply"), **ids)
-        tell("turn/completed",threadId=p["threadId"],turn=dict(id=ids["turnId"],status="completed"))
+        status = "failed" if p["input"][0]["text"] == "failure" else "completed"
+        tell("turn/completed",threadId=p["threadId"],turn=dict(id=ids["turnId"],status=status))
     elif method == "turn/interrupt":
         reply()
     else:

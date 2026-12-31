@@ -1285,7 +1285,9 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 test('a connection that has died without a word is noticed by the clock', async () => {
   const pass = onAClock()
   const server = one()
-  await open(server)
+  const store = await open(server)
+  const heard = vi.fn()
+  const stop = store.followWords(1, heard)
   const count = () => server.names().filter((name) => name === 'rows').length
   // With a sign of life every 15 seconds nothing happens.
   let asked = 0
@@ -1301,6 +1303,10 @@ test('a connection that has died without a word is noticed by the clock', async 
   await settled()
   expect(asked).toBe(0)
   expect(count()).toBe(1)
+  // Only changes had a sign of life. Words must reconnect on their own.
+  server.sayNews({ chat: 1, state: 'writes' })
+  expect(heard).toHaveBeenCalledWith({ chat: 1, state: 'writes' })
+  stop()
   pass(60_000)
   await until('it to ask again', () => asked === 1)
 })
@@ -2934,6 +2940,18 @@ test('who leaves all the same has every text that isn’t saved put into its dra
   await until('the window to notice', () => store.standing().is === 'away')
   store.call({ comment: { id: 'TST-2', body: 'Too late' } }).catch(() => undefined)
   expect(store.leave('last')).toBe('done')
+})
+
+test('who leaves all the same gets no second draft of what a form for something new keeps already', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  server.byHand.add('add_crew')
+  store.write('welcome', 'agent', 'agent-b ')
+  store.call({ owner: { add_crew: { name: 'agent-b', family: 'Claude', portrait: null, strengths: 'Only written here', account_label: 'Claude', teams: [] } } }).catch(() => undefined)
+  held(server).refuse(400, 'Not that name.')
+  await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+  await until('the drafts to be saved', () => store.leave('last') === 'done')
+  expect([...server.drafts.values()].map(({ value }) => (value as { text: string }).text).sort()).toEqual(['Only written here', 'agent-b '])
 })
 
 test('when the window is thrown away, of edits that were never sent one request goes: what the first expected, and what the last one wants', async () => {

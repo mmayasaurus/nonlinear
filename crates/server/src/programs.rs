@@ -80,7 +80,7 @@ impl Places {
     pub fn under(home: &Path) -> Places {
         Places {
             home: home.into(),
-            search: vec![home.join(".local/bin")],
+            search: vec![home.join(nonlinear_wire::LOCAL_BIN)],
             folders: Vec::new(),
             tokens: false,
             accounts: home.join(PathBuf::from_iter(ACCOUNTS_FOLDER)),
@@ -121,7 +121,7 @@ impl Places {
         // top.
         let path = variable("PATH").unwrap_or_default();
         let path = env::split_paths(&path).filter(|folder| folder.is_absolute());
-        let more = ["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from);
+        let more = nonlinear_wire::OTHER_BINS.map(PathBuf::from);
         let mut search: Vec<PathBuf> = path.collect();
         search.append(&mut places.search);
         search.extend(more);
@@ -134,6 +134,37 @@ impl Places {
             .collect();
         places.tokens = true;
         Some(places)
+    }
+
+    /// Finder's PATH isn't Terminal's. Ask the login shell only whether the name
+    /// leads to this app's command. Never run non or pass on the shell's output.
+    pub(crate) fn non_by_name(&self, stop: &AtomicBool) -> bool {
+        let Some(non) = &self.non else { return false };
+        if !self.tokens {
+            return false;
+        }
+        let Some(user) = User::from_uid(Uid::current()).ok().flatten() else {
+            return false;
+        };
+        if !is_same(&user.dir, &self.home)
+            || !matches!(
+                user.shell.to_str(),
+                Some("/bin/zsh" | "/bin/bash" | "/bin/sh")
+            )
+        {
+            return false;
+        }
+        let mut command = Command::new(user.shell);
+        command
+            .current_dir(&self.home)
+            .args([
+                "-lic",
+                r#"test "$(command -v non)" -ef "$1" && exit 42"#,
+                "non",
+            ])
+            .arg(non);
+        take_out_paid(&mut command, &[]);
+        ask(command, Duration::from_secs(2), stop).is_ok_and(|said| said.code == Some(42))
     }
 
     /// Where GitHub's own program can be. It isn't started from here: see `gh.rs`.
@@ -403,6 +434,7 @@ fn check_sign_in(
         }));
     };
     let command = starts(places, path, words, account.program, folder.as_deref());
+    let retry = "Choose “Check again” in setup or “Refresh” in AI accounts.";
     Ok(match ask(command, places.patience, stop) {
         Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
             unknown(format!(
@@ -411,11 +443,10 @@ fn check_sign_in(
             ))
         }),
         Err(NoAnswer::NotStarted) => unknown(format!(
-            "{name} is there but can't be started. Try it once in Terminal, then ask again."
+            "{name} is there but can't be started. Try it once in Terminal. {retry}"
         )),
         Err(NoAnswer::Silent) => unknown(format!(
-            "{name} didn't answer in time. Ask again. If that doesn't help, start it once in \
-             Terminal."
+            "{name} didn't answer in time. {retry} If that doesn't help, start it once in Terminal."
         )),
     })
 }

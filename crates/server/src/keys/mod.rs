@@ -337,6 +337,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                         Ok(s) if s.open().iter().all(u8::is_ascii_graphic) => s,
                         Err(NotTyped::Cancelled) => return Ok(Value::Null),
                         Err(NotTyped::NotShown(why)) => return Err(Refusal::invalid(why)),
+                        Err(NotTyped::Empty) => {
+                            return Err(Refusal::invalid(
+                                "Nothing was entered. Paste the whole key and try again.",
+                            ));
+                        }
                         _ => {
                             return Err(Refusal::invalid(
                                 "Paste the entire key without spaces or line breaks.",

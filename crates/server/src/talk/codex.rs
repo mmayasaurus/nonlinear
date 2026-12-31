@@ -13,7 +13,7 @@ use nonlinear_wire::{AllowanceLeft, ChatSetting, ChatStep, LimitView, ModelView}
 use serde_json::{Value, json};
 
 use super::accounts::{command, ended, model, words};
-use super::pipe::{Link, Process};
+use super::pipe::{Event, Link, Process};
 use super::{Heard, Said, Talk, TalkError};
 use crate::Places;
 use crate::programs::allowances;
@@ -519,7 +519,7 @@ fn reading(rates: &Value, now: i64) -> Option<LimitView> {
 }
 
 fn receive(
-    events: Receiver<Value>,
+    events: Receiver<Event>,
     turn: &str,
     to: &super::ReplyTo,
     stop: &AtomicBool,
@@ -532,7 +532,7 @@ fn receive(
         // The process can outlive this chat. Don't leave a reader behind
         // when an interrupt goes unanswered.
         let line = match events.recv_timeout(Duration::from_millis(250)) {
-            Ok(line) => line,
+            Ok(line) => line?,
             Err(RecvTimeoutError::Timeout) if !stop.load(Ordering::SeqCst) => continue,
             Err(_) => break,
         };
@@ -651,7 +651,7 @@ fn receive(
             break;
         }
     }
-    Err(TalkError::Failed)
+    Ok(Heard::Ended(None))
 }
 
 fn safe_turn(turn: &Value) -> bool {
@@ -680,7 +680,7 @@ fn failure(error: &Value) -> Heard {
         Some("sessionBudgetExceeded") => {
             Heard::Problem("This session reached its limit. Start a new chat.".into())
         }
-        _ => Heard::Ended(None),
+        _ => ended(TalkError::Failed),
     }
 }
 

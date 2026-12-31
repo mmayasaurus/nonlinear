@@ -23,8 +23,9 @@ use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
 use crate::words::{
-    READS_AFTER_A_NO, SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved,
-    not_there, nothing_next, open_questions, retired, summed_up, unknown, whoami, with_option,
+    READS_AFTER_A_NO, SPELLING, WHO, checked, claimed, failed, failed_for, finished, hint, nobody,
+    not_saved, not_there, nothing_next, open_questions, retired, summed_up, unknown, whoami,
+    with_option,
 };
 use crate::{from_where, input, mcp, save};
 use nonlinear_wire::{Show, size};
@@ -421,13 +422,18 @@ impl Ready {
             }
             only_reads = Some(format!("{who}\nSo this only reads. {advice}\n"));
         }
+        let explicit = named.as_ref().is_some_and(|n| n.source == Source::Option);
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
             .map(|named| client.current_name(named.name));
+        let mut show = Show::new(name.as_deref());
+        if explicit {
+            show.non = crate::words::non_for(name.as_deref());
+        }
         let ready = Ready {
             client,
             place,
-            show: Show::new(name.as_deref()),
+            show,
             name: name.ok_or(if only_reads.is_some() {
                 Unnamed::Refused
             } else {
@@ -451,7 +457,10 @@ impl Ready {
 
     fn carry_out(&mut self, command: &Command) -> Result<Done, Failed> {
         let done = self.ask_for(command).map_err(|failed| Failed {
-            hint: failed.hint.clone().or_else(|| hint(&failed, command)),
+            hint: failed
+                .hint
+                .clone()
+                .or_else(|| hint(&self.show.non, &failed, command)),
             ..failed
         })?;
         // It came on shift by its own word, and leaves by its own word. Whoever only looks isn't
@@ -500,8 +509,8 @@ impl Ready {
     fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
         reply.map_err(|error| {
-            let lost = not_saved(&error, command);
-            let mut failed = failed(error, command);
+            let lost = not_saved(&self.show.non, &error, command);
+            let mut failed = failed_for(&self.show.non, error, command);
             // Here and not in the hint, so that it is in the JSON too.
             failed.message.extend(lost.map(|lost| format!("\n{lost}")));
             failed
@@ -669,15 +678,16 @@ impl Ready {
                 },
             )?;
             let news: nonlinear_wire::CanvasNews = found(&ok, notice.as_ref())?;
+            let non = &self.show.non;
             let text = match (news.canvas, news.note) {
                 (None, Some(note)) if news.issue.is_some() => {
                     let id = news.issue.as_deref().unwrap_or_default();
-                    format!("Note {note} changed. Read it with non notes --issue {id}.")
+                    format!("Note {note} changed. Read it with {non} notes --issue {id}.")
                 }
                 (Some(id), Some(note)) => {
-                    format!("Note {note} changed. Read it with non notes --canvas {id}.")
+                    format!("Note {note} changed. Read it with {non} notes --canvas {id}.")
                 }
-                (Some(id), None) => format!("Canvas {id} changed. Read it with non canvas {id}."),
+                (Some(id), None) => format!("Canvas {id} changed. Read it with {non} canvas {id}."),
                 _ if start.elapsed() >= limit => "No changes while you waited.".into(),
                 _ => {
                     after = Some(news.at);
@@ -695,6 +705,7 @@ impl Ready {
     }
 
     fn ask_for(&mut self, command: &Command) -> Result<Done, Failed> {
+        let non = self.show.non.clone();
         match command {
             Command::SignOn { take_over } => self.sign_on(command, *take_over),
             Command::SignOff => self.change(command, Op::SignOff, |_, (): ()| {
@@ -755,7 +766,7 @@ impl Ready {
                 },
             ),
             Command::Next { area, limit } => {
-                let mut all = String::from("non next --limit 0");
+                let mut all = format!("{non} next --limit 0");
                 with_option(&mut all, "--area", area.as_deref());
                 let op = |limit| Op::Next {
                     area: area.clone(),
@@ -775,10 +786,10 @@ impl Ready {
                             );
                         }
                         if items.is_empty() {
-                            return nothing_next(area.is_some());
+                            return nothing_next(&non, area.is_some());
                         }
                         format!(
-                            "{}\n\nClaim an issue with non claim ID. To read it first: non brief ID",
+                            "{}\n\nClaim an issue with {non} claim ID. To read it first: {non} brief ID",
                             show.next(&items)
                         )
                     },
@@ -932,7 +943,9 @@ impl Ready {
                             .waiting
                             .into_iter()
                             .find(|line| line.issue.id.eq_ignore_ascii_case(id))
-                            .ok_or_else(|| Failed::new("Check the issue ID with non triage."))?
+                            .ok_or_else(|| {
+                                Failed::new(format!("Check the issue ID with {non} triage."))
+                            })?
                             .away;
                         (
                             id,
@@ -970,7 +983,7 @@ impl Ready {
                 mine,
                 limit,
             } => {
-                let mut all = String::from("non list --limit 0");
+                let mut all = format!("{non} list --limit 0");
                 for set in field {
                     with_option(&mut all, "--field", Some(set))
                 }
@@ -1003,9 +1016,11 @@ impl Ready {
                     |show, issues: Vec<IssueView>, _| match (issues.is_empty(), narrowed) {
                         (false, _) => show.list(&issues),
                         (true, true) => {
-                            "No open issues match. List all open issues with non list".into()
+                            format!("No open issues match. List all open issues with {non} list")
                         }
-                        (true, false) => "No open issues. Create one with non create TITLE".into(),
+                        (true, false) => {
+                            format!("No open issues. Create one with {non} create TITLE")
+                        }
                     },
                 )
             }
@@ -1013,11 +1028,12 @@ impl Ready {
                 let op = Op::Areas { team: team.clone() };
                 self.look(command, op, |show, areas: Vec<(String, u32)>| {
                     if areas.is_empty() {
-                        return "No open issues have an area. List all open issues with non list"
-                            .into();
+                        return format!(
+                            "No open issues have an area. List all open issues with {non} list"
+                        );
                     }
                     format!(
-                        "{}\n\nList issues in an area with non list --area AREA",
+                        "{}\n\nList issues in an area with {non} list --area AREA",
                         show.areas(&areas)
                     )
                 })
@@ -1060,15 +1076,17 @@ impl Ready {
                         return "Your teams have no projects. Only the owner can add one.".into();
                     }
                     format!(
-                        "{}\n\nAssign an issue to a project with non edit ID --project NUMBER\nSee \
-                         milestones and the latest update with non projects NUMBER",
+                        "{}\n\nAssign an issue to a project with {non} edit ID --project NUMBER\nSee \
+                         milestones and the latest update with {non} projects NUMBER",
                         show.projects(&projects)
                     )
                 })
             }
             Command::Mine => self.look(command, Op::Mine, |show, issues: Vec<IssueView>| {
                 if issues.is_empty() {
-                    return "You have no claims or assigned issues. Find work with non next".into();
+                    return format!(
+                        "You have no claims or assigned issues. Find work with {non} next"
+                    );
                 }
                 show.list(&issues)
             }),
@@ -1128,7 +1146,9 @@ impl Ready {
                 let op = Op::Comments { id: id.clone() };
                 self.look(command, op, |show, comments: Vec<CommentView>| {
                     if comments.is_empty() {
-                        return format!("{id} has no comments. To add one: non comment {id} TEXT");
+                        return format!(
+                            "{id} has no comments. To add one: {non} comment {id} TEXT"
+                        );
                     }
                     show.comments(&comments)
                 })
@@ -1138,7 +1158,7 @@ impl Ready {
                 if words.iter().any(|word| word.starts_with('-')) {
                     again.insert(0, "--".into());
                 }
-                let all = format!("non search --limit 0 {}", again.join(" "));
+                let all = format!("{non} search --limit 0 {}", again.join(" "));
                 let op = |limit| Op::Search {
                     words: words.join(" "),
                     limit,
@@ -1176,7 +1196,7 @@ impl Ready {
                 self.change(command, op, |_, (): ()| {
                     format!(
                         "You released {id}. Others can claim it now. Your notes stay on the issue. \
-                         Find work with non next"
+                         Find work with {non} next"
                     )
                 })
             }
@@ -1249,7 +1269,7 @@ impl Ready {
                     body: text.join(" "),
                 };
                 self.change(command, op, |_, _: i64| {
-                    format!("Comment added to {id}. Read all comments with non comments {id}")
+                    format!("Comment added to {id}. Read all comments with {non} comments {id}")
                 })
             }
             Command::Resolve { id, text } => {
@@ -1260,7 +1280,7 @@ impl Ready {
                 self.change(command, op, |_, (): ()| {
                     format!(
                         "Resolution recorded on {id}. The issue stays open. Any claim you held \
-                         still applies. When the work is finished: non done {id} TEXT"
+                         still applies. When the work is finished: {non} done {id} TEXT"
                     )
                 })
             }
@@ -1270,7 +1290,7 @@ impl Ready {
                     id: id.clone(),
                     text: text.join(" "),
                 };
-                self.change(command, op, |_, outcome| finished(id, &outcome))
+                self.change(command, op, |_, outcome| finished(&non, id, &outcome))
             }
             Command::Stuck { id, why, clear } => {
                 let op = Op::Stuck {
@@ -1283,7 +1303,7 @@ impl Ready {
                     }
                     format!(
                         "{id} is marked as stuck with your reason. Any claim you held still applies. \
-                         If only the owner can help: non ask {id} QUESTION. When work resumes: non \
+                         If only the owner can help: {non} ask {id} QUESTION. When work resumes: {non} \
                          stuck {id} --clear"
                     )
                 })
@@ -1307,7 +1327,7 @@ impl Ready {
                 self.change(command, op, |_, (): ()| {
                     format!(
                         "Your handoff is on {id}. If you had the issue, you still do. To let it \
-                         go: non unclaim {id}"
+                         go: {non} unclaim {id}"
                     )
                 })
             }
@@ -1336,11 +1356,11 @@ impl Ready {
                 self.change(command, op, |_, (): ()| match line {
                     Some(line) => format!(
                         "Line {line} of what \"done\" means for {id} is met now, with your proof. \
-                         All of them: non view {id}"
+                         All of them: {non} view {id}"
                     ),
                     None => format!(
                         "Your proof is on {id}. To show that one line of \"Done means\" is met: \
-                         non prove {id} TEXT --line NUMBER"
+                         {non} prove {id} TEXT --line NUMBER"
                     ),
                 })
             }
@@ -1356,7 +1376,7 @@ impl Ready {
                     pass,
                     text: text.clone(),
                 };
-                self.change(command, op, |_, outcome| checked(id, &outcome))
+                self.change(command, op, |_, outcome| checked(&non, id, &outcome))
             }
             Command::Ask {
                 what: Some(Asks::List),
@@ -1403,7 +1423,7 @@ impl Ready {
                         "Question {number} is waiting for the owner. Keep working where you can. \
                          Claiming another issue while you wait releases your claim on {id}, if \
                          any. When the owner answers, `non` adds a notice at the end of its \
-                         output.\nIf the owner answers you in chat: non ask \
+                         output.\nIf the owner answers you in chat: {non} ask \
                          answered {number} ANSWER"
                     )
                 })
@@ -1444,11 +1464,12 @@ impl Ready {
         let name = self.name.clone().unwrap_or_default();
         let here = self.place.worktree.as_ref().unwrap_or(&self.place.folder);
         let here = quoted("", &here.to_string_lossy());
-        self.change(command, op, |_, _: String| {
+        self.change(command, op, |show, _: String| {
+            let non = &show.non;
             format!(
-                "You're on shift as \"{name}\", here:\n{here}\nUse `non` in this folder or one \
+                "You're on shift as \"{name}\", here:\n{here}\nUse `{non}` in this folder or one \
                  below it. A git worktree or another repository in here is a place of its own: if \
-                 you work in one, sign on there. Find work with non next"
+                 you work in one, sign on there. Find work with {non} next"
             )
         })
     }
@@ -1575,7 +1596,8 @@ impl Ready {
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };
-        let mut result = self.change(command, op, |_, filed: nonlinear_wire::Filed| {
+        let mut result = self.change(command, op, |show, filed: nonlinear_wire::Filed| {
+            let non = &show.non;
             let id = filed.id;
             let mut used = filed.template.map(|number| format!("Used template #{number}.\n")).unwrap_or_default();
             if filed.incomplete_template {
@@ -1585,10 +1607,10 @@ impl Ready {
                 return format!("{used}{id} is in Triage. Continue with your other work.");
             }
             if blocked_by.is_empty() {
-                return format!("{used}{id}\nIssue filed and unclaimed. Claim it with non claim {id}");
+                return format!("{used}{id}\nIssue filed and unclaimed. Claim it with {non} claim {id}");
             }
             format!(
-                "{used}{id}\nIssue filed. Once the blocking work is done, claim it with non claim {id}"
+                "{used}{id}\nIssue filed. Once the blocking work is done, claim it with {non} claim {id}"
             )
         })?;
         // Keep the command's JSON answer an issue ID.
@@ -1661,7 +1683,8 @@ impl Ready {
             file: None,
             from,
         };
-        self.change(command, op, |_, attached: Attached| {
+        self.change(command, op, |show, attached: Attached| {
+            let non = &show.non;
             let Attached { id: number, .. } = attached;
             let what = match attached.version {
                 1 => format!("Attached file number {number} to {id}."),
@@ -1671,7 +1694,7 @@ impl Ready {
             };
             format!(
                 "{what} It is called:\n{}\nTo use it as proof: \
-                 non prove {id} TEXT --file {number}",
+                 {non} prove {id} TEXT --file {number}",
                 quoted_from(&attached.name, attached.outside)
             )
         })
@@ -1688,7 +1711,7 @@ impl Ready {
         let keep = |from: &mut dyn Read| save::save(from, &file.sha, to);
         let saved = self.client.fetch(&self.place, &file.sha, WAIT, keep);
         if let Err(error) = saved {
-            let mut failed = failed(error, command);
+            let mut failed = failed_for(&self.show.non, error, command);
             failed.notice = failed.notice.or_else(|| notice.map(Box::new));
             return Err(failed);
         }
@@ -1775,8 +1798,11 @@ impl Ready {
                     notice = reply.notice;
                 }
                 Err(error) => {
-                    let mut failed = failed(error, &command);
-                    failed.hint = failed.hint.take().or_else(|| hint(&failed, &command));
+                    let mut failed = failed_for(&self.show.non, error, &command);
+                    failed.hint = failed
+                        .hint
+                        .take()
+                        .or_else(|| hint(&self.show.non, &failed, &command));
                     say(To::Errors, &failed.text());
                     results.push(json!({ "id": id, "error": failed.json() }));
                     stand_down |= failed.stand_down.is_some();

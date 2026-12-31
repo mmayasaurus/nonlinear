@@ -825,7 +825,7 @@ fn work_on(
         let op = op.map_err(|why| Refusal::unreadable(&why))?;
         allowed(caller, needs)?;
         if needs == Needs::Works && !repeated {
-            asked.come_on_shift()?;
+            asked.come_on_shift(&op)?;
         }
         let mut newest = None;
         let mut held = None;
@@ -1078,7 +1078,7 @@ impl Asked<'_> {
     }
 
     /// Starts a session for an agent that changes something and has none.
-    fn come_on_shift(&mut self) -> Result<(), Refusal> {
+    fn come_on_shift(&mut self, op: &Op) -> Result<(), Refusal> {
         let Some(who) = &self.visitor else {
             return Ok(());
         };
@@ -1086,8 +1086,12 @@ impl Asked<'_> {
         // Looked up again: noting the sign of life may have ended the last claim
         // of a session that started by itself, and the session with it.
         self.ctx.session = store.session_for(who.crew, &who.spot)?;
+        // A first claim starts its own session in the same transaction.
         // Repeating a request that was answered does nothing, so it needs none.
-        if self.ctx.session.is_none() && !store.has_answered(&self.ctx)? {
+        if self.ctx.session.is_none()
+            && !matches!(op, Op::Claim { .. })
+            && !store.has_answered(&self.ctx)?
+        {
             let on = self.signing_on(false, false, false);
             self.ctx.session = Some(store.start_session_at(who.crew, on, &who.spot)?);
         }
@@ -1410,7 +1414,14 @@ impl Asked<'_> {
                 value(store.look_at_brief(ctx, &id, part.as_deref()))
             }
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
-            Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
+            Op::Claim { id, anyway, with } => {
+                let start = self
+                    .visitor
+                    .as_ref()
+                    .filter(|_| ctx.session.is_none())
+                    .map(|who| (self.signing_on(false, false, false), &who.spot));
+                value(store.claim_at(ctx, &id, anyway, &with, start))
+            }
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
             Op::Fields { team } => value(store.fields(ctx.actor, team.as_deref())),
             Op::SetField {

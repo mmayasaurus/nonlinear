@@ -412,7 +412,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             chat: 1,
             before: None,
         }),
-        WindowOp::Chats(ChatOp::New { model: 1 }),
+        WindowOp::Chats(ChatOp::New {
+            model: 1,
+            tuning: None,
+        }),
         WindowOp::Chats(ChatOp::Say {
             chat: 1,
             words: word.into(),

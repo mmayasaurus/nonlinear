@@ -1,13 +1,16 @@
-query History($first: Int!, $after: String, $id: String!) {
+query History($first: Int!, $after: String, $id: String!, $details: Boolean!) {
   issue(id: $id) {
     history(first: $first, after: $after, includeArchived: true) {
       nodes {
         id createdAt updatedAt archivedAt
         actorId descriptionUpdatedBy { id } updatedDescription
         botActor { id type name subType userDisplayName } issue { id } archived autoArchived autoClosed trashed
-        addedLabelIds removedLabelIds attachmentId customerNeedId addedToReleaseIds removedFromReleaseIds
+        addedLabelIds removedLabelIds attachmentId
         relationChanges { identifier type } triageResponsibilityAutoAssigned
-        fromSlaBreached toSlaBreached fromSlaBreachesAt toSlaBreachesAt fromSlaStartedAt toSlaStartedAt fromSlaType toSlaType
+        ... @include(if: $details) {
+          customerNeedId addedToReleaseIds removedFromReleaseIds
+          fromSlaBreached toSlaBreached fromSlaBreachesAt toSlaBreachesAt fromSlaStartedAt toSlaStartedAt fromSlaType toSlaType
+        }
         fromTitle toTitle fromPriority toPriority fromEstimate toEstimate fromDueDate toDueDate
         fromStateId toStateId fromTeamId toTeamId fromAssigneeId toAssigneeId fromDelegate { id } toDelegate { id }
         fromProjectId toProjectId fromCycleId toCycleId fromParentId toParentId toConvertedProjectId

@@ -38,9 +38,9 @@ impl TalkWith for Programs {
             return Ok(vec![]);
         };
         match self.sign_in(account, stop) {
-            SignedIn::Plan => (),
-            SignedIn::Unknown(_) => return Err(TalkError::Failed),
-            SignedIn::No | SignedIn::PaidKey => return Ok(vec![]),
+            Some(SignedIn::Plan) => (),
+            Some(SignedIn::Unknown(_)) => return Err(TalkError::Failed),
+            None | Some(SignedIn::No | SignedIn::PaidKey) => return Ok(vec![]),
         }
         match engine {
             ChatEngine::Codex => self.codex.models(&self.places, account, stop),
@@ -48,11 +48,9 @@ impl TalkWith for Programs {
         }
     }
 
-    fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn {
-        let Some(path) = self.places.find(account.program.facts().command) else {
-            return SignedIn::No;
-        };
-        programs::signed_in(&self.places, account, &path, stop)
+    fn sign_in(&self, account: &Account, stop: &AtomicBool) -> Option<SignedIn> {
+        let path = self.places.find(account.program.facts().command)?;
+        Some(programs::signed_in(&self.places, account, &path, stop))
     }
 
     fn start(
@@ -165,6 +163,6 @@ pub(super) fn ended(error: TalkError) -> Heard {
     match error {
         TalkError::SignIn => Heard::SignedOut,
         TalkError::Says(why) => Heard::Problem(why),
-        _ => Heard::Ended(None),
+        _ => Heard::Problem(crate::chats::FAILED.into()),
     }
 }
