@@ -554,6 +554,13 @@ fn owner_ops() -> Vec<OwnerOp> {
             note: 1,
             settled: true,
         },
+        OwnerOp::PlaceNote {
+            note: 1,
+            at: serde_json::from_value(
+                json!({"issue":"TST-1","path":"a.rs","side":"now","from":1,"to":1}),
+            )
+            .unwrap(),
+        },
         OwnerOp::ChangePart(
             serde_json::from_value(
                 json!({"canvas":1,"thing":2,"version":1,"part":"0","to":{"hidden":true}}),

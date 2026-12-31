@@ -274,6 +274,33 @@ fn json_is_valid_for_every_command() {
     .to_string();
     json(&a, &["note", &note, "Moved", "--did"]);
     assert_eq!(json(&a, &["notes", "--canvas", &canvas])[0]["state"], "did");
+    let begun = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&a.folder)
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status();
+    assert!(begun.unwrap().success());
+    let on_code = [
+        "note",
+        "new",
+        "--issue",
+        "TST-1",
+        "--file",
+        "a file.txt:1",
+        "Why?",
+    ];
+    let on_code = json(&a, &on_code).to_string();
+    json(&a, &["note", &on_code, "Because.", "--did"]);
+    fs::write(file, "a new line\nwhat is in it").unwrap();
+    let notes = a.does(&["notes", "--issue", "TST-1"]);
+    let place = format!(
+        "Note {on_code} on the code of TST-1, marked done: line 2\n> File: a file.txt\n\
+         The lines as they were when the note was written\n{}\n> what is in it\n",
+        nonlinear_wire::FROM_A_FILE
+    );
+    assert!(notes.contains(&place), "{notes}");
+    fs::write(file, "what is in it").unwrap();
     let sketch = b.does(&["canvas", &canvas]);
     let warning = nonlinear_wire::by_an_agent("agent-a");
     for words in ["Box", "Here", "Moved"] {

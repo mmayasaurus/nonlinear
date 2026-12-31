@@ -550,6 +550,7 @@ const kinds = {
 
 const ownerKinds = {
   settle_note: 'changes',
+  place_note: 'changes',
   change_part: 'changes',
   screen_back: 'changes',
   ask_screens: 'changes',

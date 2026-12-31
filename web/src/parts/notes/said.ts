@@ -1,4 +1,10 @@
 import type { NoteView } from '../../wire/NoteView.ts'
+import type { PinnedTo } from '../../wire/PinnedTo.ts'
+
+export type CanvasNote = Omit<NoteView, 'pin'> & { pin: Extract<PinnedTo, { canvas: unknown }> }
+export type CodeNote = Omit<NoteView, 'pin'> & { pin: Extract<PinnedTo, { lines: unknown }> }
+export const isOnCanvas = (note: NoteView): note is CanvasNote => 'canvas' in note.pin
+export const isOnCode = (note: NoteView): note is CodeNote => 'lines' in note.pin
 
 /** How far a note is, in a few words, and in which color. `lost`: what it was on is gone. */
 export function howFar(note: NoteView): { says: string; color: 'done' | 'prog' | 'mut' } {

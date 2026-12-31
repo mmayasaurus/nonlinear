@@ -467,7 +467,7 @@ fn holds(
         }
         (None, TrashKind::Canvas) => {
             let mut holds = Holds::default();
-            count_contents(conn, id, "0", "id=?1", &mut holds)?;
+            count_contents(conn, id, "0", "id=?1", "0", &mut holds)?;
             holds.canvases = 0;
             return Ok(holds);
         }
@@ -590,10 +590,9 @@ fn holds(
             }
             _ => "0",
         };
-        let drawings = format!(
-            "trashed_at IS NULL AND ({projects} OR issue_id IN (SELECT i.id FROM issues i WHERE {issues}))"
-        );
-        count_contents(conn, id, projects, &drawings, &mut holds)?;
+        let on_issues = format!("issue_id IN (SELECT i.id FROM issues i WHERE {issues})");
+        let drawings = format!("trashed_at IS NULL AND ({projects} OR {on_issues})");
+        count_contents(conn, id, projects, &drawings, &on_issues, &mut holds)?;
     }
     Ok(holds)
 }
@@ -605,6 +604,7 @@ fn count_contents(
     id: i64,
     projects: &str,
     drawings: &str,
+    on_issues: &str,
     holds: &mut Holds,
 ) -> Result<(), CoreError> {
     let sql = format!(
@@ -612,7 +612,8 @@ fn count_contents(
             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND {projects}
             UNION ALL SELECT p.id FROM pages p JOIN inside i ON p.parent_id=i.id WHERE p.trashed_at IS NULL),
          drawings AS (SELECT id FROM canvases WHERE {drawings}),
-         pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
+         pins AS (SELECT id FROM notes WHERE trashed_at IS NULL AND (pin_kind='canvas' AND pin_ref IN drawings
+            OR pin_kind='lines' AND {on_issues}))
          SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
             (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins)),
             (SELECT count(*) FROM inside),

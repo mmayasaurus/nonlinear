@@ -7,7 +7,7 @@ import { Face, type People } from '../../parts/notes/notes.tsx'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { counted } from '../said/said.ts'
@@ -112,7 +112,7 @@ function Page({ id, n, html, look, isDark: dark, turn, getScreen, onShown }: { i
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
 export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
   places: readonly Place[]
-  notes: readonly NoteView[]
+  notes: readonly CanvasNote[]
   onScreen: (area: Area) => Area
   people: People
   /** The number of the design that was picked. */

@@ -105,6 +105,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "settle_note",
         Err("Reopen or settle the note in its thread."),
     ),
+    (
+        "place_note",
+        Err("Choose the right lines for the note in the Code tab."),
+    ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
     (

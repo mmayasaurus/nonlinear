@@ -1,7 +1,7 @@
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasMark } from '../../wire/CanvasMark.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import type { NoteView } from '../../wire/NoteView.ts'
+import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { On } from '../../wire/On.ts'
 import { lower, titledPart } from './called.ts'
 import { kindOf, nameOf, titled } from './said.ts'
@@ -104,7 +104,7 @@ const strokesAt = (strokes: Strokes, { x, y, w, h }: Area, shape: Shape) => stro
 /** Where a note stands now. It goes with its things while they are being moved, before the server
     knows. Without any it stays where it was put. `partOn`: where a part of a screen is by now, in the pixels
     of that screen. */
-export function markNow({ pin, found }: NoteView, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string) => Area | null = () => null): CanvasMark {
+export function markNow({ pin, found }: CanvasNote, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string) => Area | null = () => null): CanvasMark {
   const { mark, on } = pin.canvas.spot
   if (isWhole(mark)) return mark
   const places = on.map(({ thing, within: its, part }) => {

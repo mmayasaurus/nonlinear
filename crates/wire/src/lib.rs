@@ -71,7 +71,7 @@ pub use chats::{
     ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
-pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook};
+pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, NotePlace};
 pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
@@ -104,8 +104,8 @@ pub use process::{ChildProcess, Process};
 pub use programs::{AiProgram, ChatEngine, Facts, HookFormat};
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
-    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
-    quoted_from,
+    FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called, quoted,
+    quoted_by, quoted_choice, quoted_code, quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rooms::*;

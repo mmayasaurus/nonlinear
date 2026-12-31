@@ -386,7 +386,10 @@ fn notes_on(conn: &Connection, canvas: i64, n: u32) -> Result<Vec<(i64, Found)>,
     let mut rows = statement.query([canvas])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
-        let PinnedTo::Canvas { mut spot, .. } = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        let PinnedTo::Canvas { mut spot, .. } = serde_json::from_str(&row.get::<_, String>(1)?)?
+        else {
+            continue;
+        };
         if spot.on.iter().any(|on| on.thing == n && on.part.is_some()) {
             found.push((row.get(0)?, spots::locate(conn, canvas, &mut spot)?));
         }
@@ -692,7 +695,7 @@ impl Store {
             let mut asked: BTreeMap<String, Vec<On>> = BTreeMap::new();
             let (mut things, mut areas) = (Vec::new(), Vec::new());
             for name in &ask.who {
-                let who = crate::notes::member(tx.conn, &canvas, name)?;
+                let who = crate::notes::member(tx.conn, |who| canvas.allowed(tx.conn, who), name)?;
                 let Some(crew) = who.crew else {
                     return Err(invalid("Choose an agent."));
                 };

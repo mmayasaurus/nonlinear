@@ -13,6 +13,10 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::{CoreError, Store, issues::find_issue};
 
+mod lines;
+pub(crate) use lines::fits;
+pub use lines::{find_lines, quote, side};
+
 impl Store {
     /// Where an issue was worked on, the newest work first.
     pub fn code_folders(&self, id: &str) -> Result<Vec<CodeFolder>, CoreError> {

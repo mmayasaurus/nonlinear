@@ -981,7 +981,7 @@ fn words(
         "canvas.new" | "canvas.change" | "canvas.issue" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
-        "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
+        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {

@@ -76,4 +76,17 @@ pub struct CodeFile {
     pub now: Option<String>,
     /// Only the beginning is here.
     pub cut: bool,
+    /// Where the notes on this file are in these two texts.
+    pub notes: Vec<NotePlace>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NotePlace {
+    pub note: i64,
+    pub side: crate::CodeSide,
+    /// If the lines are lost, these are where they were.
+    pub from: u32,
+    pub to: u32,
+    pub found: crate::Found,
 }

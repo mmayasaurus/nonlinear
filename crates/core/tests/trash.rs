@@ -2296,6 +2296,7 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
         .unwrap();
+    common::bin::code_note(&b, &id, WORD);
     let single = common::bin::room_message(&b, "See [[Overview]]");
     let reply = b
         .store

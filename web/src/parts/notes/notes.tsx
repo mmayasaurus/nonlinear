@@ -4,6 +4,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import type { NoteView } from '../../wire/NoteView.ts'
 import { Ago } from '../ago.tsx'
+import { AnyWords } from '../any-words.tsx'
 import { Button, IconButton } from '../button.tsx'
 import { Field } from '../field.tsx'
 import { useNextLine } from '../lines.ts'
@@ -37,9 +38,9 @@ export function NoteSign({ number, state, found, size = 24, isPin = false }: { n
 }
 
 /** All notes of a place. A press on one opens it there. */
-export function NoteList({ notes, where, now, onOpen }: {
-  notes: readonly NoteView[]
-  where: (note: NoteView) => string
+export function NoteList<N extends NoteView>({ notes, where, now, onOpen }: {
+  notes: readonly N[]
+  where: (note: N) => string
   /** The one that is open. */
   now: number | null
   onOpen: (id: number) => void
@@ -79,6 +80,8 @@ interface ThreadProps {
   onClose: () => void
   /** The issue that was made of it, as a link. */
   filed?: ReactNode
+  /** What has become of the spot, below what was said. */
+  about?: ReactNode
   /** What an answer changed, if it says so. */
   changed?: (ref: string) => ReactNode
   isSending: boolean
@@ -87,7 +90,7 @@ interface ThreadProps {
 }
 
 /** One note with its answers. Only the owner settles it: an agent can say that it is done. */
-export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onClose, filed, changed, isSending, problem, off }: ThreadProps) {
+export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onClose, filed, about, changed, isSending, problem, off }: ThreadProps) {
   const title = useId()
   const { says, color } = howFar(note)
   const said = [{ id: 0, author: note.author, body: note.body, at: note.at, change_ref: null as string | null }, ...note.replies]
@@ -136,6 +139,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
         ))}
       </ol>
       {!isDone && <p className="note-far" data-color={color} role="status"><Words>{says}</Words></p>}
+      {about !== undefined && <AnyWords>{about}</AnyWords>}
       {filed !== undefined && <p className="note-filed">{filed}</p>}
       <div className="note-answer">
         <Field label="Reply" hideLabel placeholder={isNotYet && !isDone ? 'What’s still missing?' : 'Reply'} inputRef={field} lines={1} look="medium" value={answer} onChange={onWrite} off={off} />

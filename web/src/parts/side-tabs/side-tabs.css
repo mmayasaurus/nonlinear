@@ -966,24 +966,4 @@
   .scode-issue-label {
     font-weight: 600;
   }
-
-  .scode-mark-bar {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
-    border-bottom: 1px solid var(--line);
-    background: var(--soft);
-    font-size: 13px;
-    --ko: var(--soft);
-
-    > span {
-      flex: 1;
-      min-width: 0;
-      font-family: var(--font-code);
-      font-size: 12px;
-      font-weight: 600;
-    }
-  }
 }

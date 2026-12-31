@@ -180,6 +180,9 @@
       outline-offset: -2px;
     }
   }
+  .code-count {
+    flex: none;
+  }
   .code-place {
     padding: 10px 10px 3px;
     overflow-wrap: anywhere;
@@ -326,6 +329,7 @@
     outline-offset: -2px;
   }
   .code-line {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     font-family: var(--font-code);
@@ -437,6 +441,239 @@
       width: 3ch;
       text-align: center;
       color: var(--ink);
+    }
+  }
+
+  .scode-mark-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--soft);
+    font-size: 13px;
+    --ko: var(--soft);
+
+    > span {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--font-code);
+      font-size: 12px;
+      font-weight: 600;
+    }
+  }
+
+  .code-signs {
+    position: absolute;
+    z-index: 1;
+    top: -1px;
+    right: 8px;
+    display: flex;
+    gap: 4px;
+  }
+  /* The whole sign is the button. */
+  .code-signs .button,
+  .code-lost .button {
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+  }
+  .code-note {
+    box-sizing: border-box;
+    max-width: 632px;
+    margin: 7px 16px 9px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    --ko: var(--panel);
+    box-shadow: var(--shadow-menu);
+    font-size: 14px;
+
+    .note-said {
+      overflow: visible;
+    }
+  }
+  .code-write {
+    > p {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 9px 14px 6px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    > .field {
+      padding: 0 14px 10px;
+    }
+    > .problem {
+      padding: 0 14px 10px;
+    }
+    > footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 8px 8px;
+      border-top: 1px solid var(--line);
+
+      > :first-child {
+        margin-right: auto;
+      }
+    }
+  }
+  .code-work .code-write > small {
+    padding: 0 14px 10px;
+  }
+  .code-lost {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 4px 16px 10px;
+    list-style: none;
+    color: var(--mut);
+    font-size: 13px;
+
+    > li > div {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+  }
+  .code-lost pre,
+  .code-card > pre {
+    margin: 7px 0 0;
+    padding: 6px 9px;
+    max-height: 132px;
+    overflow: auto;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--stuck) 10%, var(--card));
+    --ko: color-mix(in srgb, var(--stuck) 10%, var(--card));
+    color: var(--ink);
+    font-family: var(--font-code);
+    font-size: 13px;
+  }
+  .code-became {
+    margin: 0 14px 12px 52px;
+    border-radius: 8px;
+    background: var(--well);
+    --ko: var(--well);
+    font-size: 13px;
+
+    > div:first-child {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding: 4px 11px;
+
+      > span {
+        flex: 1;
+      }
+    }
+  }
+  .code-quoted {
+    max-height: 320px;
+    overflow: auto;
+    background: var(--card);
+    --ko: var(--card);
+    font-family: var(--font-code);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .code-aside {
+    flex: 0 0 290px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+
+    > header {
+      flex: none;
+      display: flex;
+      align-items: center;
+      padding: 9px 8px 9px 14px;
+
+      h2 {
+        flex: 1;
+        font-size: 15px;
+      }
+    }
+    > ul {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+  }
+  .code[data-small] .code-aside {
+    flex: 0 0 42%;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .code-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin: 0;
+    padding: 2px 14px 14px;
+    list-style: none;
+  }
+  .code-card {
+    padding: 9px 12px 11px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel);
+    --ko: var(--panel);
+    overflow-wrap: anywhere;
+
+    &[data-now] {
+      border-color: var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    > div:first-child {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      font-size: 13px;
+
+      > span:first-child {
+        flex: 1;
+        min-width: 0;
+        color: var(--mut);
+      }
+      > strong {
+        flex: none;
+        font-weight: 600;
+
+        &[data-color='prog'] {
+          color: var(--prog);
+        }
+        &[data-color='done'] {
+          color: var(--done);
+        }
+        &[data-color='mut'] {
+          color: var(--mut);
+        }
+      }
+    }
+    > .button {
+      height: auto;
+      min-height: 24px;
+      padding: 2px 0;
+    }
+    > p {
+      margin: 6px 0 0;
+      color: var(--mut);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    > .code-card-acts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
     }
   }
 }

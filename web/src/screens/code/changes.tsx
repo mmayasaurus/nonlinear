@@ -1,12 +1,14 @@
-import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { CodeFile } from '../../wire/CodeFile.ts'
+import type { CodeSpot } from '../../wire/CodeSpot.ts'
+import type { NotePlace } from '../../wire/NotePlace.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { asOneLine } from '../said/folders.ts'
-import { compare, folded, named, type Line, type Row } from './compare.ts'
+import { compare, folded, linesOf, named, type Line, type Row } from './compare.ts'
 import { useStays } from './stays.ts'
 
 /** Old and new below one another, or side by side. */
@@ -23,7 +25,28 @@ export interface QuotedLines {
   code: string
 }
 
+/** Lines that somebody has marked, as a note keeps them. */
+export type Marked = Pick<CodeSpot, 'side' | 'from' | 'to' | 'quote'>
+
+/** The notes on the open file. This part only knows where they are, and draws what it is given. */
+export interface NotesHere {
+  /** Those whose lines are in the file. */
+  places: readonly NotePlace[]
+  sign: (note: number) => ReactNode
+  /** The thread that is open. */
+  open: { note: number; thread: ReactNode } | null
+  /** Those whose lines are gone. They stand at the top. */
+  lost: ReactNode
+  /** A note that somebody is writing. */
+  writing: { spot: Marked; form: ReactNode } | null
+  /** What happens with marked lines, for a button: "Add note". */
+  act: string
+  onMark: (spot: Marked) => void
+  off: string | undefined
+}
+
 interface ChangesProps {
+  notes?: NotesHere | undefined
   path: string
   summary: ReactNode
   writer: string | undefined
@@ -49,6 +72,8 @@ const ROWS = 400
 const LETTERS = 4096
 /** Maximum lines included when quoting a file without marking specific lines. */
 const MAX_WHOLE_QUOTE_LINES = 120
+/** A note is about at most so many lines. The server says the same. */
+const MAX_NOTE_LINES = 200
 const many = (count: number) => count.toLocaleString('en-US')
 
 export function Changes({ file, head, stay, ...rest }: ChangesProps) {
@@ -99,6 +124,39 @@ function quoteFromRows(rows: readonly Row[], start: number, end: number, beside:
   return { from, to, code }
 }
 
+const bare = (line: string) => line.replace(/\r?\n$/, '')
+const sideOf = (row: Row, side: Marked['side']) => side === 'before' ? row.left?.before : (row.right ?? row.left)?.after
+
+/** The rows of these lines, or nothing if none of them is shown. */
+function rowsOf(rows: readonly Row[], { side, from, to }: Pick<Marked, 'side' | 'from' | 'to'>): { start: number; end: number } | null {
+  const isIn = (row: Row) => { const n = sideOf(row, side); return n !== undefined && n >= from && n <= to }
+  const start = rows.findIndex(isIn)
+  return start < 0 ? null : { start, end: rows.findLastIndex(isIn) }
+}
+
+/** What a note keeps of marked rows: the lines as they are now, or if all of them are gone, as they were. */
+function markedIn(rows: readonly Row[], start: number, end: number, texts: Record<Marked['side'], readonly string[]>): Marked | null {
+  const its = rows.slice(start, end + 1)
+  for (const side of ['now', 'before'] as const) {
+    const numbers = its.map((row) => sideOf(row, side)).filter((n) => n !== undefined)
+    const [from, to] = [numbers[0], numbers.at(-1)]
+    if (from === undefined || to === undefined) continue
+    const piece = (a: number, b: number) => texts[side].slice(Math.max(0, a), b).map(bare).join('\n')
+    return { side, from, to, quote: { lines: piece(from - 1, to), above: piece(from - 4, from - 1), below: piece(to, to + 3) } }
+  }
+  return null
+}
+
+/** The marked lines of a note that isn't sent yet. The file can change while somebody writes. */
+function stillAt({ side, from, to, quote }: Marked, texts: Record<Marked['side'], readonly string[]>): Marked | null {
+  const [all, marked] = [texts[side].map(bare), quote.lines.split('\n')]
+  let best: number | undefined
+  for (let at = 0; at + marked.length <= all.length; at++) {
+    if (marked.every((line, i) => all[at + i] === line) && (best === undefined || Math.abs(at + 1 - from) < Math.abs(best - from))) best = at + 1
+  }
+  return best === undefined ? null : { side, from: best, to: best + to - from, quote }
+}
+
 function quoteWholeFile(rows: readonly Row[], beside: boolean): QuotedLines | null {
   if (rows.length === 0) return null
   // Prefer the first changed region when the file is long.
@@ -110,7 +168,8 @@ function quoteWholeFile(rows: readonly Row[], beside: boolean): QuotedLines | nu
   return quoteFromRows(rows, 0, rows.length - 1, beside)
 }
 
-function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified }: ChangesProps) {
+function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified, notes }: ChangesProps) {
+  const canMark = onQuote !== undefined || notes !== undefined
   const wide = useMedia('(min-width: 1201px)') && !forceUnified
   const beside = wide && side === 'two'
   const [lines, setLines] = useState(() => named(now ?? ''))
@@ -149,18 +208,34 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
 
   const activeMark = marked ?? (highlightedRows ? { ...highlightedRows, anchor: highlightedRows.start } : null)
 
-  // Unfold any folded lines that cover a highlighted quote range.
-  const effectiveOpened = useMemo(() => {
-    if (!highlightedRows) return opened
-    const nextOpened = new Set(opened)
-    for (let i = highlightedRows.start; i <= highlightedRows.end; i += 1) {
-      const row = rows[i]
-      if (row) nextOpened.add(row.id)
+  const texts = useMemo(() => ({ now: next.lines, before: linesOf(before ?? '') }), [next, before])
+  const places = notes?.places
+  const written = notes?.writing?.spot
+  const noted = useMemo(() => {
+    const at = new Map<number, { start: number; end: number }>()
+    for (const place of places ?? []) {
+      const its = rowsOf(rows, place)
+      if (its) at.set(place.note, its)
     }
+    const still = written && stillAt(written, texts)
+    return { at, written: still ? rowsOf(rows, still) : null }
+  }, [places, written, rows, texts])
+  const openRows = notes?.open ? noted.at.get(notes.open.note) ?? null : null
+
+  // Unfold any folded lines that cover a highlighted quote range or have a note.
+  const effectiveOpened = useMemo(() => {
+    const ranges = [highlightedRows, noted.written, ...noted.at.values()].filter((range) => range !== null)
+    if (ranges.length === 0) return opened
+    const nextOpened = new Set(opened)
+    for (const { start, end } of ranges) for (const row of rows.slice(start, end + 1)) nextOpened.add(row.id)
     return nextOpened
-  }, [opened, highlightedRows, rows])
+  }, [opened, highlightedRows, noted, rows])
 
   const pieces = useMemo(() => folded(rows, effectiveOpened), [rows, effectiveOpened])
+  // What somebody opened or writes is shown however far down it is.
+  const last = [openRows, noted.written].map((range) => range && rows[range.end]?.id).filter(Boolean)
+  const least = last.length === 0 ? 0 : pieces.findLastIndex(({ id }) => last.includes(id)) + 1
+  const shownPieces = Math.max(most, least)
   const rowIndexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows])
   const stays = useStays(pieces)
 
@@ -172,6 +247,17 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
     const target = stays.ref.current?.querySelector<HTMLElement>(`[data-row-index="${String(highlightedRows.start)}"]`)
     target?.scrollIntoView({ block: 'center' })
   }, [highlightKey, highlightedRows, stays.ref])
+
+  // The same for a note that somebody opens. While lines come and go around it, nothing jumps.
+  const openNote = notes?.open?.note
+  const openStart = openRows?.start
+  const scrolledNote = useRef<number>(undefined)
+  useEffect(() => {
+    if (openNote === scrolledNote.current) return
+    if (openNote !== undefined && openStart === undefined) return
+    scrolledNote.current = openNote
+    if (openStart !== undefined) stays.ref.current?.querySelector(`[data-row-index="${String(openStart)}"]`)?.scrollIntoView({ block: 'center' })
+  }, [openNote, openStart, stays.ref])
 
   useEffect(() => {
     const endDrag = () => { draggingAnchor.current = null }
@@ -189,7 +275,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   }
 
   const selectRange = (index: number, extend: boolean) => {
-    if (!onQuote) return
+    if (!canMark) return
     setCursorRow(index)
     setMarked((prev) => {
       if (extend && prev) {
@@ -204,8 +290,10 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   }
 
   const onGutterPointerDown = (event: PointerEvent<HTMLSpanElement>, index: number) => {
-    if (!onQuote || event.button !== 0) return
+    if (!canMark || event.button !== 0) return
     event.preventDefault()
+    // So that the next key, such as N, is about these lines.
+    if (notes) stays.ref.current?.focus({ preventScroll: true })
     if (event.shiftKey && activeMark) {
       draggingAnchor.current = activeMark.anchor
       setMarked({ start: Math.min(activeMark.anchor, index), end: Math.max(activeMark.anchor, index), anchor: activeMark.anchor })
@@ -218,13 +306,13 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
 
   const onRowPointerEnter = (index: number) => {
     const anchor = draggingAnchor.current
-    if (anchor === null || !onQuote) return
+    if (anchor === null || !canMark) return
     setMarked({ start: Math.min(anchor, index), end: Math.max(anchor, index), anchor })
     setCursorRow(index)
   }
 
   const onCellClick = (event: MouseEvent<HTMLDivElement>, index: number) => {
-    if (!onQuote || (event.target as Element).closest('.code-gutter')) return
+    if (!canMark || (event.target as Element).closest('.code-gutter')) return
     // Do not hijack dragging across characters to copy text.
     const sel = window.getSelection()
     if (sel && !sel.isCollapsed && !event.shiftKey) return
@@ -232,8 +320,23 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
     selectRange(index, event.shiftKey)
   }
 
+  const cursor = cursorRow !== null && rows[cursorRow] ? { start: cursorRow, end: cursorRow } : null
+  const chosen = activeMark ?? cursor
+  const forNote = notes && chosen ? markedIn(rows, chosen.start, chosen.end, texts) : null
+  const isTooLong = forNote !== null && forNote.to - forNote.from >= MAX_NOTE_LINES
+  const noteThem = () => {
+    if (!notes || !forNote || isTooLong || notes.off !== undefined) return
+    notes.onMark(forNote)
+    clearMark()
+  }
+
   const onReadingKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!onQuote || !rows.length || event.target !== event.currentTarget) return
+    if (!canMark || !rows.length || event.target !== event.currentTarget) return
+    if (event.key.toLowerCase() === 'n' && !event.metaKey && !event.ctrlKey && !event.altKey && forNote) {
+      event.preventDefault()
+      noteThem()
+      return
+    }
     if (event.key === ' ' && cursorRow !== null && rows[cursorRow]) {
       event.preventDefault()
       selectRange(cursorRow, false)
@@ -312,10 +415,12 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
           )}
         </span>,
       )}
-      {onQuote && markSummary !== null && (
+      {canMark && markSummary !== null && (
         <div className="scode-mark-bar">
           <span>{markSummary}</span>
-          <Button size="snug" look="primary" icon="comment" onPress={handleQuote}>Quote in chat</Button>
+          {isTooLong && <small>A note can be about up to {MAX_NOTE_LINES} lines.</small>}
+          {notes && <Button size="snug" look={onQuote ? 'secondary' : 'primary'} icon="comment" keys="N" isDisabled={isTooLong} off={notes.off} onPress={noteThem}>{notes.act}</Button>}
+          {onQuote && <Button size="snug" look="primary" icon="comment" onPress={handleQuote}>Quote in chat</Button>}
           <Button size="snug" look="quiet" onPress={clearMark}>Clear</Button>
         </div>
       )}
@@ -335,12 +440,15 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
         aria-label="Code"
         tabIndex={0}
         data-beside={beside || undefined}
-        data-markable={onQuote ? '' : undefined}
+        data-markable={canMark ? '' : undefined}
         {...stays}
         onKeyDown={onReadingKeyDown}
       >
         {rows.length === 0 && <p className="code-message">This file is empty.</p>}
-        {pieces.slice(0, most).map((piece) => {
+        {notes?.lost}
+        {notes?.open && !openRows && <div className="code-note">{notes.open.thread}</div>}
+        {notes?.writing && !noted.written && <div className="code-note">{notes.writing.form}</div>}
+        {pieces.slice(0, shownPieces).map((piece) => {
           if ('folded' in piece) return (
             <div className="code-fold" key={piece.id} data-line>
               <span>{many(piece.folded.length)} unchanged lines</span>
@@ -348,11 +456,12 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
             </div>
           )
           const rowIndex = rowIndexById.get(piece.id) ?? -1
-          const isMarked = activeMark !== null && rowIndex >= activeMark.start && rowIndex <= activeMark.end
+          const isMarked = [activeMark, openRows, noted.written].some((range) => range && rowIndex >= range.start && rowIndex <= range.end)
+          const signs = [...noted.at].filter(([, { start }]) => start === rowIndex)
           return (
+            <Fragment key={piece.id}>
             <div
               className="code-line"
-              key={piece.id}
               data-line
               data-row-index={rowIndex}
               data-cursor={cursorRow === rowIndex || undefined}
@@ -364,8 +473,8 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
                 writer={!beside && edited && piece.left?.after === edited ? writer : undefined}
                 side={beside ? 'before' : 'both'}
                 marked={!beside && isMarked}
-                onGutterDown={onQuote && !beside && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
-                onClick={onQuote && !beside && rowIndex >= 0 ? (event) => { onCellClick(event, rowIndex) } : undefined}
+                onGutterDown={canMark && !beside && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
+                onClick={canMark && !beside && rowIndex >= 0 ? (event) => { onCellClick(event, rowIndex) } : undefined}
               />
               {beside && (
                 <Cell
@@ -374,14 +483,18 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
                   writer={edited && piece.right?.after === edited ? writer : undefined}
                   side="after"
                   marked={isMarked}
-                  onGutterDown={onQuote && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
-                  onClick={onQuote && rowIndex >= 0 ? (event) => { onCellClick(event, rowIndex) } : undefined}
+                  onGutterDown={canMark && rowIndex >= 0 ? (event) => { onGutterPointerDown(event, rowIndex) } : undefined}
+                  onClick={canMark && rowIndex >= 0 ? (event) => { onCellClick(event, rowIndex) } : undefined}
                 />
               )}
+              {notes && signs.length > 0 && <span className="code-signs">{signs.map(([note]) => <Fragment key={note}>{notes.sign(note)}</Fragment>)}</span>}
             </div>
+            {notes?.open && openRows?.end === rowIndex && <div className="code-note">{notes.open.thread}</div>}
+            {notes?.writing && noted.written?.end === rowIndex && <div className="code-note">{notes.writing.form}</div>}
+            </Fragment>
           )
         })}
-        {pieces.length > most && <div className="code-more"><Button again onPress={() => { if (most + ROWS >= pieces.length) stay(); more(most + ROWS) }}>Show more lines</Button></div>}
+        {pieces.length > shownPieces && <div className="code-more"><Button again onPress={() => { if (shownPieces + ROWS >= pieces.length) stay(); more(shownPieces + ROWS) }}>Show more lines</Button></div>}
       </div>
     </>
   )
@@ -389,7 +502,8 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
 
 interface CellProps {
   line: Line | undefined
-  side: 'before' | 'after' | 'both'
+  /** `none`: without numbers. */
+  side: 'before' | 'after' | 'both' | 'none'
   color: boolean
   writer: string | undefined
   marked?: boolean
@@ -397,7 +511,7 @@ interface CellProps {
   onClick?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined
 }
 
-function Cell({ line, side, color, writer, marked = false, onGutterDown, onClick }: CellProps) {
+export function Cell({ line, side, color, writer, marked = false, onGutterDown, onClick }: CellProps) {
   if (!line) return <div className="code-nothing" />
   const { before, after, text } = line
   const change = before === undefined ? 'added' : after === undefined ? 'removed' : undefined
@@ -412,8 +526,8 @@ function Cell({ line, side, color, writer, marked = false, onGutterDown, onClick
       onClick={onClick}
     >
       <span className="code-gutter" onPointerDown={onGutterDown}>
-        {side !== 'after' && <span>{before}</span>}
-        {side !== 'before' && <span>{after}</span>}
+        {side !== 'after' && side !== 'none' && <span>{before}</span>}
+        {side !== 'before' && side !== 'none' && <span>{after}</span>}
         <b>{change === 'added' ? '+' : change === 'removed' ? '−' : ''}</b>
       </span>
       <code>

@@ -119,6 +119,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::MovePage { .. }
             | OwnerOp::DuplicatePage { .. } => what_is_read,
             OwnerOp::SettleNote { .. }
+            | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
             | OwnerOp::ScreenBack { .. }
