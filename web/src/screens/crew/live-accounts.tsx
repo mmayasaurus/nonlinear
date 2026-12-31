@@ -142,7 +142,7 @@ export function Adding({ startWith, found, accounts, usual, writing, off, onClos
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(onClose)
-  useClosesWithYes(calls, ADDING, isWritingAnAccount(writing.drafts), afterYes)
+  useClosesWithYes(calls, ADDING, isWritingAnAccount, afterYes)
   const drafts = useForgets(writing, refused, changed)
   const { answer } = useCompanyKeys()
   const [key, setKey] = useState<{ company: string; done: () => void }>()
@@ -201,7 +201,7 @@ function Renaming({ which, account, accounts, isLoaded, writing, off, onClose }:
   const draft = accountDraft(which)
   const words = useForgets(writing, refused, changed)
   const afterYes = useAfterYes(onClose)
-  useClosesWithYes(calls, renaming, writing.drafts[draft] !== undefined, afterYes)
+  useClosesWithYes(calls, renaming, (drafts) => drafts[draft] !== undefined, afterYes)
   const isGone = !account && !isSaving
   useLayoutEffect(() => {
     if (!isGone) return
