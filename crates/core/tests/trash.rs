@@ -2356,6 +2356,9 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // It gets the canvas with each message, so its link knows the words that it saw last.
+    let link = json!({"add":[{"to":{"chat":chat},"thing":null}]});
+    change_it(&b, What::Canvas(canvas), Field::Links, json!(null), link).unwrap();
     // And what makes the window the owner's own.
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();

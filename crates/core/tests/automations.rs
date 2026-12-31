@@ -2,14 +2,14 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 use common::{
-    edits::{row, set, status},
+    edits::{row, set, status, status_from},
     new_issue,
 };
 use nonlinear_core::{
     Field,
     testing::{Bench, owner_ctx},
 };
-use nonlinear_wire::Automation;
+use nonlinear_wire::{Automation, Change, Edit, What};
 use serde_json::{Value, json};
 
 fn rule(b: &Bench, name: &str, when: Value, then: Value) -> i64 {
@@ -72,6 +72,34 @@ fn first_wins_and_one_undo_reverses_the_whole_chain() {
     b.store.undo(&owner_ctx(), changed, None).unwrap();
     let r = row(&b, &id);
     assert_eq!((r.title.as_str(), r.priority), ("Original", 0));
+}
+
+#[test]
+fn several_sub_issues_that_close_together_close_their_parent_once() {
+    let b = Bench::quick();
+    let above = b.issue("Above");
+    let below = ["One", "Two"].map(|title| {
+        let id = b.issue(title);
+        set(&b, &id, Field::Parent, Value::Null, json!(above)).unwrap();
+        id
+    });
+    rule(
+        &b,
+        "All",
+        json!("parts_ended"),
+        json!([{"comment":"All done"}]),
+    );
+    let done = json!({ "status": status(&b, "TST", "done") });
+    let edits = below.map(|id| Edit {
+        changes: vec![Change {
+            field: Field::Status,
+            from: status_from(&row(&b, &id)),
+            to: done.clone(),
+        }],
+        what: What::Issue(id),
+    });
+    b.store.edit(&owner_ctx(), &edits).unwrap();
+    assert_eq!(row(&b, &above).comments, 1);
 }
 
 #[test]

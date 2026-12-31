@@ -589,7 +589,7 @@ fn flooded(tx: &Tx, rule: &Automation, issue: i64) -> Result<bool, CoreError> {
         if let Some(n) = limit
             && tx.conn.query_row(
                 "SELECT count(*)>=?1 FROM automation_runs WHERE automation=?2 AND at>?3 AND (?4=0 OR issue=?5) AND failed=0",
-                params![n, rule.id, tx.now - span, one, issue],
+                params![n, rule.id, tx.now.saturating_sub(span), one, issue],
                 |r| r.get::<_, bool>(0),
             )?
         {
@@ -668,6 +668,10 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
         // Each generation sees the preceding edits. Load the issues together, even
         // when one edit touched hundreds of them.
         let mut pending = Vec::new();
+        // Several sub-issues that close with one edit close their parent once: with the last
+        // of them, and from outside if any of them came from there.
+        let mut parents: Vec<Option<(i64, bool)>> = Vec::new();
+        let mut closing = HashMap::new();
         let mut ids = HashSet::new();
         let mut ranges = std::mem::take(&mut batches);
         let Some((first, _, _, _)) = ranges.front() else {
@@ -677,7 +681,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
             break;
         };
         let mut stmt = tx.conn.prepare_cached(
-            "SELECT e.id,e.issue_id,e.kind,e.before,e.after,i.parent_id FROM events e
+            "SELECT e.id,e.issue_id,e.kind,e.before,e.after,i.parent_id,i.outside FROM events e
              JOIN issues i ON i.id=e.issue_id WHERE e.id>?1 AND e.id<=?2
              AND (e.kind LIKE 'issue.%' OR e.kind='check.fail') ORDER BY e.id",
         )?;
@@ -701,16 +705,27 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
             };
             ids.insert(issue);
             ids.extend(parent);
-            pending.push((event, issue, parent, path.clone(), *external));
+            let mut part_outside: bool = r.get(6)?;
+            if let Some(parent) = parent {
+                let earlier = closing.insert(parent, (pending.len(), part_outside));
+                if let Some((earlier, was)) = earlier {
+                    parents[earlier] = None;
+                    part_outside |= was;
+                    closing.insert(parent, (pending.len(), part_outside));
+                }
+            }
+            parents.push(parent.map(|parent| (parent, part_outside)));
+            pending.push((event, issue, path.clone(), *external));
         }
         if pending.is_empty() {
             break;
         }
         let mut cards =
             crate::rows::rows_of(tx.conn, &ids.into_iter().collect::<Vec<_>>(), tx.now)?;
-        for (event, source, parent, chain, outside) in pending {
+        for ((event, source, chain, outside), parent) in pending.into_iter().zip(parents) {
             let id = event.id;
-            'issues: for issue in parent.into_iter().chain([source]) {
+            let part_outside = parent.is_some_and(|(_, outside)| outside);
+            'issues: for issue in parent.map(|(id, _)| id).into_iter().chain([source]) {
                 let Some(mut row) = cards.remove(&issue) else {
                     continue;
                 };
@@ -746,12 +761,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                     }
                     let external = outside
                         || row.outside
-                        || event.issue != Some(issue)
-                            && tx.conn.query_row(
-                                "SELECT outside FROM issues WHERE id=?1",
-                                [event.issue],
-                                |r| r.get::<_, bool>(0),
-                            )?
+                        || source != issue && part_outside
                         || event.after.get("pull").is_some();
                     // Skip the savepoint when earlier rules have already set every field.
                     let mut fields = Vec::new();
