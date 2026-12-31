@@ -74,7 +74,7 @@ const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, together }, today, timelineHref, returnTo }: OnTheTimelineProps) {
   const { project } = planned
   const first = starts < today ? starts : today
-  const end = project.due_on !== null && project.due_on > starts ? project.due_on : later(starts, { days: 60 })
+  const end = project.due_on ?? later(starts, { days: 60 })
   const last = later(end > ends ? end : ends, { days: 10 })
   const x = (day: string) => Math.max(0, Math.min(1, daysTo(day, first) / daysTo(last, first)))
   const begun = other.project.starts_on !== null && other.project.starts_on > first ? other.project.starts_on : first

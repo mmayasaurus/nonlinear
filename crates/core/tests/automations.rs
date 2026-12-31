@@ -542,6 +542,8 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
     assert!(b.store.automation_runs("TST").unwrap().is_empty());
     assert_eq!(b.store.automations("TST").unwrap()[0].next_at, Some(due));
     b.clock.set(due + 4 * 86_400_000 - 3_600_000);
+    let schedule = &b.store.automations("TST").unwrap()[0];
+    let preview = b.store.try_automation(schedule).unwrap();
     b.store.tick().unwrap();
     b.store.tick().unwrap();
     let runs = b.store.automation_runs("TST").unwrap();
@@ -554,6 +556,7 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
         .undo_automation(&owner_ctx(), id, &[runs[0].event], None)
         .unwrap();
     let next = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    assert_eq!(preview.next[1], next);
     assert!(next >= due + 5 * 86_400_000 - 3_600_000);
     b.store.skip_automation(&owner_ctx(), id, next).unwrap();
     assert!(b.store.skip_automation(&owner_ctx(), id, next).is_err());

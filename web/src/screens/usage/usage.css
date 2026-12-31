@@ -574,6 +574,23 @@
     }
   }
 
+  .work-trouble {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .work-project {
+    &[data-hovered] {
+      text-decoration: underline;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
   .slow-issue {
     flex: 1;
     min-width: 0;

@@ -154,7 +154,7 @@ export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft,
                 if (id === 'clock') return draft.id === null && <span key={id}>{schedule}</span>
                 if (id === 'becomes') return <Picker key={id} label={name} icon={icon} none="Status changes to…" caret choices={given.team.statuses.filter((one) => !one.hidden)}
                   value={typeof when === 'object' && 'becomes' in when ? when.becomes : null} onChange={(becomes) => { trigger({ becomes }) }} />
-                if (id === 'changed') return <Picker key={id} label={name} icon={icon} none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'status', 'priority', 'owners', 'labels', 'due_on', 'estimate', 'proof_level', 'own'] as const).map((id) => ({ id, name: capital(triggerField(id)) }))}
+                if (id === 'changed') return <Picker key={id} label={name} icon={icon} none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'milestone', 'cycle', 'status', 'priority', 'owners', 'labels', 'starts_on', 'due_on', 'estimate', 'proof_level', 'own'] as const).map((id) => ({ id, name: capital(triggerField(id)) }))}
                   value={typeof when === 'object' && 'changed' in when ? when.changed : null} onChange={(changed) => { trigger({ changed }) }} />
                 return <Button key={id} icon={icon} aria-pressed={when === id} onPress={() => { trigger(id) }}>{name}</Button>
               })}

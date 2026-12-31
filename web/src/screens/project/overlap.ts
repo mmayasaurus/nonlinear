@@ -1,4 +1,4 @@
-import { daysTo } from '../../parts/days.ts'
+import { daysTo, later } from '../../parts/days.ts'
 import type { PlannedProject } from '../planning/made-of.ts'
 import { isOver } from '../planning/words.ts'
 
@@ -31,7 +31,7 @@ export function overlap(planned: PlannedProject, others: readonly PlannedProject
     const days = ends === null ? 0 : daysTo(ends, starts)
     if (ends === null || days <= 0) return []
     const from = other.project.starts_on !== null && other.project.starts_on > starts ? other.project.starts_on : starts
-    const to = due_on !== null && due_on > starts && due_on < ends ? due_on : ends
+    const to = due_on !== null && due_on < ends ? due_on : ends
     return [{ other, starts, ends, days, from, together: Math.max(0, daysTo(to, from)) }]
   })
   return all.sort((one, two) => two.days - one.days)[0] ?? null
@@ -40,10 +40,10 @@ export function overlap(planned: PlannedProject, others: readonly PlannedProject
 /** The months between two days, each with its first day there. */
 export function monthsIn(from: string, to: string): string[] {
   const all = [from]
-  for (;;) {
-    const [year = 0, month = 0] = (all.at(-1) ?? from).split('-').map(Number)
-    const next = month === 12 ? `${String(year + 1)}-01-01` : `${String(year)}-${String(month + 1).padStart(2, '0')}-01`
-    if (next > to) return all
-    all.push(next)
+  let month = `${from.slice(0, 7)}-01`
+  while (month.slice(0, 7) < to.slice(0, 7)) {
+    month = later(month, { months: 1 })
+    all.push(month)
   }
+  return all
 }

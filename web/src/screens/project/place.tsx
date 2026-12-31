@@ -40,7 +40,7 @@ export function useProjectLinks(project: ProjectView) {
 export function ProjectPlace({ project, page, action, extra, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; children: ReactNode }) {
   const links = useProjectLinks(project)
   const { crew } = useBasics()
-  const rows = useRows({ team: project.team })
+  const rows = useRows(project.partner_teams?.length ? {} : { team: project.team })
   const [isAsking, setAsking] = useState(false)
   // Who works in it now, and first who leads it.
   const working = new Set(rows.flatMap(({ project: of, claim }) => (of === project.id && claim ? [claim.crew] : [])))

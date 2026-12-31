@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { listed } from '../../parts/listed.ts'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -6,7 +6,6 @@ import { toast } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { GitHubNow } from '../../wire/GitHubNow.ts'
-import type { Joining as BeforeJoin } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { MadeLike } from '../../wire/MadeLike.ts'
 import type { RepoChoice } from '../../wire/RepoChoice.ts'
@@ -182,6 +181,7 @@ function LabelsPage({ team }: { team: TeamView }) {
   /** By number: its name and its group can be others while the question is open. */
   const [asking, setAsking] = useState<{ what: 'join' | 'trash'; label: number } | null>(null)
   const label = labels.find(({ id }) => id === asking?.label)
+  if (asking && !label) setAsking(null)
   const near = useNeighbor()
   // The last label of a group takes the head of it along. What was before it then, or if nothing is
   // left, the button for a new one.
@@ -219,18 +219,14 @@ function LabelsPage({ team }: { team: TeamView }) {
   )
 }
 
-/** What joining these two would do. Any issue can get one of them while the question is open. */
-function Counted({ from, into, children }: { from: number; into: number; children: (before: BeforeJoin | undefined) => ReactNode }) {
-  const { answer } = useAnswer({ window: { before_join: { from, into } } }, { anyIssue: true, parts: ['labels', 'projects'] })
-  return children(answer)
-}
-
 function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelView; others: readonly LabelView[]; issuesOf: (label: number) => number; onClose: () => void; returnTo: ReturnTo }) {
   const [chosen, setChosen] = useState<number | null>(null)
   const off = useNotNow()
   const undoing = useUndoing()
   const { send, isSaving, refused, forget } = useSend(undoing.sent)
   const into = others.find(({ id }) => id === chosen)
+  // Keep the same dialog and its focus when choosing another label. Any issue can change the preview.
+  const { answer, problem } = useAnswer(into ? { window: { before_join: { from: label.id, into: into.id } } } : undefined, { anyIssue: true, parts: ['labels', 'projects'] })
   const isStill = useStillSays('')
   const all = {
     label, others, issuesOf, chosen, isSaving, refused, off, onClose, returnTo,
@@ -239,23 +235,19 @@ function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelV
       setChosen(id)
     },
   }
-  // Only once there are two of them can anybody say what joining them does.
-  if (!into) return <LabelJoin {...all} before={undefined} onJoin={() => undefined} />
   return (
-    <Counted key={into.id} from={label.id} into={into.id}>
-      {(before) => (
-        <LabelJoin
-          {...all}
-          before={before}
-          onJoin={({ mark }) => {
-            send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
-              if (isStill()) onClose()
-              undoing.changed(`Merged ${label.name} into ${into.name}.`, events ?? [], [])
-            })
-          }}
-        />
-      )}
-    </Counted>
+    <LabelJoin
+      {...all}
+      before={problem ? undefined : answer}
+      problem={problem}
+      onJoin={({ mark }) => {
+        if (!into) return
+        send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
+          if (isStill()) onClose()
+          undoing.changed(`Merged ${label.name} into ${into.name}.`, events ?? [], [])
+        })
+      }}
+    />
   )
 }
 
@@ -357,8 +349,8 @@ export function NewTeam({ close }: ScreenProps) {
     if (!isHere) return
     go.to(isBuilt('/team/:team/issues') ? addressOf('/team/:team/issues', { team: made }) : addressOf('/team/:team/settings/:page?', { team: made }), { instead: true })
   }, [isHere, made, go, isBuilt])
-  const onMade = (prefix: string, name: string, like?: MadeLike) => {
-    setMade(prefix)
+  const onMade = (prefix: string, name: string, like: MadeLike | undefined, visit: boolean) => {
+    if (visit) setMade(prefix)
     if (!like) return
     const text = `${name} added.`
     const note = like.took.length > 0

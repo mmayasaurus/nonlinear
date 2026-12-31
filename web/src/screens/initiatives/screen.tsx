@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { dayInWords, useClock } from '../../parts/ago.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { savedForm } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import { showThere, useKeptView } from '../issues/kept-view.ts'
 import { Button } from '../../parts/button.tsx'
@@ -13,8 +14,7 @@ import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
-import { Tick } from '../../parts/tick.tsx'
-import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useRows, useSend, useUnsaved } from '../../store/hooks.tsx'
 import type { Initiative } from '../../wire/Initiative.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Roadmap as Data } from '../../wire/Roadmap.ts'
@@ -24,6 +24,7 @@ import { isCanceled } from '../planning/words.ts'
 import { usualView } from '../issues/view.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
+import { useStillSays } from '../panes/still-says.ts'
 import type { Initiative as Goal, PlannedProject } from '../planning/made-of.ts'
 import { Ways } from '../planning/pieces.tsx'
 import { statusesBehind } from '../project/behind.ts'
@@ -95,6 +96,7 @@ const isChoice = (field: string) => field === 'parent' || field === 'projects'
 /** What is written about one initiative: its form, or the words that are left if it has gone. */
 function OneGoal({ id, isOpen, data, close }: { id: string; isOpen: boolean; data: Data; close: () => void }) {
   const writing = useDrafts(`initiative-${id}`)
+  const stillOpen = useStillSays(String(isOpen))
   const drop = useThrowAway({
     ...writing,
     between: () => ' ',
@@ -107,7 +109,7 @@ function OneGoal({ id, isOpen, data, close }: { id: string; isOpen: boolean; dat
   })
   if (!isOpen) return null
   const from = id === '0' ? empty : data.initiatives.find((one) => String(one.id) === id)
-  if (from) return <EditGoal writing={writing} drop={drop} from={from} data={data} close={close} />
+  if (from) return <EditGoal writing={writing} drop={drop} from={from} data={data} close={() => { if (stillOpen()) close() }} />
   const text = initiativeWords(writing.drafts, data)
   if (!text.trim()) return null
   return <Dialog isOpen title="This initiative is in Trash or was removed" onClose={close}
@@ -162,8 +164,11 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
   const [trashing, trash] = useState(false)
   const previous = writing.drafts['parent']
   const chosen = writing.drafts['projects']
-  const parent = previous ? Number(previous.text) : from.parent ?? 0
-  const projects = chosen ? chosen.text.split(' ').map(Number).filter((id) => id > 0) : from.projects
+  const wanted = previous ? Number(previous.text) : from.parent ?? 0
+  const parent = wanted && wanted !== from.parent && !data.initiatives.some(({ id }) => id === wanted) ? from.parent ?? 0 : wanted
+  // The server keeps existing links in Trash. Only send choices that can still be seen and changed.
+  const selected = chosen ? chosen.text.split(' ').map(Number).filter((id) => id > 0) : from.projects
+  const projects = selected.filter((id) => data.projects.some((p) => p.id === id))
   // Keep the original values for a draft resumed after another window saved.
   const before = {
     id: from.id,
@@ -173,6 +178,10 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     projects: chosen ? chosen.from.split(' ').map(Number).filter((id) => id > 0) : from.projects,
   }
   const to = { id: from.id, name, goal, parent: parent || null, projects: [...projects].sort((a, b) => a - b) }
+  const op = { owner: { save_initiative: { from: from.id ? from : null, to } } }
+  const saving = savedForm(op)?.thing
+  const isBusy = useUnsaved().some((one) => !one.needsYou && savedForm(one.op)?.thing === saving) || sending.isSaving
+  const isUnchanged = useStillSays(JSON.stringify(to))
   const differs = (value: Initiative) => value.name !== from.name || value.goal !== from.goal ||
     value.parent !== from.parent || !same(value.projects, from.projects)
   const conflict = !!from.id && differs(before) && differs(to)
@@ -182,20 +191,24 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     `Projects: ${data.projects.filter((p) => version.projects.includes(p.id)).map((p) => p.name).join(', ') || 'None'}`,
   ].join('\n')
   const save = () => {
+    if (isBusy) return
     setCompare(false)
-    sending.send({ owner: { save_initiative: { from: from.id ? from : null, to } } }, (events) => {
+    sending.send(op, (events) => {
+      const canClose = isUnchanged()
       writing.putAway('name', name, name.trim())
       writing.putAway('goal', goal)
-      if (previous) writing.putAway('parent', previous.text)
+      if (previous) writing.putAway('parent', previous.text, String(parent))
       if (chosen) writing.putAway('projects', chosen.text, to.projects.join(' '))
       if (events) undoing.changed('Initiative saved.', events, [])
-      close()
+      if (canClose) close()
     })
   }
   if (trashing) return <PuttingInTrash what={{ kind: 'initiative', id: String(from.id) }} name={from.name}
     onClose={() => { trash(false) }} onGone={close} />
   return <Dialog title={from.id ? 'Edit initiative' : 'New initiative'} isOpen onClose={close}
-    actions={<><Button onPress={close}>Cancel</Button><Button look="primary" off={off} isPending={sending.isSaving} isDisabled={!name.trim()} onPress={conflict ? () => { setCompare(true) } : save}>{conflict ? 'Review changes…' : 'Save initiative'}</Button></>}>
+    actions={<><Button onPress={close}>Cancel</Button><Button look="primary" off={off} isPending={isBusy} isDisabled={!name.trim()} onPress={conflict ? () => { setCompare(true) } : save}>{conflict ? 'Review changes…' : 'Save initiative'}</Button></>}>
+    {wanted !== parent && <p role="status">The parent you chose is no longer available. Check the parent before saving.</p>}
+    {selected.length !== projects.length && <p role="status">Some projects you chose are no longer available. Only the projects shown here can be added.</p>}
     {conflict && <p role="status">This initiative changed while you were editing. Review both versions before saving.</p>}
     {conflict && <BothValues title="Review changes to this initiative" isOpen={compare} onClose={() => { setCompare(false) }}
       texts={[
@@ -211,16 +224,13 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     <Picker label="Parent initiative" showLabel none="None" value={parent} off={off}
       choices={[{ id: 0, name: 'None' }, ...data.initiatives.filter(({ id }) => id !== from.id).map(({ id, name }) => ({ id, name }))]}
       onChange={(id) => { writing.write('parent', String(id), String(from.parent ?? 0), 'choice'); sending.changed() }} />
-    {data.projects.length > 0 && <div role="group" aria-label="Projects">
-      <h3>Projects</h3>
-      {data.projects.map((p) => <Tick key={p.id} label={p.name} off={off} isSelected={projects.includes(p.id)}
-        onChange={(on) => {
-          const next = on ? [...projects, p.id] : projects.filter((id) => id !== p.id)
-          writing.write('projects', next.join(' '), from.projects.join(' '), 'choice')
-          sending.changed()
-        }} />)}
-    </div>}
-    {from.id !== 0 && <Button off={off} isDisabled={sending.isSaving} onPress={() => { trash(true) }}>Move to Trash…</Button>}
+    {data.projects.length > 0 && <Picker several label="Projects" showLabel look="field" none="None" search="Find a project"
+      off={off} value={projects} choices={data.projects.map(({ id, name }) => ({ id, name }))}
+      onChange={(next) => {
+        writing.write('projects', next.join(' '), from.projects.join(' '), 'choice')
+        sending.changed()
+      }} />}
+    {from.id !== 0 && <Button off={off} isDisabled={isBusy} onPress={() => { trash(true) }}>Move to Trash…</Button>}
     <Refused what="Initiative not saved." isKept>{sending.refused}</Refused>
   </Dialog>
 }

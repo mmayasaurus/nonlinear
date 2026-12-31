@@ -136,6 +136,16 @@
       margin-top: 7px;
     }
   }
+  .page-head:has(.project-saved) {
+    h1 {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .page-head-right {
+      flex-basis: auto;
+    }
+  }
   .project-saved {
     display: flex;
     align-items: center;

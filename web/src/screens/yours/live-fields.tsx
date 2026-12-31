@@ -4,6 +4,11 @@ import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { useWithFinished } from '../issues/finished.ts'
+import { showThere } from '../issues/kept-view.ts'
+import { usualView, type OwnBy } from '../issues/view.ts'
+import { useGo } from '../shell/router.tsx'
+import { IssuesBehind, type Behind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -24,7 +29,10 @@ export function useFields(team?: string) {
 
 export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
   const { fields, problem, loading } = useFields(team.prefix)
-  const rows = useRows()
+  const rows = useWithFinished(useRows(), true, () => true)
+  const go = useGo()
+  const [behind, setBehind] = useState<Behind | null>(null)
+  const filled = (field: number) => rows.filter((row) => row.fields?.[String(field)] !== undefined)
   const off = useNotNow()
   const undoing = useUndoing()
   const writing = useDrafts(aboutOf({ team: team.prefix }))
@@ -51,8 +59,19 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
     <>
       <Refused what="Couldn’t refresh custom fields.">{problem}</Refused>
       <TeamFields team={team.name} tabs={tabs} page="fields" fields={fields} off={off}
-        used={(field) => rows.filter((row) => row.fields?.[String(field)] !== undefined).length}
-        issuesOf={() => addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table'}
+        used={(field) => filled(field).length}
+        issuesOf={(id) => () => {
+          const field = fields.find((one) => one.id === id)
+          if (!field) return
+          // A shared field counts issues from other teams too. No one team's table can show them all.
+          if (field.team === null) {
+            setBehind({ title: `Issues with ${field.name}`, issues: filled(id).map((row) => row.id), isOpen: true })
+            return
+          }
+          const by = `own ${String(id)}` as OwnBy
+          showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', finished: 'all', snoozed: 'show', filter: [{ by, is: false, any: [null] }] })
+          go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
+        }}
         onAdd={() => { sending.forget(); set(true) }}
         onName={(id, name, from) => {
           const f = fields.find((f) => f.id === id && f.name === from)
@@ -75,6 +94,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             undoing.changed('Moved the field to Trash.', events ?? [], [])
           })
         }} />
+      <IssuesBehind behind={behind} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
       <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
         onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value), undefined, 'choice') }}
