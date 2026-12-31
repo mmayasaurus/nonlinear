@@ -513,7 +513,10 @@ export class Store {
   #lastWords(): Leaving {
     for (const { op } of this.#line.unsaved()) {
       if (prefOf(op)) continue
-      for (const { about, name, draft } of draftsOf(op)) this.#keepDraft(about, name, draft)
+      // A form for something new keeps its own drafts, and they are there when it opens again. A
+      // second one would only stand among the drafts, and lead nowhere.
+      const isKept = (about: string, text: string) => about === callName(op) && this.allDrafts().some((one) => one.text.trim() === text.trim())
+      for (const { about, name, draft } of draftsOf(op)) if (!isKept(about, draft.text)) this.#keepDraft(about, name, draft)
     }
     this.#line.keepReasons()
     this.#saveForClose()

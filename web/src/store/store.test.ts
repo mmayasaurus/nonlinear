@@ -2936,6 +2936,18 @@ test('who leaves all the same has every text that isn’t saved put into its dra
   expect(store.leave('last')).toBe('done')
 })
 
+test('who leaves all the same gets no second draft of what a form for something new keeps already', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  server.byHand.add('add_crew')
+  store.write('welcome', 'agent', 'agent-b ')
+  store.call({ owner: { add_crew: { name: 'agent-b', family: 'Claude', portrait: null, strengths: 'Only written here', account_label: 'Claude', teams: [] } } }).catch(() => undefined)
+  held(server).refuse(400, 'Not that name.')
+  await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+  await until('the drafts to be saved', () => store.leave('last') === 'done')
+  expect([...server.drafts.values()].map(({ value }) => (value as { text: string }).text).sort()).toEqual(['Only written here', 'agent-b '])
+})
+
 test('when the window is thrown away, of edits that were never sent one request goes: what the first expected, and what the last one wants', async () => {
   for (const order of ['as sent', 'the other way round'] as const) {
     const server = new Listed([row('TST-1', { title: 'As it was' })])

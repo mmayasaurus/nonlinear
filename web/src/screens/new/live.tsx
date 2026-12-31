@@ -278,6 +278,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       }}
       {...throwing(its, all)}
       allDraftsHref={isBuilt('/drafts') ? '/drafts' : undefined}
+      addTeamHref={isBuilt('/teams/new') ? '/teams/new' : undefined}
       otherDrafts={otherDrafts}
       alike={found}
       onOpenIssue={canOpen ? (issue) => { go.to(addressOf('/issue/:issue', { issue })) } : undefined}
