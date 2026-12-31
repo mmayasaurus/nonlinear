@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, MOST, openGallery, openStill, twoPalettes, until } from './gallery.ts'
+import { enter, expectNoBarriers, MOST, openGallery, openStill, twoPalettes, undoToast, until } from './gallery.ts'
 import { toEndOfLine } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
@@ -61,9 +61,9 @@ test.describe('adding a folder', () => {
 
   test('“no” is chosen for both questions, and is what is sent', async ({ page }) => {
     await open(page, { add: '' })
-    await expect(answer(page, 'Only look')).toBeChecked()
+    await expect(answer(page, 'Read only')).toBeChecked()
     await expect(answer(page, 'No')).toBeChecked()
-    await expect(answer(page, 'They can read and write')).toBeDisabled()
+    await expect(answer(page, 'Agents can read and write')).toBeDisabled()
     await meanwhile(page, 'holds')
     await button(page, 'Add this folder').focus()
     await page.keyboard.press('Enter')
@@ -74,14 +74,14 @@ test.describe('adding a folder', () => {
 
   test('agents see files that may hold passwords only with a switch of its own', async ({ page }) => {
     await open(page, { add: '' })
-    const keys = page.getByRole('switch', { name: 'They see files that may hold passwords, too' })
+    const keys = page.getByRole('switch', { name: 'Include files that may contain passwords' })
     await expect(keys).toHaveCount(0)
     await answer(page, 'Read and write').press('Space')
-    await answer(page, 'They can read and write').press('Space')
+    await answer(page, 'Agents can read and write').press('Space')
     await expect(keys).not.toBeChecked()
     // Whoever takes back that Nonlinear may write takes it back for agents, too.
-    await answer(page, 'Only look').press('Space')
-    await expect(answer(page, 'They can read it')).toBeChecked()
+    await answer(page, 'Read only').press('Space')
+    await expect(page.getByRole('radio', { name: 'Agents can read Agents send what they read to their AI provider.', exact: true })).toBeChecked()
     await keys.press('Space')
     await button(page, 'Add this folder').click()
     await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"read","agents_see_keys":true,"project":null,"hidden":false}}'])
@@ -92,7 +92,7 @@ test.describe('adding a folder', () => {
     await expect(page.getByRole('switch', { name: 'Show hidden files' })).toBeHidden()
     await page.getByRole('button', { name: /^More options/ }).press('Enter')
     await page.getByRole('switch', { name: 'Show hidden files' }).press('Space')
-    await page.getByRole('button', { name: /Which project it belongs to$/ }).click()
+    await page.getByRole('button', { name: /Project$/ }).click()
     await page.getByRole('option', { name: 'Phone app' }).click()
     await button(page, 'Add this folder').click()
     await expect(sent(page)).toHaveText([/"project":2,"hidden":true/])
@@ -101,14 +101,14 @@ test.describe('adding a folder', () => {
   test('another folder begins with “no” again', async ({ page }) => {
     await open(page, { add: '' })
     await answer(page, 'Read and write').press('Space')
-    await answer(page, 'They can read and write').press('Space')
-    await page.getByRole('switch', { name: 'They see files that may hold passwords, too' }).press('Space')
+    await answer(page, 'Agents can read and write').press('Space')
+    await page.getByRole('switch', { name: 'Include files that may contain passwords' }).press('Space')
     await button(page, 'Choose another…').press('Enter')
     await expect(page.getByRole('heading', { name: 'Diary' })).toBeVisible()
-    await expect(answer(page, 'Only look')).toBeChecked()
+    await expect(answer(page, 'Read only')).toBeChecked()
     await expect(answer(page, 'No')).toBeChecked()
     await expect(button(page, 'Choose another…')).toBeFocused()
-    await answer(page, 'They can read it').press('Space')
+    await page.getByRole('radio', { name: 'Agents can read Agents send what they read to their AI provider.', exact: true }).press('Space')
     await button(page, 'Add this folder').click()
     await expect(sent(page).last()).toHaveText('{"add_folder":{"write":false,"agents":"read","agents_see_keys":false,"project":null,"hidden":false}}')
   })
@@ -221,7 +221,7 @@ test.describe('looking through a folder', () => {
     await line(page, 'Recipes').press('Enter')
     await expect(page.locator('.folder-column').getByRole('alert')).toContainText('It wasn’t looked into.')
     await meanwhile(page, 'works')
-    await page.locator('.folder-column').getByRole('button', { name: 'Look again' }).press('Enter')
+    await page.locator('.folder-column').getByRole('button', { name: 'Check again' }).press('Enter')
     await expect(page.getByRole('main').getByRole('table')).toContainText('Bread')
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
@@ -229,7 +229,7 @@ test.describe('looking through a folder', () => {
   test('as long as the folder itself or a search has no answer, nobody says that there is nothing', async ({ page }) => {
     await open(page, { later: '', seeks: '', slow: '900' })
     await expect(page.getByRole('region', { name: 'Notes' })).toContainText('Looking…')
-    await expect(page.getByText('There is nothing in this folder yet.')).toHaveCount(0)
+    await expect(page.getByText('This folder is empty.')).toHaveCount(0)
     await expect(line(page, 'Work')).toBeVisible()
     await page.getByRole('textbox', { name: 'Find by name' }).fill('colors')
     const found = page.getByRole('treegrid', { name: 'Found in Notes' })
@@ -294,17 +294,17 @@ test.describe('looking through a folder', () => {
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'answers')
-    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Page name' })).toBeFocused()
     await expect(sent(page)).toHaveText(['{"new_note":{"folder":"Work","name":"New note"}}'])
   })
 
   test('where Nonlinear only looks, nothing can be written, and it says what to do', async ({ page }) => {
     await open(page, { open: IDEAS, look: '' })
     await enter(page, 'New note')
-    await expect(page.getByRole('tooltip')).toHaveText('First let Nonlinear write here, in the settings of this folder')
+    await expect(page.getByRole('tooltip')).toHaveText('Allow Nonlinear to write to this folder in its settings first')
     await enter(page, 'Ideas for the phone')
-    await expect(page.getByRole('textbox', { name: 'Name of this page' })).toHaveCount(0)
-    await expect(page.locator('.docs-page-facts')).toContainText('Only to look at')
+    await expect(page.getByRole('textbox', { name: 'Page name' })).toHaveCount(0)
+    await expect(page.locator('.docs-page-facts')).toContainText('Read only')
     await expect(sent(page)).toHaveCount(0)
   })
 
@@ -358,7 +358,7 @@ test.describe('a note', () => {
     await open(page, { open: IDEAS, fails: '' })
     await asText(page)
     await page.keyboard.type('Mine')
-    await expect(page.getByRole('alert')).toContainText('What you wrote isn’t saved yet.')
+    await expect(page.getByRole('alert')).toContainText('Your text isn’t saved yet.')
     await expect(field(page)).toBeFocused()
     await page.keyboard.type(' and more')
     await expect(field(page)).toHaveValue(/Mine and moreWhat I want/)
@@ -374,7 +374,7 @@ test.describe('a note', () => {
     const gone = page.getByRole('region', { name: 'What you wrote, and was taken out' })
     await expect(gone).toContainText('You wrote this here 4 minutes ago. It isn’t in the file any more.')
     expect((await gone.boundingBox())?.y ?? 0).toBeGreaterThan((await page.getByText('It should look like the Mac').boundingBox())?.y ?? 9_999)
-    await button(page, 'Put them back').click()
+    await button(page, 'Restore').click()
     await expect(gone).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Ideas for the phone, the text' })).toContainText('One press answers, and the phone can stay locked.')
     await expect(sent(page)).toHaveText(['{"take_back_pieces":{"page":100,"version":4}}'])
@@ -406,7 +406,7 @@ test.describe('a note', () => {
 
   for (const [when, goes, says, comes] of [
     ['while its disk is away', 'disk-goes', 'As it was seen last', 'disk-back'],
-    ['where Nonlinear may only look since', 'only-look', 'Only to look at', 'may-write'],
+    ['where Nonlinear may only look since', 'only-look', 'Read only', 'may-write'],
   ] as const) {
     test(`is not saved ${when}, and what was written is still there`, async ({ page }) => {
       await still(page, { open: IDEAS })
@@ -428,11 +428,11 @@ test.describe('a note', () => {
   test('while Nonlinear doesn’t answer nothing says that a note is saved by itself', async ({ page }) => {
     await open(page, { open: IDEAS })
     const foot = page.getByText('This is the file')
-    await expect(foot).toContainText('It is saved 2 seconds after you stop.')
+    await expect(foot).toContainText('Changes save 2 seconds after you stop typing.')
     await meanwhile(page, 'away')
     await expect(foot).not.toContainText('It is saved')
     await meanwhile(page, 'back')
-    await expect(foot).toContainText('It is saved 2 seconds after you stop.')
+    await expect(foot).toContainText('Changes save 2 seconds after you stop typing.')
   })
 
   test('another program takes out lines while somebody writes: no letter goes, and it is said', async ({ page }) => {
@@ -448,8 +448,8 @@ test.describe('a note', () => {
   test('is put in the Mac’s trash after a question, and the folder is looked at then', async ({ page }) => {
     await open(page, { open: IDEAS })
     await button(page, 'More about this note').click()
-    await page.getByRole('menuitem', { name: 'Put it in the Mac’s trash…' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Put in the Mac’s trash' }).click()
+    await page.getByRole('menuitem', { name: 'Move to your Mac’s Trash…' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Move to your Mac’s Trash' }).click()
     await expect(where(page)).toHaveText('Work')
     await expect(line(page, 'Ideas for the phone')).toHaveCount(0)
     await expect(sent(page)).toHaveText([`{"to_trash":"${IDEAS}"}`])
@@ -460,8 +460,8 @@ test.describe('a note', () => {
     await page.setViewportSize({ width: 960, height: 640 })
     await open(page, { open: IDEAS })
     await button(page, 'More about this note').click()
-    await page.getByRole('menuitem', { name: 'Put it in the Mac’s trash…' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Put in the Mac’s trash' }).click()
+    await page.getByRole('menuitem', { name: 'Move to your Mac’s Trash…' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Move to your Mac’s Trash' }).click()
     await expect(where(page)).toHaveText('Work')
     await expect(page.locator('.folder-open')).toBeFocused()
   })
@@ -472,7 +472,7 @@ test.describe('a note', () => {
     await page.keyboard.type('Only mine ')
     await meanwhile(page, 'open-goes')
     await expect(page.getByText('This note isn’t there any more')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Only mine')
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Only mine')
   })
 
   test('words that were thrown away can be had back when the note goes, and when it is there again', async ({ page }) => {
@@ -480,34 +480,34 @@ test.describe('a note', () => {
     await asText(page)
     await page.keyboard.type('Only mine ')
     await meanwhile(page, 'open-goes')
-    const written = page.getByRole('region', { name: 'You were writing' })
+    const written = page.getByRole('region', { name: 'Unsent draft' })
     await expect(written).toContainText('Only mine')
-    await button(page, 'Throw mine away').click()
+    await button(page, 'Discard my draft').click()
     await expect(written).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await expect(page.getByText('This note isn’t there any more')).toHaveCount(0)
     await expect(page.locator('.folder-open')).not.toContainText('Only mine')
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(page.locator('.folder-open')).toContainText('Only mine')
   })
 
-  test('throwing away twice before “Undo that” brings both texts back', async ({ page }) => {
+  test('throwing away twice before “Undo” brings both texts back', async ({ page }) => {
     await open(page, { open: IDEAS, slow: '4000' })
     await asText(page)
     await page.keyboard.type('First mine ')
     await meanwhile(page, 'open-goes')
-    await button(page, 'Throw mine away').click()
-    await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+    await button(page, 'Discard my draft').click()
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await page.mouse.move(5, 5)
     await asText(page)
     await page.keyboard.type('Second mine ')
     await meanwhile(page, 'open-goes')
     await page.mouse.move(5, 5)
-    await button(page, 'Throw mine away').click()
-    await expect(page.locator('.toast')).toContainText('2 texts were thrown away')
+    await button(page, 'Discard my draft').click()
+    await expect(page.locator('.toast')).toContainText('Discarded 2 drafts')
     await meanwhile(page, 'open-back')
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(page.locator('.folder-open')).toContainText('First mine')
     await expect(page.locator('.folder-open')).toContainText('Second mine')
   })
@@ -645,30 +645,30 @@ test.describe('a file as text', () => {
     await field(page).focus()
     await page.keyboard.type('Only mine')
     await meanwhile(page, 'open-goes')
-    await button(page, 'Throw mine away').click()
-    await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+    await button(page, 'Discard my draft').click()
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await expect(field(page)).not.toHaveValue(/Only mine/)
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(field(page)).toHaveValue(/Only mine/)
   })
 
-  test('throwing away twice before “Undo that” brings both texts back', async ({ page }) => {
+  test('throwing away twice before “Undo” brings both texts back', async ({ page }) => {
     await open(page, { open: CODE })
     await field(page).focus()
     await page.keyboard.type('First mine ')
     await meanwhile(page, 'open-goes')
-    await button(page, 'Throw mine away').click()
-    await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+    await button(page, 'Discard my draft').click()
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await field(page).focus()
     await page.keyboard.type('Second mine ')
     await meanwhile(page, 'open-goes')
     await page.mouse.move(5, 5)
-    await button(page, 'Throw mine away').click()
-    await expect(page.locator('.toast')).toContainText('2 texts were thrown away')
+    await button(page, 'Discard my draft').click()
+    await expect(page.locator('.toast')).toContainText('Discarded 2 drafts')
     await meanwhile(page, 'open-back')
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(field(page)).toHaveValue(/First mine /)
     await expect(field(page)).toHaveValue(/Second mine /)
   })
@@ -679,7 +679,7 @@ test.describe('a file as text', () => {
     await page.keyboard.type('Only mine')
     await meanwhile(page, 'open-goes')
     await expect(page.getByText('This file isn’t there any more')).toBeVisible()
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Only mine')
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Only mine')
   })
 })
 
@@ -690,7 +690,7 @@ test.describe('a file that may hold passwords', () => {
     await open(page, { open: KEYS })
     await expect(ask(page).locator('.button-primary')).toHaveCount(0)
     await expect(page.getByText(/PASSWORD=/)).toHaveCount(0)
-    await button(page, 'Show it anyway').press('Enter')
+    await button(page, 'Show file anyway').press('Enter')
     await expect(page.getByRole('group', { name: 'keys.env' })).toContainText('PASSWORD=not-a-real-password')
     await expect(page.getByRole('textbox', { name: /as text/ })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'keys.env' })).toBeFocused()
@@ -698,23 +698,23 @@ test.describe('a file that may hold passwords', () => {
     await line(page, 'keys.env, may hold passwords').click()
     await expect(ask(page)).toBeVisible()
     await expect(page.getByText(/PASSWORD=/)).toHaveCount(0)
-    await button(page, 'Leave it closed').click()
+    await button(page, 'Keep closed').click()
     await expect(where(page)).toHaveText('Work')
   })
 
   test('says that agents can see it where the switch is on, and that they don’t where it is off', async ({ page }) => {
     for (const [look, isSeen] of [[{ agents: '' }, true], [{}, false]] as const) {
       await open(page, { open: KEYS, ...look })
-      await expect(ask(page)).toContainText(isSeen ? 'Agents can see it. You let them in the settings of this folder.' : 'Nothing of it goes into search, into the history or to an agent.')
-      if (isSeen) await expect(ask(page)).toContainText('Nothing of it goes into search or into the history.')
-      await button(page, 'Show it anyway').click()
+      await expect(ask(page)).toContainText(isSeen ? 'Agents can see this file because you’ve allowed access in the folder settings.' : 'Its contents won’t appear in search or history or be sent to agents.')
+      if (isSeen) await expect(ask(page)).toContainText('Its contents won’t appear in search or history.')
+      await button(page, 'Show file anyway').click()
       await expect(page.locator('.keys-acts')).toContainText(isSeen ? 'Agents can see it.' : 'Agents don’t see it.')
     }
   })
 
-  const change = async (page: Page, words: string, press = 'Keep none, and change it') => {
-    await button(page, 'Show it anyway').click()
-    await button(page, 'Change it…').click()
+  const change = async (page: Page, words: string, press = 'Edit without a copy') => {
+    await button(page, 'Show file anyway').click()
+    await button(page, 'Edit file…').click()
     await button(page, press).click()
     await page.getByRole('textbox', { name: 'keys.env, as text' }).fill(words)
   }
@@ -729,13 +729,13 @@ test.describe('a file that may hold passwords', () => {
     await expect(where(page)).toHaveText('Colors')
     await line(page, 'keys.env, may hold passwords').click()
     // It says so without showing any of it.
-    await expect(page.getByText('You were writing here.')).toBeVisible()
+    await expect(page.getByText('You have unsaved changes.')).toBeVisible()
     await expectNoBarriers(page)
     await expectNothingCutOff(page, 'a file with passwords that somebody was writing in')
     await expect(page.getByText(/PASSWORD=/)).toHaveCount(0)
-    await button(page, 'Show it anyway').click()
+    await button(page, 'Show file anyway').click()
     await expect(page.getByRole('group', { name: 'keys.env' })).toContainText('PASSWORD=not-a-real-password')
-    await button(page, 'Go on writing').press('Enter')
+    await button(page, 'Resume draft').press('Enter')
     const field = page.getByRole('textbox', { name: 'keys.env, as text' })
     await expect(field).toHaveValue('PASSWORD=mine')
     await expect(page.getByRole('region', { name: 'Changing keys.env' })).toBeFocused()
@@ -743,7 +743,7 @@ test.describe('a file that may hold passwords', () => {
     await expect(sent(page)).toHaveText([`{"save_file":{"path":"${KEYS}","keeps_old":false}}`])
     await line(page, 'Colors').click()
     await line(page, 'keys.env, may hold passwords').click()
-    await expect(page.getByText('You were writing here.')).toHaveCount(0)
+    await expect(page.getByText('You have unsaved changes.')).toHaveCount(0)
   })
 
   test('what was typed in it can be thrown away, with a way back', async ({ page }) => {
@@ -751,12 +751,12 @@ test.describe('a file that may hold passwords', () => {
     await change(page, 'PASSWORD=mine')
     await line(page, 'Colors').click()
     await line(page, 'keys.env, may hold passwords').click()
-    await button(page, 'Throw it away').press('Enter')
-    await expect(page.getByText('You were writing here.')).toHaveCount(0)
+    await button(page, 'Discard changes').press('Enter')
+    await expect(page.getByText('You have unsaved changes.')).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'keys.env' })).toBeFocused()
     expect(await closing(page)).toBe('none')
-    await button(page, 'Undo that').click()
-    await button(page, 'Go on writing').click()
+    await undoToast(page).click()
+    await button(page, 'Resume draft').click()
     await expect(page.getByRole('textbox', { name: 'keys.env, as text' })).toHaveValue('PASSWORD=mine')
   })
 
@@ -776,7 +776,7 @@ test.describe('a file that may hold passwords', () => {
     await expect(page.locator('.toast')).not.toContainText('PASSWORD')
     await expect(sent(page)).toHaveCount(0)
     await line(page, 'keys.env, may hold passwords').click()
-    await button(page, 'Go on writing').click()
+    await button(page, 'Resume draft').click()
     await page.getByRole('textbox', { name: 'keys.env, as text' }).press(save)
     await expect(page.locator('.file-frame-state')).toHaveText('')
     expect(await closing(page)).toBe('done')
@@ -786,18 +786,18 @@ test.describe('a file that may hold passwords', () => {
     await open(page, { open: KEYS })
     await change(page, 'PASSWORD=mine')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('PASSWORD=mine')
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('PASSWORD=mine')
   })
 
   for (const [press, keeps, says] of [
-    ['Keep the old one, and change it', true, 'The file as it was is kept, so you can put it back.'],
-    ['Keep none, and change it', false, 'Nothing of the file as it was is kept.'],
+    ['Save a copy and edit', true, 'You can restore the previous version of this file.'],
+    ['Edit without a copy', false, 'No copy of the previous version is kept.'],
   ] as const) {
-    test(`“Change it” says first that the old one is kept: “${press}”`, async ({ page }) => {
+    test(`“Edit file…” says first that the old one is kept: “${press}”`, async ({ page }) => {
       await open(page, { open: KEYS })
-      await button(page, 'Show it anyway').click()
-      await button(page, 'Change it…').press('Enter')
-      await expect(page.getByRole('region', { name: 'Change this file?' })).toContainText('The file as it is now is kept in the history, so you can put it back.')
+      await button(page, 'Show file anyway').click()
+      await button(page, 'Edit file…').press('Enter')
+      await expect(page.getByRole('region', { name: 'Change this file?' })).toContainText('The current version stays in history so you can restore it.')
       await button(page, press).press('Enter')
       await expect(page.locator('.save-bar')).toContainText(says)
       const field = page.getByRole('textbox', { name: 'keys.env, as text' })
@@ -918,7 +918,7 @@ test.describe('a table', () => {
     await page.keyboard.type('28')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Coffee, column 2: 28')
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Coffee, column 2: 28')
   })
 
   test('each letter is kept at once: also without Enter, and if its row goes out of sight', async ({ page }) => {
@@ -931,7 +931,7 @@ test.describe('a table', () => {
     await expect(cell(page, 0, 1)).toHaveCount(0)
     await page.keyboard.type('5')
     await meanwhile(page, 'open-goes')
-    await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('Thing 3, column 2: 285')
+    await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Thing 3, column 2: 285')
   })
 
   test('the focus stays in the table at its edges, and when the next row isn’t drawn', async ({ page }) => {
@@ -977,7 +977,7 @@ test.describe('a table', () => {
     await expect(field).toHaveCount(0)
   })
 
-  const lost = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+  const lost = (page: Page) => page.getByRole('region', { name: 'Unsent draft' })
 
   test('a change goes along with its row when another program puts one in above', async ({ page }) => {
     await open(page, { open: COSTS })
@@ -1031,9 +1031,9 @@ test.describe('a table', () => {
       await expect(sent(page)).toHaveText([new RegExp(`"changes":\\[{"row":${what === 'is gone' ? '3' : '4'},"column":1,"to":"28"}\\]`)])
       await expect(page.locator('.file-frame-state')).toHaveText('')
       // It is still there, can be thrown away, and had back.
-      await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+      await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
       await expect(lost(page)).toHaveCount(0)
-      await button(page, 'Undo that').click()
+      await undoToast(page).click()
       await expect(lost(page)).toContainText('99')
     })
 
@@ -1118,9 +1118,9 @@ test.describe('a table', () => {
     await page.keyboard.type('28')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'open-goes')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('28')
   })
 
@@ -1131,29 +1131,29 @@ test.describe('a table', () => {
     await page.keyboard.press('Enter')
     await meanwhile(page, 'phone-goes')
     await expect(lost(page)).toContainText('99')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'open-goes')
     await expect(page.getByText('This file isn’t there any more')).toBeVisible()
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'open-back')
     await expect(page.locator('.grid')).toBeVisible()
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
   })
 
-  test('throwing away drafts twice before “Undo that” brings both batches back', async ({ page }) => {
+  test('throwing away drafts twice before “Undo” brings both batches back', async ({ page }) => {
     await open(page, { open: COSTS })
     await cell(page, 1, 1).click()
     await page.keyboard.type('99')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'open-goes')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
-    await expect(page.locator('.toast')).toContainText('Your words were thrown away')
+    await expect(page.locator('.toast')).toContainText('Draft discarded')
     await meanwhile(page, 'open-back')
     await expect(page.locator('.grid')).toBeVisible()
     // Keys rest for a moment after something has come by itself.
@@ -1170,20 +1170,20 @@ test.describe('a table', () => {
     await expect(cell(page, 4, 1)).toHaveText('28')
     await meanwhile(page, 'open-goes')
     await page.mouse.move(5, 5)
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
-    await expect(page.locator('.toast')).toContainText('2 texts were thrown away')
+    await expect(page.locator('.toast')).toContainText('Discarded 2 drafts')
     await meanwhile(page, 'open-back')
     await expect(page.locator('.grid')).toBeVisible()
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(cell(page, 1, 1)).toHaveText('5')
     await expect(cell(page, 4, 1)).toHaveText('28')
     await expect(lost(page)).toContainText('99')
   })
 
   for (const [when, goes, why, comes] of [
-    ['while Nonlinear doesn’t answer', 'away', 'Not while Nonlinear doesn’t answer', 'back'],
-    ['when Nonlinear may only look', 'only-look', 'First let Nonlinear write here, in the settings of this folder', 'may-write'],
+    ['while Nonlinear doesn’t answer', 'away', 'Unavailable while Nonlinear isn’t responding', 'back'],
+    ['when Nonlinear may only look', 'only-look', 'Allow Nonlinear to write to this folder in its settings first', 'may-write'],
   ] as const) {
     test(`an open cell turns read-only ${when}, keeps what was typed, and can be copied`, async ({ page }) => {
       await open(page, { open: COSTS })
@@ -1326,13 +1326,13 @@ test.describe('a table', () => {
     await expect(cell(page, 1, 1)).toHaveText('')
   })
 
-  test('“Undo that” never writes over newer words in the same cell, and brings the old ones back to copy', async ({ page }) => {
+  test('“Undo” never writes over newer words in the same cell, and brings the old ones back to copy', async ({ page }) => {
     await open(page, { open: COSTS })
     await cell(page, 1, 1).click()
     await page.keyboard.type('99')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'phone-goes')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'phone-back')
     await expect(cell(page, 1, 0)).toHaveText('Phone')
@@ -1340,7 +1340,7 @@ test.describe('a table', () => {
     await page.keyboard.type('55')
     await page.keyboard.press('Enter')
     await expect(cell(page, 1, 1)).toHaveText('55')
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(cell(page, 1, 1)).toHaveText('55')
     await expect(lost(page)).toContainText('in “How much” of the row “Phone”, where you wrote something newer since')
     await expect(lost(page)).toContainText('99')
@@ -1352,13 +1352,13 @@ test.describe('a table', () => {
     await expect(lost(page)).toContainText('99')
   })
 
-  test('“Undo that” while the row is gone again still keeps the newer words over the older ones when it returns', async ({ page }) => {
+  test('“Undo” while the row is gone again still keeps the newer words over the older ones when it returns', async ({ page }) => {
     await open(page, { open: COSTS })
     await cell(page, 1, 1).click()
     await page.keyboard.type('99')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'phone-goes')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'phone-back')
     await expect(cell(page, 1, 0)).toHaveText('Phone')
@@ -1368,7 +1368,7 @@ test.describe('a table', () => {
     await expect(cell(page, 1, 1)).toHaveText('55')
     await meanwhile(page, 'phone-goes')
     await expect(lost(page)).toContainText('55')
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await expect(lost(page)).toContainText('99')
     await expect(lost(page)).toContainText('where you wrote something newer since')
     await meanwhile(page, 'phone-back')
@@ -1383,13 +1383,13 @@ test.describe('a table', () => {
     await expect(lost(page)).toContainText('99')
   })
 
-  test('throwing away two lost edits to the same cell before “Undo that” keeps the newer one in the cell', async ({ page }) => {
+  test('throwing away two lost edits to the same cell before “Undo” keeps the newer one in the cell', async ({ page }) => {
     await open(page, { open: COSTS })
     await cell(page, 1, 1).click()
     await page.keyboard.type('99')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'phone-goes')
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
     await meanwhile(page, 'phone-back')
     await expect(cell(page, 1, 0)).toHaveText('Phone')
@@ -1400,9 +1400,9 @@ test.describe('a table', () => {
     await meanwhile(page, 'phone-goes')
     await expect(lost(page)).toContainText('55')
     await page.mouse.move(5, 5)
-    await lost(page).getByRole('button', { name: 'Throw mine away' }).click()
+    await lost(page).getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lost(page)).toHaveCount(0)
-    await button(page, 'Undo that').click()
+    await undoToast(page).click()
     await meanwhile(page, 'phone-back')
     await expect(cell(page, 1, 0)).toHaveText('Phone')
     await expect(cell(page, 1, 1)).toHaveText('55')
@@ -1446,28 +1446,28 @@ test.describe('what Nonlinear changed here', () => {
 
   test('stands by day, and those that are ticked are put back together', async ({ page }) => {
     await open(page, { changes: '' })
-    await expect(page.getByRole('region', { name: 'Yesterday' }).getByRole('listitem').first()).toContainText('You put it in the Mac’s trash')
+    await expect(page.getByRole('region', { name: 'Yesterday' }).getByRole('listitem').first()).toContainText('You moved it to your Mac’s Trash')
     await expect(back(page)).toBeDisabled()
     await page.getByRole('checkbox', { name: 'Ideas for the phone. You added 2 lines' }).press('Space')
-    await expect(back(page)).toHaveText('Put 1 back as it was')
+    await expect(back(page)).toHaveText('Restore 1 file')
     await page.getByRole('checkbox', { name: /^Colors/ }).press('Space')
-    await expect(back(page)).toHaveText('Put 2 back as they were')
+    await expect(back(page)).toHaveText('Restore 2 files')
     await meanwhile(page, 'holds')
     await back(page).focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
     await meanwhile(page, 'answers')
     await expect(sent(page)).toHaveText(['{"put_back_outside":[9,7]}'])
-    await expect(page.getByText('You put it back as it was')).toHaveCount(2)
+    await expect(page.getByText('You restored it')).toHaveCount(2)
     await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
-    await expect(page.locator('.toast')).toContainText('2 are as they were')
+    await expect(page.locator('.toast')).toContainText('2 files restored')
   })
 
   test('a no puts none back, says why, and keeps what is ticked', async ({ page }) => {
     await open(page, { changes: '', fails: '' })
     await page.getByRole('checkbox', { name: /^costs/ }).press('Space')
     await back(page).click()
-    await expect(page.getByRole('alert')).toContainText('Nothing was put back.')
+    await expect(page.getByRole('alert')).toContainText('No version was restored.')
     await expect(page.getByRole('checkbox', { name: /^costs/ })).toBeChecked()
   })
 })
@@ -1497,25 +1497,25 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await page.keyboard.press('Enter')
       await press(page, 'Undo')
     }, (page) => page.getByRole('gridcell').filter({ has: page.locator('[data-cell="2:1"]') })],
-    ['“Close it” at a file with passwords', { open: KEYS }, async (page) => {
-      await press(page, 'Show it anyway')
-      await press(page, 'Close it')
+    ['“Close” at a file with passwords', { open: KEYS }, async (page) => {
+      await press(page, 'Show file anyway')
+      await press(page, 'Close')
     }, (page) => line(page, 'Work')],
-    ['“Leave it closed”', { open: KEYS }, async (page) => {
-      await press(page, 'Leave it closed')
+    ['“Keep closed”', { open: KEYS }, async (page) => {
+      await press(page, 'Keep closed')
     }, (page) => line(page, 'Work')],
     ['the way back from the versions of a note', { open: IDEAS, about: '' }, async (page) => {
       await press(page, 'See all')
       await expect(page.getByRole('region', { name: 'Versions of Ideas for the phone' })).toBeFocused()
       await press(page, 'Ideas for the phone')
     }, (page) => page.getByRole('heading', { level: 2, name: 'Ideas for the phone' }).getByRole('button')],
-    ['“Put this one back” at a note', { open: IDEAS, about: '' }, async (page) => {
+    ['“Restore this version” at a note', { open: IDEAS, about: '' }, async (page) => {
       await press(page, 'See all')
-      await press(page, 'Put this one back')
+      await press(page, 'Restore this version')
     }, (page) => page.getByRole('heading', { level: 2, name: 'Ideas for the phone' }).getByRole('button')],
     ['the versions of a note that goes', { open: IDEAS, about: '' }, async (page) => {
       await press(page, 'See all')
-      await button(page, 'Put this one back').focus()
+      await button(page, 'Restore this version').focus()
       await meanwhile(page, 'open-goes')
     }, pane],
     ['a file that goes', { open: CODE }, async (page) => {
@@ -1530,7 +1530,7 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await page.getByRole('main').getByRole('table').getByRole('link', { name: 'costs.csv' }).press('Enter')
       await expect(where(page)).toHaveText('costs.csv')
     }, pane],
-    ['“Show it anyway” in the list of a folder', { open: 'Work' }, async (page) => {
+    ['“Show file anyway” in the list of a folder', { open: 'Work' }, async (page) => {
       await page.getByRole('main').getByRole('table').getByRole('button').press('Enter')
     }, pane],
     ['the way to another note in the text', { open: IDEAS }, async (page) => {
@@ -1547,39 +1547,39 @@ test.describe('the focus is somewhere when what had it goes', () => {
     }, pane],
     ['the button that has put files back', { changes: '' }, async (page) => {
       await page.getByRole('checkbox', { name: /^costs/ }).press('Space')
-      await press(page, 'Put 1 back as it was')
-      await expect(page.locator('.toast')).toContainText('It is as it was')
+      await press(page, 'Restore 1 file')
+      await expect(page.locator('.toast')).toContainText('1 file restored')
     }, (page) => page.getByRole('checkbox').first()],
-    ['“Change it…” at a file with passwords', { open: KEYS }, async (page) => {
-      await press(page, 'Show it anyway')
-      await press(page, 'Change it…')
+    ['“Edit file…” at a file with passwords', { open: KEYS }, async (page) => {
+      await press(page, 'Show file anyway')
+      await press(page, 'Edit file…')
     }, (page) => page.getByRole('region', { name: 'keys.env' })],
     ['“Leave it as it is”', { open: KEYS }, async (page) => {
-      await press(page, 'Show it anyway')
-      await press(page, 'Change it…')
+      await press(page, 'Show file anyway')
+      await press(page, 'Edit file…')
       await press(page, 'Leave it as it is')
     }, (page) => page.getByRole('region', { name: 'keys.env' })],
     ['“Save” of a file with passwords', { open: KEYS }, async (page) => {
-      await press(page, 'Show it anyway')
-      await press(page, 'Change it…')
-      await press(page, 'Keep none, and change it')
+      await press(page, 'Show file anyway')
+      await press(page, 'Edit file…')
+      await press(page, 'Edit without a copy')
       await page.getByRole('textbox', { name: 'keys.env, as text' }).fill('Mine')
       await press(page, 'Save')
       await expect(page.locator('.file-frame-state')).toHaveText('')
     }, (page) => page.getByRole('textbox', { name: 'keys.env, as text' })],
-    ['“Look again” at a folder that wasn’t looked into', { open: 'Recipes', fails: '' }, async (page) => {
-      await expect(button(page, 'Look again')).toBeVisible()
+    ['“Check again” at a folder that wasn’t looked into', { open: 'Recipes', fails: '' }, async (page) => {
+      await expect(button(page, 'Check again')).toBeVisible()
       await meanwhile(page, 'works')
-      await press(page, 'Look again')
+      await press(page, 'Check again')
       await expect(page.getByRole('main').getByRole('table')).toBeVisible()
     }, pane],
-    ['“Throw mine away” at the last cell whose row went', { open: COSTS }, async (page) => {
+    ['“Discard draft” at the last cell whose row went', { open: COSTS }, async (page) => {
       await page.locator('[data-cell="1:1"]').click()
       await page.keyboard.type('28')
       await page.keyboard.press('Enter')
       await meanwhile(page, 'phone-goes')
-      await press(page, 'Throw mine away')
-      await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+      await press(page, 'Discard my draft')
+      await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
     }, (page) => page.getByRole('main')],
     ['“Show in Finder”, because the disk goes', { open: 'Work' }, async (page) => {
       await button(page, 'Show in Finder').focus()
@@ -1613,8 +1613,8 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await press(page, 'Add a folder…')
       await expect(where(page)).toHaveText('Add a folder')
     }, (page) => page.getByRole('main')],
-    ['“Look again”, because the disk is back', { away: '' }, async (page) => {
-      await page.locator('.folder-column').getByRole('button', { name: 'Look again' }).focus()
+    ['“Check again”, because the disk is back', { away: '' }, async (page) => {
+      await page.locator('.folder-column').getByRole('button', { name: 'Check again' }).focus()
       await meanwhile(page, 'disk-back')
     }, pane],
   ]
@@ -1651,13 +1651,13 @@ for (const [what, look, first] of [
   })
 }
 
-test('the disk is away: all can be read, nothing can be changed, and "Look again" says how it is', async ({ page }) => {
+test('the disk is away: all can be read, nothing can be changed, and "Check again" says how it is', async ({ page }) => {
   await open(page, { away: '' })
   await expect(page.locator('.folder-column .docs-strip')).toContainText(/The disk “Blue disk” isn’t here\. You see the notes as they were on \w+ \d+\./)
   await enter(page, 'New note')
   await expect(page.getByRole('tooltip')).toHaveText('Not while the disk “Blue disk” isn’t here')
   await expect(button(page, 'Show in Finder')).toHaveCount(0)
-  await page.locator('.folder-column').getByRole('button', { name: 'Look again' }).click()
+  await page.locator('.folder-column').getByRole('button', { name: 'Check again' }).click()
   await expect(page.locator('.folder-column').getByRole('alert')).toContainText('still isn’t here')
   await meanwhile(page, 'disk-back')
   await expect(page.locator('.docs-strip')).toHaveCount(0)

@@ -78,7 +78,7 @@ export function movedOn({ set, changed }: UndoAll['moved_on'][number], by: strin
     what: `The ${called}`,
     said: `${first}${then}${also === null ? '' : ` ${also}`}`,
     keep: isShort(there) ? `Keep ${there}` : 'Keep it',
-    back: isShort(back) ? `Put back ${back}` : 'Put it back',
+    back: isShort(back) ? `Restore ${back}` : 'Restore',
   }
 }
 

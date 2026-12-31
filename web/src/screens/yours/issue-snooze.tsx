@@ -19,7 +19,7 @@ interface IssueSnooze {
   bar: ReactNode
   /** What "Snoozed" is set to, for the column at the right. `null`: it is awake. */
   fact: ReactNode
-  /** When agents find it again. Nothing while it is awake. */
+  /** When it comes back. Nothing while it is awake. */
   findsAgain: string | undefined
   /** What hangs on the page. */
   hanging: ReactNode
@@ -142,7 +142,7 @@ function Heard({ snoozed }: { snoozed: Snoozed | null }) {
   if (!hasChanged && (snoozed === null) !== (first === null)) setChanged(true)
   return (
     <p role="status" className="unseen">
-      {hasChanged && (snoozed ? `Snoozed ${words}` : 'It is awake again')}
+      {hasChanged && (snoozed ? `Snoozed ${words}` : 'Issue unsnoozed')}
     </p>
   )
 }

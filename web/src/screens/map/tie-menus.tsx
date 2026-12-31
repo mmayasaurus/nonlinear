@@ -115,6 +115,6 @@ export function PickIssue({ title, all, except, back, refused, off, onPick, onCl
 
 /** Why this line can't be drawn, or nothing if it can. */
 export function whyNot(all: readonly LinkedRow[], tie: Tie): string | undefined {
-  if (all.some(({ id, blocked_by }) => id === tie.to && blocked_by?.includes(tie.from))) return `${tieSaid(tie)} already.`
+  if (all.some(({ id, blocked_by }) => id === tie.to && blocked_by.includes(tie.from))) return `${tieSaid(tie)} already.`
   return circleMade(all, tie) ?? undefined
 }

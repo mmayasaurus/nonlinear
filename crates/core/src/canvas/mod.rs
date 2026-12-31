@@ -10,41 +10,13 @@ use nonlinear_wire::{CanvasChange, CanvasOf, CanvasRow, CanvasThing, CanvasView,
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::claims::may_work_in;
+use crate::access::{can_see_team, visible_issue_id};
 use crate::issues::{clean_title, find_issue, issue_name};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
 pub(crate) use pick::{becomes, now, set, tidied};
 pub(crate) use undo::undo_event;
-
-pub(crate) fn allowed(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
-    match actor {
-        Actor::Crew(id) => may_work_in(conn, id, team),
-        _ => Ok(true),
-    }
-}
-
-/// The issue that came out of a note or a design. There is none if it is in the trash by now, or
-/// its team is, and an agent that may not work in that team hears of none either.
-pub(crate) fn made_issue(
-    conn: &Connection,
-    actor: Actor,
-    issue: Option<i64>,
-) -> Result<Option<String>, CoreError> {
-    let Some(id) = issue else { return Ok(None) };
-    let team: Option<i64> = conn
-        .prepare_cached(
-            "SELECT t.id FROM issues i JOIN teams t ON t.id=i.team_id
-             WHERE i.id=?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
-        )?
-        .query_row([id], |r| r.get(0))
-        .optional()?;
-    match team {
-        Some(team) if allowed(conn, actor, team)? => issue_name(conn, id).map(Some),
-        _ => Ok(None),
-    }
-}
 
 fn missing() -> CoreError {
     CoreError::NotFound("This canvas isn’t available. Check the canvas list.".into())
@@ -95,7 +67,7 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
         })
         .optional()?
         .ok_or_else(missing)?;
-    if !allowed(conn, actor, team)? {
+    if !can_see_team(conn, actor, team)? {
         return Err(missing());
     }
     let of = match issue {
@@ -112,7 +84,7 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
             who: Vec::new(),
             things: 0,
             picked: picked.map(|pick| serde_json::from_str(&pick)).transpose()?,
-            picked_issue: made_issue(conn, actor, filed)?,
+            picked_issue: visible_issue_id(conn, actor, filed)?,
         },
         team,
         issue,
@@ -174,7 +146,7 @@ impl Store {
                     (team, None, Some(*id))
                 }
             };
-            if !allowed(tx.conn, ctx.actor, team)? {
+            if !can_see_team(tx.conn, ctx.actor, team)? {
                 return Err(missing());
             }
             tx.conn.execute(
@@ -202,7 +174,7 @@ impl Store {
             let mut rows = stmt.query(params![issue, project])?;
             let mut list = Vec::new();
             while let Some(r) = rows.next()? {
-                if allowed(conn, actor, r.get(1)?)? {
+                if can_see_team(conn, actor, r.get(1)?)? {
                     list.push(with_people(conn, get(conn, actor, r.get(0)?)?.row)?)
                 }
             }
@@ -226,7 +198,7 @@ impl Store {
             let mut works =
                 conn.prepare_cached("SELECT 1 FROM crew WHERE id=?1 AND trashed_at IS NULL")?;
             for &one in crew {
-                if works.exists([one])? && allowed(conn, Actor::Crew(one), team)? {
+                if works.exists([one])? && can_see_team(conn, Actor::Crew(one), team)? {
                     names.push(shown(conn, Actor::Crew(one).author()?)?);
                 }
             }

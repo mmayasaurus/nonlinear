@@ -449,7 +449,9 @@ impl Store {
 
 fn record_reason(error: CoreError) -> CoreError {
     match error {
-        CoreError::NotFound(why) => CoreError::Invalid(why),
+        CoreError::NotFound(why) | CoreError::InvalidField { message: why, .. } => {
+            CoreError::Invalid(why)
+        }
         CoreError::Internal(why) if why == crate::error::AGAINST_A_RULE => {
             CoreError::Invalid("It conflicts with another record.".into())
         }
@@ -465,7 +467,7 @@ fn left_behind(kind: &str, theirs: &str) -> String {
 }
 
 fn in_trash(kind: &str, id: i64) -> String {
-    format!("The {kind} number {id} is in the trash. Try again after it comes back.")
+    format!("The {kind} number {id} is in Trash. Try again after it's restored.")
 }
 
 fn missing_area(id: &str) -> String {
@@ -752,7 +754,7 @@ impl Copying<'_> {
             AND (kind IN (?3,'issue.team')
                 OR actor NOT GLOB 'crew:*'
                     AND kind IN ('issue.title','issue.description','issue.type','issue.area',
-                        'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
+                        'issue.priority','issue.estimate','issue.starts_on','issue.due_on','issue.project','issue.owners',
                         'issue.label','issue.outside')))";
         Ok(self
             .tx
@@ -792,7 +794,7 @@ impl Copying<'_> {
         let sql = match kind {
             "issue" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2
                 AND kind IN ('issue.title','issue.description','issue.type','issue.area','issue.status',
-                    'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
+                    'issue.priority','issue.estimate','issue.starts_on','issue.due_on','issue.project','issue.owners',
                     'issue.label','issue.order','issue.team','issue.stuck','issue.outside')
                 AND op IS NOT 'empty_trash')",
             "parent" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.parent'
@@ -1412,18 +1414,17 @@ impl Copying<'_> {
         // price of a few reads on each repeat.
         const CHANGED: &str = "that was changed here since it was copied";
         let is_decided = |this: &str| self.decided_here(kind, id, event, this);
-        let left_out =
-            |effect, what: String, why: &str| -> Result<(), CoreError> {
-                let there = match kind {
-                    "issue" => issues::issue_name(conn, id)?,
-                    _ => format!("{kind} number {id}"),
-                };
-                self.warn(effect, format!(
-                "{what} is back from the trash, but it wasn't added to {there}, because {why}. \
-                 Add it by hand if it belongs there."
-            ));
-                Ok(())
+        let left_out = |effect, what: String, why: &str| -> Result<(), CoreError> {
+            let there = match kind {
+                "issue" => issues::issue_name(conn, id)?,
+                _ => format!("{kind} number {id}"),
             };
+            self.warn(effect, format!(
+                "{what} was restored from Trash but wasn't added to {there} because {why}. Add it \
+                 manually if it belongs there."
+            ));
+            Ok(())
+        };
         let mut missing: Missing = serde_json::from_str(&parts)?;
         let mut changed = false;
         if missing.area
@@ -1609,7 +1610,8 @@ impl Copying<'_> {
                 let group = rules.group_of(id).map(nonlinear_wire::name_key);
                 if group.is_some_and(|key| reserved.contains(&key)) {
                     self.warn(Omitted, format!(
-                        "Label number {id} was left out. Another label in this group is in the trash and still has its place."
+                        "Label number {id} was left out. Another label in this group is in Trash \
+                         and still holds that spot."
                     ));
                     return false;
                 }
@@ -1629,7 +1631,7 @@ impl Copying<'_> {
             let id = crate::given_back(&search::one_line(theirs));
             self.warn(
                 KeptHere,
-                format!("The {kind} {id:?} stays here. Its new team was removed for good."),
+                format!("The {kind} {id:?} stays here. Its new team was permanently removed."),
             );
             return Ok(());
         }
@@ -1679,6 +1681,14 @@ impl Copying<'_> {
             fits(Field::State, &json!(state), Side::To)?;
             fits(Field::StartsOn, &json!(p.starts_on), Side::To)?;
             fits(Field::DueOn, &json!(p.due_on), Side::To)?;
+            let mut starts_on = p.starts_on.as_deref();
+            if crate::edit::dates_in_order(&p.name, starts_on, p.due_on.as_deref()).is_err() {
+                self.warn(Notice, format!(
+                    "The start date for “{}” was after its target date. We kept the target date. Choose an earlier start date.",
+                    p.name
+                ));
+                starts_on = None;
+            }
             issues::fits_priority(p.priority)?;
             if let Some(id) = p.lead {
                 self.author(&By::Crew(id))?;
@@ -1691,7 +1701,7 @@ impl Copying<'_> {
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(id) DO UPDATE SET team_id=excluded.team_id,
                 name=excluded.name,goal=excluded.goal,state=excluded.state,priority=excluded.priority,lead_crew_id=excluded.lead_crew_id,
                 color=excluded.color,starts_on=excluded.starts_on,due_on=excluded.due_on WHERE emptied_at IS NULL RETURNING id",
-                params![old, lead, name, p.goal, state, p.priority, p.lead, color, p.starts_on, p.due_on],
+                params![old, lead, name, p.goal, state, p.priority, p.lead, color, starts_on, p.due_on],
                 |r| r.get(0),
             )?;
             if old.is_some() {
@@ -1850,6 +1860,10 @@ impl Copying<'_> {
                 |r| r.get(0),
             )?;
             let now_named = issues::issue_name(self.tx.conn, id)?;
+            if old.is_some() && i.due_on.is_some() {
+                let starts: Option<String> = self.tx.conn.query_row("SELECT starts_on FROM issues WHERE id=?1", [id], |r| r.get(0))?;
+                crate::edit::dates_in_order(&now_named, starts.as_deref(), i.due_on.as_deref())?;
+            }
             if crate::moved_issues::once_called(self.tx.conn, &now_named)?
                 .is_some_and(|other| other != id)
             {
@@ -1979,7 +1993,7 @@ impl Copying<'_> {
         }
         if !issues::is_there(self.tx.conn, found.0)? {
             return Err(invalid(
-                "The issue's team is in the trash. Try again after it comes back.",
+                "The issue's team is in Trash. Try again after it's restored.",
             ));
         }
         Ok(Some(found))

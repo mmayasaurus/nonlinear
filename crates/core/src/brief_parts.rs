@@ -43,7 +43,7 @@ pub(crate) struct About<'a> {
     me: Option<String>,
 }
 
-/// The nine parts, in the order they are read.
+/// The parts, in the order they are read.
 pub(crate) fn parts(
     conn: &Connection,
     ctx: &Ctx,
@@ -83,7 +83,7 @@ pub(crate) fn parts(
         part(
             "how",
             "How to work here",
-            "No working agreement or rules are written for this.",
+            "No working agreement or rules are listed.",
             brief_facts::how(&about)?,
         ),
         part(
@@ -95,21 +95,16 @@ pub(crate) fn parts(
         part(
             "learned",
             "Learned",
-            "Nothing that was learned applies.",
+            "No relevant facts.",
             brief_facts::learned(&about)?,
         ),
         part(
             "handoff",
             "Last handoff",
-            "Nobody has left a handoff.",
+            "No handoff yet.",
             about.handoffs()?,
         ),
-        part(
-            "related",
-            "Related",
-            "No other issue is tied to this one.",
-            about.related()?,
-        ),
+        part("related", "Related", "No linked issues.", about.related()?),
         part(
             "nearby",
             "Nearby",
@@ -123,6 +118,7 @@ pub(crate) fn parts(
             "Nothing to warn about.",
             warnings(&about, &overlaps)?,
         ),
+        part("said", "Room messages", "Nothing new.", about.said()?),
     ])
 }
 
@@ -159,6 +155,56 @@ impl About<'_> {
 
     fn is_outside(&self, text: Text) -> bool {
         text.is_outside(self.view.outside)
+    }
+
+    fn said(&self) -> Result<Vec<Entry>, CoreError> {
+        if let Actor::Crew(c) = self.ctx.actor
+            && !crate::access::in_team_or_holds(self.conn, c, self.issue)?
+        {
+            return Ok(Vec::new());
+        }
+        let mut open = self.conn.prepare(
+            "SELECT comment_id FROM room_names WHERE room_id IS NULL AND issue_id=?1
+            AND read_at IS NULL AND who IN ('holder','comment') AND crew_id IS NULL",
+        )?;
+        let pending = open
+            .query_map([self.issue.id], |r| r.get::<_, i64>(0))?
+            .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        let since = self.view.handoffs.first().map(|h| h.at).unwrap_or_default();
+        let mut recent = 0;
+        let mut left = 132usize;
+        let mut omitted = 0;
+        let mut entries = Vec::new();
+        for c in self.view.comments.iter().rev() {
+            let owner = c.author == "owner" && c.at >= since && c.kind == "comment";
+            if owner {
+                recent += 1;
+            }
+            if !(owner && recent <= 2 || pending.contains(&c.id)) {
+                continue;
+            }
+            let line = field_by(
+                &format!("From {}, c{}", author(&c.author, c.author_is_person), c.id),
+                &c.body,
+                c.outside,
+                self.another(&c.author),
+            );
+            let count = line.split_whitespace().count();
+            if count > left || line.len() > 4000 {
+                omitted += 1;
+                continue;
+            }
+            left -= count;
+            entries.push(Entry::shared(Share::Said, line));
+        }
+        entries.reverse();
+        if omitted > 0 {
+            entries.push(Entry::shared(
+                Share::Said,
+                format!("{omitted} more. Run non read {}.", self.issue.name),
+            ));
+        }
+        Ok(entries)
     }
 
     fn issue_itself(&self) -> Result<String, CoreError> {
@@ -215,11 +261,24 @@ impl About<'_> {
                 lines.push(field("Project goal", &goal, project));
             }
         }
+        if let Some(start) = &view.starts_on {
+            lines.push(field("Starts", start, false));
+        }
         if let Some(due) = &view.due_on {
             lines.push(field("Due", due, false));
         }
         if !view.owners.is_empty() {
             lines.push(field("Owners", &view.owners.join("\n"), false));
+        }
+        if let Some(fields) = &view.fields {
+            for filled in fields.values() {
+                lines.push(field_by(
+                    &filled.name,
+                    &filled.text,
+                    outside,
+                    self.another(&filled.by),
+                ));
+            }
         }
         let branch_is_outside = self.is_outside(Text::Branch);
         lines.push(field(BRANCH_NAME, &view.branch_name, branch_is_outside));
@@ -328,16 +387,13 @@ impl About<'_> {
             let (id, open): (i64, i64) = (row.get(0)?, row.get(3)?);
             let notes =
                 nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
-            let label = format!("Canvas {id}, {notes}. To read it: non canvas {id}. Its title");
+            let label = format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title");
             lines.push(field(&label, &row.get::<_, String>(1)?, false));
             let Some(picked) = row.get::<_, Option<String>>(2)? else {
                 continue;
             };
             let pick: nonlinear_wire::CanvasPick = serde_json::from_str(&picked)?;
-            let label = format!(
-                "The owner picked #{} on canvas {id}. Build it like that",
-                pick.thing
-            );
+            let label = format!("Design the owner picked on canvas {id} (#{})", pick.thing);
             lines.push(field(&label, &pick.name, false));
             if !pick.why.is_empty() {
                 lines.push(field("Why", &pick.why, false));
@@ -374,7 +430,7 @@ impl About<'_> {
 
     /// Who has to check the work, if it isn't finished, then the lines.
     fn done_means(&self) -> Vec<Entry> {
-        let none = "No \"done means\" lines are written.";
+        let none = "No requirements listed.";
         let none = self.view.done_means.is_empty().then_some(none);
         let checks = self.view.who_checks();
         let first: Vec<&str> = none.into_iter().chain(checks.as_deref()).collect();

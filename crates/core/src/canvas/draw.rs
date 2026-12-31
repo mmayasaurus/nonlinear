@@ -22,7 +22,7 @@ pub(super) fn id_of(body: &Value) -> Result<&str, CoreError> {
                 && !s.starts_with('#')
                 && nonlinear_wire::is_readable_line(s)
         })
-        .ok_or_else(|| invalid("Give each shape a short ID that doesn’t start with #."))
+        .ok_or_else(|| invalid("Choose a short shape ID that doesn’t start with #."))
 }
 
 // The window expands sketches. Agents must not be able to pass a full
@@ -129,7 +129,7 @@ pub(super) fn validate(body: &Value, whole: bool) -> Result<(), CoreError> {
             })
         })
     {
-        return Err(invalid("Give each point two numbers, x and y."));
+        return Err(invalid("Enter x and y coordinates for each point."));
     }
     if body.get("name").is_some_and(|v| !v.is_string())
         || body.get("text").is_some_and(|v| !v.is_string())
@@ -280,16 +280,16 @@ impl<'a> Save<'a> {
                 });
             }
             if item.gone && !whole {
-                return Err(invalid("That shape was removed. Refresh the canvas."));
+                return Err(invalid("The shape was removed. Refresh the canvas."));
             }
             if let CanvasStep::Change { to, .. } = step {
                 sketch(to)?;
                 let fields = to
                     .as_object()
-                    .ok_or_else(|| invalid("Give the fields to change in an object."))?;
+                    .ok_or_else(|| invalid("Send the fields to change as a JSON object."))?;
                 if fields.keys().any(|k| matches!(k.as_str(), "id" | "type")) {
                     return Err(invalid(
-                        "Keep the shape’s ID, type, file and version. Use remove to take it off the canvas.",
+                        "Keep the shape’s ID, type, file and version. Use a remove step to delete the shape.",
                     ));
                 }
                 body = item.body.clone();
@@ -302,7 +302,7 @@ impl<'a> Save<'a> {
             }
         } else if !matches!(step, CanvasStep::Add(_) | CanvasStep::Whole(_)) {
             return Err(invalid(
-                "That shape isn’t on this canvas. Check its number or name.",
+                "This shape isn’t on the canvas. Check its number or name.",
             ));
         }
         let n = if let Some(item) = &old {

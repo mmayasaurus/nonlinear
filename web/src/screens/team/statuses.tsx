@@ -76,7 +76,7 @@ export function Statuses(props: StatusesProps) {
   return (
     <div className="settings" data-place="team-statuses">
       <div>
-        <p className="settings-intro">An issue moves through these from top to bottom. Give them any name and any order you like: what happens in each one stays the same.</p>
+        <p className="settings-intro">Issues move through these statuses from top to bottom. Renaming or reordering them preserves their behavior.</p>
         <div className="team-list" ref={list}>
           <GridList
             {...moving}
@@ -88,8 +88,8 @@ export function Statuses(props: StatusesProps) {
             {(status) => <Row key={status.id} {...props} status={status} issues={counts && (counts.find(({ id }) => id === status.id)?.issues ?? 0)} />}
           </GridList>
           <div className="team-list-more">
-            <Button look="quiet" size="medium" icon="plus" off={offToWrite(off)} label={isBegun ? 'Go on writing: add a status' : undefined} onPress={() => { setAdding(true) }}>
-              {isBegun ? 'Go on writing' : 'Add a status'}
+            <Button look="quiet" size="medium" icon="plus" off={offToWrite(off)} label={isBegun ? 'Resume draft: add a status' : undefined} onPress={() => { setAdding(true) }}>
+              {isBegun ? 'Resume draft' : 'Add a status'}
             </Button>
           </div>
         </div>
@@ -168,7 +168,7 @@ function Adding({ team, off, onClose, useSend, useUnsaved, useDrafts }: Statuses
       actions={
         <>
           <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={name.trim() === '' || kind === null} isPending={isBusy} off={off} onPress={add}>Add it</Button>
+          <Button look="primary" isDisabled={name.trim() === '' || kind === null} isPending={isBusy} off={off} onPress={add}>Add status</Button>
         </>
       }
     >
@@ -192,7 +192,7 @@ function Adding({ team, off, onClose, useSend, useUnsaved, useDrafts }: Statuses
           />
         </div>
         <Choices
-          label="It works like"
+          label="Status type"
           look="lines"
           choices={choices}
           value={kind}

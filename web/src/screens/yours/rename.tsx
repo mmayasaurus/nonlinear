@@ -39,7 +39,7 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
   const isOver = useRef(false)
   const now = text.trim()
   const isTwice = now !== name && taken.some((one) => one.trim().toLowerCase() === now.toLowerCase())
-  const error = now === '' ? `${what} needs a name.` : isTwice ? 'Another one is called that already.' : undefined
+  const error = now === '' ? `${what} needs a name.` : isTwice ? 'This name is already in use.' : undefined
   const save = () => {
     if (error !== undefined) return false
     isOver.current = true
@@ -109,6 +109,6 @@ function selectAll(field: HTMLInputElement | HTMLTextAreaElement | null) {
 
 /** After something went to the trash. Undo brings it back. */
 export function saidInTrash(name: string, onUndo: () => void) {
-  toast({ text: `${name} is in the trash.`, icon: <Icon name="trash" color="mut" />, action: { name: 'Undo', icon: 'undo', onPress: onUndo } })
+  toast({ text: `${name} is in Trash.`, icon: <Icon name="trash" color="mut" />, action: { name: 'Undo', icon: 'undo', onPress: onUndo } })
 }
 

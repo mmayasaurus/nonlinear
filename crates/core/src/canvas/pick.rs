@@ -50,9 +50,9 @@ pub(crate) fn becomes(tx: &Tx, canvas: i64, design: u32, issue: i64) -> Result<(
         .ok_or_else(|| {
             CoreError::Invalid("That design isn’t on the canvas. Pick another one.".into())
         })?;
-    if let Some(there) = super::made_issue(tx.conn, tx.ctx.actor, made)? {
+    if let Some(there) = crate::access::visible_issue_id(tx.conn, tx.ctx.actor, made)? {
         return Err(CoreError::Invalid(format!(
-            "That design is already issue {there}. Add to that one instead."
+            "An issue already exists for this design. Add your changes to {there}."
         )));
     }
     tx.conn.execute(

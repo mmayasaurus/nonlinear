@@ -100,7 +100,9 @@ pub(crate) fn goes_along(setting: Field) -> bool {
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
         | NotStuck | Goal | Color | Lead | StartsOn | Health | Agreement | Orchestrator
         | ShownName | State | Hidden | Position | Group | PickOne | Portrait | Family
-        | Strengths | Account | Teams | Text | CheckedBy | CheckAgainOn | Body | Picked => false,
+        | Strengths | Account | Teams | Text | CheckedBy | CheckAgainOn | Own | Body | Picked => {
+            false
+        }
     }
 }
 

@@ -61,7 +61,7 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, isSearchi
   useLines({ around, shown, isOwn })
   const nothingSays = isSearching
     ? hits ? 'Nothing here has this name.' : 'Looking…'
-    : seen[''] ? 'There is nothing in this folder yet.' : refused[''] === undefined ? 'Looking…' : 'It wasn’t looked into.'
+    : seen[''] ? 'This folder is empty.' : refused[''] === undefined ? 'Looking…' : 'It wasn’t looked into.'
   const draw = (entry: FolderEntry) => {
     const { path, kind } = entry
     const isFolder = kind === 'folder' && !found

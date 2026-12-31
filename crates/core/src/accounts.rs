@@ -110,21 +110,16 @@ impl Account {
 
     /// The model family of whoever runs on it.
     pub fn family(&self) -> &'static str {
-        match self.program {
-            AiProgram::Claude if self.own_key => "GLM",
-            AiProgram::Claude => "Claude",
-            AiProgram::Codex => "Codex",
-            AiProgram::Antigravity => "Gemini",
+        if self.own_key {
+            "GLM"
+        } else {
+            self.program.facts().family
         }
     }
 
     /// The program's usual sign-in.
     pub fn usual(program: AiProgram) -> Account {
-        let label = match program {
-            AiProgram::Claude => "Claude",
-            AiProgram::Codex => "Codex",
-            AiProgram::Antigravity => "Antigravity",
-        };
+        let label = program.facts().name;
         Account {
             id: None,
             label: label.into(),
@@ -162,7 +157,7 @@ impl Kept {
         let usual = AiProgram::ALL.into_iter().filter_map(|program| {
             let usual = Account::usual(program);
             match self.usual.iter().find(|one| one.program == program) {
-                None => Some(usual),
+                None => program.facts().usual.then_some(usual),
                 Some(one) => one.is_listed.then(|| Account {
                     label: one.label.clone(),
                     ..usual
@@ -199,7 +194,7 @@ impl Kept {
     /// if another account is called so by now.
     fn usual_of(&self, program: AiProgram) -> UsualSignIn {
         let kept = self.usual.iter().find(|one| one.program == program);
-        let is_listed = kept.is_none_or(|one| one.is_listed);
+        let is_listed = kept.map_or(program.facts().usual, |one| one.is_listed);
         let own = kept.map_or_else(|| Account::usual(program).label, |one| one.label.clone());
         let there = self.list();
         let is_free = |label: &String| {
@@ -336,8 +331,8 @@ impl Store {
     /// Adds an account and gives back its number. `folder` is the name of its own folder,
     /// which is there already. Owner only.
     ///
-    /// The usual sign-in of a program comes back if that is what is asked for, or if the list has
-    /// nothing else for that program. It has no number, and nobody uses the folder then.
+    /// Keep the original programs’ shared sign-ins. New programs use a separate folder
+    /// unless the owner chose the shared sign-in or the program only supports one.
     pub fn add_account(
         &self,
         ctx: &Ctx,
@@ -350,12 +345,19 @@ impl Store {
             let mut kept = Kept::read(tx.conn)?;
             let there = kept.list();
             let usual = kept.usual_of(new.program);
+            if new.usual && new.program.facts().sign_in.is_none() {
+                return Err(CoreError::Invalid(
+                    "This program has no shared sign-in.".into(),
+                ));
+            }
             if new.usual {
                 can_come_back(new, &usual)?;
             }
             // One with a key of its own needs a folder in any case.
             let is_alone = there.iter().all(|one| one.program != new.program);
-            let comes_back = new.usual || (!new.own_key && is_alone);
+            let facts = new.program.facts();
+            let shared = facts.usual || (facts.sign_in.is_some() && facts.folder.is_none());
+            let comes_back = new.usual || (!new.own_key && is_alone && shared);
             if !comes_back {
                 fits(new)?;
             }
@@ -364,6 +366,7 @@ impl Store {
                 true => usual.label,
                 false => readable_name(&new.label)?,
             };
+            check_command(new.program, &label)?;
             is_free(there, &label, None)?;
             clear_old_name(tx, &label)?;
             let id = (!comes_back).then(|| kept.next());
@@ -372,7 +375,7 @@ impl Store {
                     id,
                     label: label.clone(),
                     program: new.program,
-                    folder: Some(folder.into()),
+                    folder: new.program.folder_variable().map(|_| folder.into()),
                     own_key: new.own_key,
                 }),
                 None => kept.set_usual(new.program, &label, true),
@@ -404,6 +407,7 @@ impl Store {
                 return Err(CoreError::AccountRenamed(account.label));
             }
             let label = readable_name(label)?;
+            check_command(account.program, &label)?;
             let since = newest_event(tx.conn)?;
             is_free(all(tx.conn)?, &label, Some(which))?;
             rename(tx, &account, &label)?;
@@ -466,7 +470,7 @@ impl Store {
                     kept.removed.push(RemovedAccount {
                         id,
                         program: which.program,
-                        signed_in: !account.own_key,
+                        signed_in: !account.own_key && account.program.facts().sign_out.is_some(),
                         left: folder.clone().map(|folder| LeftFolder {
                             folder,
                             tried: false,
@@ -834,13 +838,13 @@ pub(crate) fn name_back(
     let (was, made) = (name(&event.before), name(&event.after));
     let refuse = |why: String| CoreError::Invalid(why);
     let account = with_number(tx.conn, which)?.ok_or_else(|| {
-        refuse("This can't be taken back, because the account was removed since then.".into())
+        refuse("This can't be undone, because the account was removed since then.".into())
     })?;
     if let Some(other) = with_label(all(tx.conn)?, &was)
         && other.which() != which
     {
         return Err(refuse(format!(
-            "This can't be taken back, because another account is called \"{}\" by now. Give that \
+            "This can't be undone, because another account is called \"{}\" by now. Give that \
              one another name first.",
             other.label
         )));
@@ -895,14 +899,14 @@ pub(crate) fn todays_names(
         Some(Some(label)) => *to = label,
         Some(None) => {
             return Err(CoreError::Invalid(format!(
-                "This can't be taken back, because the account {to} was removed since then. Choose \
+                "This can't be undone, because the account {to} was removed since then. Choose \
                  one that is there instead."
             )));
         }
         // A name that Nonlinear never knew isn't that of whoever is called so by now.
         None if !to.is_null() => {
             return Err(CoreError::Invalid(format!(
-                "This can't be taken back, because Nonlinear never had an account {to}. Choose one \
+                "This can't be undone, because Nonlinear never had an account {to}. Choose one \
                  that is there instead."
             )));
         }
@@ -921,7 +925,7 @@ pub(crate) fn todays_names(
 pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'static str, CoreError> {
     let Some(id) = id else {
         return Ok(
-            "The end of an account can't be taken back. This one was only taken out of the list, \
+            "Removing an account can't be undone. This one was only taken out of the list, \
              and nothing else was touched. Add the program's usual sign-in again.",
         );
     };
@@ -929,36 +933,36 @@ pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'stati
     let gone = gone.into_iter().find(|one| one.id == id);
     Ok(match gone {
         Some(it) if it.left_alone && it.signed_in => {
-            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
-             went back to a backup. Look in \"Nonlinear Accounts\" for the folder and its sign-in."
+            "Removing an account can't be undone. Nonlinear left the folder unchanged when it \
+             restored a backup. Look in \"Nonlinear Accounts\" for the folder and its sign-in."
         }
         Some(it) if it.left_alone => {
-            "The end of an account can't be taken back. Nonlinear left the folder alone when it \
-             went back to a backup. Look in \"Nonlinear Accounts\" for the folder."
+            "Removing an account can't be undone. Nonlinear left the folder unchanged when it \
+             restored a backup. Look in \"Nonlinear Accounts\" for the folder."
         }
         Some(it) if it.left.is_some() && it.signed_in => {
-            "The end of an account can't be taken back. Its program still has to sign out and its \
+            "Removing an account can't be undone. Its program still has to sign out and its \
              folder has to go to the Mac's Trash. Nonlinear will try again the next time it starts."
         }
         Some(it) if it.left.is_some() => {
-            "The end of an account can't be taken back. Its folder still has to go to the Mac's \
+            "Removing an account can't be undone. Its folder still has to go to the Mac's \
              Trash. Nonlinear will try again the next time it starts."
         }
         Some(it) if it.in_the_trash && it.signed_in => {
-            "The end of an account can't be taken back. Its folder is in the Mac's Trash, and its \
+            "Removing an account can't be undone. Its folder is in the Mac's Trash, and its \
              sign-in may still be in the Mac's Keychain, because its program couldn't sign out. Add \
              the account again, and sign in."
         }
         Some(it) if it.in_the_trash => {
-            "The end of an account can't be taken back, because nobody is signed in to it any more, \
+            "Removing an account can't be undone, because nobody is signed in to it any more, \
              and its folder is in the Mac's Trash. Add the account again, and sign in."
         }
         Some(it) if !it.signed_in => {
-            "The end of an account can't be taken back, because its folder isn't there any more. \
+            "Removing an account can't be undone, because its folder isn't there any more. \
              Add the account again, and sign in."
         }
         _ => {
-            "The end of an account can't be taken back, because its folder isn't there any more. Its \
+            "Removing an account can't be undone, because its folder isn't there any more. Its \
              sign-in may still be in the Mac's Keychain. Add the account again, and sign in."
         }
     })
@@ -983,19 +987,36 @@ fn can_come_back(new: &NewAccount, usual: &UsualSignIn) -> Result<(), CoreError>
     Err(CoreError::Invalid(why))
 }
 
+// This is only shown in a command to paste. Never accept arguments, paths or shell syntax.
+fn check_command(program: AiProgram, name: &str) -> Result<(), CoreError> {
+    if program == AiProgram::Other
+        && (!name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c))
+            || AiProgram::from_command(name).is_some())
+    {
+        return Err(CoreError::Invalid(
+            "Enter just the command name. For a listed program, choose its company.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn fits(new: &NewAccount) -> Result<(), CoreError> {
-    let why = match (new.program, new.own_key) {
-        (AiProgram::Antigravity, _) => {
-            "Antigravity keeps one Google sign-in for the whole Mac, so there can't be a second \
-             account for it. Sign in with another one in Antigravity itself."
-        }
-        (AiProgram::Codex, true) => {
-            "Only Claude's program can work with a key from another maker's plan. Add this one \
-             for Claude instead."
-        }
-        (AiProgram::Codex, false) | (AiProgram::Claude, _) => return Ok(()),
-    };
-    Err(CoreError::Invalid(why.into()))
+    let facts = new.program.facts();
+    if facts.folder.is_none() && new.program != AiProgram::Other {
+        return Err(CoreError::Invalid(format!(
+            "{} uses one sign-in for the whole Mac. Sign in to another account in {}.",
+            facts.title, facts.title
+        )));
+    }
+    if new.own_key && facts.glm_guide.is_none() {
+        return Err(CoreError::Invalid(
+            "Choose Claude Code or Codex for a GLM plan key.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a name that another account has.

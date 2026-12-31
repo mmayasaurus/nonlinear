@@ -1173,7 +1173,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
       return { status: answer.status, text: await answer.text() };
     });
     expect(cutOff.status).toBe(400);
-    expect(cutOff.text).toBe('{"why":"Not all of it arrived. Send it again."}');
+    expect(cutOff.text).toBe('{"why":"The request was incomplete. Send it again."}');
     const kept = async () =>
       unpackBundle(new Uint8Array(await (await exchange()).arrayBuffer())).frames;
     expect(await kept()).toEqual([]);
@@ -1694,7 +1694,7 @@ describe("boxes: limits, fresh, opacity, retention, concurrency, wait and rows",
     expect(resAuth.status).toBe(400);
     expect(resAuth.headers.get("nonlinear")).toBe("1");
     expect(resAuth.headers.get("cache-control")).toBe("no-store");
-    expect(await resAuth.json()).toEqual({ why: "It took too long to arrive. Send it again." });
+    expect(await resAuth.json()).toEqual({ why: "The request timed out. Send it again." });
     expect(Date.now() - tStart2).toBeLessThan(20_000);
 
     // Also verify Worker-side trickling body refusal finishes within the timeout.

@@ -107,7 +107,7 @@ export function IntoIssues({ canvas, picked, pickedIssue, issueHref, notes, note
   return (
     <Dialog
       title="Turn into issues"
-      sub="Each issue gets the picture and everything that was said. You can change the titles first."
+      sub="Review the titles first. Each issue includes the note or design you selected and a picture if available."
       isOpen
       width={680}
       onClose={close}
@@ -125,7 +125,7 @@ export function IntoIssues({ canvas, picked, pickedIssue, issueHref, notes, note
       {picked && pickedIssue !== null && <p className="canvas-into-filed"><Words>{`The design “${picked.name}” is already an issue:`}</Words> <TextLink href={issueHref(pickedIssue)}>{pickedIssue}</TextLink></p>}
       {!notes ? <><Problem>{notesProblem}</Problem>{notesProblem === undefined && <p role="status">Loading notes…</p>}</>
         : open.length === 0
-        ? (made.size > 0 || pickedIssue === null) && <Empty title={made.size > 0 ? `${counted(made.size, 'issue')} created` : 'Nothing to turn into an issue'}>{made.size > 0 ? 'Every open note is an issue now.' : 'Write a note, or pick a design first.'}</Empty>
+        ? (made.size > 0 || pickedIssue === null) && <Empty title={made.size > 0 ? `${counted(made.size, 'issue')} created` : 'Nothing to turn into an issue'}>{made.size > 0 ? 'You can open the new issues from the canvas.' : 'Write a note or pick a design first.'}</Empty>
         : (
           <ul className="canvas-into" ref={list}>
             {open.map((row) => (

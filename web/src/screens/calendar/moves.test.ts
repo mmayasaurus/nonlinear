@@ -32,7 +32,7 @@ test('one with a date is held: those without one stay out, and are named', () =>
   const move = toDay([held, none], held, '2026-12-30')
   expect(said(move.edits)).toEqual(['TST-1: due_on "2026-12-28" > "2026-12-30"'])
   expect(move.out).toEqual(['TST-2'])
-  expect(moveSaid(move, '2026-12-26')).toBe('TST-1 is due Wednesday, December 30 now. TST-2 has no date, so it stayed as it was.')
+  expect(moveSaid(move, '2026-12-26')).toBe('TST-1 is now due Wednesday, December 30. TST-2 has no due date and didn’t move.')
 })
 
 test('one without a date is held: all without one get that day, and the others stay', () => {
@@ -40,7 +40,7 @@ test('one without a date is held: all without one get that day, and the others s
   const move = toDay([held, none, has], held, '2027-01-02')
   expect(said(move.edits)).toEqual(['TST-1: due_on null > "2027-01-02"', 'TST-2: due_on null > "2027-01-02"'])
   expect(move.out).toEqual(['TST-3'])
-  expect(moveSaid(move, '2026-12-26')).toBe('2 issues are due Saturday, January 2 now. TST-3 has a date already, so it stayed as it was.')
+  expect(moveSaid(move, '2026-12-26')).toBe('2 issues are now due Saturday, January 2. TST-3 already has a due date and didn’t move.')
 })
 
 test('taking the dates away leaves alone what has none', () => {
@@ -48,7 +48,7 @@ test('taking the dates away leaves alone what has none', () => {
   const move = toDay([held, none], held, null)
   expect(said(move.edits)).toEqual(['TST-1: due_on "2026-12-28" > null'])
   expect(move.out).toEqual([])
-  expect(moveSaid(move, '2026-12-26')).toBe('TST-1 has no due date now.')
+  expect(moveSaid(move, '2026-12-26')).toBe('TST-1 no longer has a due date.')
 })
 
 test('a day before the start is found, and the start can come along', () => {
@@ -58,6 +58,7 @@ test('a day before the start is found, and the start can come along', () => {
   expect(move.early.map(({ row }) => row.id)).toEqual(['TST-1'])
   // The start goes first, so that it is never after the end.
   expect(said(move.withStarts)).toEqual(['TST-1: starts_on "2027-01-02" > "2026-12-27", due_on "2027-01-05" > "2026-12-30"', 'TST-2: due_on "2027-01-06" > "2026-12-31"'])
+  expect(said(move.withoutStarts)).toEqual(['TST-1: starts_on "2027-01-02" > null, due_on "2027-01-05" > "2026-12-30"', 'TST-2: due_on "2027-01-06" > "2026-12-31"'])
   // On its start it is in time.
   expect(toDay([planned], planned, '2027-01-02').early).toEqual([])
   const none = issue('TST-3', null, { starts_on: '2027-01-02' })
@@ -66,8 +67,8 @@ test('a day before the start is found, and the start can come along', () => {
 
 test('if nothing moves, it says so, and names what stayed out', () => {
   const [held, none] = [issue('TST-1', '2026-12-28'), issue('TST-2', null)]
-  expect(moveSaid(toDay([held, none], held, '2026-12-28'), '2026-12-26')).toBe('Nothing was moved. TST-2 has no date, so it stayed as it was.')
-  expect(moveSaid(toDay([held], held, '2026-12-28'), '2026-12-26')).toBe('Nothing was moved.')
+  expect(moveSaid(toDay([held, none], held, '2026-12-28'), '2026-12-26')).toBe('Nothing moved. TST-2 has no due date and didn’t move.')
+  expect(moveSaid(toDay([held], held, '2026-12-28'), '2026-12-26')).toBe('Nothing moved.')
 })
 
 test('what others did meanwhile is named, and then nothing moves', () => {
@@ -75,18 +76,18 @@ test('what others did meanwhile is named, and then nothing moves', () => {
   expect(changedMeanwhile([a, b], [b, a])).toBeNull()
   // What has nothing to do with its days doesn't matter.
   expect(changedMeanwhile([a], [{ ...a, title: 'Another title', updated_at: 5 }])).toBeNull()
-  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, b])).toBe('TST-1 was finished meanwhile, so nothing was moved.')
-  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, { ...b, status_kind: 'canceled' }])).toBe('TST-1 and TST-2 were finished meanwhile, so nothing was moved.')
-  expect(changedMeanwhile([a, b], [b])).toBe('TST-1 isn’t here any more, so nothing was moved.')
-  expect(changedMeanwhile([a, b], [a, { ...b, due_on: '2026-12-31' }])).toBe('Somebody else changed the dates of TST-2 meanwhile, so nothing was moved.')
-  expect(changedMeanwhile([a], [{ ...a, starts_on: '2026-12-20' }])).toBe('Somebody else changed the dates of TST-1 meanwhile, so nothing was moved.')
+  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, b])).toBe('TST-1 is now closed. Nothing moved.')
+  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, { ...b, status_kind: 'canceled' }])).toBe('TST-1 and TST-2 are now closed. Nothing moved.')
+  expect(changedMeanwhile([a, b], [b])).toBe('TST-1 is no longer available. Nothing moved.')
+  expect(changedMeanwhile([a, b], [a, { ...b, due_on: '2026-12-31' }])).toBe('The dates changed for TST-2. Nothing moved.')
+  expect(changedMeanwhile([a], [{ ...a, starts_on: '2026-12-20' }])).toBe('The dates changed for TST-1. Nothing moved.')
   // One that was finished before can be moved.
   const done = { ...a, status_kind: 'done' }
   expect(changedMeanwhile([done], [done])).toBeNull()
   // One that left the view or the selection stays where it is, and is named.
-  expect(changedMeanwhile([a, b], [a, b], { inView: new Set(['TST-1']) })).toBe('TST-2 isn’t in sight any more, so nothing was moved.')
-  expect(changedMeanwhile([a, b], [a, b], { inView: new Set() })).toBe('TST-1 and TST-2 aren’t in sight any more, so nothing was moved.')
-  expect(changedMeanwhile([a, b], [a, b], { inView: new Set(['TST-1', 'TST-2']), chosen: new Set(['TST-1']) })).toBe('TST-2 isn’t chosen any more, so nothing was moved.')
+  expect(changedMeanwhile([a, b], [a, b], { inView: new Set(['TST-1']) })).toBe('TST-2 is no longer in this view. Nothing moved.')
+  expect(changedMeanwhile([a, b], [a, b], { inView: new Set() })).toBe('TST-1 and TST-2 are no longer in this view. Nothing moved.')
+  expect(changedMeanwhile([a, b], [a, b], { inView: new Set(['TST-1', 'TST-2']), chosen: new Set(['TST-1']) })).toBe('TST-2 is no longer selected. Nothing moved.')
   // Finishing an issue in a view that hides finished ones still says it was finished, not just out of sight.
-  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, b], { inView: new Set(['TST-2']), chosen: new Set(['TST-2']) })).toBe('TST-1 was finished meanwhile, so nothing was moved.')
+  expect(changedMeanwhile([a, b], [{ ...a, status_kind: 'done' }, b], { inView: new Set(['TST-2']), chosen: new Set(['TST-2']) })).toBe('TST-1 is now closed. Nothing moved.')
 })

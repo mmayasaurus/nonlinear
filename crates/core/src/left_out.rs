@@ -85,7 +85,7 @@ pub(crate) fn carry_over(tx: &Tx, now_there: &AsItIs, to: Ms) -> Result<Carried,
     let mut carried = Carried::default();
     for held in &now_there.held {
         let note = format!(
-            "Nonlinear went back to a backup from {}. \"{}\" claimed this issue after that \
+            "Nonlinear restored a backup from {}. \"{}\" claimed this issue after that \
              backup was made, so the claim and what was done on the issue since aren't here any \
              more. Look at what is there before you go on.",
             from_when(to, tx.now),
@@ -150,7 +150,7 @@ fn note_who_is_left_out(tx: &Tx, current: &AsItIs, to: Ms) -> Result<(), CoreErr
         "Nonlinear kept the names of crew members left out by an earlier restore.".to_owned()
     } else {
         format!(
-            "Nonlinear went back to this backup. Its crew doesn't have these, who were in the crew \
+            "Nonlinear restored this backup. Its crew doesn't have these, who were in the crew \
          until then: {}.",
             new.join(", ")
         )
@@ -214,7 +214,7 @@ impl Store {
             let all = kept(conn, now)?;
             Ok(all.iter().find(|one| one.key == key).map(|one| {
                 format!(
-                    "Nonlinear went back to a backup from {}. That backup's crew doesn't have \
+                    "Nonlinear restored a backup from {}. That backup's crew doesn't have \
                      you, so you aren't in the crew now. Ask the owner to add you again.",
                     from_when(one.to, now)
                 )

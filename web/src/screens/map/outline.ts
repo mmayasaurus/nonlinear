@@ -23,6 +23,10 @@ export interface Box {
   isHidden: boolean
   /** How many hang on it that aren't drawn. */
   more: number
+  /** When circles exist, this is the issue recommended to start with. */
+  canBegin?: true
+  /** Not inside a circle itself, but waiting on one. */
+  blockedByCircle?: true
   /** For VoiceOver, including lines that aren't drawn. */
   waits: readonly string[]
   holds: readonly string[]
@@ -44,6 +48,10 @@ export interface Outline {
   circles: string[][]
   /** Of each piece that isn't drawn whole, how many hang together in it. */
   cut: number[]
+  /** Sizes of pieces larger than `MANY`, even when `isAll` draws all of them. */
+  big: number[]
+  /** How many issues were added beyond the compact view by expanding `opened` boxes. */
+  expanded: number
   /** How many of the view wait for nothing, and nothing waits for them. */
   alone: number
 }
@@ -61,7 +69,10 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
   const drawn = new Set<string>()
   const more = new Map<string, number>()
   const cut: number[] = []
+  const big: number[] = []
+  let expanded = 0
   for (const piece of pieces) {
+    if (piece.length > MANY) big.push(piece.length)
     if (isAll || piece.length <= MANY) {
       for (const id of piece) drawn.add(id)
       continue
@@ -72,7 +83,9 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
     const near = around(ties, core, NEAR, isIts)
     // What isn't drawn, as far as it hangs together without a drawn issue between.
     const away = piecesAway(piece.filter((id) => !near.has(id)))
+    const beforeOpen = near.size
     for (const id of opened) for (const hangs of awayFrom(id, near, away)) for (const one of hangs) near.add(one)
+    expanded += near.size - beforeOpen
     if (near.size < piece.length) cut.push(piece.length)
     for (const id of near) {
       drawn.add(id)
@@ -110,6 +123,7 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
   const steps = new Map(chain.ids.map((id, i) => [id, i + 1]))
   const ids = [...drawn].sort(inOrder)
   const itsCircles = inCircles.filter((circle) => circle.some((id) => pieces.some((piece) => piece.includes(id)) || inView.has(id)))
+  const inCircleSet = new Set(itsCircles.flat())
   const [first] = chain.ids
   /** All that can't begin before a circle is gone. */
   const stopped = following(inCircles.flat(), after)
@@ -119,9 +133,12 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
     return ids.filter((id) => !before.has(id)).map((id) => ({ id, follow: follow(id) }))
       .sort((one, other) => other.follow - one.follow || urgency(rows.get(one.id)) - urgency(rows.get(other.id)) || inOrder(one.id, other.id))[0] ?? null
   }
+  const begins = beginning()
   return {
     boxes: ids.map((id) => ({
       id, step: steps.get(id) ?? null, isHidden: !inView.has(id), more: more.get(id) ?? 0,
+      ...(itsCircles.length > 0 && begins?.id === id && { canBegin: true as const }),
+      ...(stopped.has(id) && !inCircleSet.has(id) && { blockedByCircle: true as const }),
       waits: before.get(id) ?? [], holds: after.get(id) ?? [],
     })),
     ties: ids.flatMap((from) => (after.get(from) ?? []).filter((to) => drawn.has(to)).map((to) => ({
@@ -129,10 +146,12 @@ export function outline(all: readonly Knot[], shown: readonly Pick<Knot, 'id'>[]
     }))),
     chain,
     measure,
-    begins: beginning(),
+    begins,
     heldBy: first !== undefined && stopped.has(first) ? (before.get(first) ?? []).filter((id) => stopped.has(id)) : [],
     circles: itsCircles,
     cut,
+    big,
+    expanded,
     alone: [...inView].filter((id) => !isTied(id)).length,
   }
 }

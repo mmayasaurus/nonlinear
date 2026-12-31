@@ -36,7 +36,7 @@ pub(crate) fn fill(
         read.as_ref().is_some_and(nothing),
     );
     if no_file || no_input {
-        let mut why = "There was no text to read, so nothing was done.".to_owned();
+        let mut why = "No text was provided. Nothing was done.".to_owned();
         if (no_file || describes) && matches!(command, Command::Edit { .. }) {
             why.push_str(" To leave the description empty: --desc \"\"");
         }
@@ -94,7 +94,7 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
     Err(format!(
-        "It is too long for a description, so nothing was done. Attach it: {}",
+        "The file is too long for a description. Nothing changed. Attach it instead: {}",
         attach_line(id, &path, "")
     ))
 }
@@ -147,7 +147,8 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         } => (None, vec![text]),
         Command::Note { text, .. } => (None, text.iter_mut().collect()),
         Command::Wait { .. } | Command::Notes { .. } | Command::Canvas { .. } => (None, vec![]),
-        Command::Comment { text, .. }
+        Command::Say { text, .. }
+        | Command::Comment { text, .. }
         | Command::Resolve { text, .. }
         | Command::Done { text, .. }
         | Command::Unclaim { reason: text, .. }
@@ -198,11 +199,18 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Mcp
         | Command::Whoami
         | Command::Next { .. }
+        | Command::Templates { .. }
+        | Command::Triage { .. }
         | Command::List { .. }
         | Command::Areas { .. }
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Fields { .. }
+        | Command::Set { .. }
+        | Command::React { .. }
+        | Command::Rooms
+        | Command::Read { .. }
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }
@@ -244,7 +252,7 @@ fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
 fn as_text(all: Vec<u8>, place: &str) -> Result<String, String> {
     let mut text = String::from_utf8(all).map_err(|_| {
         format!(
-            "What is in {place} isn't text in UTF-8, so nothing was done. Convert it first, or \
+            "The input from {place} isn't UTF-8 text. Nothing was done. Convert it first, or \
              attach it as a file: non attach ABC-12 PATH"
         )
     })?;

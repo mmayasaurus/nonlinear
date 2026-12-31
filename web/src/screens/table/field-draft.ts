@@ -7,6 +7,7 @@ export interface FieldDraft {
   name: string
   kind: FieldKind
   choices: readonly { key: string; name: string; color: string }[]
+  allTeams?: boolean
   agents: boolean
 }
 
@@ -14,6 +15,15 @@ export interface FieldDraft {
 const inTurn = ['done', 'rev', 'mut', 'prog', 'check', 'stuck'] as const satisfies readonly (typeof pickedColors)[number][]
 
 export const emptyField: FieldDraft = { name: '', kind: 'text', choices: [], agents: true }
+
+export function readField(text: string | undefined): FieldDraft {
+  if (!text) return emptyField
+  try {
+    const field = JSON.parse(text) as FieldDraft
+    if (typeof field.name === 'string' && Array.isArray(field.choices)) return field
+  } catch { return emptyField }
+  return emptyField
+}
 
 export const hasChoices = (kind: FieldKind) => kind === 'one_of' || kind === 'some_of'
 
@@ -37,10 +47,10 @@ export function withMovedChoices(draft: FieldDraft, keys: ReadonlySet<string>, t
 export function finished(draft: FieldDraft, taken: readonly string[]): { field: NewOwnField } | { missing: string | null; twice?: true } {
   const name = draft.name.trim()
   if (name === '') return { missing: null }
-  if (taken.some((one) => one.toLowerCase() === name.toLowerCase())) return { missing: 'There is a field with this name already. Give it another one.', twice: true }
+  if (taken.some((one) => one.toLowerCase() === name.toLowerCase())) return { missing: 'A field with this name already exists. Choose another name.', twice: true }
   const choices = hasChoices(draft.kind) ? draft.choices.map(({ name: one, color }) => ({ name: one.trim(), color })).filter((one) => one.name !== '') : []
   if (hasChoices(draft.kind) && choices.length === 0) return { missing: null }
   const names = choices.map((one) => one.name.toLowerCase())
-  if (new Set(names).size < names.length) return { missing: 'Two choices have the same name. Change one of them.' }
+  if (new Set(names).size < names.length) return { missing: 'Two choices have the same name. Rename one.' }
   return { field: { name, kind: draft.kind, agents_may_set: draft.agents, choices } }
 }

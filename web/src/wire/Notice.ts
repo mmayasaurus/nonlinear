@@ -13,6 +13,10 @@ export type Notice = {
  */
 notes?: Array<[number, number]>, 
 /**
+ * Triage comments to acknowledge after the reply arrives.
+ */
+triage?: Array<number>, 
+/**
  * One line for the agent. Empty if the answer that it comes with says all of it
  * already: then it is only there to be marked as heard.
  */
@@ -29,4 +33,8 @@ moves: Array<NoticeMove>,
  * What else it is about: an issue that the agent was given, a comment of the owner's
  * on one that it has, and a claim that it lost.
  */
-news: Array<NoticeNews>, };
+news: Array<NoticeNews>, 
+/**
+ * Negative numbers acknowledge a reminder, never the first delivery.
+ */
+rooms: Array<number>, from_owner: boolean, };

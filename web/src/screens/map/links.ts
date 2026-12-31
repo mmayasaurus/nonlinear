@@ -4,12 +4,7 @@ import { finishes } from '../issues/finishes.ts'
 // What waits for what, as numbers and lists. All of it is plain arithmetic without a page, and
 // none of it calls itself: a chain of 5,000 issues would be too deep for that.
 
-/** An issue with what it waits for. The core doesn't send these two yet. */
-export type LinkedRow = IssueRow & {
-  /** Every issue that has to be finished first, finished ones too. */
-  blocked_by?: readonly string[]
-  starts_on?: string | null
-}
+export type LinkedRow = IssueRow
 
 /** As much of an issue as the arithmetic needs. */
 export type Knot = Pick<LinkedRow, 'id' | 'status_kind' | 'priority' | 'due_on' | 'starts_on' | 'blocked_by'>
@@ -40,7 +35,7 @@ export function linked(all: readonly Knot[]): Linked {
   const rows = new Map(all.filter(({ status_kind }) => !finishes(status_kind)).map((row) => [row.id, row]))
   const before = new Map<string, string[]>()
   const after = new Map<string, string[]>()
-  for (const { id, blocked_by = [] } of rows.values()) {
+  for (const { id, blocked_by } of rows.values()) {
     for (const from of new Set(blocked_by)) {
       if (!rows.has(from)) continue
       put(before, id, from)
@@ -124,7 +119,7 @@ export function circles({ rows, after }: Linked): string[][] {
 export function circleMade(all: readonly Pick<Knot, 'id' | 'blocked_by'>[], { from, to }: Tie): string | null {
   if (from === to) return `${from} can't block itself.`
   const after = new Map<string, string[]>()
-  for (const { id, blocked_by = [] } of all) for (const one of blocked_by) put(after, one, id)
+  for (const { id, blocked_by } of all) for (const one of blocked_by) put(after, one, id)
   const cameFrom = new Map<string, string | null>([[to, null]])
   // A Map goes on to what was put into it meanwhile.
   for (const id of cameFrom.keys()) {

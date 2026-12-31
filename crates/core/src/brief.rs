@@ -144,9 +144,10 @@ pub(crate) enum Share {
     Fact,
     Related,
     Nearby,
+    Said,
 }
 
-const SHARES: [Share; 7] = [
+const SHARES: [Share; 8] = [
     Share::Reported,
     Share::Agreement,
     Share::Handoff,
@@ -154,6 +155,7 @@ const SHARES: [Share; 7] = [
     Share::Fact,
     Share::Related,
     Share::Nearby,
+    Share::Said,
 ];
 
 /// One thing a part says.

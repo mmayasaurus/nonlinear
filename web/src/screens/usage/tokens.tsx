@@ -67,10 +67,10 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
     <section aria-label="Tokens" className="tokens-all" ref={section} tabIndex={-1}>
       <div className="usage-head">
         <h2>Tokens</h2>
-        <Explained what="What these words mean">
-          <p><strong>A token</strong> is a piece of a word. The programs count in them what an agent reads and writes.</p>
-          <p><strong>Read again</strong> is text that a program kept from a moment before, so that it didn’t have to be read anew.</p>
-          <p><strong>Nobody in the crew</strong> is what you read and wrote with these programs yourself, and what can’t be told to be an agent’s.</p>
+        <Explained what="How tokens are counted">
+          <p><strong>A token</strong> is a piece of a word. Programs use tokens to measure how much an agent reads and writes.</p>
+          <p><strong>Read again</strong> is text a program reused from its cache.</p>
+          <p><strong>Nobody in the crew</strong> includes your own usage and anything Nonlinear can’t attribute to an agent.</p>
           <p><strong>Not counted</strong> at an agent: nothing that was read can be told to be its own.</p>
           <p>Claude Code also uses a small model for side jobs. That isn’t in these numbers.</p>
         </Explained>
@@ -94,7 +94,7 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
             <ByWhat tokens={counted} by={by} onBy={onBy} issueHref={issueHref} shownAbove={shownAbove} />
           </div>
           <p className="usage-foot">
-            The days leave out what was read again.
+            Daily totals exclude tokens read again.
             {counted.would_have_cost !== null && <> At the prices for paid keys this would have been {dollars(counted.would_have_cost.dollars)}. {unpriced(counted.would_have_cost.without)}{paid(counted.paid_in_span)}</>}
           </p>
         </>
@@ -123,18 +123,18 @@ function dollars(much: number): string {
 
 /** What isn't in that sum. It can be only a part of what a model read and wrote. */
 function unpriced(models: readonly string[]): string {
-  return models.length === 0 ? '' : `Something of ${few(models)} isn’t in that, because its price isn’t known. `
+  return models.length === 0 ? '' : `Some usage for ${few(models)} is excluded because the price is unknown. `
 }
 
 /** Who was paid for at any time in the span. Who is paid for now says nothing about last week.
     If the server can't know, nothing is said. */
 function paid(programs: readonly string[] | null): string {
   if (programs === null) return ''
-  if (programs.length === 0) return 'You didn’t pay that: it is in your plans.'
+  if (programs.length === 0) return 'Your plans covered this usage. You didn’t pay extra.'
   return `${listed(programs)} ran on a paid key in this time, so that part was paid. The rest is in your plans.`
 }
 
-const EACH_DAY = 'Read and written, each day'
+const EACH_DAY = 'Tokens read and written per day'
 
 interface DayRow {
   from: string
@@ -157,7 +157,7 @@ function ByDay({ days, asTable, onAsTable }: { days: Counted['days']; asTable: b
       ...(known > 0 && known < group.length && { part: `on ${String(known)} of ${String(group.length)} days` }),
     }
   })
-  const label = isWeeks ? 'Read and written, each week' : EACH_DAY
+  const label = isWeeks ? 'Tokens read and written per week' : EACH_DAY
   const values = bars.map(({ up }) => up ?? 0)
   const most = Math.max(0, ...values)
   const { at, top } = ticks(most)
@@ -244,7 +244,7 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
   return (
     <div className="by-what">
       <div className="by-what-ways">
-        <Segments label="Put together" choices={ways} value={by} onChange={onBy} />
+        <Segments label="Total" choices={ways} value={by} onChange={onBy} />
       </div>
       {by === 'issue' ? <ByIssue tokens={tokens} issueHref={issueHref} /> : (
         <Numbers label={`Tokens, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
@@ -254,7 +254,7 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
                 {tokens.agents.map((agent) => (
                   <tr key={agent.name}>
                     <th scope="row"><Person {...agent} /></th>
-                    {agent.counts && <td>{agent.model === null ? <span className="muted">Not known</span> : <Words>{agent.model}</Words>}</td>}
+                    {agent.counts && <td>{agent.model === null ? <span className="muted">Unknown</span> : <Words>{agent.model}</Words>}</td>}
                     <CountCells counts={agent.counts} wide={5} />
                   </tr>
                 ))}
@@ -277,7 +277,7 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
         </Numbers>
       )}
       <p className="usage-foot">
-        {tokens.counted_programs.length === 0 ? 'No program’s files are read now.'
+        {tokens.counted_programs.length === 0 ? 'Nonlinear isn’t reading any program’s files.'
           // An agent that isn't counted can run on one of these too: then this isn't why. What it
           // means there is behind the "i". A longer line would push the last one out of sight.
           : `${isLeftOut && by !== 'agent' ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
@@ -361,9 +361,9 @@ function NotCounted({ folders, counted_before, onCount, isTurningOn, off, sectio
     <div className="not-counted">
       <div>
         <h3>{counted_before ? 'Counting is off' : 'Nothing is counted yet'}</h3>
-        {counted_before && <p>What was counted until now is kept, and shows again when you turn it on.</p>}
+        {counted_before && <p>Previous counts are saved and will reappear when you turn counting back on.</p>}
         {folders.length === 0 ? (
-          <p>None of your programs writes down its sessions where Nonlinear knows to look. So there is nothing to count from yet.</p>
+          <p>Nonlinear couldn’t find session files in the locations it checks for your programs. There’s nothing to count yet.</p>
         ) : (
           <p>
             {programs} {folders.length === 1 ? 'writes' : 'write'} down every session in files on this Mac. Nonlinear can count
@@ -371,7 +371,7 @@ function NotCounted({ folders, counted_before, onCount, isTurningOn, off, sectio
             and nothing leaves this Mac.
           </p>
         )}
-        <Goes to={section}><Button look="primary" off={off} isPending={isTurningOn} onPress={() => { onCount() }}>Turn on counting tokens</Button></Goes>
+        <Goes to={section}><Button look="primary" off={off} isPending={isTurningOn} onPress={() => { onCount() }}>Turn on token counting</Button></Goes>
       </div>
       {folders.length > 0 && (
         <div>

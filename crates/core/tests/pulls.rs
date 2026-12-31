@@ -1248,7 +1248,7 @@ fn a_merge_followed_by_trash_tells_the_agent_where_the_issue_is() {
         look(&b, &[now(&pull(7, &id, 1), Merged, later(&b))]);
         trash(&b, TrashKind::Issue, &id);
         let notice = b.store.notice_for(a.id).unwrap().unwrap();
-        assert!(notice.line.contains("in the trash"), "{}", notice.line);
+        assert!(notice.line.contains("in Trash"), "{}", notice.line);
         assert!(!notice.line.contains("say so on the issue"));
         b.store.told(a.id, &notice).unwrap();
         assert_eq!(b.store.notice_for(a.id).unwrap(), None);
@@ -2784,7 +2784,7 @@ fn what_an_agent_hears_of_a_merge_goes_by_how_the_issue_is_by_then() {
     // The check failed, or the owner sent it back.
     b.store.check(&c.ctx(), &id, false, "It fails.").unwrap();
     let says = b.store.notice_for(a.id).unwrap().unwrap().line;
-    let again = "Nobody has it now. If you're still working on it, claim it again.";
+    let again = "The issue is unclaimed. If you're still working on it, claim it again.";
     assert_eq!(says, format!("{ended} {again}"));
     // It worked on it, so it may do that, and never hears of the old claim again.
     claim(&b, &a, &id);
@@ -2809,7 +2809,7 @@ fn what_an_agent_hears_of_a_merge_ends_with_the_next_move() {
         let notice = b.store.notice_for(a.id).unwrap().unwrap();
         let now = match now_is {
             "done" => "Stop working on it.",
-            _ => "Nobody has it now. It needs a check.",
+            _ => "The issue is unclaimed. It needs a check.",
         };
         let ended = format!(
             "Your claim on {id} ended less than a minute ago: pull request 7 was merged. {now}"

@@ -111,13 +111,12 @@ fn only_team(tx: &Tx) -> Result<Option<i64>, CoreError> {
     match there.as_slice() {
         [] if limited.is_empty() => Ok(None),
         [] => Err(CoreError::Invalid(
-            "The team that you work in is in the trash, so nothing can be saved for it. Ask the \
-             owner where you should work."
+            "Your team is in Trash. Nothing can be saved for it. Ask the owner where to work."
                 .into(),
         )),
         [team] => Ok(Some(*team)),
         _ => Err(CoreError::Invalid(
-            "You work in more than one team, so say which project this fact belongs to.".into(),
+            "You work on multiple teams. Specify the project for this fact.".into(),
         )),
     }
 }

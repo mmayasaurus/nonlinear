@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::chat_says::{first_words, said_before};
 use crate::chat_search::{self, Found};
-use crate::chat_tuning::{as_text, from_text, program_name, usual_of};
+use crate::chat_tuning::{as_text, from_text, tuning_name, usual_of};
 use crate::files::{cant_look, look, real_folder};
 use crate::issues::one_line;
 use crate::search::all_typed;
@@ -256,6 +256,7 @@ impl Store {
             let (said, more) = said_before(conn, id, before)?;
             Ok(ChatPage {
                 limit: None,
+                limit_at: None,
                 chat: chat.row,
                 tuning: from_text(&chat.tuning),
                 instructions: chat.instructions,
@@ -319,7 +320,7 @@ pub(crate) fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner has chats. They are no part of an agent's work.".into(),
+        "Only the owner can use chats. Agents can't access them.".into(),
     ))
 }
 
@@ -365,9 +366,14 @@ pub(crate) fn listed() -> String {
 /// What a list shows of a chat.
 fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
     let program: Option<String> = r.get(2)?;
+    let key = program
+        .as_deref()
+        .and_then(|s| s.strip_prefix("key:"))
+        .and_then(|n| n.parse().ok());
     let program: Option<AiProgram> =
         program.and_then(|name| serde_json::from_value(Value::String(name)).ok());
     let place = match (program, r.get::<_, Option<i64>>(4)?) {
+        _ if let Some(id) = key => ChatPlace::Key { id },
         (Some(program), _) => ChatPlace::Account {
             program,
             account: r.get(3)?,
@@ -421,7 +427,7 @@ pub(crate) fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
         found.ok_or_else(|| CoreError::NotFound(format!("There is no chat number {id}.")))?;
     if chat.emptied.is_some() {
         return Err(CoreError::NotFound(format!(
-            "Chat number {id} was removed for good."
+            "Chat number {id} was permanently removed."
         )));
     }
     Ok(chat)
@@ -432,7 +438,7 @@ pub(crate) fn there(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let chat = kept(conn, id)?;
     if chat.trashed.is_some() {
         return Err(CoreError::NotFound(format!(
-            "Chat number {id} is in the trash."
+            "Chat number {id} is in Trash."
         )));
     }
     Ok(chat)
@@ -441,7 +447,9 @@ pub(crate) fn there(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
 /// The program, the account and the model of this Mac, as a chat's row has them.
 fn columns_of(place: &ChatPlace) -> (Option<String>, Option<i64>, Option<i64>) {
     match place {
-        ChatPlace::Account { program, account } => (Some(program_name(*program)), *account, None),
+        // A distinct program name keeps these chats out of every account, even in older readers.
+        ChatPlace::Key { .. } => (Some(tuning_name(place)), None, None),
+        ChatPlace::Account { account, .. } => (Some(tuning_name(place)), *account, None),
         ChatPlace::Mac { model } => (None, None, Some(*model)),
     }
 }

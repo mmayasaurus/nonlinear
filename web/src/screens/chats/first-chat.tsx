@@ -4,6 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { Answer } from '../../parts/choices.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { MoreOfModels } from './not-in-wire.ts'
 import { paidSays } from './tune.tsx'
@@ -13,11 +14,18 @@ import './chats.css'
 interface FirstChatProps {
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
   more?: MoreOfModels | undefined
   last?: Pick<ChatRow, 'place' | 'model'> | undefined
   onStart: (model: ModelView, then?: () => void) => void
   onEvery: () => void
+  /** Opens the Add API key flow directly when no account is set up yet. */
+  onAddKey?: (() => void) | undefined
   isPending?: boolean
+  /** Address of the AI accounts page, shown when no model is ready yet. */
+  accountsHref?: string | undefined
+  /** Models or accounts are still loading for the first time. */
+  isLoading?: boolean | undefined
   off?: string | undefined
   /** Where the focus goes if this disappears by itself while it has it. */
   returnTo?: ReturnTo | undefined
@@ -30,22 +38,49 @@ const FEW = 3
 
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
-export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off, returnTo, isOwn }: FirstChatProps) {
+export function FirstChat({ models, accounts, companyKeys, more = {}, last, onStart, onEvery, onAddKey, isPending = false, accountsHref, isLoading = false, off, returnTo, isOwn }: FirstChatProps) {
   const every = useRef<HTMLButtonElement>(null)
   const sent = useSentIt(isPending)
   const own = () => sent.isOwn() || (isOwn?.() ?? false)
   const box = useGoesAway<HTMLDivElement>(returnTo, own)
-  const { groups } = inPicker(models, accounts, more, '')
+  const { groups, off: offAccounts } = inPicker(models, accounts, more, '')
   const firsts = groups.flatMap((group) => group.models.slice(0, 1))
-  // Nobody can talk with one whose account isn't signed in any more.
-  const used = last && modelOf(last, groups.flatMap((group) => group.models))
+  // Nobody can talk with one whose account isn't signed in any more. Never default to an API key.
+  const used = last && !('key' in last.place) ? modelOf(last, groups.flatMap((group) => group.models)) : undefined
   const where = (model: ModelView) => whereKey(model, accounts, more)
   const some = [...(used ? [used] : []), ...firsts].filter((one, i, all) => all.findIndex((other) => where(other) === where(one)) === i).slice(0, FEW)
+  const hasSavedKeys = (companyKeys?.keys ?? []).some(({ state }) => state === 'saved')
+  const noModels = some.length === 0 && (accountsHref !== undefined || onAddKey !== undefined)
   return (
-    <div ref={box} className="first-chat">
+    <div ref={box} className="first-chat" aria-busy={isLoading || undefined}>
       <div>
         <h2>Start a chat</h2>
-        <p>With any model you have.</p>
+        {isLoading && some.length === 0 ? (
+          <p role="status">Looking for your models…</p>
+        ) : noModels ? (
+          <>
+            <p>
+              {hasSavedKeys
+                ? 'Choose a model from your API keys to start chatting, or sign in to an AI account.'
+                : offAccounts.length > 0
+                  ? 'Sign in to an AI account with a plan under AI accounts, or add an API key to start your first chat.'
+                  : 'No AI account is signed in yet. Add an account under AI accounts, or add an API key to start your first chat.'}
+            </p>
+            <div className="first-chat-actions">
+              {hasSavedKeys && (
+                <Button look="primary" off={off} onPress={onEvery}>Choose a model…</Button>
+              )}
+              {accountsHref !== undefined && (
+                <Button look={hasSavedKeys ? 'secondary' : 'primary'} href={accountsHref}>Open AI accounts</Button>
+              )}
+              {onAddKey !== undefined && (
+                <Button off={off} onPress={onAddKey}>Add an API key</Button>
+              )}
+            </div>
+          </>
+        ) : (
+          <p>{last ? 'With any model you have.' : 'Pick a model below or press New chat to start your first conversation.'}</p>
+        )}
         {some.map((model) => (
           <Offer
             key={model.id}

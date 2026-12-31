@@ -151,16 +151,16 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
     <div className="canvas-all" data-place="canvases">
       <Problem>{problem}</Problem>
       {canvases.length === 0
-        ? <Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Draw an idea, point at a spot and say what you think. Your agents see it, answer and draw along.</Empty>
+        ? <Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty>
         : (
           <>
             <div className="canvas-all-head">
-              <p>Sketch your ideas here, together with your agents.</p>
+              <p>Sketch ideas with your agents.</p>
               <Segments label="Show" choices={[{ id: 'all', name: 'All' }, { id: 'notes', name: 'With open notes' }, { id: 'picked', name: 'Picked' }]} value={shows} onChange={onShows} />
             </div>
             {shown.length === 0 && (
-              <Empty title={shows === 'notes' ? 'No canvas has open notes' : 'No design is picked yet'} actions={<Button onPress={() => { onShows('all') }}>Show all canvases</Button>}>
-                {shows === 'notes' ? 'Every note is settled.' : 'Open a canvas, choose a design under Things, and pick it.'}
+              <Empty title={shows === 'notes' ? 'No canvas has open notes' : 'No designs picked yet'} actions={<Button onPress={() => { onShows('all') }}>Show all canvases</Button>}>
+                {shows === 'notes' ? 'Open a canvas to add a note.' : 'Open a canvas and pick a design in Things.'}
               </Empty>
             )}
             {shown.length > 0 && (

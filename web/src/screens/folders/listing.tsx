@@ -48,16 +48,16 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
           <IsAway away={folder.away} onLookAgain={onLookAgain} />
         ) : (
           <p className="folder-who">
-            <span><strong>{folder.write ? 'Nonlinear can write here.' : 'Nonlinear only looks here.'}</strong> {agentsInWords[folder.agents]}</span>
-            <TextLink look="words" href={settingsHref}>Settings of this folder</TextLink>
+            <span><strong>{folder.write ? 'Nonlinear can write here.' : 'Nonlinear has read-only access.'}</strong> {agentsInWords[folder.agents]}</span>
+            <TextLink look="words" href={settingsHref}>Folder settings</TextLink>
           </p>
         )}
         {entries === undefined && problem !== undefined ? (
           <NotLooked onLook={onLook}>{problem}</NotLooked>
         ) : entries === undefined ? (
-          <p className="docs-about-note" aria-busy="true">Looking into the folder…</p>
+          <p className="docs-about-note" aria-busy="true">Loading folder…</p>
         ) : entries.length === 0 ? (
-          <p className="docs-about-note">There is nothing in this folder yet.</p>
+          <p className="docs-about-note">This folder is empty.</p>
         ) : (
           <div ref={all} className="folder-card">
             <table>
@@ -73,7 +73,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
                         {entry.kind === 'keys' ? (
                           <>
                             <span><Title>{entry.name}</Title></span>
-                            <Button look="text" label={`Show it anyway, ${entry.name}`} onPress={() => { onOpen(entry.path) }}>Show it anyway</Button>
+                            <Button look="text" label={`Show file anyway: ${entry.name}`} onPress={() => { onOpen(entry.path) }}>Show file anyway</Button>
                           </>
                         ) : (
                           <Leads href={hrefOf(entry.path)} className="docs-table-name"><Title>{entry.name}</Title></Leads>
@@ -103,7 +103,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
             : entries?.some(({ kind }) => kind === 'keys') === true && (
               folder.agents !== 'no' && folder.agents_see_keys
                 ? 'At first, only the name of a file that may hold passwords is shown. You let agents see it.'
-                : 'At first, only the name of a file that may hold passwords is shown. Agents don’t see it at all, unless you let them.'
+                : 'At first, you’ll see only the names of files that might contain passwords. Agents can’t see those files at all unless you allow access.'
             )}
         </p>
       </div>
@@ -131,7 +131,7 @@ function NotLooked({ onLook, children }: { onLook: () => void; children: string 
   return (
     <div ref={box} className="folder-refused">
       <Refused what="It wasn’t looked into.">{children}</Refused>
-      <Button size="small" onPress={onLook}>Look again</Button>
+      <Button size="small" onPress={onLook}>Check again</Button>
     </div>
   )
 }
@@ -146,7 +146,7 @@ export function IsAway({ away: { disk, seen_at: seenAt }, onLookAgain }: { away:
       <Strip
         isQuiet
         lead={<span className="docs-strip-icon"><Icon name="folder" size={20} /></span>}
-        acts={<Button look="text" isPending={isSending} onPress={() => { send('look', onLookAgain) }}>Look again</Button>}
+        acts={<Button look="text" isPending={isSending} onPress={() => { send('look', onLookAgain) }}>Check again</Button>}
       >
         <strong><Words>{`The disk “${disk}” isn’t here.`}</Words></strong> You see the notes as they were on <Day on={dayAt(seenAt)} form="plain" />.
       </Strip>

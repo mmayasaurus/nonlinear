@@ -86,7 +86,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['Crew', '/crew'],
     ['AI accounts', '/crew/accounts'],
     ['Hooks', '/crew/hooks'],
-    ['Names in folders', '/crew/folders'],
+    ['Agent names in folders', '/crew/folders'],
   ])
   // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
   const onlyPrefs = buildSettingsGroups(todayBuilt.filter(({ address }) => address === '/preferences/:page?'))
@@ -107,7 +107,7 @@ test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
   expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([
     ['Preferences', ['General', 'Appearance', 'Backups', 'Practice']],
-    ['Crew and accounts', ['Crew', 'AI accounts', 'Hooks', 'Names in folders']],
+    ['Crew and accounts', ['Crew', 'AI accounts', 'Hooks', 'Agent names in folders']],
   ])
 })
 
@@ -123,7 +123,7 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
 
   // By setting name.
   const font = findSettings(groups, 'font')
-  expect(font[0]).toMatchObject({ kind: 'setting', name: 'Font', href: '/preferences/look', settingId: 'font' })
+  expect(font[0]).toMatchObject({ kind: 'setting', name: 'Font', href: '/preferences/look', settingId: 'font', choices: '?part=fonts' })
 
   // By extra words (synonyms), case- and order-insensitive.
   const dark = findSettings(groups, 'mode DARK')
@@ -189,7 +189,7 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
   }
 
   // Conditional settings carry a plain-English message for when they aren't on the page today.
-  expect(findSettings(groups, 'Go back to an earlier time')[0]?.ifMissing).toBe('There is no backup to go back to yet.')
+  expect(findSettings(groups, 'Go back to an earlier time')[0]?.ifMissing).toBe('No backups to restore yet.')
   expect(findSettings(groups, 'Retired')[0]?.ifMissing).toBeTruthy()
   expect(findSettings(groups, 'Ask again')[0]?.ifMissing).toBeTruthy()
 })
@@ -200,20 +200,20 @@ test('a page behind another one has no entry of its own, and the search finds it
   const behind = groups.flatMap(({ pages }) => pages).filter((page) => 'behind' in page)
   expect(behind.map(({ name, behind: before }) => [name, before])).toEqual([
     ['Practice', { name: 'General', href: '/preferences' }],
-    ['Names in folders', { name: 'Crew', href: '/crew' }],
+    ['Agent names in folders', { name: 'Crew', href: '/crew' }],
   ])
   expect(findSettings(groups, 'Linear').some(({ href }) => href === '/preferences/practice')).toBe(true)
   expect(findSettings(groups, 'Practice')[0]).toMatchObject({ kind: 'page', name: 'Practice', href: '/preferences/practice' })
 
   const words = findSettings(groups, 'names in folders')
-  expect(words[0]).toMatchObject({ kind: 'page', name: 'Names in folders', way: 'Crew and accounts, Crew', href: '/crew/folders' })
+  expect(words[0]).toMatchObject({ kind: 'page', name: 'Agent names in folders', way: 'Crew and accounts, Crew', href: '/crew/folders' })
   for (const [query, id] of [
     ['Ask once for each new folder', 'ask-about-folders'],
     ['new folder question', 'ask-about-folders'],
     ['turn off folder', 'ask-about-folders'],
     ['folders', 'folders'],
   ] as const) {
-    expect(findSettings(groups, query).find(({ settingId }) => settingId === id), query).toMatchObject({ way: 'Crew and accounts, Names in folders', href: '/crew/folders' })
+    expect(findSettings(groups, query).find(({ settingId }) => settingId === id), query).toMatchObject({ way: 'Crew and accounts, Agent names in folders', href: '/crew/folders' })
   }
 
   const side = (current: string) => renderToStaticMarkup(<SettingsSide groups={groups} current={current} onBack={() => undefined} />)

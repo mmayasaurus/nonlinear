@@ -8,10 +8,10 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 
 /** The four choices, in the order of the page, by the words of the page. */
 export const whoChoices = [
-  { id: 'other_kind', name: 'Another kind of model' },
+  { id: 'other_kind', name: 'Different model if available' },
   { id: 'any_other', name: 'Any other agent' },
   { id: 'owner', name: 'Only me' },
-  { id: 'nobody', name: 'Nobody' },
+  { id: 'nobody', name: 'No review' },
 ] as const satisfies readonly { id: WhoChecks; name: string }[]
 
 export const whoName = (who: WhoChecks): string => whoChoices.find(({ id }) => id === who)?.name ?? who

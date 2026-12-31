@@ -326,6 +326,11 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert_eq!(row().picked.unwrap().why, "Easy to hit.");
     // It becomes one issue, and still knows which one after it was picked anew.
     let new = || serde_json::from_value(json!({"title":"Build it","team":"TST"})).unwrap();
+    // An unknown field must stop the whole filing, leaving the design available.
+    let mut invalid: nonlinear_wire::NewIssue = new();
+    invalid.fields.push("Missing=yes".into());
+    assert!(s.pick_to_issue(&owner_ctx(), id, 1, invalid, true).is_err());
+    assert_eq!(row().picked_issue, None);
     let filed = s.pick_to_issue(&owner_ctx(), id, 1, new(), true).unwrap();
     let back = s.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(row().picked_issue, None);
@@ -358,8 +363,17 @@ fn a_note_names_its_issue_only_to_those_who_may_see_it() {
             .issue
             .clone()
     };
-    let made = s.note_to_issue(&owner_ctx(), note, new("Elsewhere", "OTH"), true);
-    assert_eq!(named(Actor::Owner), Some(made.unwrap().id));
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let mut outside: nonlinear_wire::NewIssue = new("Elsewhere", "OTH");
+    outside.outside = true;
+    let made = s.note_to_issue(&owner_ctx(), note, outside, true).unwrap();
+    assert!(made.in_triage);
+    assert_eq!(named(Actor::Owner), Some(made.id));
+    assert!(s.triage(&a.ctx(), None).unwrap().waiting.is_empty());
     assert_eq!(named(a.ctx().actor), None);
     // With its team in the trash there is no such issue, and the note can become another one.
     s.trash(&owner_ctx(), TrashKind::Team, "OTH").unwrap();

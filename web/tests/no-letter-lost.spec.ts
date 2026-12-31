@@ -97,7 +97,7 @@ test.describe('a letter while a page is opening', () => {
     await holdForLetter(page, 'accounts')
     await lead(page, '/welcome')
     await ready(page, 1)
-    await type(page, field(page, 'And a name'), 'agent-c')
+    await type(page, field(page, 'Agent name'), 'agent-c')
     await drafts(nonlinear).toEqual([['draft.welcome.agent', 'agent-c']])
   })
 
@@ -126,13 +126,14 @@ test.describe('a letter while something else changes', () => {
     expect((await nonlinear.call({ window: 'basics' })).owner_name).toBe('Skipper')
   })
 
-  for (const [step, name] of [['you', 'What should your agents call you?'], ['team', 'What is it called?'], ['team', 'What do its issues begin with?'], ['accounts', 'What do you want to call it?'], ['agent', 'And a name']] as const) {
+  for (const [step, name] of [['you', 'What should your agents call you?'], ['team', 'Team name'], ['team', 'Issue ID prefix'], ['accounts', 'Account name'], ['agent', 'Agent name']] as const) {
     test(`the first start: ${name}`, async ({ nonlinear, openWindow }) => {
       await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
       const page = await openWindow({ path: '/welcome' })
       if (step === 'accounts') {
-        await expect(page.getByRole('list', { name: 'AI accounts' })).toBeVisible()
+        await expect(page.getByText(/Other options ·/)).toBeVisible()
         await page.getByRole('button', { name: 'Add another account…' }).press('Enter')
+        await page.getByRole('dialog').getByRole('button', { name: 'Next' }).press('Enter')
       }
       await expect(field(page, name)).toBeVisible()
       await holdForLetter(page, 'basics')
@@ -148,7 +149,7 @@ test.describe('a letter while something else changes', () => {
     const [one, other] = [await file(nonlinear, 'One'), await file(nonlinear, 'Another')]
     await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: one }] } })
     const page = await openWindow({ path: '/trash' })
-    await page.getByRole('button', { name: 'Empty the trash' }).press('Enter')
+    await page.getByRole('button', { name: 'Empty Trash' }).press('Enter')
     const word = field(page, 'Type remove to go on')
     await expect(word).toBeVisible()
     await holdForLetter(page, 'trash')
@@ -253,11 +254,11 @@ test.describe('a letter in a screen of the gallery', () => {
     await open(page, 'crew')
     await press(page, 'Add an agent')
     const form = page.locator('.dialog-frame').getByRole('dialog')
-    await writeInLetter(form.getByRole('textbox', { name: 'Good at' }))
+    await writeInLetter(form.getByRole('textbox', { name: 'Strengths' }))
     await type(page, form.getByRole('textbox', { name: 'Name' }), 'agent-k')
   })
 
-  for (const [name, other] of [['Name', 'What it is for'], ['What it is for', 'Name']] as const) {
+  for (const [name, other] of [['Name', 'Description'], ['Description', 'Name']] as const) {
     test(`the settings of a project: ${name}`, async ({ page }) => {
       await open(page, 'ProjectSettings')
       const into = field(page, name)

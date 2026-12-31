@@ -407,6 +407,12 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
         });
         let marks = marks.take(10).collect();
         let same = IssueRow {
+            fields: view.fields.as_ref().map(|values| {
+                values
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.value.clone()))
+                    .collect()
+            }),
             id: view.id.clone(),
             team: view.team.clone(),
             title: view.title.clone(),
@@ -427,6 +433,14 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             comments: count(view.comments.len()),
             pulls: marks,
             pulls_in_all: count(view.pulls.len()),
+            starts_on: view.starts_on.clone(),
+            began_at: view.began_at,
+            blocked_by: view
+                .links
+                .iter()
+                .filter(|link| link.kind == "blocked_by")
+                .map(|link| link.issue.clone())
+                .collect(),
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,
@@ -492,6 +506,7 @@ fn each_flag_has_its_reason() {
     let id = b.issue("Is checked by somebody");
     set_status(&b, &id, "needs_check");
     claim(&b, &z, &id);
+    assert_eq!(row(&b, &id).began_at, None);
     seed(&b, "seed", OWNER_CHECKS);
     assert_eq!(flags(&b, &id), none);
     assert_eq!(waiting(), 1);
@@ -502,10 +517,12 @@ fn each_flag_has_its_reason() {
 
     let id = b.issue("In review");
     claim(&b, &a, &id);
+    let began = row(&b, &id).began_at.unwrap();
     set_status(&b, &id, "review");
     assert_eq!(flags(&b, &id), none);
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsOwner]);
+    assert_eq!(row(&b, &id).began_at, Some(began));
 
     let id = b.issue("Blocked");
     let other = b.issue("Blocks it");
@@ -518,6 +535,7 @@ fn each_flag_has_its_reason() {
     );
     assert_eq!(flags(&b, &other), none);
     set_status(&b, &other, "done");
+    assert_eq!(row(&b, &id).blocked_by, [other]);
     assert_eq!(flags(&b, &id), none);
 
     let [one, two, three] = ["One", "Two", "Three"].map(|title| {
@@ -1137,8 +1155,7 @@ fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
     let refused = set(None, text("Begun in the second window"));
     assert_eq!(
         refused.as_ref().unwrap_err().to_string(),
-        "That draft says something else by now, so nothing was saved. Look at what is there \
-         now, then decide."
+        "The draft changed. Nothing was saved. Review the current value before deciding."
     );
     assert_eq!(other(refused), text("Begun in the first window"));
     assert_eq!(kept(), Some(text("Begun in the first window")));
@@ -1382,8 +1399,8 @@ fn there_can_be_two_thousand_drafts_and_no_more() {
     set("draft.new.1", text()).unwrap();
     assert_eq!(
         invalid(set("draft.new.2", text())),
-        "There are 2,000 drafts already. Send some of them or throw them away, and then begin \
-         this one again."
+        "You’ve reached the limit of 2,000 drafts. Send or discard some drafts, then start this \
+         one again."
     );
     // One that is there can still be gone on with, and a choice is no draft.
     set(

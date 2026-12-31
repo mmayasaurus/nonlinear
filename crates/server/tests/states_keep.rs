@@ -1039,7 +1039,7 @@ fn both_histories_survive(id: i64) {
     assert!(f.store.open_asks().unwrap().iter().any(|q| {
         q.question.contains("lists of saved work folders")
             && q.question.contains("new number") == (id != 2)
-            && !q.question.contains("after the backup is only in there")
+            && !q.question.contains("Work since the backup is only")
     }));
 }
 

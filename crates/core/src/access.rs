@@ -1,14 +1,42 @@
 //! Which issues an agent may change: one that it works on, or one that it filed, as long as
 //! nobody else has it and it is still to do. The owner may change all of them.
 
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 
 use crate::claims::{
     NEEDS_CHECK, ended_in_the_trash, free_or_mine, holder, may_work_in, status_kind, wrong_team,
 };
-use crate::issues::{Found, find_issue, known_issue};
+use crate::issues::{Found, find_issue, issue_name, known_issue};
 use crate::teams::finishes;
 use crate::{Actor, CoreError, StandDownCode, Tx};
+
+pub(crate) fn can_see_team(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
+    match actor {
+        Actor::Crew(id) => may_work_in(conn, id, team),
+        _ => Ok(true),
+    }
+}
+
+/// A related issue can move to another team or go into Trash while the link stays.
+pub(crate) fn visible_issue_id(
+    conn: &Connection,
+    actor: Actor,
+    issue: Option<i64>,
+) -> Result<Option<String>, CoreError> {
+    let Some(id) = issue else { return Ok(None) };
+    let team: Option<i64> = conn
+        .prepare_cached(
+            "SELECT t.id FROM issues i JOIN teams t ON t.id=i.team_id
+             WHERE i.id=?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+        )?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    match team {
+        Some(team) if can_see_team(conn, actor, team)? => issue_name(conn, id).map(Some),
+        _ => Ok(None),
+    }
+}
 
 /// Looks up an issue for whoever wants to do something with it. If the owner put it in the
 /// trash while this agent had it, the refusal says so.
@@ -39,8 +67,8 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     if let Some(claim) = holder(tx.conn, issue.id)? {
         if claim.crew == crew && claim.check {
             return Err(CoreError::Forbidden(format!(
-                "You have {} to check it, so leave it as it is. Say in your verdict what should \
-                 change.",
+                "You claimed {} for review. Leave it unchanged and describe any needed changes in \
+                 your verdict.",
                 issue.name
             )));
         }
@@ -74,8 +102,7 @@ pub(crate) fn may_change(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     // One that had it hears how that ended. One that never did passes here.
     free_or_mine(tx, issue.id)?;
     Err(CoreError::Forbidden(format!(
-        "You neither have {0} nor filed it, so you can't change it. Claim it first, or leave a \
-         comment.",
+        "You didn't file {0} or claim it. Claim it before editing, or leave a comment.",
         issue.name
     )))
 }
@@ -110,9 +137,7 @@ pub(crate) fn in_the_team(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(());
     };
-    if may_work_in(tx.conn, crew, issue.team)?
-        || holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew)
-    {
+    if in_team_or_holds(tx.conn, crew, issue)? {
         return Ok(());
     }
     Err(wrong_team(tx.conn, issue, "change")?)
@@ -130,4 +155,13 @@ pub(crate) fn may_change_one_of(tx: &Tx, one: &Found, other: &Found) -> Result<(
         Err(broken @ CoreError::Internal(_)) => Err(broken),
         Err(_) => Err(refused),
     }
+}
+
+pub(crate) fn in_team_or_holds(
+    conn: &rusqlite::Connection,
+    crew: i64,
+    issue: &Found,
+) -> Result<bool, CoreError> {
+    Ok(may_work_in(conn, crew, issue.team)?
+        || holder(conn, issue.id)?.is_some_and(|c| c.crew == crew))
 }

@@ -95,7 +95,7 @@ export function Talk({ notes, isLoading, changes, people, askable, who, drafting
     <div className="canvas-talk">
       {said.length === 0
         ? notes
-          ? <Empty title="Talk about this canvas">Say what you’d like to see. Your agent answers here and draws on the canvas.</Empty>
+          ? <Empty title="Talk about this canvas">Describe what you want to see. Your agent can reply here and draw on the canvas.</Empty>
           : <p className="canvas-talk-loads" role="status">{isLoading && 'Loading messages…'}</p>
         : (
           <ol className="canvas-talk-said" ref={list} tabIndex={0} aria-label="Conversation">
@@ -121,13 +121,13 @@ export function Talk({ notes, isLoading, changes, people, askable, who, drafting
         )}
       <form className="canvas-talk-write" onSubmit={(event) => { event.preventDefault(); send() }}>
         {askable.length === 0
-          ? <p>No agent works in this team yet. Add one in Crew and accounts.</p>
+          ? <p>This team has no agents yet. Add one in Crew and accounts.</p>
           : (
             <>
               <div className="canvas-talk-to">
-                <AskWhom label="Who the message is for" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
+                <AskWhom label="Recipient" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
                 {about !== null && (
-                  <span className="canvas-about"><Icon name="point" size={14} /><span><Words>{about}</Words></span><IconButton icon="close" size={26} iconSize={11} label="Leave the selection out" onPress={onAboutNothing} /></span>
+                  <span className="canvas-about"><Icon name="point" size={14} /><span><Words>{about}</Words></span><IconButton icon="close" size={26} iconSize={11} label="Remove selection from message" onPress={onAboutNothing} /></span>
                 )}
               </div>
               <Field

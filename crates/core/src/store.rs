@@ -53,8 +53,18 @@ const TEMPORARY: &str = "MEMORY";
 pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0001_init.sql")),
     TableFile::new(include_str!("migrations/0002_chats.sql")),
-    TableFile::new(include_str!("migrations/0003_canvas.sql")),
-    TableFile::new(include_str!("migrations/0004_canvas_pick.sql")),
+    TableFile::new(include_str!("migrations/0003_issue_starts.sql")),
+    TableFile::new(include_str!("migrations/0004_canvas.sql")),
+    TableFile::new(include_str!("migrations/0005_rooms.sql")),
+    TableFile::new(include_str!("migrations/0006_looks.sql")),
+    TableFile::new(include_str!("migrations/0007_triage.sql")),
+    TableFile::new(include_str!("migrations/0008_templates.sql")),
+    TableFile::new(include_str!("migrations/0009_company_keys.sql")),
+    TableFile::new(include_str!("migrations/0010_saved_views.sql")),
+    TableFile::new(include_str!("migrations/0011_snooze.sql")),
+    TableFile::new(include_str!("migrations/0012_reactions.sql")),
+    TableFile::new(include_str!("migrations/0013_own_fields.sql")),
+    TableFile::new(include_str!("migrations/0014_canvas_pick.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1009,6 +1019,7 @@ impl Store {
         match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
                 inner.commit()?;
+                crate::snooze::wake_due(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
                 *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
@@ -1116,6 +1127,7 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// claims from that day aren't ended as "quiet": the restore ends them with its note.
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
+    crate::snooze::wake_due(tx)?;
     claims::catch_up(tx)?;
     match put_back::skip_claims_through(tx.conn)? {
         Some(None) => Ok(()),
@@ -1345,7 +1357,7 @@ pub(crate) fn known_version(
             "The database in the folder below isn't built the way this version of Nonlinear \
              builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
              before the first release made it, or another program changed it. Start the \
-             Nonlinear that used it last, or put back a backup from before the change.",
+             Nonlinear that used it last, or restore a backup from before the change.",
             &home.dir,
         ))
     };

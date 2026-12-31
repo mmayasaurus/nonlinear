@@ -668,6 +668,7 @@
     }
   }
   .canvas-changes {
+    font-family: var(--font-list);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -723,6 +724,7 @@
     }
   }
   .canvas-things-list {
+    font-family: var(--font-list);
     flex: 1;
     min-height: 90px;
     overflow: auto;

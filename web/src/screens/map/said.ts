@@ -57,6 +57,8 @@ export function boxSaid(row: LinkedRow, { box, steps, isInCircle, team }: AboutB
     box.isHidden && 'not in this view',
     box.step !== null && `step ${String(box.step)} of ${String(steps)} of the longest chain`,
     isInCircle && 'waits in a circle',
+    box.blockedByCircle && 'blocked by circle',
+    box.canBegin && 'can begin',
     box.waits.length > 0 && `waits for ${few(box.waits)}`,
     box.holds.length > 0 && `holds up ${few(box.holds)}`,
   ].filter(Boolean).join(', ')

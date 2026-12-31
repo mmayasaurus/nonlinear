@@ -234,7 +234,7 @@ fn wanted_line(
     line: &Line,
 ) -> Result<Stored, CoreError> {
     let needs_words = || {
-        CoreError::Invalid("A new \"done means\" line needs words. Give it a \"text\".".to_owned())
+        CoreError::Invalid("A new \"Done means\" requirement needs a \"text\" value.".to_owned())
     };
     let met = |met: &Option<SaidMet>| -> Result<Option<Met>, CoreError> {
         let met = met.as_ref().map(|met| met.stored(tx)).transpose()?;
@@ -279,7 +279,7 @@ fn wanted_line(
         (None, Some(true), None) => return Err(changed()?),
         (None, None, Some(_)) if text.trim() != there.text => {
             return Err(CoreError::Invalid(format!(
-                "This line was met before you changed it. Say whether it is still met.\n{}",
+                "This requirement was met before your edit. Specify whether it’s still met.\n{}",
                 quoted("", &there.text)
             )));
         }

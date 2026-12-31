@@ -52,25 +52,25 @@ fn none_is_only_said_if_it_is_known() {
             &[][..],
             &[][..],
             &["A-1", "A-2"][..],
-            "You got none of them. These weren't tried: A-1, A-2.",
+            "You didn't claim any issues. Not attempted: A-1, A-2.",
         ),
         (
             &[],
             &["A-1"],
             &["A-2"],
-            "It isn't known whether you got A-1. These weren't tried: A-2.",
+            "Claim status unknown for A-1. Not attempted: A-2.",
         ),
         (
             &["A-1", "A-2"],
             &["A-3"],
             &[],
-            "You got A-1, A-2. It isn't known whether you got A-3.",
+            "You claimed A-1, A-2. Claim status unknown for A-3.",
         ),
         (
             &["A-1"],
             &[],
             &["A-2"],
-            "You got A-1. These weren't tried: A-2.",
+            "You claimed A-1. Not attempted: A-2.",
         ),
     ] {
         assert_eq!(summed_up(got, unsure, untried), expected);
@@ -86,8 +86,8 @@ fn an_answer_that_never_comes_says_how_to_find_out() {
     };
     assert_eq!(
         failed(ClientError::Late(PATIENCE), &comment).message,
-        "Nonlinear hasn't answered for 60 seconds.\nIt isn't known whether that was done. Look \
-         before you repeat it: non view TST-1"
+        "Nonlinear hasn't answered for 60 seconds.\nThe outcome is unknown. Before retrying, check \
+         the result using non view TST-1"
     );
     let view = Command::View { id: "TST-1".into() };
     let briefly = ClientError::Late(Duration::from_millis(1_200));
@@ -98,8 +98,8 @@ fn an_answer_that_never_comes_says_how_to_find_out() {
     );
     assert_eq!(
         failed(ClientError::Late(PATIENCE), &view).message,
-        "Nonlinear hasn't answered for 60 seconds.\nThis only looks, so nothing was changed. Try \
-         again in a moment."
+        "Nonlinear hasn't answered for 60 seconds.\nThis was a read-only request. Nothing changed. \
+         Try again in a moment."
     );
 }
 
@@ -141,7 +141,7 @@ fn whoever_can_only_read_hears_what_the_owner_is_called_too() {
     };
     let show = Show::new(None);
     let without = whoami(&show, me.clone());
-    assert!(without.contains("so you can only read"));
+    assert!(without.contains("Read-only access"));
     assert!(!without.contains("The owner is called"));
     me.owner_name = Some("Skipper".into());
     assert_eq!(
@@ -208,8 +208,8 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
     assert_eq!(said(&["TST"], &["OTH"]), "You can work in: TST.");
     assert_eq!(
         said(&[], &["OTH"]),
-        "You can't work anywhere now: OTH is in the trash, and you are in no other team. Ask the \
-         owner for one."
+        "All your teams are in Trash (OTH). Ask the owner to assign you to an active team before \
+         working."
     );
 }
 
@@ -257,5 +257,7 @@ fn a_waiting_verdict_says_who_decides() {
         level: "owner".into(),
     };
     let answer = crate::words::checked("TST-1", &outcome);
-    assert!(answer.contains("Your verdict is on TST-1") && answer.contains("waits for the owner"));
+    assert!(
+        answer.contains("Review recorded on TST-1") && answer.contains("the owner must approve it")
+    );
 }

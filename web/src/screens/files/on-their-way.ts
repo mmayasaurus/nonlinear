@@ -290,7 +290,7 @@ export class OnTheirWay {
     this.#set((all) => all.map((one) => (stopped.includes(one) ? { ...one, state: 'stopped' } : one)))
     for (const one of stopped) {
       one.until.abort()
-      this.#tell(one.key)?.no(new Error('It was stopped, so it isn’t attached.'))
+      this.#tell(one.key)?.no(new Error('Upload stopped. The file wasn’t attached.'))
     }
     for (const call of calls) call?.drop()
     this.#goOn()
@@ -405,7 +405,7 @@ export class OnTheirWay {
     const isThere = await this.#isInTrash(file)
     if (!isThere || until.aborted) return false
     const { key, answer } = this.#store.send({ owner: { put_back: [{ kind: 'file', id: String(file) }] } }, (back) => {
-      this.#undoing.noted(back?.events ?? [], [this.#store.calledNow(place)], `“${plainName(bytes.name)}” is out of the trash.`)
+      this.#undoing.noted(back?.events ?? [], [this.#store.calledNow(place)], `Restored “${plainName(bytes.name)}” from Trash.`)
     })
     this.#undoing.sent(answer)
     try {
@@ -551,7 +551,7 @@ export class OnTheirWay {
         text: `This window stays, because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still on ${going.length === 1 ? 'its' : 'their'} way.`,
         note: 'Close it once they are there.',
         icon: 'clip',
-        action: { name: going.length === 1 ? 'Stop it' : 'Stop all of them', onPress: () => { this.#stop(() => true) } },
+        action: { name: going.length === 1 ? 'Stop it' : 'Stop all', onPress: () => { this.#stop(() => true) } },
       })
     } else if (asked.state === 'needs_you' && refused.length > 0 && !this.#hasSaid) {
       // Whenever that turns out: while another file was still going, nobody could say it yet.

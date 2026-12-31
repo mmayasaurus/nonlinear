@@ -68,7 +68,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
       <Screen title="Docs" sub="Pages from every project">
         <Quiet>
           <Empty icon="docs" title="No pages yet" actions={<>{button}{refused}</>}>
-            Write down what should last: how something works, what you decided, what you found out. A page can have lists, tables and pictures, and other pages inside it.
+            Document how things work, decisions, and discoveries. A page can include lists, tables, pictures, and other pages.
           </Empty>
         </Quiet>
       </Screen>
@@ -116,13 +116,13 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
               }}
               choices={[
                 { id: 'all', name: 'Everything' },
-                { id: 'yours', name: 'Yours' },
+                { id: 'yours', name: 'My pages' },
                 { id: 'check', name: due.length === 0 ? 'Needs a check' : `Needs a check ${String(due.length)}` },
               ]}
             />
             {some.length === 0 ? (
-              <Empty title={which === 'yours' ? 'You look after no page' : 'Nothing needs a check'}>
-                {which === 'yours' ? 'A page that you make is yours.' : 'A page stands here once its day is over, or once somebody else has changed it since it was checked.'}
+              <Empty title={which === 'yours' ? 'You don’t own any pages' : 'Nothing needs a check'}>
+                {which === 'yours' ? 'You own the pages you create.' : 'Pages appear here after their review date or when someone else edits them after review.'}
               </Empty>
             ) : (
               <div ref={all} className="docs-table" role="group" aria-label="Pages, the table" tabIndex={0}>
@@ -211,7 +211,7 @@ function Row({ page: { id, name, owner, at, checked, private: isPrivate }, insid
       </th>
       <td>{project === undefined ? 'All projects' : <Title>{project}</Title>}</td>
       <td>
-        {owner === null ? 'Nobody' : (
+        {owner === null ? 'No owner' : (
           <span className="docs-fact">
             <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />
             <Words>{whoIs(owner)}</Words>

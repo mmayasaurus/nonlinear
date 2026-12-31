@@ -68,11 +68,12 @@ const allFound: FoundIssue[] = issues.map(({ id, title, status_kind, outside }) 
 const rowOf = (id: string) => issues.find((one) => one.id === id)
 
 /** What the server does with a suggestion that is taken: it compares first, as with every edit. */
-function settled(one: InTriage, { suggestion, take, from }: Settle): InTriage | string {
+function settled(one: InTriage, { suggestion, take, from, changed: chosen }: Settle): InTriage | string {
   const its = one.suggestions.find(({ id }) => id === suggestion)
   if (!its || !take) return one
   const isList = its.field === 'labels' || its.field === 'owners'
-  const to = isList ? { add: [its.to], remove: [] } : its.to
+  const value = chosen ?? its.to
+  const to = isList ? { add: [value], remove: [] } : value
   return changed(one, [{ field: its.field, from, to }], one.id)
 }
 
@@ -201,15 +202,15 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       onOpen={setOpen}
       onJudge={([id = ''], verdict) => answer(id, verdict, () => { without(id); return undefined })}
       onPutAway={(id, until, was) =>
-        answer(id, { put_away: { until } }, () => {
-          if (isAwaySince(id, was)) return `Somebody put ${id} away meanwhile.`
-          change(id, () => ({ away: { until } }))
+        answer(id, { put_away: until }, () => {
+          if (isAwaySince(id, was)) return `${id} was deferred while you were reviewing it.`
+          change(id, () => ({ away: until }))
           return undefined
         })
       }
       onAskBack={(id, question, was) =>
         answer(id, { ask_back: { question } }, () => {
-          if (isAwaySince(id, was)) return `Somebody put ${id} away meanwhile.`
+          if (isAwaySince(id, was)) return `${id} was deferred while you were reviewing it.`
           change(id, () => ({ away: { until: null } }))
           return undefined
         })
@@ -221,7 +222,7 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       onSettle={(settle) =>
         store.ask(JSON.stringify({ settle }), () => {
           const { id, suggestion } = settle
-          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in the trash.'
+          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in Trash.'
           const one = now.current.find((each) => each.id === id)
           const next = one && settled(one, settle)
           if (typeof next === 'string') return next

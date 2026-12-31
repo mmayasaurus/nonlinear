@@ -24,6 +24,7 @@ mod new_folder;
 mod once;
 mod output;
 mod place;
+mod rooms;
 mod run;
 mod save;
 mod tools;

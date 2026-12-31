@@ -3,7 +3,7 @@ import { articleById, articles, type Article as Written } from '../../guide/arti
 import { chapters } from '../../guide/chapters.ts'
 import type { Here } from '../../guide/names.ts'
 import { Icon } from '../../icons/icon.tsx'
-import { capsOfLine, keyGroups } from '../../keys.ts'
+import { capsFor, capsOfLine, keyGroups } from '../../keys.ts'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { normalize } from '../../parts/find-words.ts'
@@ -22,9 +22,13 @@ interface PanelProps {
   guide: ReturnType<typeof useGuide>
   at: Here
   canOpen?: ((path: string) => boolean) | undefined
+  /** Set while Nonlinear isn't responding: pins a quiet note at the foot of the panel. */
+  off?: string | undefined
+  /** Opens full search with the typed words. */
+  onSearchEverything?: ((typed: string) => void) | undefined
 }
 
-export function Panel({ guide, at, canOpen }: PanelProps) {
+export function Panel({ guide, at, canOpen, off, onSearchEverything }: PanelProps) {
   const { article, from, follows, dialog } = guide
   const sign = () => document.querySelector<HTMLElement>(dialog ? '.dialog [data-guide-sign]' : 'main [data-guide-sign]')
   const restoreNow = () => guide.restore(sign)
@@ -51,6 +55,8 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
   const field = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [browse, setBrowse] = useState(false)
+  const defaultChapter = from?.chapter ?? article?.chapter ?? chapters.find((chapter) => articles.some((one) => one.chapter === chapter))
+  const [openChapters, setOpenChapters] = useState<ReadonlySet<string>>(() => new Set(defaultChapter ? [defaultChapter] : []))
   const [seen, setSeen] = useState(guide.turn)
   if (seen !== guide.turn) {
     setSeen(guide.turn)
@@ -76,6 +82,15 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
     focusTitle.current = true
     setTyped('')
     setBrowse(true)
+    setOpenChapters(new Set(defaultChapter ? [defaultChapter] : []))
+  }
+  const toggleChapter = (chapter: string) => {
+    setOpenChapters((prev) => {
+      const next = new Set(prev)
+      if (next.has(chapter)) next.delete(chapter)
+      else next.add(chapter)
+      return next
+    })
   }
   const clear = () => {
     field.current?.focus()
@@ -128,23 +143,50 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
             <Button look="text" icon="chevron" label={`Back to ${back}`} onPress={() => { choose() }}>{back}</Button>
           </div>
         )}
-        <Scroller key={view} label="Guide text" className="guide-scroll">
+        <Scroller key={view} label="Article text" className="guide-scroll">
           {searching ? hits.length === 0 ? (
             <div className="guide-body guide-nothing">
               <Icon name="search" size={26} color="acc" />
-              <h2>Nothing in the guide matches “<Words>{typed}</Words>”</h2>
-              <p>Try a shorter word or a name another app uses.</p>
-              <div className="guide-options">
-                <Button look="plain" icon="search" onPress={clear}>Try another word</Button>
-                <Button look="plain" icon="docs" onPress={all}>All articles</Button>
-                <Button look="plain" icon="chevron" onPress={() => { choose() }}>Back to {back}</Button>
-              </div>
+              <h2 tabIndex={-1}>Nothing in the guide matches “<Words>{typed}</Words>”</h2>
+              <p>No article mentions those words. Here’s what you can try instead.</p>
+              <ul className="guide-options guide-fallbacks">
+                <li>
+                  <MayBeOff onPress={clear}>
+                    <Icon name="search" size={16} color="mut" />
+                    <span className="guide-fallback-text">
+                      <strong>Try another search</strong>
+                      <span className="guide-fallback-sub">Use a shorter term, or the name another app uses (for example, “sprint” or “ticket”).</span>
+                    </span>
+                    <Icon name="chevron" size={14} color="mut" />
+                  </MayBeOff>
+                </li>
+                <li>
+                  <MayBeOff onPress={all}>
+                    <Icon name="docs" size={16} color="mut" />
+                    <span className="guide-fallback-text">
+                      <strong>All articles</strong>
+                      <span className="guide-fallback-sub">Read all {articles.length} articles by topic.</span>
+                    </span>
+                    <Icon name="chevron" size={14} color="mut" />
+                  </MayBeOff>
+                </li>
+                <li>
+                  <MayBeOff onPress={() => { choose() }}>
+                    <Icon name="help" size={16} color="mut" />
+                    <span className="guide-fallback-text">
+                      <strong>Back to <Words>{back}</Words></strong>
+                      <span className="guide-fallback-sub">Return to the guide for the screen that’s open.</span>
+                    </span>
+                    <Icon name="chevron" size={14} color="mut" />
+                  </MayBeOff>
+                </li>
+              </ul>
             </div>
           ) : (
             <>
               <div className="guide-count">
                 <span>{counted(hits.length, 'article')} for <strong>“<Words>{typed}</Words>”</strong></span>
-                <Button look="text" onPress={clear}>Clear</Button>
+                <Button look="text" onPress={clear}>Clear search</Button>
               </div>
               <ul className="guide-hits" aria-label="Guide search results">
                 {hits.map(({ article: hit, why }) => (
@@ -158,23 +200,44 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
                   </li>
                 ))}
               </ul>
+              {onSearchEverything && (
+                <div className="guide-everything">
+                  <p className="guide-everything-ask">Looking for your own issues or comments?</p>
+                  <MayBeOff className="guide-everything-go" onPress={() => { onSearchEverything(typed.trim()) }}>
+                    <span>Search everything for “<Words>{typed.trim()}</Words>”</span>
+                    <Keys press={capsFor('search')} />
+                  </MayBeOff>
+                </div>
+              )}
             </>
           ) : browse ? (
             <div className="guide-body">
               <h2 tabIndex={-1}>All articles</h2>
               {chapters.map((chapter) => {
                 const inChapter = articles.filter((one) => one.chapter === chapter)
-                return inChapter.length > 0 && (
-                  <section key={chapter}>
-                    <h3>{chapter}</h3>
-                    <ArticleList list={inChapter} choose={choose} />
+                if (inChapter.length === 0) return null
+                const isChapterOpen = openChapters.has(chapter)
+                return (
+                  <section key={chapter} className="guide-chapter">
+                    <h3 className="guide-chapter-head">
+                      <MayBeOff
+                        className="guide-chapter-toggle"
+                        aria-expanded={isChapterOpen}
+                        onPress={() => { toggleChapter(chapter) }}
+                      >
+                        <Icon name="chevron" size={14} color="mut" />
+                        <span className="guide-chapter-name">{chapter}</span>
+                        <span className="guide-chapter-count">{inChapter.length}</span>
+                      </MayBeOff>
+                    </h3>
+                    {isChapterOpen && <ArticleList list={inChapter} choose={choose} currentId={from?.id} embedded />}
                   </section>
                 )
               })}
             </div>
           ) : (
             <div className="guide-body">
-              {follows && <p className="guide-here">On this screen</p>}
+              {follows && <p className="guide-here">About this screen</p>}
               {article ? (
                 <>
                   <Article
@@ -193,7 +256,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
                 </>
               ) : (
                 <>
-                  <h2 tabIndex={-1}>There’s no article for this screen yet.</h2>
+                  <h2 tabIndex={-1}>This screen doesn’t have a guide article yet.</h2>
                   <p>Search the guide or browse all articles.</p>
                   <Button look="text" icon="docs" onPress={all}>All articles</Button>
                 </>
@@ -201,6 +264,11 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
             </div>
           )}
         </Scroller>
+        {off !== undefined && (
+          <p className="guide-away" role="note">
+            The guide is part of this window, so it still works.
+          </p>
+        )}
       </aside>
     </>
   )
@@ -216,13 +284,13 @@ function Actions({ article, choose }: { article: Written; choose: (id: string) =
     <>
       {article.does.length > 0 && (
         <>
-          <h3>What you can do here</h3>
+          <h3>Actions</h3>
           <ArticleList list={namedArticles(article.does)} choose={choose} />
         </>
       )}
       {lines.length > 0 && (
         <>
-          <h3>Keys here</h3>
+          <h3>Keyboard shortcuts</h3>
           <ul className="guide-keys">
             {lines.map((line) => <li key={line.words}>{line.words}<Keys press={capsOfLine(line)} /></li>)}
           </ul>
@@ -232,18 +300,41 @@ function Actions({ article, choose }: { article: Written; choose: (id: string) =
   )
 }
 
-function ArticleList({ list, choose, related = false }: { list: Written[]; choose: (id: string) => void; related?: boolean }) {
+function ArticleList({
+  list,
+  choose,
+  related = false,
+  currentId,
+  embedded = false,
+}: {
+  list: Written[]
+  choose: (id: string) => void
+  related?: boolean
+  currentId?: string | undefined
+  embedded?: boolean
+}) {
   return (
-    <ul className={related ? 'guide-related' : 'guide-options'}>
-      {list.map((one) => (
-        <li key={one.id}>
-          <MayBeOff onPress={() => { choose(one.id) }}>
-            {related && <Icon name="docs" size={15} color="mut" />}
-            <span><Words>{one.title}</Words></span>
-            {!related && <Icon name="chevron" size={14} color="mut" />}
-          </MayBeOff>
-        </li>
-      ))}
+    <ul className={related ? 'guide-related' : embedded ? 'guide-options guide-options-embedded' : 'guide-options'}>
+      {list.map((one) => {
+        const isCurrent = currentId !== undefined && one.id === currentId
+        return (
+          <li key={one.id}>
+            <MayBeOff
+              className={isCurrent ? 'guide-current' : undefined}
+              aria-current={isCurrent ? 'page' : undefined}
+              onPress={() => { choose(one.id) }}
+            >
+              {related && <Icon name="docs" size={15} color="mut" />}
+              <span><Words>{one.title}</Words></span>
+              {isCurrent ? (
+                <span className="guide-current-tag">This screen</span>
+              ) : (
+                !related && <Icon name="chevron" size={14} color="mut" />
+              )}
+            </MayBeOff>
+          </li>
+        )
+      })}
     </ul>
   )
 }

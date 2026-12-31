@@ -16,7 +16,7 @@ const lines: NotSavedLine[] = [
   {
     id: 2,
     what: 'The description of TST-9',
-    says: 'TST-9 has another description by now, so nothing was saved. Look at what is there now, then decide.',
+    says: 'TST-9 now has a different description. Nothing was saved. Review the current value before deciding.',
     texts: [{ name: 'description', text: 'Each window says what it doesn’t have.\n\nNothing goes without a word.' }],
     onBoth: nothing,
     onDrop: nothing,

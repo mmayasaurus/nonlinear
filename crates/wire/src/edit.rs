@@ -159,6 +159,7 @@ fields! {
     /// A crew member's name or `null`.
     Lead: "lead",
     /// A day or `null`.
+    Own: "custom fields",
     StartsOn: "start date",
     /// A text or `null`.
     Health: "health",

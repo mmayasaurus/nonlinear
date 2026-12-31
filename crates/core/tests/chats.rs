@@ -917,7 +917,7 @@ fn a_chat_is_named_by_its_first_words_until_the_owner_names_it() {
     );
     assert_eq!(
         forbidden(b.store.chat_rename(&a.ctx(), chat, "Mine")),
-        "Only the owner has chats. They are no part of an agent's work."
+        "Only the owner can use chats. Agents can't access them."
     );
     // One that only came with a file is called by that.
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"1,2"[..]).unwrap();
@@ -932,7 +932,7 @@ fn a_chat_is_named_by_its_first_words_until_the_owner_names_it() {
     assert_eq!(page(&b.store, with_a_file).chat.name, "numbers.csv");
     assert_eq!(
         invalid(b.store.chat_say(&owner_ctx(), with_a_file, " \n", &[])),
-        "A message needs words or a file."
+        "Enter a message or attach a file."
     );
 }
 
@@ -1019,7 +1019,7 @@ fn a_message_that_says_nothing_is_called_by_its_file_or_refused() {
         let chat = new_chat(&b);
         assert_eq!(
             invalid(b.store.chat_say(&owner_ctx(), chat, words, &[])),
-            "A message needs words or a file.",
+            "Enter a message or attach a file.",
             "{words:?}"
         );
         assert_eq!(page(&b.store, chat).said.len(), 0);
@@ -1300,7 +1300,7 @@ fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     // And an agent can't ask for the chats themselves.
     assert_eq!(
         forbidden(b.store.chat_say(&agent, asked_it, "Hello", &[])),
-        "Only the owner has chats. They are no part of an agent's work."
+        "Only the owner can use chats. Agents can't access them."
     );
 
     // No file of the core but one names the table that chats are found in.
@@ -1438,7 +1438,7 @@ fn messages_open_at_the_end_and_load_backward_by_chat() {
     let asked = heard.lock().unwrap().clone();
     let sql = asked
         .iter()
-        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY id DESC"))
+        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY s.id DESC"))
         .unwrap();
     let plan = common::plan(&b, sql, Some(chat)).join("\n");
     assert!(
@@ -1896,7 +1896,7 @@ fn by_itself_is_never_a_usual_setting() {
 fn no_setting_that_is_called_like_a_key_is_kept_however_deep_it_is() {
     let b = Bench::quick();
     let chat = new_chat(&b);
-    let refused = "A key, a token or a password is never kept among the settings of a model.";
+    let refused = "Nonlinear never stores keys, tokens or passwords in model settings.";
     for settings in [
         json!({ "api_key": "x" }),
         json!({ "openai_api_key": "x" }),
@@ -1974,7 +1974,7 @@ fn a_change_of_settings_leaves_everything_alone_that_it_doesnt_name() {
     let stands = set();
     assert_eq!(
         invalid(tune(json!({ "two": half }), Some("New."))),
-        "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
+        "Chat settings can use up to 20,000 bytes. Remove some settings and try again."
     );
     assert_eq!(set(), stands);
     tune(json!({ "one": null, "two": half }), None).unwrap();
@@ -2034,8 +2034,7 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
     let long = "w".repeat(2_000_001);
     assert_eq!(
         invalid(b.store.chat_say(&owner(), chat, &long, &[])),
-        "A message can be 2,000,000 characters at most. Put the rest in a file and send that \
-         along."
+        "A message can be 2,000,000 characters at most. Attach the rest as a file."
     );
     assert_eq!(
         invalid(
@@ -2047,7 +2046,7 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
     let big = tuning(json!({ "stop": "s".repeat(20_000) }));
     assert_eq!(
         invalid(b.store.chat_tune(&owner(), chat, &big, None)),
-        "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
+        "Chat settings can use up to 20,000 bytes. Remove some settings and try again."
     );
     let model = "m".repeat(201);
     assert_eq!(
@@ -2070,7 +2069,7 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
         .collect();
     assert_eq!(
         invalid(b.store.chat_say(&owner(), chat, "Look.", &files)),
-        "At most 20 files can go along with a message. Send the others with the next one."
+        "Attach up to 20 files per message. Send the rest with the next message."
     );
     // An answer ends where it is too long, and whoever adds to it is told.
     let coming = take(&b, say(&b, chat, "Much, please."));
@@ -2130,7 +2129,7 @@ fn every_call_that_changes_a_chat_is_the_owners_alone() {
     let a = b.agent("agent-a", "one");
     let chat = new_chat(&b);
     asked(&b, chat, "One?", "An answer.");
-    let refused = "Only the owner has chats. They are no part of an agent's work.";
+    let refused = "Only the owner can use chats. Agents can't access them.";
     let new = NewChat {
         place: ON_AN_ACCOUNT,
         model: "model-a".into(),
@@ -2617,7 +2616,7 @@ fn in_the_trash_and_back_with_its_files() {
         (vec![Part::Trash, Part::Chats], false)
     );
     assert_eq!(find(&b, ""), [other]);
-    let gone = "Chat number 1 is in the trash.";
+    let gone = "Chat number 1 is in Trash.";
     assert_eq!(not_found(b.store.chat(chat, None)), gone);
     assert_eq!(not_found(b.store.chat_so_far(chat, 100)), gone);
     assert_eq!(
@@ -2653,7 +2652,7 @@ fn in_the_trash_and_back_with_its_files() {
             b.store
                 .trash(&owner_ctx(), TrashKind::Chat, &chat.to_string())
         ),
-        "Chat number 1 is in the trash already."
+        "Chat number 1 is already in Trash."
     );
     // The list of the trash has it, with what it holds and where a copy stays.
     let items = trashed(&b);
@@ -2690,7 +2689,7 @@ fn in_the_trash_and_back_with_its_files() {
     let line = lines_after(&b.store, at).pop().unwrap();
     assert_eq!((&*line.what, line.can_undo), ("chat.put_back", true));
     let undone = b.store.undo(&owner_ctx(), line.event, None).unwrap();
-    assert_eq!(undone.message, "Chat number 1 is in the trash again.");
+    assert_eq!(undone.message, "Chat number 1 is in Trash again.");
     assert_eq!(find(&b, ""), [other]);
     let again = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(again.message, "Chat number 1 is back.");
@@ -2699,7 +2698,7 @@ fn in_the_trash_and_back_with_its_files() {
     // Nobody works in a chat, so nothing holds it. Only the owner puts one there.
     let a = b.agent("agent-a", "one");
     let refused = b.store.trash(&a.ctx(), TrashKind::Chat, &chat.to_string());
-    assert!(forbidden(refused).starts_with("Only the owner uses the trash."));
+    assert!(forbidden(refused).starts_with("Only the owner can use Trash."));
     let _ = held::<()>;
     assert_eq!(
         not_found(b.store.trash(&owner_ctx(), TrashKind::Chat, "77")),
@@ -2772,7 +2771,7 @@ fn emptied_the_words_are_gone() {
     assert_eq!(count(&b.store, &sql), 0);
     assert_eq!(find(&b, WORD), [0; 0]);
     assert_eq!(b.store.chats(&ChatFind::default()).unwrap().in_trash, 0);
-    let gone = "Chat number 1 was removed for good.";
+    let gone = "Chat number 1 was permanently removed.";
     assert_eq!(not_found(b.store.chat(chat, None)), gone);
     assert_eq!(
         not_found(b.store.chat_say(&owner_ctx(), chat, "Hello?", &[])),
@@ -2969,7 +2968,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     // And a setting that is called like one is refused, wherever it would be kept.
     for name in ["api_key", "API-Key", "key", "token", "password", "secret"] {
         let with_key = tuning(json!({ name: "abc" }));
-        let refused = "A key, a token or a password is never kept among the settings of a model.";
+        let refused = "Nonlinear never stores keys, tokens or passwords in model settings.";
         assert_eq!(
             invalid(b.store.chat_tune(&owner_ctx(), chat, &with_key, None)),
             refused
@@ -3071,12 +3070,15 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
         "canvas",
         "chat",
         "comment",
+        "font",
         "issue",
         "label",
         "link",
+        "look",
         "note",
         "project",
         "team",
+        "template",
     ];
     let all: Vec<String> = events.iter().map(|of| format!("'{of}.trash'")).collect();
     assert_eq!(kinds_of(&index), all);
@@ -3084,10 +3086,11 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
     assert_eq!(all.len(), TrashKind::ALL.len() - 1);
     let plan = common::plan(
         &b,
-        "SELECT kind, issue_id, before, actor FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'note.trash', 'project.trash', 'team.trash')
-         ORDER BY id",
+        &format!(
+            "SELECT kind, issue_id, before, actor FROM events
+         WHERE kind IN ({}) ORDER BY id",
+            all.join(", ")
+        ),
         None,
     );
     assert!(

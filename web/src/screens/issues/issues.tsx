@@ -10,7 +10,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from './another.ts'
 import { useSelected } from '../command/selected.ts'
-import { arrange, withHidden, type Group } from './arrange.ts'
+import { arrange, rowsBySnooze, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, onlyOpen, type OpenColumns, type Room } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
@@ -27,10 +27,10 @@ import { SeveralBar } from './several.tsx'
 import type { View } from './view.ts'
 import { groupHead } from './words.tsx'
 import { SnoozeRow } from '../yours/snoozed-row.tsx'
-import { SearchNote, ViewSearch } from './view-search.tsx'
+import { NoHits, NoMatches, SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
-interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
+export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   /** They go in one call. If it gives a promise, that breaks when the server says no: then what an agent
       changes there later is never taken for the change that was made here. */
   onEdit: (edits: Edit[], then?: () => void) => unknown
@@ -65,8 +65,12 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   above?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
+  /** Opens "New issue" from the empty board card. Without it the card omits the button and key hint. */
+  onNew?: (() => void) | undefined
   /** Another way to look at them, instead of the list and the board. */
   another?: AnotherWay | undefined
+  ways?: ReactNode
+  searchHere?: readonly [string | null, (next: string | null) => void]
   /** What shows an issue in a look at it, for Space in the list and on the board: `LiveLook`. */
   looks?: Looks | undefined
   /** Opens the big search, with what was typed in the one inside this view. Without it nothing
@@ -124,10 +128,7 @@ export function Issues(props: IssuesProps) {
   const { label, rows: all, view, usual, kept, known, today, showsProject, movedOn, off, beside, above, empty, another } = props
   const { onMove, onCopy, onPlace, onSearchEverything, snoozing } = props
   // What is put away is out of sight, unless the view asks for it.
-  const rows = useMemo(() => {
-    if (!snoozing || view.snoozed === 'show') return all
-    return all.filter(({ id }) => snoozing.of.has(id) === (view.snoozed === 'only'))
-  }, [all, snoozing, view.snoozed])
+  const rows = useMemo(() => rowsBySnooze(all, view.snoozed, snoozing?.of), [all, snoozing?.of, view.snoozed])
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: RowKey; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
@@ -151,7 +152,8 @@ export function Issues(props: IssuesProps) {
   }
 
   /** What is searched for inside this view. `null`: the search is closed. */
-  const [typed, setTyped] = useState<string | null>(null)
+  const ownSearch = useState<string | null>(null)
+  const [typed, setTyped] = props.searchHere ?? ownSearch
   const word = (typed ?? '').trim()
   const opener = useRef<HTMLButtonElement>(null)
   const isBoard = view.layout === 'board' && !another
@@ -338,27 +340,28 @@ export function Issues(props: IssuesProps) {
     onSearchEverything(word)
   })
   /** What the page says if there is nothing to show, and why. */
+  const isEmptyBoard = all.length === 0 && isBoard && view.groupBy === 'status' && groups.length > 0
   let instead: ReactNode = null
   if (all.length === 0) {
-    instead = empty
+    instead = isEmptyBoard ? null : empty
   } else if (found === 0 && word === '' && view.snoozed === 'only' && view.filter.length === 0) {
     instead = (
       <Empty title="Nothing here is snoozed" icon="moon" actions={<Button onPress={() => { onView({ ...view, snoozed: 'hide' }) }}>Show all</Button>} />
     )
   } else if (found === 0 && word !== '') {
-    instead = <Empty title={`No issue here has “${word}” in it`} icon="search" actions={searchEverything && <Button onPress={searchEverything}>Search everything</Button>} />
+    instead = <NoHits word={word} onEverything={searchEverything} />
   } else if (found === 0 && view.filter.length > 0) {
     const showAll = () => {
-      onView({ ...view, filter: [] })
+      onView({ ...view, filter: [], snoozed: 'hide' })
     }
-    instead = <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
+    instead = <NoMatches onShowAll={showAll} />
   } else if (found === 0 && !(isBoard && view.groupBy === 'status') && (rows.length === 0 || all.some(({ id, finished_at: at }) => at === null && snoozing?.of.has(id)))) {
     // Something still waits here, so it isn't finished.
     instead = (
       <Empty
         title={rows.length === 0 ? 'Everything here is snoozed' : 'Everything here is finished or snoozed'}
         icon="moon"
-        actions={<Button onPress={() => { onView({ ...view, snoozed: 'only' }) }}>Show what is snoozed</Button>}
+        actions={<Button onPress={() => { onView({ ...view, snoozed: 'only' }) }}>Show snoozed issues</Button>}
       />
     )
   } else if (found === 0 && !(isBoard && view.groupBy === 'status')) {
@@ -371,7 +374,7 @@ export function Issues(props: IssuesProps) {
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues">
         <div className="issues-bar">
-          {another?.switcher ?? <Segments
+          {props.ways ?? another?.switcher ?? <Segments
             label="How to look at the issues"
             size="medium"
             value={view.layout}
@@ -427,6 +430,7 @@ export function Issues(props: IssuesProps) {
                 open={openNow}
                 onOpenColumns={onOpenColumns}
                 {...{ focusOn, hidden }}
+                emptyBoard={isEmptyBoard ? { onNew: props.onNew } : undefined}
                 hand={onPlace && canCarry(view) ? { groups, carried, onCarry: setCarried, onPlace: placed, isByHand: view.sortBy === 'hand', sortBy: view.sortBy } : undefined}
                 whyNoMove={onPlace ? (off ?? (!canCarry(view) ? 'Cards move when they are grouped by status.' : undefined)) : undefined}
               />

@@ -91,7 +91,10 @@ impl Prepared {
 }
 
 impl TalkWith for Prepared {
-    fn models(&self, _: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
+    fn models(&self, account: &Account, _: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
+        if account.program != AiProgram::Claude || account.id.is_some() {
+            return Ok(vec![]);
+        }
         self.answers().looks += 1;
         #[cfg(test)]
         if let Some(list) = self.answers().list.take() {
@@ -130,6 +133,7 @@ impl TalkWith for Prepared {
         folder: &Path,
         run: &ChatToRun,
         account: Option<&Account>,
+        _: &AtomicBool,
     ) -> Result<Box<dyn Talk>, TalkError> {
         let mut answers = self.answers();
         if run.their_id.is_some() && std::mem::take(&mut answers.forgot) {

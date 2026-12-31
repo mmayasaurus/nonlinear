@@ -68,7 +68,7 @@ interface Common<K extends string | number>
   onOpenChange?: (isOpen: boolean) => void
   /** Where the focus goes if what had it before is gone. Without it: the page itself. */
   returnTo?: ReturnTo | undefined
-  /** What opens, in pixels. A `field`'s is as wide as the field. */
+  /** What opens, in pixels. A field defaults to its own width. */
   width?: number
   /** Where it opens, seen from its button. Below it, unless the lines below must stay in
       sight: then `left top`, as in a column of values at the edge of a page. */
@@ -218,7 +218,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           {...pop}
           placement={side}
           offset={6}
-          style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
+          style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)', width: props.width } : { width }}
         >
           <Searched
             search={props.search}

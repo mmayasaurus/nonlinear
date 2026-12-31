@@ -34,7 +34,7 @@ const report: PracticeReport = {
   theirs: '', outside: true, all_there: false,
   lines: [line('issues', 5000), line('comments', 1873), line('links', 64), line('relations', 167),
     line('projects', 4), line('labels', 31), line('history', 9406), line('documents', 35, 35), line('cycles', 362, 362)],
-  missing: [{ kind: 'files', id: 'TST-118', name: 'draft-header.png', why: 'This file did not arrive. Check its link in Linear.', outside: true }],
+  missing: [{ kind: 'files', id: 'TST-118', name: 'draft-header.png', why: "This file wasn't copied. Check its link in Linear.", outside: true }],
   odd: [], kept_here: 0, changed_meanwhile: ['Changed in Linear (issues) TST-42'],
   files: 213, bytes: 1_900_000_000, trash: { issues: 7 }, took_ms: 24500,
 }
@@ -74,7 +74,7 @@ export function PracticeExample({ page, off }: { page: string; off: string | und
   }, [])
   const props: PracticeProps = {
     saved, error, progress, look: copy, off, pending: false, crew: ['agent-a', 'agent-b'],
-    report, teams: (then) => { then(teams) },
+    report, missingUrls: { 'TST-118': 'https://linear.app/test/issue/TST-118' }, teams: (then) => { then(teams) },
     send: (op, then) => {
       fail(undefined)
       if (op === 'ask_linear_key') save(key)

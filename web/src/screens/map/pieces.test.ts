@@ -55,8 +55,9 @@ test('a piece of more than 500 shows its longest chain and two steps around it, 
 
   const opened = outline(rows, rows, { ...steps, opened: ['TST-302'] })
   expect(opened.boxes).toHaveLength(1_102)
+  expect(opened.expanded).toBe(298)
   expect(opened.boxes.every(({ more }) => more === 0)).toBe(true)
-  expect(outline(rows, rows, { ...steps, isAll: true }).cut).toEqual([])
+  expect(outline(rows, rows, { ...steps, isAll: true })).toMatchObject({ cut: [], big: [1_100] })
 })
 
 test('what a press on “more” draws is only what hangs on that box', () => {
@@ -107,7 +108,10 @@ test('it says with what the work can really begin: not with one that waits for a
   expect(outline(all, all, steps)).toMatchObject({ chain: { ids: ids(3, 4, 5) }, heldBy: ids(1), begins: null })
   // Something else can begin. What waits for a circle as well can't follow it.
   const more = [...all, row('TST-7'), row('TST-8', ['TST-7']), row('TST-9', ['TST-7', 'TST-2']), row('TST-10')]
-  expect(outline(more, more, steps)).toMatchObject({ chain: { ids: ids(3, 4, 5) }, heldBy: ids(1), begins: { id: 'TST-7', follow: 1 } })
+  const withMore = outline(more, more, steps)
+  expect(withMore).toMatchObject({ chain: { ids: ids(3, 4, 5) }, heldBy: ids(1), begins: { id: 'TST-7', follow: 1 } })
+  expect(withMore.boxes.filter(({ canBegin }) => canBegin).map(({ id }) => id)).toEqual(['TST-7'])
+  expect(withMore.boxes.filter(({ blockedByCircle }) => blockedByCircle).map(({ id }) => id)).toEqual(ids(3, 4, 5, 9))
   // No chain at all, and still one can begin.
   const last = [...ring.slice(1), row('TST-1', ['TST-2', 'TST-6']), row('TST-6')]
   expect(outline(last, last, steps)).toMatchObject({ chain: { ids: [] }, heldBy: [], begins: { id: 'TST-6', follow: 0 } })

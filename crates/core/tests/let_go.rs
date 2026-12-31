@@ -464,7 +464,7 @@ fn what_another_backup_or_the_trash_still_needs_stays() {
     let (sha, first) = only_the_first_backup_needs(&b, b"the first backup has this");
     // A file that every backup has, and one that is only in the trash.
     let (_, stays) = attached(&b, b"everybody needs this");
-    let (binned, in_trash) = attached(&b, b"this is in the trash");
+    let (binned, in_trash) = attached(&b, b"this is in Trash");
     trash(&b, TrashKind::File, binned);
     back_up(&b);
     the_first_backup_goes(&b, &first);

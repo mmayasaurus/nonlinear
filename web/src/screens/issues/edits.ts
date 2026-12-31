@@ -159,7 +159,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // These have to stay the same unless we asked for them. Even a count can change a card's
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
-  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels',
+  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'project', 'parent', 'owners', 'labels',
   'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 

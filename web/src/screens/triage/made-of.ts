@@ -1,14 +1,14 @@
+import type { Snoozed } from '../../wire/Snoozed.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { TriageNeed } from '../../wire/TriageNeed.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 
-// The core has nothing of Triage yet. These are the forms that its plan names for it, as the
-// window would get them. Once they are in `src/wire/`, whoever connects the screen takes them
-// from there and changes this one file.
+// The window combines the queue with team settings, drafts and suggestions.
 
 /** What a team wants to know of an issue before it goes to To do. */
-export type Need = 'type' | 'project' | 'priority' | 'estimate' | 'done_means'
+export type Need = TriageNeed | 'estimate'
 
 export interface TriageSettings {
   /** The team has Triage. */
@@ -39,11 +39,13 @@ export type TriageVerdict = { take: { to: string } } | { decline: { why: string 
 
 /** All five. One that is put away or asked about comes back: at that day, which is one like
     "2026-12-31", or before that when somebody writes. Without a day only then. */
-export type TriageAnswer = TriageVerdict | { put_away: { until: string | null } } | { ask_back: { question: string } }
+export type TriageAnswer = TriageVerdict | { put_away: Snoozed } | { ask_back: { question: string } }
 
 /** An answer that was given here, for as long as the server doesn't have it. */
 export interface SentAnswer {
   answer: TriageAnswer
+  /** Once saved, wait for a view that includes this event. */
+  savedAt?: number
   /** The server said no, in these words. Then it waits for an answer again. */
   refused?: string | undefined
 }
@@ -70,6 +72,7 @@ export interface Settle {
   id: string
   suggestion: string
   take: boolean
+  changed?: string | number
   /** What stood in its field when the owner saw it, written as the `from` of every change. If
       something else stands there by now, the server says no and changes nothing. */
   from: JsonValue
@@ -82,7 +85,7 @@ export interface InTriage
   /** The issue that whoever filed it had at that moment. */
   found_at: string | null
   /** It was put away, until this day or without one. */
-  away: { until: string | null } | null
+  away: Snoozed | null
   suggestions: readonly Suggestion[]
   /** The issues that it is linked to. */
   links: readonly Pick<IssueView['links'][number], 'kind' | 'issue'>[]

@@ -158,7 +158,7 @@ test('the name can be written right after “Rename” in the menu, and its fiel
   await open(page)
   await page.getByRole('button', { name: 'More', exact: true }).press('Enter')
   await page.getByRole('menuitem', { name: 'Rename' }).press('Enter')
-  const name = page.getByRole('textbox', { name: 'Name of this canvas' })
+  const name = page.getByRole('textbox', { name: 'Canvas name' })
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(name).toBeFocused()
   await name.fill('Lock screen')

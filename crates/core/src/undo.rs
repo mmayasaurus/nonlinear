@@ -59,8 +59,7 @@ impl Store {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner takes back what was changed. Leave a comment if something should \
-                 be as it was."
+                "Only the owner can undo changes. Leave a comment if a change should be undone."
                     .into(),
             ));
         }
@@ -100,7 +99,7 @@ impl Event {
     }
 }
 
-const AS_BEFORE: &str = "It is as it was before already, so nothing changed.";
+const AS_BEFORE: &str = "The previous value is already in place. Nothing changed.";
 
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
@@ -148,6 +147,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut away: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
+    let mut dates = Vec::new();
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
@@ -189,6 +189,13 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
                 let before = newest_event(tx.conn)?;
                 edit_in(tx, slice::from_ref(&back), purpose)?;
+                if back
+                    .changes
+                    .iter()
+                    .any(|one| matches!(one.field, Field::StartsOn | Field::DueOn))
+                {
+                    dates.push(back.what.clone());
+                }
                 // One that was as wanted already isn't spoken of.
                 let after = newest_event(tx.conn)?;
                 if after > before {
@@ -203,6 +210,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     }
                 }
             }
+            Way::Template => said
+                .also
+                .push((None, crate::templates::take_back(tx, &event)?)),
+            Way::Triage => said
+                .also
+                .push((None, crate::triage::take_back(tx, &event)?)),
             Way::Verdict => {
                 let put_back = event.kind == "comment.trash";
                 let comment = event.after["comment"]
@@ -272,6 +285,15 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::Wear | Way::Renamed => {
+                let (so, more) = if *way == Way::Wear {
+                    crate::looks::worn_again(tx, &event, at)?
+                } else {
+                    crate::looks::named_again(tx, &event, at)?
+                };
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::NotRelated => {
                 let to = event.issue.unwrap_or_default();
                 let side = if event.before.is_null() {
@@ -296,7 +318,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 crate::named_in::except(tx, from, to, !event.before.is_null())?;
                 said.also.push((
                     Some(target),
-                    format!("Took back the choice about mentions in {source}."),
+                    format!("Undid the choice about mentions in {source}."),
                 ));
             }
             Way::Untie | Way::Tie => {
@@ -310,9 +332,25 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::View => said
+                .also
+                .push((None, crate::views_saved::take_back(tx, &event)?)),
+            Way::Favorites => said
+                .also
+                .push((None, crate::favorites::take_back(tx, &event)?)),
+            Way::Snooze => said
+                .also
+                .push((None, crate::snooze::take_back(tx, &event)?)),
+            Way::SaveField => said
+                .also
+                .push((None, crate::own_fields::take_back(tx, &event)?)),
+            Way::Fill => said
+                .also
+                .push((None, crate::own_fields::unfill(tx, &event)?)),
             Way::Team => said.moving(move_back(tx, &event)?),
-            Way::PutBack | Way::Trash => {
-                let back = *way == Way::PutBack;
+            Way::PutBack | Way::Trash | Way::Reason => {
+                let back =
+                    *way == Way::PutBack || (*way == Way::Reason && event.kind == "comment.trash");
                 if back && event.kind == "crew.retire" {
                     came_back.extend(event.before["crew"].as_i64());
                 }
@@ -352,6 +390,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Never => {}
         }
+    }
+    // Each end has its own event. Only the final pair has to be in order.
+    for what in dates {
+        crate::edit::check_dates(tx.conn, &crate::things::Thing::find(tx.conn, &what)?)?;
     }
     if !away.is_empty() {
         let mut gifts = Vec::new();
@@ -866,12 +908,11 @@ impl Told {
     }
 
     fn tied(&mut self, side: &Value, again: bool, hidden: Option<String>) {
-        if let Some(tie) = relation(side) {
-            let so = if again { "again" } else { "no longer" };
-            let mut tie = format!("It is {so} so that {tie}.");
+        if let Some(mut tie) = relation(side, !again) {
+            tie.push_str(if again { " again." } else { "." });
             if let Some(issue) = hidden {
                 tie.push_str(&format!(
-                    " You won't see the tie until {issue} is out of the trash."
+                    " You won't see the relationship until {issue} is restored from Trash."
                 ));
             }
             // It stands on both issues.
@@ -976,7 +1017,7 @@ impl Told {
         match edited.as_slice() {
             [] => {}
             [(what, field)] => said.push(format!(
-                "Took back the change to the {} of {}.",
+                "Undid the change to the {} of {}.",
                 field.called(),
                 about(what)?
             )),
@@ -987,14 +1028,14 @@ impl Told {
                     .all(|(what, _)| matches!(what, What::Issue(_)));
                 said.push(if same_field && issues {
                     format!(
-                        "Took back the change to the {} of {} issues.",
+                        "Undid the change to the {} of {} issues.",
                         field.called(),
                         edited.len()
                     )
                 } else if rest.iter().all(|(other, _)| other == what) {
-                    format!("Took back {} changes to {}.", edited.len(), about(what)?)
+                    format!("Undid {} changes to {}.", edited.len(), about(what)?)
                 } else {
-                    format!("Took back {} changes.", edited.len())
+                    format!("Undid {} changes.", edited.len())
                 });
             }
         }

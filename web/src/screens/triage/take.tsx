@@ -118,11 +118,11 @@ function Missing({ issue, needs, to, hrefOf, taking, onChoose, onTake, onClose, 
       </div>
       <p className="ask-text">
         {isElsewhere && <>You can add {asked.length === 1 ? 'it' : 'the rest'} on <TextLink href={hrefOf(issue.id)}>its own page</TextLink>. </>}
-        What a team wants is set in its settings. At first it is nothing.
+        Set requirements in team settings. There are none by default.
       </p>
       <div className="ask-answers">
         <Button onPress={onClose}>Cancel</Button>
-        <Button look="primary" off={off} isDisabled={lacks.length > 0} onPress={take}>Take it</Button>
+        <Button look="primary" off={off} isDisabled={lacks.length > 0} onPress={take}>Accept</Button>
       </div>
     </div>
   )

@@ -86,19 +86,19 @@ test('reverting to the original text while a save is on its way stays kept and i
     } else if (tf) {
       fileProps = tf
     } else if (step === 0) {
-      const goOn = findPress(tree, 'Go on writing')
+      const goOn = findPress(tree, 'Resume draft')
       if (goOn) {
         goOn()
         setStep(3)
       } else {
-        findPress(tree, 'Show it anyway')?.()
+        findPress(tree, 'Show file anyway')?.()
         setStep(1)
       }
     } else if (step === 1) {
-      findPress(tree, 'Change it…')?.()
+      findPress(tree, 'Edit file…')?.()
       setStep(2)
     } else if (step === 2) {
-      findPress(tree, 'Keep none, and change it')?.()
+      findPress(tree, 'Edit without a copy')?.()
       setStep(3)
     }
     return null
@@ -168,19 +168,19 @@ test('reverting while a save is refused leaves nothing unsaved, and reverting wi
       act(tf)
       setStep(4)
     } else if (step === 0) {
-      const goOn = findPress(tree, 'Go on writing')
+      const goOn = findPress(tree, 'Resume draft')
       if (goOn) {
         goOn()
         setStep(3)
       } else {
-        findPress(tree, 'Show it anyway')?.()
+        findPress(tree, 'Show file anyway')?.()
         setStep(1)
       }
     } else if (step === 1) {
-      findPress(tree, 'Change it…')?.()
+      findPress(tree, 'Edit file…')?.()
       setStep(2)
     } else if (step === 2) {
-      findPress(tree, 'Keep none, and change it')?.()
+      findPress(tree, 'Edit without a copy')?.()
       setStep(3)
     }
     return null

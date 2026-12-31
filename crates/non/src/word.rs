@@ -42,7 +42,7 @@ impl Word {
         Some(Word {
             call: said("call")?.into(),
             tool: tool.into(),
-            program: Program::called(said("program")?)?,
+            program: crate::hooks::called(said("program")?)?,
             session: said("session")?.into(),
             folder: folder.is_absolute().then(|| folder.to_owned())?,
         })

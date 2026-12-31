@@ -229,6 +229,7 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "GOOGLE_GEMINI_BASE_URL",
+        "KIMI_MODEL_SAMPLE",
         "GOOGLE_GENAI_USE_ENTERPRISE",
         "GOOGLE_GENAI_USE_VERTEXAI",
     ];
@@ -261,9 +262,14 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     let mut left = kept.to_vec();
     left.sort_unstable();
     assert_eq!(names(&[]), left);
-    left.extend(["GEMINI_API_KEY", "OPENAI_API_KEY"]);
+    left.extend(["GEMINI_API_KEY", "OPENAI_API_KEY", "KIMI_MODEL_SAMPLE"]);
     left.sort_unstable();
-    let options = ["--keep-env", "OPENAI_API_KEY", "--keep-env=GEMINI_API_KEY"];
+    let options = [
+        "--keep-env",
+        "OPENAI_API_KEY",
+        "--keep-env=GEMINI_API_KEY",
+        "--keep-env=KIMI_MODEL_SAMPLE",
+    ];
     assert_eq!(names(&options), left);
     // A slip of the finger would leave somebody without the key, and none the wiser.
     let why = rich.fails(1, &["run", "--keep-env", "OPENAI_API_KY", "--", "env"]);
@@ -272,8 +278,8 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     assert!(!why.contains("worth-money"), "{why}");
 }
 
-const PROFILES: &str = "Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
-                        ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n";
+const PROFILES: &str = "Claude Code can't see saved Anthropic profiles. To use a profile, add \
+                        --keep-env ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n";
 
 #[test]
 fn claude_cant_fall_back_on_a_saved_profile_unless_asked_to() {
@@ -326,6 +332,26 @@ fn a_shell_that_might_start_another_program_also_hides_profiles() {
     assert_eq!((said.out.as_str(), said.err.as_str()), ("/var/empty\n", ""));
     let kept = says(&a, &["--keep-env", "ANTHROPIC_CONFIG_DIR"], show);
     assert_eq!((kept.out.as_str(), kept.err.as_str()), ("/other\n", ""));
+}
+
+#[test]
+fn prompt_runs_keep_the_programs_privacy_settings() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    for (program, mode, options) in [
+        ("muse", "exec", "--contributor-mode off"),
+        (
+            "dsh",
+            "headless",
+            "--permission-mode workspace-write --approval-policy ask",
+        ),
+    ] {
+        let path = team.server.folder("prompt").join(program);
+        nonlinear_core::testing::stand_in(&path, r#"echo "$@""#);
+        let said = a.non(&["run", "--", path.to_str().unwrap(), mode, "task"]);
+        all_over(&a);
+        assert_eq!(said.out, format!("{mode} {options} task\n"));
+    }
 }
 
 #[test]
@@ -813,7 +839,7 @@ fn what_the_program_claims_stays_for_the_next_run() {
     let claims = team.real(&format!("'{non}' claim {id} && '{non}' whoami"));
     let said = says(&a, &[], &claims);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
-    assert!(said.out.contains("You're on shift since"), "{said:?}");
+    assert!(said.out.contains("You've been on shift since"), "{said:?}");
     all_over(&a);
     assert_ne!(who_has(&a, &id), Value::Null);
     // It isn't refused, and goes on with the same claim, however soon it starts.
@@ -995,7 +1021,7 @@ fn whoever_isnt_known_or_is_at_work_already_starts_nothing() {
     let nobody = team.nobody().with("PATH", path);
     let why = nobody.fails(1, &touch);
     assert!(
-        why.starts_with("I don't know which agent you are.\n"),
+        why.starts_with("Nonlinear couldn't identify your agent.\n"),
         "{why}"
     );
     let why = nobody.fails(1, &[&["--agent", "agent-x"], &touch[..]].concat());
@@ -1116,9 +1142,9 @@ fn a_lost_sign_on_keeps_the_account() {
 fn a_server_that_is_closed_keeps_nobody_from_working() {
     let (_dir, mut command) = stand_in();
     command.args(["run", "--", "/bin/sh", "-c", "echo out; exit 7"]);
-    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
-                 program starts all the same, on its usual sign-in. If this agent has an account \
-                 with a folder of its own, this run isn't on it.\n";
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The program \
+                 still starts with its usual sign-in. This run won't use a separate account \
+                 folder, even if the agent has one.\n";
     let whole = Said {
         code: Some(7),
         out: "out\n".into(),
@@ -1224,7 +1250,7 @@ fn a_run_inside_of_another_isnt_on_its_account_if_nobody_answers() {
             .env("CLAUDE_CONFIG_DIR", claude)
             .env("CODEX_HOME", codex);
         let said = run(command, None);
-        assert!(said.err.contains("on its usual sign-in"), "{said:?}");
+        assert!(said.err.contains("with its usual sign-in"), "{said:?}");
         assert_eq!((said.code, said.out.as_str()), (Some(0), out));
     }
     // Nor if a server answers that knows of no accounts.
@@ -1821,7 +1847,7 @@ fn an_answer_about_the_account_that_isnt_known_signs_nobody_on() {
     command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
     let said = run(command, None);
     assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.contains("same version") && said.err.contains("Nothing was started."));
+    assert!(said.err.contains("matching versions") && said.err.contains("Nothing started."));
     let ops: Vec<Value> = fake
         .asked()
         .iter()
@@ -2530,10 +2556,18 @@ fn the_wrapper_alone_identifies_work_when_commands_name_no_program_run() {
         let said = says(&a.with("TMPDIR", a.folder.to_str().unwrap()), &[], &script);
         assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
         assert!(said.out.contains("on shift there"), "{said:?}");
-        assert_eq!(said.out.contains("waits for the owner"), !inner, "{said:?}");
-        assert_eq!(said.out.contains("A pass will wait"), !inner, "{said:?}");
         assert_eq!(
-            said.out.contains("passed, and it is done"),
+            said.out.contains("the owner must approve it"),
+            !inner,
+            "{said:?}"
+        );
+        assert_eq!(
+            said.out.contains("A passing review still needs"),
+            !inner,
+            "{said:?}"
+        );
+        assert_eq!(
+            said.out.contains("passed review and is done"),
             inner,
             "{said:?}"
         );

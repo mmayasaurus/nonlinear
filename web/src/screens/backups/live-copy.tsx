@@ -69,7 +69,7 @@ export function BackupActions() {
         }}
         off={off}
       >
-        Go back to this backup…
+        Restore this backup…
       </Button>
       <Button
         size="small"

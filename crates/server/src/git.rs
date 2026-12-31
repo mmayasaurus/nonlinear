@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::env;
 use std::ffi::OsStr;
+use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -33,6 +34,12 @@ pub(crate) struct Git<'a> {
     pub worktree: &'a Path,
 }
 
+/// A list of names is useful only if complete. For a preview the beginning is enough.
+enum Limit {
+    Whole(u64),
+    Preview(u64),
+}
+
 /// What git goes by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum By {
@@ -58,6 +65,13 @@ pub(crate) enum NoAnswer {
 pub(crate) struct Ignored {
     pub files: HashSet<PathBuf>,
     pub folders: HashSet<PathBuf>,
+}
+
+pub(crate) fn object_id(id: &[u8]) -> Option<&str> {
+    if !matches!(id.len(), 40 | 64) || !id.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    str::from_utf8(id).ok()
 }
 
 impl Git<'_> {
@@ -159,15 +173,117 @@ impl Git<'_> {
         command
     }
 
-    /// Only built-in questions about a commit, with no filters or replacement objects.
-    pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+    fn reading(&self) -> Command {
         let mut command = self.guarded();
         command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .args(["--no-pager", "--no-replace-objects"])
+            .args(["--no-pager", "--no-replace-objects"]);
+        command
+    }
+
+    /// Only built-in questions about a commit, with no filters or replacement objects.
+    pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+        let mut command = self.reading();
+        command.args(args);
+        self.run(command, None, Limit::Whole(limit), until).ok()
+    }
+
+    /// Like a read from disk, keep one extra byte to tell whether the file was cut short.
+    pub(crate) fn blob(&self, id: &str, limit: u64, until: Instant) -> Option<Vec<u8>> {
+        let mut command = self.reading();
+        command.args(["cat-file", "blob", id]);
+        self.run(command, None, Limit::Preview(limit), until).ok()
+    }
+
+    /// Names of files, by the rules for what git ignores. The owner has some of those in settings of
+    /// their own, so these are read too. This question starts no program that they name.
+    pub(crate) fn names(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+        let mut command = self.guarded();
+        command
+            .args([
+                "--no-pager",
+                "--literal-pathspecs",
+                "ls-files",
+                "-z",
+                "--exclude-standard",
+            ])
             .args(args);
-        self.run(command, None, limit, until).ok()
+        self.run(command, None, Limit::Whole(limit), until).ok()
+    }
+
+    /// Which files on the disk differ from the index. Even a list of names can run a clean
+    /// filter, if a file is as new as the index. So git gets the index in a repository of its own
+    /// that knows of no filter, and never the settings of this one. With `of` it is only about
+    /// these files, and a file that somebody only touched counts then too.
+    pub(crate) fn unstaged(
+        &self,
+        index: &Path,
+        format: &str,
+        of: &[&str],
+        limit: u64,
+        until: Instant,
+    ) -> Option<Vec<u8>> {
+        let scratch = tempfile::tempdir().ok()?;
+        let made = Git {
+            worktree: scratch.path(),
+            ..*self
+        };
+        let format = format!("--object-format={format}");
+        made.read(
+            &["init", "-q", "--bare", "--template=", &format],
+            4096,
+            until,
+        )?;
+        let ask = |index: &Path, args: &[&str]| {
+            let mut command = self.reading();
+            command
+                .env("GIT_DIR", scratch.path())
+                .env("GIT_WORK_TREE", self.worktree)
+                .env("GIT_INDEX_FILE", index)
+                .arg("--literal-pathspecs")
+                .args(args);
+            self.run(command, None, Limit::Whole(limit), until).ok()
+        };
+        let mut list = vec![
+            "diff-files",
+            "--name-status",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=all",
+            "-z",
+            "--",
+        ];
+        list.extend(of);
+        // Git goes by the time of a file, and an agent often writes one anew as it was. So all that
+        // look changed are compared once, in a copy: the agent's own index stays as it is.
+        if of.is_empty() {
+            let copy = scratch.path().join("index");
+            let refresh = [
+                "update-index",
+                "-q",
+                "--unmerged",
+                "--ignore-missing",
+                "--refresh",
+            ];
+            if fs::copy(index, &copy).is_ok() {
+                // A split index needs its other half beside the copy to refresh timestamps.
+                let copy_shared = || {
+                    let shared = self.read(&["rev-parse", "--shared-index-path"], 8192, until)?;
+                    let name = Path::new(OsStr::from_bytes(shared.trim_ascii_end())).file_name()?;
+                    object_id(name.as_bytes().strip_prefix(b"sharedindex.")?)?;
+                    fs::copy(index.with_file_name(name), scratch.path().join(name)).ok()
+                };
+                if (ask(&copy, &refresh).is_some()
+                    || (copy_shared().is_some() && ask(&copy, &refresh).is_some()))
+                    && let Some(found) = ask(&copy, &list)
+                {
+                    return Some(found);
+                }
+            }
+        }
+        ask(index, &list)
     }
 
     /// Gives git a list of names, each with a zero behind it, and gives back those that
@@ -194,7 +310,7 @@ impl Git<'_> {
         self.run(
             self.command(by),
             Some(question),
-            u64::MAX,
+            Limit::Whole(u64::MAX),
             Instant::now() + self.patience,
         )
     }
@@ -203,7 +319,7 @@ impl Git<'_> {
         &self,
         mut command: Command,
         question: Option<Vec<u8>>,
-        limit: u64,
+        limit: Limit,
         until: Instant,
     ) -> Result<Vec<u8>, NoAnswer> {
         let silent = |_| NoAnswer::Silent;
@@ -226,9 +342,10 @@ impl Git<'_> {
             drop(to);
         }
         let (said, answer) = mpsc::channel();
+        let (Limit::Whole(max) | Limit::Preview(max)) = limit;
         let take = move || {
             let mut all = Vec::new();
-            let mut from = from.take(limit.saturating_add(1));
+            let mut from = from.take(max.saturating_add(1));
             let _ = said.send(from.read_to_end(&mut all).map(|_| all));
         };
         named().spawn(take).map_err(silent)?;
@@ -236,8 +353,11 @@ impl Git<'_> {
         else {
             return Err(NoAnswer::Silent);
         };
-        if answer.len() as u64 > limit {
-            return Err(NoAnswer::Refused);
+        if answer.len() as u64 > max {
+            return match limit {
+                Limit::Preview(_) => Ok(answer),
+                Limit::Whole(_) => Err(NoAnswer::Refused),
+            };
         }
         // Real git ends together with its answer. Nothing tells of the end alone.
         let ended = loop {

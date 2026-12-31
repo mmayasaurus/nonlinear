@@ -54,7 +54,7 @@ fn stood_down<T: std::fmt::Debug>(result: Result<T, CoreError>) -> (StandDownCod
 
 fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result {
-        Err(CoreError::Invalid(message)) => message,
+        Err(CoreError::Invalid(message) | CoreError::SignOnRequired(message)) => message,
         other => panic!("expected it to be invalid, not {other:?}"),
     }
 }
@@ -235,6 +235,7 @@ fn agent_with(b: &Bench, name: &str, teams: &[&str], hooked: bool, wrapped: bool
 /// An issue in a team, with the files it will touch.
 fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
     let new = NewIssue {
+        fields: Vec::new(),
         team: Some(team.into()),
         title: "An issue".into(),
         description: String::new(),
@@ -249,6 +250,7 @@ fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };
@@ -1273,7 +1275,7 @@ fn a_finished_issue_cannot_be_claimed() {
     );
     assert_eq!(
         message,
-        "The work on TST-1 is finished and only needs a check."
+        "Work on TST-1 is finished. Only the review remains."
     );
     let unknown = b.store.claim(&a.ctx(), "TST-99", false, &[]);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
@@ -1313,12 +1315,21 @@ fn the_reasons_to_refuse_come_in_order() {
 }
 
 #[test]
-fn triage_and_backlog_move_to_progress_too() {
+fn only_backlog_can_be_claimed_before_to_do() {
     let (b, _, a, _) = two_agents();
     seed(&b, "UPDATE statuses SET hidden = 0");
     for kind in ["triage", "backlog"] {
         let id = b.issue(kind);
         set_status(&b, &id, kind);
+        if kind == "triage" {
+            for anyway in [false, true] {
+                assert!(matches!(
+                    b.store.claim(&a.ctx(), &id, anyway, &[]),
+                    Err(CoreError::StandDown { .. })
+                ));
+            }
+            continue;
+        }
         b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         assert_eq!(view(&b, &id).status_kind, "progress", "{kind}");
     }
@@ -1818,7 +1829,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
         // taken back without a word to them, whichever way they took it.
         let advice = message.contains("claim it again first.");
         assert_eq!(advice, to_do == "claim", "{message}");
-        let ask = message.ends_with(" To go on, ask the owner first.");
+        let ask = message.ends_with(" Ask the owner before continuing.");
         assert_eq!(detail["can_claim"], to_do == "claim", "{message}");
         assert_eq!(ask, to_do == "ask", "{message}");
         // In all of these but "claim" it was the owner who ended it.
@@ -1876,12 +1887,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     b.store
         .put_back(&owner_ctx(), nonlinear_core::TrashKind::Issue, &id)
         .unwrap();
-    told(
-        &back.ctx(),
-        "trash",
-        "the owner put it in the trash",
-        "claim",
-    );
+    told(&back.ctx(), "trash", "the owner moved it to Trash", "claim");
     // And so does somebody whom the owner has brought back.
     claim(&back.ctx());
     let crew = a.id.to_string();
@@ -2035,7 +2041,7 @@ fn the_owner_cannot_move_a_finished_issue() {
         ("done", "already done"),
         ("canceled", "already canceled"),
         ("duplicate", "duplicate"),
-        ("needs_check", "is finished and only needs a check"),
+        ("needs_check", "is finished. Only the review remains"),
     ] {
         set_status(&b, &id, kind);
         let message =

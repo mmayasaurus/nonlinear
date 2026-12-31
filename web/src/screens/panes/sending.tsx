@@ -44,7 +44,7 @@ export function useSending() {
           then?.()
         },
         (wrong: unknown) => {
-          end({ isSending: false, problem: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
+          end({ isSending: false, problem: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.' })
         },
       )
   }
@@ -101,7 +101,7 @@ export function Problem({ children, kept = false }: { children: string | undefin
       <Icon name="blocked" size={16} />
       <span>
         <Words>{children}</Words>
-        {kept && ' Your text is still here.'}
+        {kept && ' Your text is still in this window.'}
       </span>
     </p>
   )

@@ -61,7 +61,7 @@ function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typ
     sync: new Sync(id, {
       draw: async (draw) => {
         // After going back to a backup the same number can be another canvas.
-        if (store.whichData() !== data) throw new Error('Nonlinear went back to a backup, so this drawing can’t be saved there anymore.')
+        if (store.whichData() !== data) throw new Error('A backup was restored. You can’t save this drawing in the restored copy.')
         const { key, answer } = store.send({ canvas_draw: draw })
         undoing.sent(answer)
         const end = store.showsItself((one) => one.key === key && one.needsYou)
@@ -187,7 +187,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   }
   const askable = crew
     .filter(({ teams }) => teams.length === 0 || (team !== undefined && teams.includes(team)))
-    .map(({ name, portrait, on_shift: isHere }) => ({ name, portrait, says: waiting?.includes(name) ? 'Waiting for notes. Answers within seconds.' : isHere ? 'On shift. Reads it at its next step.' : 'Not on shift. Reads it when it starts again.' }))
+    .map(({ name, portrait, on_shift: isHere }) => ({ name, portrait, says: waiting?.includes(name) ? 'Waiting for notes.' : isHere ? 'On shift. Will read your note at the next step.' : 'Not on shift. Will read your note when back on shift.' }))
   return (
     <Canvas
       {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
@@ -211,7 +211,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
       onTrashNote={(note) => {
         const answer = say({ owner: { trash: [{ kind: 'note', id: String(note) }] } }, (events) => {
-          if (events) undoing.changed(`Note ${String(note)} moved to Trash.`, events, [])
+          if (events) undoing.changed(`Note ${String(note)} was moved to Trash.`, events, [])
         })
         undoing.sent(answer)
         return answer
@@ -219,7 +219,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onTakeBack={(event) => { undoing.undo(event, 0, undefined, data) }}
       onTrash={() => {
         const answer = say({ owner: { trash: [{ kind: 'canvas', id: String(id) }] } }, (events) => {
-          if (events) undoing.changed(`“${canvas.title}” moved to Trash.`, events, [])
+          if (events) undoing.changed(`“${canvas.title}” was moved to Trash.`, events, [])
           // Whoever has gone somewhere else by then stays there.
           if (window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
         })

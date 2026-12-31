@@ -188,19 +188,24 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         // One that only came with a file says nothing by itself.
         TrashKind::Comment => {
             "SELECT NULL, coalesce(check_mark || ': ', '') || iif(trim(body) = '', coalesce((SELECT iif(emptied_at IS NULL, name,
-                 'a file that was removed for good') FROM attachments
+                 'a file that was permanently removed') FROM attachments
                  WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
+        TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
+        TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
         TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
         TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
+        TrashKind::Look => "SELECT NULL, name FROM looks WHERE id = ?1",
+        TrashKind::Font => "SELECT NULL, name FROM fonts WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -216,11 +221,12 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
 pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
 pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
-    // As the index has it, so that no other event is read.
+    // As the index `trashings` has it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'note.trash', 'project.trash', 'team.trash')
+             'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'note.trash',
+             'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -453,6 +459,13 @@ fn holds(
                     ..Holds::default()
                 })
             })?);
+        }
+        (None, TrashKind::Font) => {
+            let sql = "SELECT count(*) FROM font_files WHERE font_id = ?1";
+            return Ok(Holds {
+                files: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
         }
         (None, _) => return Ok(Holds::default()),
     };

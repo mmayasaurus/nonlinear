@@ -3,6 +3,9 @@ import type { Part } from '../../wire/Part.ts'
 /** Whether something that happens to a part has a line in the history. Each part has to be here, also
     a new one, or this doesn't compile. */
 const hasLines: Readonly<Record<Part, boolean>> = {
+  snooze: true,
+  fields: true,
+  views: true,
   canvases: true,
   notes: true,
   teams: true,
@@ -18,6 +21,8 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   trash: true,
   usage: true,
   chats: true,
+  rooms: true,
+  looks: true,
   // The history leaves out what somebody only begins to write, and which pages were opened lately.
   drafts: false,
   lately: false,

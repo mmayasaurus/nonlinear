@@ -12,7 +12,7 @@ export const fonts: readonly [Font, ...Font[]] = [
   { id: 'nunito', name: 'Nunito' },
   { id: 'literata', name: 'Literata' },
   { id: 'shantell-sans', name: 'Shantell Sans' },
-  { id: 'mac', name: 'Your Mac’s own font' },
+  { id: 'mac', name: 'System font' },
 ]
 
 /** For code and files: in these every letter is equally wide. The usual one first. */

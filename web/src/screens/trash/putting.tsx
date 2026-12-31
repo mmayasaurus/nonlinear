@@ -43,7 +43,7 @@ export function PuttingInTrash({ what, name, onClose, onGone, returnTo }: Puttin
         send({ owner: { trash: [what] } }, (events) => {
           onGone?.()
           if (isStill()) onClose()
-          undoing.changed(`${name} is in the trash.`, events ?? [], [])
+          undoing.changed(`Moved ${name} to Trash.`, events ?? [], [])
         })
       }}
     />

@@ -31,7 +31,7 @@ pub(crate) fn limit(conn: &Connection) -> Result<Option<u32>, CoreError> {
 /// On the usual path don't look at a single question or check.
 pub(crate) fn held(conn: &Connection, limit: Option<u32>) -> Result<Option<u32>, CoreError> {
     let Some(limit) = limit else { return Ok(None) };
-    let n = waiting(conn)?;
+    let n = crate::inbox::count_waiting(conn, false)?;
     Ok(holds(n, Some(limit)).then_some(n))
 }
 
@@ -57,7 +57,7 @@ impl Store {
         self.read(|conn| {
             let waits_for_me = limit(conn)?;
             let waiting = waiting(conn)?;
-            let held_agents = if holds(waiting, waits_for_me) {
+            let held_agents = if held(conn, waits_for_me)?.is_some() {
                 let now = awake_until(conn, self.now(), self.limits())?;
                 let sql = format!("SELECT count(DISTINCT crew_id) FROM sessions WHERE {ON_SHIFT}");
                 conn.query_row(&sql, named_params! { ":now": now }, |r| r.get(0))?
@@ -138,8 +138,5 @@ pub(crate) fn take_back(
         })
     };
     set(tx, now, was)?;
-    Ok((
-        "Took back the change to the limit on new work.".into(),
-        since,
-    ))
+    Ok(("Undid the change to the limit on new work.".into(), since))
 }

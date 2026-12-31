@@ -32,9 +32,9 @@ export function SayAfter({ returnTo, value, onChange, off }: SayAfterProps) {
   return (
     <div className="say-after">
       <div ref={around} className="say-after-row">
-        <strong>Say a day after</strong>
+        <strong>Estimate a finish date after</strong>
         <Segments
-          label="Say a day after"
+          label="Estimate a finish date after"
           choices={[...all.map((weeks) => ({ id: String(weeks), name: name(weeks) })), { id: 'other', name: 'Other…' }, { id: 'never', name: 'Never' }]}
           value={value === null ? 'never' : String(value)}
           off={off}
@@ -47,7 +47,7 @@ export function SayAfter({ returnTo, value, onChange, off }: SayAfterProps) {
         />
       </div>
       <FieldAsk
-        title="After how many whole weeks?"
+        title="How many full weeks of data?"
         anchor={around}
         returnTo={returnTo}
         side="bottom start"
@@ -69,18 +69,18 @@ export function SayAfter({ returnTo, value, onChange, off }: SayAfterProps) {
           }}
         >
           <Field
-            label="Whole weeks"
+            label="Full weeks"
             look="medium"
             width={110}
             inputMode="numeric"
             autoFocus
             value={typed}
-            error={typed.trim() !== '' && count === null ? 'A whole number from 1 on.' : undefined}
+            error={typed.trim() !== '' && count === null ? 'Enter a whole number of 1 or more.' : undefined}
             onChange={setTyped}
           />
         </div>
       </FieldAsk>
-      <p className="plan-quiet">A guess from one or two weeks is often wrong.</p>
+      <p className="plan-quiet">Estimates based on only one or two weeks are often inaccurate.</p>
     </div>
   )
 }

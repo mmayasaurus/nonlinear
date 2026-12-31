@@ -13,11 +13,11 @@ Add existing `word:label|labels` right on an issue or board, and create new labe
 
 1. To add labels on `screen:/issue/:issue`, press **Labels** in the right-hand column, then tick the labels you want.
 2. To add labels on `screen:/team/:team/issues` or a project’s issues, focus a card or row (or select several) and press `key:label`—or press `button:Label` in the selection bar—then tick the labels you want.
-3. To make a new label, open `screen:/team/:team/settings/labels`. You can reach it from the team name at the top left (under `button:Settings of this team`, then **Labels**) or via the **settings of the team** link at the bottom of an issue’s **Labels** picker.
+3. To make a new label, open `screen:/team/:team/settings/labels`. You can reach it from the team name at the top left (under `button:Team settings`, then **Labels**) or via the **team settings** link at the bottom of an issue’s **Labels** picker.
 4. Press `button:Add a label` (or `button:Add a group` to start a new group with its first label).
-5. Type a name, pick a color, optionally choose a **Group**, and press `button:Add it`.
+5. Type a name, pick a color, optionally choose a **Group**, and press `button:Add label`.
 
 ## Good to know
 
-- To rename, recolor, regroup, join, or trash existing labels—or turn on **Only one of these on an issue** for a group—see [Rename, color, group, join, or trash labels](guide:change-labels).
-- Adding or removing labels on issues can be undone with `key:undo`. A newly created label cannot be undone—put it in the trash instead.
+- To rename, recolor, regroup, merge, or remove existing labels—or turn on **Only one of these on an issue** for a group—see [Rename, color, group, merge, or remove labels](guide:change-labels).
+- Adding or removing labels on issues can be undone with `key:undo`. A newly created label cannot be undone—move it to Trash instead.

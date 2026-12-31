@@ -68,10 +68,10 @@ test('files are dropped anywhere on the page, several at once, and a folder is t
   expect(await called(page)).toEqual(['onAttach a.png, b.csv'])
   // A folder isn't attached. The file beside it is.
   await drag(page, ['A folder', 'c.txt'], ['dragenter', 'drop'])
-  await expect(said(page).getByText('A folder can’t be attached')).toHaveCount(1)
+  await expect(said(page).getByText('Can’t attach a folder')).toHaveCount(1)
   // One that is pasted is told apart too, and says so.
   await paste(page, ['A folder'])
-  await expect(said(page).getByText('A folder can’t be attached')).toHaveCount(2)
+  await expect(said(page).getByText('Can’t attach a folder')).toHaveCount(2)
   expect(await called(page)).toEqual(['onAttach a.png, b.csv', 'onAttach c.txt'])
 })
 
@@ -166,7 +166,7 @@ test('while Nonlinear doesn’t answer nothing can be attached, and it says why'
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
   let choosers = 0
   page.on('filechooser', () => { choosers++ })
-  expect(await pressAll(page, ['Attach', 'Put it back: the file that shows “A claim is saved even if the app closes mid-way”'])).toEqual([])
+  expect(await pressAll(page, ['Attach', 'Restore the file with proof for “A claim is saved even if the app closes mid-way”'])).toEqual([])
   expect(choosers).toBe(0)
   // A file from outside says so in the list too.
   await expect(page.getByRole('link', { name: /old-board\.zip/ })).toContainText('from outside')
@@ -182,7 +182,7 @@ test('files on their way: how far, a way to stop, and what wasn’t attached sta
   // A file that was refused isn't one that is attached, and it is no reason to offer "Stop".
   await expect(count).toHaveText('1 of 5 attached, 2 weren’t')
   await expect(page.getByRole('progressbar', { name: 'two-agents.mov' })).toHaveAttribute('aria-valuenow', /^25/)
-  await expect(lines.nth(3)).toContainText('620 MB is too big, so it wasn’t sent. A file can have 500 MB at most.')
+  await expect(lines.nth(3)).toContainText('620 MB exceeds the 500 MB limit. The file wasn’t sent.')
   await expect(lines.nth(4)).toContainText('Nonlinear stopped answering, so this file wasn’t sent.')
 
   // Enter twice, which no guard holds back: only this file stops, and its line stays.
@@ -201,22 +201,22 @@ test('files on their way: how far, a way to stop, and what wasn’t attached sta
   await expect(lines.nth(2)).toContainText('Stopped, so it isn’t attached')
   expect(await called(page)).toEqual(['onStop 2', 'onStop 3'])
   // Nothing is on its way now, so the one button at the top attaches again.
-  await expect(button(page, 'Stop all of them')).toHaveCount(0)
+  await expect(button(page, 'Stop all')).toHaveCount(0)
 
   // What was refused can be tried again, and the line has the focus, not the button after it.
   await button(page, 'Try again: notes.txt').focus()
   await page.keyboard.press('Enter')
-  await expect(lines.nth(4)).toContainText('Comes next')
+  await expect(lines.nth(4)).toContainText('Queued')
   await expect(lines.nth(4)).toBeFocused()
   await expect(count).toHaveText('1 of 5 attached, 3 weren’t')
   // A line that is taken away gives the focus to the next one.
-  await button(page, 'Take away the line about whole-afternoon.mov').focus()
+  await button(page, 'Dismiss whole-afternoon.mov').focus()
   await page.keyboard.press('Enter')
   await expect(lines).toHaveCount(4)
   await expect(lines.nth(3)).toBeFocused()
   await expect(lines.nth(3)).toContainText('notes.txt')
   // The button at the top stays the same one, so it keeps the focus. It is given no event.
-  await button(page, 'Stop all of them').focus()
+  await button(page, 'Stop all').focus()
   await page.keyboard.press('Enter')
   await expect(button(page, 'Attach')).toBeFocused()
   await expect(lines.nth(3)).toContainText('Stopped, so it isn’t attached')
@@ -265,18 +265,18 @@ test('what happens by itself to files on their way never changes what a key or a
   await open(page, 'Files', { hold: '1' })
   await button(page, 'Attach').focus()
   await paste(page, ['a.png'])
-  await until(page, () => expect(button(page, 'Stop all of them')).toBeFocused({ timeout: 100 }))
+  await until(page, () => expect(button(page, 'Stop all')).toBeFocused({ timeout: 100 }))
   await page.keyboard.press('Enter')
   expect(await called(page)).toEqual(['onAttach a.png'])
   // VoiceOver presses with a click alone, without a pointer or a key. That one counts.
   await page.clock.runFor(500)
-  await button(page, 'Stop all of them').evaluate((one: HTMLElement) => { one.click() })
+  await button(page, 'Stop all').evaluate((one: HTMLElement) => { one.click() })
   expect(await called(page)).toEqual(['onAttach a.png', 'onStopAll 0'])
   await open(page, 'Files', { hold: '1' })
   await button(page, 'Attach').focus()
   await paste(page, ['a.png'])
-  await until(page, () => expect(button(page, 'Stop all of them')).toBeFocused({ timeout: 100 }))
-  // The other way round: all of them are there, in the middle of a press of "Stop all of them".
+  await until(page, () => expect(button(page, 'Stop all')).toBeFocused({ timeout: 100 }))
+  // The other way round: all of them are there, in the middle of a press of "Stop all".
   await goOn(page)
   await until(page, () => expect(lines).toHaveAttribute('data-state', 'going', { timeout: 100 }))
   await page.clock.runFor(500)
@@ -303,7 +303,7 @@ test('a picture fits its place, or has its real size', async ({ page }) => {
   const fits = await picture.boundingBox()
   expect(fits?.width).toBeLessThanOrEqual(place?.width ?? 0)
   expect((fits?.width ?? 0) / (fits?.height ?? 1)).toBeCloseTo(1.6, 1)
-  await page.getByRole('radio', { name: 'Real size' }).click()
+  await page.getByRole('radio', { name: 'Actual size' }).click()
   await expect.poll(async () => (await picture.boundingBox())?.width).toBe(1122)
   // All of it can be reached.
   const view = page.locator('.picture')
@@ -356,9 +356,9 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
 
   const first = page.locator('.pdf-page').first()
   const width = await first.evaluate((at) => at.clientWidth)
-  await button(page, 'Bigger').click()
+  await button(page, 'Zoom in').click()
   await expect.poll(() => first.evaluate((at) => at.clientWidth)).toBeGreaterThan(width)
-  await button(page, 'Smaller').click()
+  await button(page, 'Zoom out').click()
   await expect(about(page).getByRole('status').filter({ hasText: '100%' })).toBeVisible()
   const end = () => pages.evaluate((at) => { at.scrollTop = at.scrollHeight })
   await end()
@@ -397,7 +397,7 @@ test('an older version says so, and leads to the newest', async ({ page }) => {
   await expect(page.locator('.file-note')).toContainText('This is version 1. Version 2 is newer.')
   await expect(page.locator('.file-proves')).toContainText('Version 2 is the proof for')
   await expect(page.getByRole('link', { name: /Version 1/ })).toHaveAttribute('aria-current', 'page')
-  await page.getByRole('link', { name: 'Show the newest' }).click()
+  await page.getByRole('link', { name: 'Show latest version' }).click()
   await expect(page.locator('.file-note')).toHaveCount(0)
   await expect(page.getByRole('link', { name: /Version 2/ })).toHaveAttribute('aria-current', 'page')
 })
@@ -498,7 +498,7 @@ test('what can’t be played here says so, and offers only what works', async ({
   await expect(page.locator('.file-instead').getByRole('button')).toHaveText(['Save as…', 'Show in Finder'])
 
   await open(page, 'FilmBig')
-  await expect(page.locator('.file-instead')).toContainText('It has 340 MB, and here a film can have 200 MB at most. The Mac’s own player can show it.')
+  await expect(page.locator('.file-instead')).toContainText('This file is 340 MB. The playback limit here is 200 MB. The Mac’s own player can show it.')
   await button(page, 'Open it').click()
   await expect(said(page)).toContainText('onOpen')
 })
@@ -530,13 +530,13 @@ test('each button of a file does its own thing, and none does anything while Non
 
 test('what the server said stands there, and a file from outside says so above the file', async ({ page }) => {
   await open(page, 'FileRefused')
-  await expect(page.locator('.file-instead')).toContainText('This file didn’t come')
+  await expect(page.locator('.file-instead')).toContainText('Couldn’t load this file')
   await expect(page.locator('.file-instead')).toContainText('Nonlinear isn’t running. Try again later.')
 
   // Eight versions push everything beside the file down. The warning is in sight all the same.
   await page.setViewportSize({ width: 960, height: 640 })
   await open(page, 'FileOther')
-  const warning = page.getByText('Somebody outside added this file, or named it. Look before you open it.')
+  const warning = page.getByText('This file or its name came from outside Nonlinear. Check the file before opening it.')
   await expect(warning).toBeInViewport({ ratio: 1 })
   expect((await warning.boundingBox())?.y).toBeLessThan((await page.locator('.file-view').boundingBox())?.y ?? 0)
   await expect(page.getByRole('link', { name: /^Version/ })).toHaveCount(8)
@@ -555,8 +555,8 @@ test('a proof that is in the trash says so, and can be put back', async ({ page 
   // Right after midnight, six minutes ago is yesterday.
   await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
   await open(page, 'FileTrashed')
-  await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
-  await page.getByRole('button', { name: /^Put it back/ }).focus()
+  await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in Trash')
+  await page.getByRole('button', { name: /^Restore/ }).focus()
   await page.keyboard.press('Enter')
   // It is given nothing, not even the press.
   await expect.poll(() => called(page)).toEqual(['onPutBack 0'])
@@ -569,8 +569,8 @@ test('a proof that was removed for good says so, and nothing offers to put it ba
   // Right after midnight, six minutes ago is yesterday.
   await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46, 5))
   await open(page, 'FileRemoved')
-  await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that was removed for good')
+  await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that was permanently removed')
   // The line stays met: that it was shown is still so.
-  await expect(page.locator('.proof-gone').getByRole('img', { name: 'Shown to work' })).toBeVisible()
+  await expect(page.locator('.proof-gone').getByRole('img', { name: 'Marked as met' })).toBeVisible()
   await expect(page.locator('.proof-gone').getByRole('button')).toHaveCount(0)
 })

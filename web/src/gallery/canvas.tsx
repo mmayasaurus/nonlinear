@@ -13,8 +13,8 @@ import { madeUp } from './made-up-store.ts'
 
 const store = madeUp()
 const crew = [
-  { name: 'agent-a', portrait: null, says: 'On shift. Reads it at its next step.' },
-  { name: 'agent-b', portrait: null, says: 'Not on shift. Reads it when it starts again.' },
+  { name: 'agent-a', portrait: null, says: 'On shift. Will read your note at the next step.' },
+  { name: 'agent-b', portrait: null, says: 'Not on shift. Will read your note when back on shift.' },
 ]
 const people = { owner: 'You', crew }
 
@@ -122,7 +122,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}
-      onTrash={() => { toast({ text: 'The canvas moved to Trash.' }) }}
+      onTrash={() => { toast({ text: 'The canvas was moved to Trash.' }) }}
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}
       off={off}

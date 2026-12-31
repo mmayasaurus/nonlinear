@@ -127,7 +127,7 @@ test('the second half of a double tap or click on the graph does nothing, while 
 
   // While off, neither pointer nor VoiceOver opens anything.
   const offPick = vi.fn()
-  const offSlider = sliderOf({ onPick: offPick, off: 'Not while Nonlinear doesn’t answer' })
+  const offSlider = sliderOf({ onPick: offPick, off: 'Unavailable while Nonlinear isn’t responding' })
   offSlider.props.onClick?.({ currentTarget: { getBoundingClientRect: () => box }, clientX: 99, clientY: 80, detail: 1 })
   offSlider.props.onClick?.({ currentTarget: { getBoundingClientRect: () => box }, clientX: 99, clientY: 80, detail: 0 })
   expect(offPick).not.toHaveBeenCalled()

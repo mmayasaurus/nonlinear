@@ -234,7 +234,7 @@
     }
     li {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 12px;
       padding: 10px 8px 11px 14px;
 
@@ -301,10 +301,11 @@
     font-size: 13px;
   }
   .triage-idea-acts {
-    flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 2px;
+    gap: 6px;
+    margin-top: 7px;
   }
 
   .triage-answers {

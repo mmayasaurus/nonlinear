@@ -18,7 +18,7 @@ const many = [1, 2, 3, 4] as const
 type Many = (typeof many)[number]
 const versions = (n: Many) => (n === 1 ? '1 version' : `${String(n)} versions`)
 /** What the agent reads: the words, and how many it should draw. */
-export const askFor = (text: string, n: number) => (n === 1 ? text.trim() : `${text.trim()}\n\nPlease draw ${String(n)} different versions, side by side, each on a screen of its own with a name.`)
+export const askFor = (text: string, n: number) => (n === 1 ? text.trim() : `${text.trim()}\n\nDraw ${String(n)} versions side by side. Give each version its own screen and name.`)
 
 /** An issue to begin with. */
 export interface Begins {
@@ -70,7 +70,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
         <div className="canvas-start-cards">
           <section aria-labelledby="canvas-start-draw">
             <h2 id="canvas-start-draw">Draw it yourself</h2>
-            <p>It doesn’t have to be pretty. Your agents get the idea.</p>
+            <p>Start with a rough sketch. Your agents can build on it.</p>
             <div className="canvas-start-doodle"><Doodle /></div>
             <Button icon="write" size="tall" onPress={onDraw}>Start drawing</Button>
           </section>
@@ -78,7 +78,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
             <h2 id="canvas-start-ask">Ask an agent</h2>
             <p>Describe what you’d like to see. You can change it together afterward.</p>
             {askable.length === 0
-              ? <p>No agent works in this team yet. Add one in Crew and accounts.</p>
+              ? <p>This team has no agents yet. Add one in Crew and accounts.</p>
               : (
                 <>
                   <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('talk', to) }} off={off} />
@@ -94,13 +94,13 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
           </section>
         </div>
         <div className="canvas-start-with">
-          <span>Or begin with</span>
-          <Button icon="proof" onPress={onPicture}>A picture…</Button>
-          <Menu label="An empty screen" side="top" width={210} button={<Button icon="mock">An empty screen</Button>}>
+          <span>Or</span>
+          <Button icon="proof" onPress={onPicture}>Add a picture…</Button>
+          <Menu label="Add a blank screen" side="top" width={210} button={<Button icon="mock">Add a blank screen</Button>}>
             <ScreenSizes onScreen={onScreen} />
           </Menu>
           {issues.length > 0 && (
-            <Menu label="Begin with an issue" side="top" width={360} search="Find an issue" nothing="No issue matches." button={<Button icon="todo">An issue…</Button>}>
+            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" nothing="No issue matches." button={<Button icon="todo">Start from an issue…</Button>}>
               {issues.map((issue) => <MenuItem key={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
             </Menu>
           )}

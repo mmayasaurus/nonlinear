@@ -27,10 +27,10 @@ export function ColumnsList({ shown, others, onColumn, onMove }: ColumnsListProp
   return (
     <>
       <div className="issue-display-part">
-        <p id="table-columns-shown">Columns, after the name of the issue</p>
+        <p id="table-columns-shown">Columns after the issue title</p>
         <GridList
           aria-labelledby="table-columns-shown" className="table-columns" items={shown} {...moving}
-          renderEmptyState={() => <p className="table-columns-none">Only the name of the issue shows.</p>}
+          renderEmptyState={() => <p className="table-columns-none">Only the issue title is visible.</p>}
         >
           {({ id, name, sign, icon }) => (
             <GridListItem id={id} textValue={name} className="table-column">

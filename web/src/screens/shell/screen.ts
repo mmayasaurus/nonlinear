@@ -315,6 +315,7 @@ const sampleParts: Readonly<Record<string, readonly [string, string]>> = {
   team: ['T', 'A1B2C3D'],
   project: ['1', '9007199254740991'],
   issue: ['T-1', 'A1B2C3D-9007199254740991'],
+  chat: ['1', '9007199254740991'],
 }
 
 /** Addresses that the lines of a list can make, of every form that each has. The server has

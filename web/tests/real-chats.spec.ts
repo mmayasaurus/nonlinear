@@ -1,0 +1,224 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, test, type Nonlinear } from './nonlinear.ts'
+import { noPlan } from './real-parts.ts'
+
+// Chats on a real server with a real database. No real AI program is started: a small stand-in
+// speaks the local Splash protocol over a Unix socket inside the test's own home folder.
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const field = (page: Page) => page.getByRole('textbox', { name: /^Write to/ })
+
+// Its name, its tab and what VoiceOver hears say the same words.
+const said = (page: Page) => page.getByRole('group', { name: 'What was said' })
+
+const shellQuote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`
+
+const standInSplashScript = `
+import { existsSync, unlinkSync } from 'node:fs'
+import { createServer } from 'node:http'
+
+const args = process.argv.slice(2)
+const hostIndex = args.indexOf('--host')
+const host = hostIndex >= 0 ? (args[hostIndex + 1] ?? '') : ''
+const socket = host.startsWith('unix:') ? host.slice(5) : ''
+const key = process.env.SPLASH_API_KEY ?? ''
+const holdFile = process.env.HOME ? process.env.HOME + '/hold' : ''
+
+if (!socket) process.exit(2)
+if (existsSync(socket)) unlinkSync(socket)
+
+const send = (res, data) => {
+  if (!res.destroyed) res.write('data: ' + (typeof data === 'string' ? data : JSON.stringify(data)) + '\\n\\n')
+}
+
+const server = createServer((req, res) => {
+  if (req.url === '/ready') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end('{}')
+    return
+  }
+  if (key && req.headers.authorization !== 'Bearer ' + key) {
+    res.writeHead(401, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: { message: 'no key' } }))
+    return
+  }
+  if (req.url === '/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ weights: { released: false }, memory_actual: { current_bytes: 1234 } }))
+    return
+  }
+  if (req.url === '/v1/chat/completions' && req.method === 'POST') {
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      send(res, { model: 'local/picked', choices: [{ delta: { role: 'assistant', content: '' } }] })
+      send(res, { choices: [{ delta: { content: 'First piece ' } }] })
+
+      const finish = () => {
+        if (res.destroyed) return
+        if (holdFile && existsSync(holdFile)) {
+          setTimeout(finish, 25)
+          return
+        }
+        send(res, { choices: [{ delta: { content: 'second piece.' } }] })
+        send(res, { choices: [{ delta: {}, finish_reason: 'stop' }] })
+        send(res, { choices: [], usage: { prompt_tokens: 7, completion_tokens: 4 } })
+        send(res, '[DONE]')
+        res.end()
+      }
+      setTimeout(finish, 15)
+    })
+    return
+  }
+  res.writeHead(404, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ error: { message: 'no such page' } }))
+})
+
+const end = () => {
+  server.close(() => { process.exit(0) })
+  setTimeout(() => { process.exit(0) }, 500).unref()
+}
+process.on('SIGTERM', end)
+process.on('SIGINT', end)
+setTimeout(end, 180_000).unref()
+server.listen(socket)
+`
+
+/** Installs a stand-in local Splash model ("picked"), restarts the test server so it can pick
+    the folder, adds the model, and starts it so chats stream immediately on any Mac. */
+async function installStandInModel(nonlinear: Nonlinear) {
+  const pickedDir = join(nonlinear.folder, '../picked')
+  mkdirSync(pickedDir, { recursive: true })
+  writeFileSync(join(pickedDir, 'weights.bin'), 'x')
+  await nonlinear.stop()
+  await nonlinear.startAgain()
+
+  mkdirSync(nonlinear.home, { recursive: true })
+  const scriptPath = join(nonlinear.home, 'stand-in-splash.mjs')
+  writeFileSync(scriptPath, standInSplashScript)
+  nonlinear.program(
+    'splash',
+    `[ "$1" = "--version" ] && { echo "Splash 1.9.1"; exit 0; }\nexec ${shellQuote(process.execPath)} ${shellQuote(scriptPath)} "$@"`,
+  )
+
+  const engines = await nonlinear.call({ window: { chats: 'mac_engines' } })
+  const splash = engines.find((one) => one.kind === 'splash')
+  if (!splash) throw new Error('Expected the Splash engine to be registered.')
+  const picked = await nonlinear.call({ window: { chats: { mac_pick: { engine: splash.id, what: 'folder' } } } })
+  if (!picked) throw new Error('Expected test_copy to pick the stand-in model folder.')
+  const modelId = await nonlinear.call({ window: { chats: { mac_add: { picked: picked.picked } } } })
+  if (modelId === null) throw new Error('Expected mac_add to return a model id.')
+  await nonlinear.call({ window: { chats: { mac_start: { model: modelId } } } })
+  await expect.poll(async () => {
+    const models = await nonlinear.call({ window: { chats: 'mac_models' } })
+    const one = models.models.find(({ id }) => id === modelId)
+    return one !== undefined && typeof one.state === 'object' && 'running' in one.state
+  }).toBe(true)
+
+  const holdFile = join(nonlinear.home, 'hold')
+  return {
+    modelId,
+    hold: () => { writeFileSync(holdFile, '1') },
+    release: () => { if (existsSync(holdFile)) rmSync(holdFile) },
+  }
+}
+
+test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and stays after reloading', async ({ nonlinear, openWindow }) => {
+  const standIn = await installStandInModel(nonlinear)
+  const page = await openWindow({ path: '/chats', mayComplain: true })
+
+  await expect(page.getByRole('link', { name: 'Chats', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+
+  await button(page, /^picked\b/).click()
+  await expect(field(page)).toBeVisible()
+
+  // Hold after the first chunk so the test sees live streaming before pressing Stop.
+  standIn.hold()
+  await field(page).fill('Tell me a short story')
+  await button(page, 'Send').click()
+
+  await expect(said(page).getByText('Tell me a short story')).toBeVisible()
+  await expect(said(page).getByText('First piece')).toBeVisible()
+  await expect(button(page, 'Stop')).toBeVisible()
+  await expect(said(page).getByText('second piece.')).toHaveCount(0)
+
+  // It came up under the pointer that pressed "Send", so a press counts only from a hand that moves.
+  await page.mouse.move(3, 3)
+  await button(page, 'Stop').click()
+  await expect(page.getByText('Stopped here')).toBeVisible()
+  await expect(button(page, 'Go on')).toBeVisible()
+  await expect(button(page, 'Ask again')).toBeVisible()
+
+  // Reloading keeps the open chat, its messages, and its stopped state.
+  standIn.release()
+  await page.reload()
+  await expect(said(page).getByText('Tell me a short story')).toBeVisible()
+  await expect(said(page).getByText('First piece')).toBeVisible()
+  await expect(page.getByText('Stopped here')).toBeVisible()
+
+  // Continuing finishes the answer cleanly.
+  await button(page, 'Go on').click()
+  await expect(said(page).getByText('second piece.')).toBeVisible()
+  await expect(button(page, 'Go on')).toHaveCount(0)
+})
+
+test('an empty Chats page with no signed-in AI account explains what is missing and links to AI accounts', async ({ nonlinear, openWindow }) => {
+  nonlinear.program('claude', noPlan)
+  const page = await openWindow({ path: '/chats' })
+
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open AI accounts' })).toBeVisible()
+  await page.getByRole('link', { name: 'Open AI accounts' }).click()
+  await expect(page.getByRole('heading', { name: 'AI accounts' })).toBeVisible()
+})
+
+test('renaming, moving to trash with undo, and reopening after reload work end to end', async ({ nonlinear, openWindow }) => {
+  await installStandInModel(nonlinear)
+  const page = await openWindow({ path: '/chats', mayComplain: true })
+
+  await button(page, /^picked\b/).click()
+  await field(page).fill('First question')
+  await button(page, 'Send').click()
+  await expect(said(page).getByText('First piece second piece.')).toBeVisible()
+
+  // Rename the chat and verify it sticks.
+  await button(page, /^More about /).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
+  const nameBox = page.getByRole('textbox', { name: 'Name of this chat' })
+  await expect(nameBox).toBeFocused()
+  await nameBox.fill('Release notes')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('region', { name: 'Chat: Release notes' })).toBeVisible()
+
+  // Move to trash, then undo via the toast.
+  await button(page, 'More about Release notes').click()
+  await page.getByRole('menuitem', { name: 'Move to the trash' }).click()
+  await expect(page.getByText('“Release notes” is in the trash.')).toBeVisible()
+  await button(page, 'Undo').click()
+
+  // Reload and open it again from "All chats".
+  await page.reload()
+  await button(page, 'All chats').click()
+  await expect(page.getByRole('option', { name: /Release notes/ })).toBeVisible()
+})
+
+test('the chat names the account and stops before using paid credits', async ({ nonlinear, openWindow }) => {
+  nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
+  const page = await openWindow({ path: '/chats' })
+  await button(page, /^model-1\b/).click()
+  await field(page).fill('Hello')
+  await button(page, 'Send').click()
+  await expect(page.getByText('reply', { exact: true })).toBeVisible()
+  await expect(page.locator('.chat-foot')).toContainText('Codex · 5 hours · 64% left')
+  writeFileSync(join(nonlinear.home, 'full'), '')
+  await field(page).fill('Another question')
+  // "Send" came back under the resting pointer, and takes no press until that has moved.
+  await page.mouse.move(0, 0)
+  await button(page, 'Send').click()
+  await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
+  await expect(page.getByText('Another question')).toBeVisible()
+  expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(1)
+})

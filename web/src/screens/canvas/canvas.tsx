@@ -607,7 +607,7 @@ export function Canvas(props: CanvasProps) {
           {asksFor && (
             <div className="canvas-hint" role="status">
               <strong><Words>{`${asksFor.for_who ?? 'Your agent'} has your message`}</Words></strong>
-              <p>What it draws appears here. You can draw along at any time.</p>
+              <p>The drawing will appear here. You can start sketching anytime.</p>
             </div>
           )}
           {isBeginning && (
@@ -772,7 +772,7 @@ export function Canvas(props: CanvasProps) {
               )}
               {side === 'notes' && props.notes === undefined && !props.notesProblem && <p role="status">Loading notes…</p>}
               {side === 'notes' && props.notes !== undefined && (notes.length === 0
-                ? <Empty title="No notes yet" actions={canDraw && <Button icon="comment" onPress={() => { choose('note') }}>Write a note</Button>}>Point at something and say what you think. The agent who made it gets your note.</Empty>
+                ? <Empty title="No notes yet" actions={canDraw && <Button icon="comment" onPress={() => { choose('note') }}>Write a note</Button>}>Select a spot on the canvas and leave a note. You can choose which agent gets it.</Empty>
                 : <NoteList notes={[...notes].sort((one, other) => Number(isOpenNote(other)) - Number(isOpenNote(one)) || other.id - one.id)} where={whereOf} now={openNote} onOpen={goToNote} />)}
               {side === 'changes' && <Changes changes={changes} people={people} off={readOnly ?? off} onTakeBack={({ event }) => { props.onTakeBack(event) }} onShow={(change) => { showArea(change.things.map((n) => byN.get(n))) }} />}
               {side === 'things' && list}
@@ -783,7 +783,7 @@ export function Canvas(props: CanvasProps) {
       </div>
       {picking && (
         <PickDialog
-          thing={nameOf(picking, inside.get(picking.id))}
+          thing={nameOf(picking, inside.get(picking.id)).name}
           before={canvas.picked?.name}
           why={drafting.drafts['pick why']?.text ?? ''}
           onWhy={(to) => { drafting.write('pick why', to) }}
@@ -792,7 +792,7 @@ export function Canvas(props: CanvasProps) {
           returnTo={() => panel.current}
           onPick={() => {
             const why = drafting.drafts['pick why']?.text ?? ''
-            const name = nameOf(picking, inside.get(picking.id)).replace(/^“|”$/g, '')
+            const name = nameOf(picking, inside.get(picking.id), false).name
             return onPick({ thing: picking.n, name, why: why.trim() }).then(() => { drafting.putAway('pick why', why) })
           }}
         />
@@ -832,9 +832,9 @@ export function Canvas(props: CanvasProps) {
 
 /** What to know about a page of the side panel, below it. */
 function tips(side: Side, isMarking: boolean): string | undefined {
-  if (side === 'talk') return 'What you select goes along with your message. You can also dictate it.'
-  if (side === 'notes' && isMarking) return 'Click a spot, drag a box or a loop, or click one part of a screen. A note stays with its part when that moves.'
-  if (side === 'notes') return 'Only you can settle a note. An agent can say that it’s done.'
+  if (side === 'talk') return 'Your message includes your selection. You can also dictate your message.'
+  if (side === 'notes' && isMarking) return 'Click a spot, drag a box or a loop, or click one part of a screen. The note moves with that part.'
+  if (side === 'notes') return 'Agents can mark their work as done. Only you can settle a note.'
   if (side === 'changes') return 'You can undo any change here. ⌘Z on the canvas undoes only what you drew.'
   return undefined
 }
@@ -851,7 +851,7 @@ function CanvasTitle({ title, isOpen, onOpen, off }: { title: Writing; isOpen: b
   return (
     <span className="canvas-naming">
       <Field
-        label="Name of this canvas"
+        label="Canvas name"
         hideLabel
         look="medium"
         autoFocus
@@ -1223,7 +1223,7 @@ function NewNoteForm({ where, text, onWrite, asked, askable, people, onAsk, onAd
             </MenuSection>
           </Menu>
         )}
-        <p>{its ? <Words>{its.says}</Words> : 'A picture of this spot goes along.'}</p>
+        <p>{its ? <Words>{its.says}</Words> : 'A picture of this spot will be included if available.'}</p>
         <Problem>{problem}</Problem>
       </div>
       <footer>
@@ -1287,7 +1287,7 @@ function Bars({ refused, onAgain, onDrop, overtaken, onTakeTheirs, onKeepMine, o
       {refused !== null && (
         <div role="alert" className="canvas-bar-says">
           <p><strong>Your last changes aren’t saved.</strong> <Words>{refused}</Words></p>
-          <Button size="small" onPress={onAgain}>Try again</Button>
+          <Button size="small" onPress={onAgain}>Retry save</Button>
           <Button size="small" onPress={onDrop}>Discard changes</Button>
         </div>
       )}

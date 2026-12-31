@@ -30,7 +30,7 @@ function say() {
   closeLast?.()
   closeLast = toast({
     text: others.length === 0 ? `“${first.name}” isn’t saved` : `${String(all.size)} files that may hold passwords aren’t saved`,
-    note: 'What you typed there is only in this window. Save it, or throw it away.',
+    note: 'Your changes are only in this window. Save or discard them.',
     wrong: true,
     stays: true,
   })

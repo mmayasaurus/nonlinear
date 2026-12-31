@@ -86,7 +86,7 @@ export function TextView({ text, name }: { text: string; name: string }) {
   const { parts, isCut } = useMemo(() => textParts(text), [text])
   return (
     <div className="text-view" data-place="file-text" role="group" aria-label={name} tabIndex={0}>
-      {isCut && <p className="text-cut">Lines with more than 1,000 letters are cut here. Save the file to see all of them.</p>}
+      {isCut && <p className="text-cut">Lines longer than 1,000 characters are truncated here. Save the file to see them in full.</p>}
       <code>
         {parts.map(({ from, lines }) => (
           // No element for each line: a file can have half a million of them. The new line at the
@@ -144,13 +144,13 @@ export function InsteadView({ why, name, kind, size, said, onSave, onOpen, onSho
   const icon: IconName = kind === 'film' ? 'film' : kind === 'picture' ? 'proof' : 'file'
   const mac = kind === 'film' || kind === 'sound' ? 'The Mac’s own player' : 'The Mac'
   const [title, words] = {
-    big: [`This ${thing} is too big to play here`, `It has ${size}, and here a ${thing} can have 200 MB at most. ${canOpen ? `${mac} can show it.` : 'Save it, and open it with a program that knows it.'}`],
-    odd: [`This ${thing} can’t be ${does} here`, `It is made in a way that this window doesn’t know. ${canOpen ? `${mac} may show it.` : 'Save it, and open it with a program that knows it.'}`],
-    kind: ['This kind of file can’t be shown', `Nonlinear shows pictures, films, PDF and text, and plays sound. ${isArchive(name) ? 'This one is an archive, and nobody' : 'Nobody'} can see from here what is in ${isArchive(name) ? 'it' : 'this one'}. Save it, or look at it in the Finder.`],
+    big: [`This ${thing} is too big to play here`, `This file is ${size}. The playback limit here is 200 MB. ${canOpen ? `${mac} can show it.` : 'Save the file and open it in an app that supports this format.'}`],
+    odd: [`This ${thing} can’t be ${does} here`, `This window doesn’t support the file format. ${canOpen ? `${mac} may show it.` : 'Save the file and open it in an app that supports this format.'}`],
+    kind: ['No preview for this file type', `Nonlinear previews images, videos, PDFs, text, and audio. ${isArchive(name) ? 'You can’t see inside this archive here.' : 'This file can’t be previewed here.'} Save it or view it in Finder.`],
     locked: ['This PDF needs a password', 'Open a copy and enter the password there.'],
     empty: ['This PDF has no pages', 'Ask for another copy and add it as a new version.'],
     damaged: ['This PDF looks damaged', 'Try opening a copy on your Mac, or ask for another one.'],
-    refused: ['This file didn’t come', said ?? ''],
+    refused: ['Couldn’t load this file', said ?? ''],
   }[why]
   return (
     <div className="file-instead">

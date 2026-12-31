@@ -133,7 +133,7 @@ fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
     let all = [&of_claude[..], &of_codex].concat();
     // As the owner's own shell has it, where only Claude's settings are somewhere else.
     let theirs = Places {
-        claude: Some("/theirs".into()),
+        folders: vec![(AiProgram::Claude, "/theirs".into())],
         tokens: true,
         ..Places::under(Path::new("/h"))
     };
@@ -211,6 +211,12 @@ fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
         let mut expected = sets.to_vec();
         let mut taken: Vec<String> = taken.iter().map(|(name, _)| text(name)).collect();
         let mut keys = more;
+        for other in AiProgram::ALL.into_iter().filter(|one| !one.facts().usual) {
+            keys.extend(other.folder_variable());
+            if !places.tokens {
+                keys.extend(other.facts().before);
+            }
+        }
         keys.extend(paid());
         expected.push(("ANTHROPIC_CONFIG_DIR", "/var/empty"));
         expected.sort_unstable();
@@ -226,6 +232,7 @@ fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
             .iter()
             .map(|(name, to)| ((*name).into(), (*to).into()));
         assert_eq!(set, expected.collect::<Vec<_>>(), "{program:?} {given:?}");
+        taken.retain(|name| !nonlinear_wire::strip_by_prefix(name.as_bytes()));
         taken.sort_unstable();
         keys.sort_unstable();
         assert_eq!(taken, keys, "{program:?} {given:?}");
@@ -323,7 +330,7 @@ fn the_real_places_are_made_from_the_environment() {
     assert_eq!(places.accounts, accounts);
     let non = "/Apps/Nonlinear.app/Contents/MacOS/non";
     assert_eq!(places.non.as_deref(), Some(Path::new(non)));
-    assert_eq!((places.claude, places.codex), (None, None));
+    assert!(places.folders.is_empty());
     assert!(places.tokens);
 
     // As a terminal does. What isn't a whole path could be anywhere, and nothing comes twice.
@@ -336,8 +343,11 @@ fn the_real_places_are_made_from_the_environment() {
     .unwrap();
     let search = ["/usr/local/bin", "/h/.local/bin", "/opt/homebrew/bin"];
     assert_eq!(places.search, search.map(PathBuf::from));
-    assert_eq!(places.claude.as_deref(), Some(Path::new("/c")));
-    assert_eq!(places.codex, None);
+    assert_eq!(
+        places.usual_folder(AiProgram::Claude),
+        Some(Path::new("/c"))
+    );
+    assert_eq!(places.usual_folder(AiProgram::Codex), None);
 
     // A finished app that is tried out with another home folder looks nowhere else.
     let places = found(&[
@@ -348,7 +358,7 @@ fn the_real_places_are_made_from_the_environment() {
     .unwrap();
     assert_eq!(places.search, [PathBuf::from("/tried/.local/bin")]);
     assert_eq!(places.gh(), [PathBuf::from("/tried/.local/bin/gh")]);
-    assert_eq!(places.claude, None);
+    assert_eq!(places.usual_folder(AiProgram::Claude), None);
     assert!(!places.tokens);
     assert_eq!(places.non.as_deref(), Some(Path::new(non)));
 

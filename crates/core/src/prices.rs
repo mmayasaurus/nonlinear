@@ -250,6 +250,38 @@ const HAIKU_5_5: &str = "claude-haiku-5-5";
 /// What Haiku 5.5 costs once the whole question is over 100,000 tokens.
 const HAIKU_5_5_OVER_100K: Price = price(500, 625, 1_000, 50, 2_500);
 
+/// Standard rates for a direct Messages request, in millionths per million.
+pub fn message_price(model: &str) -> Option<nonlinear_wire::ModelPrice> {
+    let (_, _, p) = PRICES
+        .iter()
+        .find(|(name, ..)| *name == without_its_day(model))?;
+    Some(nonlinear_wire::ModelPrice {
+        input: p.input as u64 * 1000,
+        output: p.output as u64 * 1000,
+    })
+}
+
+/// The highest standard prices for a reservation when a model is new.
+pub fn highest_message_price() -> Option<nonlinear_wire::ModelPrice> {
+    PRICES
+        .iter()
+        .filter_map(|(model, ..)| message_price(model))
+        .max_by_key(|p| p.input + p.output)
+}
+
+/// A direct request uses the normal speed. This amount is in millionths of a dollar.
+pub fn message_cost(model: &str, used: &Used) -> Option<u64> {
+    let rate = rate_of(
+        Priced {
+            speed: Some(STANDARD),
+            says_how_long: true,
+            ..Default::default()
+        },
+        used,
+    );
+    cost(model, &rate, used, "").map(|n| (n as u64).div_ceil(1000))
+}
+
 /// What this would have cost, in billionths of a dollar. Nothing if that can't be told. `day` is
 /// the one that it was on.
 pub(crate) fn cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i64> {

@@ -32,6 +32,9 @@ const HANDOFFS_SHOWN: usize = 5;
 pub(crate) const BY_URGENCY: &str =
     "CASE i.priority WHEN 0 THEN 5 ELSE i.priority END, i.created_at, i.id";
 
+pub(crate) const FIRST_WORK: &str =
+    "(SELECT started_at FROM claims WHERE issue_id = i.id AND kind = 'work' ORDER BY id LIMIT 1)";
+
 impl Store {
     pub fn view_issue(&self, id: &str) -> Result<IssueView, CoreError> {
         self.read(|conn| self.view_in(conn, id, None))
@@ -67,11 +70,21 @@ impl Store {
     /// The window puts a name from the history beside this answer only at the same event.
     pub fn view_issue_at(&self, id: &str) -> Result<(IssueView, Option<crate::Newest>), CoreError> {
         self.read(|conn| {
+            let view = self.view_in(conn, id, None).map_err(|error| {
+                // An old link can name an issue that changed teams before it went to Trash.
+                if let CoreError::NotFound(message) = error {
+                    if let Ok((found, false)) = crate::issues::known_issue(conn, id) {
+                        return CoreError::HiddenIssue {
+                            id: found.name,
+                            message,
+                        };
+                    }
+                    return CoreError::NotFound(message);
+                }
+                error
+            })?;
             // A damaged history must leave the issue readable.
-            Ok((
-                self.view_in(conn, id, None)?,
-                crate::changes::newest(conn).ok(),
-            ))
+            Ok((view, crate::changes::newest(conn).ok()))
         })
     }
 
@@ -86,39 +99,80 @@ impl Store {
         let area = area_key(f.area.as_deref())?;
         self.read(|conn| {
             let team = f.team.as_deref().map(|p| team_id(conn, p)).transpose()?;
+            let view = f
+                .view
+                .as_deref()
+                .map(|name| crate::views_saved::named(conn, name))
+                .transpose()?;
             let open = open_condition("s.kind");
             let mut statement = conn.prepare(&format!(
-                "SELECT i.id, i.area FROM issues i
+                "SELECT i.id, i.area, t.prefix FROM issues i
                  JOIN teams t ON t.id = i.team_id
                  JOIN statuses s ON s.id = i.status_id
                  WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
                    AND {open}
+                   AND (NOT ?6 OR {VISIBLE_TEAMS})
                    AND (?1 IS NULL OR i.team_id = ?1)
-                   AND (NOT ?2 OR NOT EXISTS(SELECT 1 FROM claims c
+                   AND (NOT ?4 OR NOT EXISTS(SELECT 1 FROM claims c
                         WHERE c.issue_id = i.id AND c.ended_at IS NULL))
                    AND (NOT ?3
                         OR EXISTS(SELECT 1 FROM claims c WHERE c.issue_id = i.id
-                                  AND c.ended_at IS NULL AND c.crew_id = ?4)
+                                  AND c.ended_at IS NULL AND c.crew_id = ?2)
                         OR EXISTS(SELECT 1 FROM issue_owners o WHERE o.issue_id = i.id
-                                  AND (o.crew_id = ?4 OR (?5 AND o.crew_id IS NULL))))
+                                  AND (o.crew_id = ?2 OR (?5 AND o.crew_id IS NULL))))
                  ORDER BY {BY_URGENCY}"
             ))?;
             let limit = if f.limit == 0 { usize::MAX } else { f.limit };
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            let rows = statement
-                .query_map(params![team, f.unclaimed, f.mine, crew, is_owner], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
-                })?;
-            // Read one at a time, so that no more are read than are wanted.
+            let rows = statement.query_map(
+                params![
+                    team,
+                    crew,
+                    f.mine,
+                    f.unclaimed,
+                    is_owner,
+                    view.is_some() || !f.fields.is_empty()
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )?;
+            let found = if let Some(view) = view {
+                Some(crate::views_saved::matching(
+                    conn,
+                    &view,
+                    self.now(),
+                    quiet_before,
+                )?)
+            } else {
+                None
+            };
             let mut issues = Vec::new();
+            let mut candidates = Vec::new();
             for row in rows {
-                let (issue, at) = row?;
+                let (issue, at, team) = row?;
+                if found.as_ref().is_some_and(|ids| !ids.contains(&issue)) {
+                    continue;
+                }
                 if area.is_some() && at.as_deref().map(name_key) != area {
+                    continue;
+                }
+                if !f.fields.is_empty() {
+                    candidates.push((issue, team));
                     continue;
                 }
                 issues.push(issue_view(conn, issue, quiet_before, ctx.actor)?);
                 if issues.len() == limit {
                     break;
+                }
+            }
+            if !candidates.is_empty() {
+                for issue in crate::own_fields::matching(conn, &candidates, &f.fields, limit)? {
+                    issues.push(issue_view(conn, issue, quiet_before, ctx.actor)?);
                 }
             }
             Ok(issues)
@@ -174,19 +228,21 @@ pub(crate) fn issue_view_for(
         _ => None,
     };
     let (mut view, touches, created_by) = conn.query_row(
-        "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
+        &format!(
+            "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
              i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
-             i.status_since
+             i.status_since, i.starts_on, {FIRST_WORK}
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
          LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
-         WHERE i.id = ?1",
+         WHERE i.id = ?1"
+        ),
         [issue],
         |r| {
             let team: String = r.get(0)?;
@@ -217,6 +273,8 @@ pub(crate) fn issue_view_for(
                 updated_at: r.get(19)?,
                 finished_at: r.get(20)?,
                 status_since: r.get(25)?,
+                starts_on: r.get(26)?,
+                began_at: r.get(27)?,
                 labels: Vec::new(),
                 claim: None,
                 needs_owner: false,
@@ -234,6 +292,8 @@ pub(crate) fn issue_view_for(
                     set_for: String::new(),
                 },
                 waiting_check_by: None,
+                fields: None,
+                reactions: None,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -279,6 +339,8 @@ pub(crate) fn issue_view_for(
     (view.named_in, view.named_in_total, view.related_by_name) =
         crate::named_in::read(conn, issue, crew, names)?;
     view.pulls = pulls_on(conn, issue)?;
+    view.fields = crate::own_fields::filled(conn, issue)?;
+    view.reactions = crate::reactions::on(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
@@ -682,7 +744,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
 
 /// The file in the five columns from `at`, its id, name, the version meant, its newest
 /// and whether its name is from outside, if there is one.
-fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
+pub(crate) fn attached(row: &Row, at: usize) -> rusqlite::Result<Option<AttachmentView>> {
     row.get::<_, Option<i64>>(at)?
         .map(|id| {
             Ok(AttachmentView {

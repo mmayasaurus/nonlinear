@@ -105,13 +105,13 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
             .collect(),
     };
     for (text, says, are_in) in [
-        (all.as_str(), "have Nonlinear's hooks in them", Some(true)),
-        ("{}", "have none of Nonlinear's hooks", Some(false)),
-        (&some, "only some of", None),
-        (&old, "or old ones", None),
+        (all.as_str(), "hooks are now installed", Some(true)),
+        ("{}", "hooks are no longer installed", Some(false)),
+        (&some, "hooks are missing", None),
+        (&old, "or outdated", None),
         (
             "{",
-            "Nonlinear can't use the settings as they are now. It isn't valid JSON. It goes wrong in line 1.",
+            "Nonlinear can't use the settings as they are now. Invalid JSON on line 1.",
             None,
         ),
     ] {

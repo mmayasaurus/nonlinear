@@ -41,6 +41,8 @@ pub struct Window {
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
     pub linear_port: Option<u16>,
+    #[cfg(debug_assertions)]
+    pub company_port: Option<u16>,
 }
 
 impl Window {
@@ -52,6 +54,8 @@ impl Window {
             copy,
             server: Default::default(),
             linear_port: None,
+            #[cfg(debug_assertions)]
+            company_port: None,
         })
     }
 }
@@ -80,6 +84,12 @@ pub(crate) async fn answer(
             WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::Rows(_)
+                | WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::ListRoom { .. }
+                | WindowOp::SavedViews
+                | WindowOp::Favorites
+                | WindowOp::Snoozed
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
@@ -104,6 +114,7 @@ pub(crate) async fn answer(
                 | WindowOp::Numbers
                 | WindowOp::AddLink { .. }
                 | WindowOp::BeforeJoin { .. }
+                | WindowOp::Looks
                 | WindowOp::SetPref { .. }
                 | WindowOp::SetDraft { .. }
                 | WindowOp::Drafts
@@ -236,7 +247,29 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::RoomPage {
+            room,
+            before,
+            limit,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.room(&ctx, &room, before, limit))
+            })
+            .await
+        }
+        WindowOp::SeenRoom { room, upto } => {
+            at_the_store(app, move |app| {
+                value(app.store.seen_room(&ctx, &room, upto))
+            })
+            .await
+        }
+        WindowOp::ListRoom { issue } => {
+            at_the_store(app, move |app| value(app.store.list_room(&ctx, &issue))).await
+        }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
+        WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
+        WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
         WindowOp::WaitingOnYou => {
             at_the_store(app, move |app| value(app.store.waiting_on_you())).await
         }
@@ -352,6 +385,7 @@ pub(crate) async fn answer(
         WindowOp::BeforeJoin { from, into } => {
             at_the_store(app, move |app| value(app.store.before_join(from, into))).await
         }
+        WindowOp::Looks => at_the_store(app, |app| value(app.store.looks())).await,
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
@@ -379,6 +413,31 @@ pub(crate) async fn answer(
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))
         }
+        WindowOp::CodeFolders { id } => {
+            if app.is_only_looked_at() {
+                return Ok(json!([]));
+            }
+            at_the_store(app, move |app| value(app.store.code_folders(&id))).await
+        }
+        WindowOp::CodeLook { .. } | WindowOp::CodeFile { .. } | WindowOp::CodeTree { .. } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::code::read(&app, op)
+            })
+            .await?
+        }
+        WindowOp::OpenTool { id, folder } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("open tool")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| crate::code::folder(app, &id, &folder),
+                |desk, root| desk.open_tool(&root).map(|()| Value::Null),
+            )
+            .await
+        }
         WindowOp::Fit { folder } => {
             let look = crate::fit::for_window(&folder, app.store.now(), &app.settings.watching);
             tokio::select! {
@@ -404,7 +463,12 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::AddAccount(new) => {
-            at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
+            at_the_store(app, move |app| {
+                let id = accounts::add(app, &ctx, &new)?;
+                app.talks.look_again();
+                Ok(json!(id))
+            })
+            .await
         }
         WindowOp::RenameAccount {
             account,
@@ -442,7 +506,9 @@ pub(crate) async fn answer(
                 let done = removed::from_the_list(&its, &ctx, account, &moves);
                 drop(place);
                 done?;
-                Ok(json!(removed::clear_away(&its, account)))
+                let result = removed::clear_away(&its, account);
+                its.talks.look_again();
+                Ok(json!(result))
             });
             tokio::select! {
                 answer = work => answer?,
@@ -579,8 +645,7 @@ pub(crate) async fn answer(
             // The Mac would show that address in the Nonlinear of every day.
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "A backup that is looked into has only this one window, so no other was \
-                     opened.",
+                    "Backup previews use a single window. No new window opened.",
                 ));
             }
             is_ours(&address)?;
@@ -589,6 +654,16 @@ pub(crate) async fn answer(
                 desk.new_window(&address).map(|()| Value::Null)
             })
             .await
+        }
+        WindowOp::CompanyKeys
+        | WindowOp::SaveCompanyKey { .. }
+        | WindowOp::AskCompanyKey { .. }
+        | WindowOp::ForgetCompanyKey { .. }
+        | WindowOp::AllKeysLimit { .. }
+        | WindowOp::KeyModels { .. }
+        | WindowOp::PickKeyModel { .. } => {
+            takes_its_time(link);
+            blocking(move || crate::keys::answer(&app, &ctx, op)).await?
         }
         WindowOp::AskLinearKey | WindowOp::LinearKey | WindowOp::ForgetLinearKey => {
             takes_its_time(link);
@@ -600,7 +675,9 @@ pub(crate) async fn answer(
             ask(&app, window, turn, folder, move |desk, folder| {
                 desk.sign_in(to, folder.as_deref()).map(|()| Value::Null)
             })
-            .await
+            .await?;
+            app.talks.look_again();
+            Ok(Value::Null)
         }
         WindowOp::NonLink | WindowOp::LinkNon => {
             // The window of a backup shares the everyday app's Desk.
@@ -779,10 +856,7 @@ fn only_in_a_copy(app: &App) -> Result<(), Refusal> {
 }
 
 fn not_a_copy() -> Refusal {
-    Refusal::invalid(
-        "Only the window of a backup that was opened to look into can do that, and this isn't \
-         one. Nothing was done.",
-    )
+    Refusal::invalid("This action requires a backup preview window. Nothing changed.")
 }
 
 fn value_of<T: serde::Serialize>(result: Result<T, Refusal>) -> Result<Value, Refusal> {
@@ -806,7 +880,7 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
     let folder = folder.filter(|folder| is_readable_line(folder));
     folder.map(Some).ok_or_else(|| {
         Refusal::invalid(
-            "The path of the data folder has characters in it that can't stand in a command. Use \
+            "The data folder path contains characters that can't be used in a command. Choose \
              another folder.",
         )
     })
@@ -917,8 +991,7 @@ fn is_ours(address: &str) -> Result<(), Refusal> {
         return Ok(());
     }
     Err(Refusal::invalid(
-        "A new window can only show a page of Nonlinear's own, such as \"/issues/ABC-12\". So no \
-         window was opened.",
+        "New windows can only show Nonlinear pages, such as \"/issues/ABC-12\". No window opened.",
     ))
 }
 

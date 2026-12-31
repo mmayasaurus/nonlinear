@@ -76,7 +76,7 @@ export function inSteps(lines: readonly PastLine[]): PastLine[][] {
 
 /** What to say when somebody else has taken it back while the owner was asked about it. */
 export function takenBackBy({ undone_by: by }: Pick<PastLine, 'undone_by'>): string {
-  return by === null ? 'These changes were taken back already.' : `${whoDid(by)} took these changes back already.`
+  return by === null ? 'These changes were already undone.' : `${whoDid(by)} already undid these changes.`
 }
 
 /** The lines of each day together, in their order. A clock that goes back over midnight and on
@@ -118,17 +118,20 @@ const plain = [
 ]
 /** Those that are called something else. */
 const others: Record<string, string> = {
-  due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
-  done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
+  due_on: 'due date', parent: 'parent issue', proof_level: 'proof it needs', touches: 'affected files',
+  done_means: 'requirements under “Done means”', order: 'place in the column', position: 'place', starts_on: 'start date',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
   body: 'words', agreement: 'text “How to work here”',
 }
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat', canvas: 'a canvas', note: 'a note',
+  attachment: 'a file', link: 'a link', chat: 'a chat', canvas: 'a canvas', note: 'a note', look: 'a saved look',
+  // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
+  font: 'a font',
+  view: 'a saved view', own_field: 'a custom field',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -139,12 +142,16 @@ export function aboutWhat(what: string): { field: string | undefined; thing: str
 }
 
 const deeds: Record<string, string> = {
+  'issue.snooze': 'changed when the issue comes back',
+  'template.save': 'saved an issue template',
+  'team.triage': 'changed Triage settings',
+  'triage.told': 'notified the agent who filed the issue',
   'issue.create': 'filed it',
-  'issue.relate': 'tied it to another issue',
-  'issue.unrelate': 'untied it from another issue',
+  'issue.relate': 'linked it to another issue',
+  'issue.unrelate': 'removed an issue link',
   'issue.team': 'moved it to another team',
   'claim.start': 'claimed it',
-  'claim.end': 'let it go',
+  'claim.end': 'released the claim',
   'claim.override': 'claimed it although it is blocked',
   'comment.add': 'wrote a comment',
   'check.pass': 'checked it, and it works',
@@ -165,37 +172,52 @@ const deeds: Record<string, string> = {
   'project.add': 'made a project',
   'status.add': 'made a status',
   'label.create': 'made a label',
-  'label.join': 'joined two labels',
-  'label.unjoin': 'took two joined labels apart again',
+  'label.join': 'merged two labels',
+  'label.unjoin': 'undid a label merge',
   'team.add': 'made a team',
   'account.add': 'added an AI account',
-  'account.rename': 'gave an AI account another name',
+  'account.rename': 'renamed an AI account',
   'account.remove': 'removed an AI account',
+  'company_key.change': 'updated an API key',
+  'company_key.limit': 'changed the monthly limit for all API keys',
+  'company_key.pick': 'chose a chat model for an API key',
   'hooks.add': 'added the hooks',
-  'hooks.take_away': 'took away the hooks',
+  'hooks.take_away': 'removed hooks',
   'crew.add': 'added an agent',
   'canvas.pick': 'picked a design on a canvas',
   'canvas.title': 'renamed a canvas',
-  'note.issue': 'made an issue out of a note',
-  'canvas.issue': 'made an issue out of a design',
-  'crew.rename': 'gave an agent another name',
+  'note.issue': 'created an issue from a note',
+  'canvas.issue': 'created an issue from a design',
+  'crew.rename': 'renamed an agent',
   'crew.key': 'gave an agent a new key',
   'crew.retire': 'retired an agent',
-  'crew.bring_back': 'brought an agent back',
-  'inbox.read': 'marked Inbox lines as read',
+  'crew.bring_back': 'reactivated an agent',
+  'inbox.read': 'marked Inbox items as read',
   'owner.name': 'changed what the agents call you',
   'owner.waits_for_me': 'changed the limit on new work',
+  'look.wear': 'changed how Nonlinear looks',
+  'look.add': 'saved a look',
+  'look.name': 'renamed a saved look',
+  'font.add': 'added a font',
+  'font.name': 'renamed a font',
   'tokens.count': 'changed whether tokens are counted',
-  'folder.name': 'said whether the name in a folder counts',
+  'folder.name': 'decided whether to use an agent name from a folder',
   'folders.ask': 'changed whether you are asked about new folders',
   'draft.set': 'changed a draft',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
-  'repo.name': 'saw that a repository has another name',
-  'backup.made': 'made a backup',
+  'repo.name': 'detected a repository rename',
+  'backup.made': 'created a backup',
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
+  'owner.favorites': 'changed favorites',
+  'issue.snooze_time': 'changed when the issue comes back',
+  'issue.woke': 'brought back a snoozed issue',
+  'issue.reaction': 'changed reactions',
+  'own_field.save': 'saved a field',
+  'issue.own': 'changed a field',
+  'view.save': 'saved a view',
   'canvas.new': 'created a canvas',
   'canvas.change': 'edited a canvas',
   'note.add': 'added a note',
@@ -203,10 +225,14 @@ const deeds: Record<string, string> = {
   'note.settle': 'changed the status of a note',
   'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
+  'room.say': 'sent a message in Rooms',
+  'room.read': 'read messages in Rooms',
+  'room.told': 'delivered a message notification',
+  'room.list': 'added an issue to Rooms',
   'chat.say': 'wrote in a chat',
   'chat.answer': 'kept the answer in a chat',
   'chat.again': 'asked for another answer in a chat',
-  'chat.model': 'went on with another AI model in a chat',
+  'chat.model': 'switched models in a chat',
   'chat.tune': 'changed how a chat is answered',
   'tuning.usual': 'changed how new chats are answered',
   'mac_model.add': 'added a model of your own',
@@ -215,7 +241,7 @@ const deeds: Record<string, string> = {
   'mac_model.away': 'put a model of your own away',
   'mac_model.back': 'took a model of your own back',
   'mac_engine.change': 'said where a program for models is',
-  'trash.empty': 'emptied things out of the trash for good',
+  'trash.empty': 'permanently removed items from Trash',
   'session.start': 'signed on',
   'session.continue': 'came back',
   'session.end': 'signed off',
@@ -226,7 +252,7 @@ const deeds: Record<string, string> = {
   'label.pick_one': 'changed how many labels of a group an issue can have',
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
   'brain.checked_by': 'changed who checked an entry of the shared brain',
-  'team.related_by_name': 'changed whether issues that name each other count as tied',
+  'team.related_by_name': 'changed whether issue mentions count as links',
   'team.who_checks': 'changed who checks an agent’s work in a team',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }
@@ -235,7 +261,7 @@ const deeds: Record<string, string> = {
     under, and that says nothing to anybody. */
 const settingNames: Record<string, string> = {
   'look.theme': 'the theme', 'look.mode': 'whether the window is light or dark', 'look.font': 'the font',
-  'look.rows': 'the height of a row', 'shell.sidebar': 'the width of the sidebar', 'shell.team': 'which team the sidebar shows',
+  'look.rows': 'row height', 'shell.sidebar': 'the width of the sidebar', 'shell.team': 'which team the sidebar shows',
   'shell.projects.folded': 'whether Projects is folded', 'shell.shift.folded': 'whether On shift now is folded',
 }
 const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')
@@ -260,17 +286,17 @@ export function knownInWords({ what, by, before, after, imported }: Pick<PastLin
   }
   const [thing = '', deed = ''] = what.split('.')
   if (what === 'issue.not_related') {
-    return after ? `${who} took away the tie to ${after}` : `${who} put the tie to ${before ?? 'the other issue'} back`
+    return after ? `${who} removed the link to ${after}` : `${who} restored the link to ${before ?? 'the other issue'}`
   }
   if (what === 'claim.end' && (by === 'owner' || by === 'system')) return `${who} ended the claim`
   if (what === 'pref.set') return `${who} changed ${settingOf(after ?? before ?? '')}`
   const known = deeds[what]
   if (known !== undefined) return `${who} ${known}`
   const it = thing === 'issue' ? 'it' : things[thing]
-  if (it !== undefined && deed === 'trash') return `${who} put ${it} in the trash`
-  if (it !== undefined && deed === 'put_back') return `${who} took ${it} out of the trash`
-  if (what === 'issue.flag') return after === null ? `${who} took the flag off` : `${who} flagged it`
-  if (what === 'issue.stuck') return after === null ? `${who} said that it isn’t stuck any more` : `${who} said that it is stuck`
+  if (it !== undefined && deed === 'trash') return `${who} moved ${it} to Trash`
+  if (it !== undefined && deed === 'put_back') return `${who} restored ${it} from Trash`
+  if (what === 'issue.flag') return after === null ? `${who} removed the flag` : `${who} flagged it`
+  if (what === 'issue.stuck') return after === null ? `${who} cleared the stuck flag` : `${who} said that it is stuck`
   if (what === 'issue.outside') {
     return after === null
       ? `${who} took off the mark that it includes text from outside the crew`
@@ -308,18 +334,18 @@ export function isLong({ what, after, imported }: PastLine): boolean {
   return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
 }
 
-const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.'
-const isNew = 'What is new can’t be undone. Put it in the trash instead.'
-const settings = 'Settings can’t be undone here. Set them back in Preferences.'
-const gone = 'What was emptied out of the trash for good can’t be undone.'
+const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
+const isNew = 'You can’t undo creation. Move the new item to Trash instead.'
+const settings = 'You can’t undo settings changes here. Change them back in Preferences.'
+const gone = 'Emptying Trash is permanent. You can’t undo it.'
 const fromImport = 'An import can’t be undone. Check the original and make another copy.'
-const account = 'A new account can’t be undone. Remove it on the page “AI accounts” instead.'
-const removed = 'A removed account can’t be undone. Add it again on the page “AI accounts”.'
-const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
-const folder = 'What you said about a folder can’t be undone. Give the folder the other answer instead.'
+const account = 'You can’t undo adding an account. Remove it in AI accounts.'
+const removed = 'You can’t undo removing an account. Add it again in AI accounts.'
+const hooks = 'Hooks are stored in another program’s settings. You can’t undo changes here. Open Hooks to add or remove them.'
+const folder = 'You can’t undo a folder decision. Change your answer for that folder instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
-  [/^(?:issue|label)\.create$|^(?:comment|attachment|link|brain|project|team)\.add$/, isNew],
+  [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
   [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
@@ -333,13 +359,11 @@ const reasons: [RegExp, string][] = [
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
     .filter((line) => !line.can_undo && !line.undone)
-    .flatMap(({ what, why_not, imported }) => {
+    .flatMap(({ what, why_not, undo_reason, imported }) => {
       if (imported) return fromImport
-      if (why_not?.startsWith('This only came with another change.')) return []
-      if (why_not?.endsWith('removed for good.')) return gone
-      if (why_not?.endsWith(' is in the trash.') && (what.startsWith('check.') || what === 'comment.trash' || what === 'comment.put_back')) {
-        return why_not
-      }
+      if (undo_reason === 'came_along') return []
+      if (undo_reason === 'removed') return gone
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

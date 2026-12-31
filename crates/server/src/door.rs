@@ -212,6 +212,8 @@ pub struct App {
     /// The looks at the session files of the AI programs.
     pub(crate) counting: Counting,
     pub(crate) talks: crate::chats::Talks,
+    pub(crate) key_turns: crate::talk::keyed::Active,
+    pub(crate) hosts: crate::keys::hosts::Hosts,
     /// The owner's own models.
     pub(crate) own: Arc<Own>,
     /// What the owner chose for them in the Mac's own window.
@@ -319,6 +321,8 @@ impl App {
             asked: Asked::default(),
             counting: Counting::default(),
             talks: crate::chats::Talks::default(),
+            key_turns: Default::default(),
+            hosts: Default::default(),
             own: Arc::new(Own::new(engines)),
             picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
@@ -467,6 +471,12 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
+            // The one file that isn't built: it says how the owner wants the page.
+            (Address::Asset("look.css"), _) => {
+                let store = Arc::clone(&self.store);
+                let look = blocking(move || Look::chosen(&store)).await?;
+                Ok(Good::Whole(pages::look(&look)))
+            }
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
                 let bytes = self.whole_call(headers, body, caller).await?;
@@ -482,6 +492,11 @@ impl App {
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
                 blobs::fetch(self, caller, headers, sha, request.uri.query()).await
+            }
+            (Address::Folder(n), Some(_)) => {
+                crate::code::follow(self, n, request.uri.query(), link)
+                    .await
+                    .map(Good::Whole)
             }
             (Address::Words, Some(_)) => {
                 crate::words::follow(self, request.uri.query(), link).map(Good::Whole)
@@ -536,8 +551,7 @@ impl App {
         };
         let too_large = || {
             Refusal::too_large(format!(
-                "That is too long, so nothing was done. A call can be {} at most. Send a long \
-                 text as a file, and attach that.",
+                "The request exceeds the {} limit. Nothing changed. Attach long text as a file.",
                 nonlinear_wire::size_down(max as u64)
             ))
         };

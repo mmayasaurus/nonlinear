@@ -252,6 +252,16 @@ pub enum How { New, Changed, Gone, Renamed, Unfinished }   pub enum Kind { Text,
 pub struct Two { pub before: Option<String>, pub now: Option<String>, pub sha: String, pub ends: Ends, pub cut: bool }   // Ends: how lines end, the last one too, and a byte-order mark
 pub fn follow(&self, folder: u32) -> Following;                                // the watch runs while one exists
 ```
+**As it was built (2026-12-30).** Where this differs from what stands above and below, this counts:
+- The code is in `crates/core/src/code.rs` (which folders an issue has, and `Fenced`, the only way to a file), `crates/server/src/code.rs`, `code/live.rs` and `git.rs`. There is no table.
+- A folder has a word instead of a number: the SHA-256 of its path. So the window never names a path. `CodeFile` takes `was` to narrow the disk check. The server always compares the whole index so that a missing or outdated name can’t reveal a password file. Linked worktrees must point back to the same folder.
+- `git diff` against the disk can start a clean filter that the repository names. So git compares only what it has saved (`--cached`), and `Git::unstaged` compares the disk in an empty repository of its own, with a copy of the index and no settings.
+- "Start" is the newest point that the work shares with `main`, `master` and GitHub's copies of them, taken together. On this Mac `main` is often older than what the work began from.
+- A commit in a worktree changes nothing in its folder. So the place where git keeps that worktree is watched too. The watch remembers ignored folders between comparisons. Both versions of an open file have the same preview limits.
+- The counts of lines are only at the open file. For all files, git would have to read them through the filters.
+- Generated files are folded once they are open, and the list doesn't say it beforehand.
+- The list says when each file was written. "Follow along" opens the one that was written last.
+
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_saved_file_shows_within_a_second()                 // real files, 100 times, the slowest is printed
@@ -283,6 +293,10 @@ nobody_looks_nobody_watches()                        // after the last window cl
 
 **Files:** Create: `web/src/screens/code/{Code,Files,Changes}.tsx`, `editor.ts` (the only file that calls CodeMirror). Modify: `screens/issue/`, `keys.ts` (`⌘S` and `⌘P` go out of `taken` with the tasks that answer them, 10 and 13). Test: `web/tests/code.spec.ts`
 **Interfaces — Consumes:** `web/src/parts/notes/` (stage 8), `<AgentWork>` (1b). **Produces:** `openText(root: ShadowRoot, two: Two, how: { side: "one" | "two", readOnly: boolean }): Shown`, used by 10, 20 and the phone; the entries for a folder in the list of tools of 9h's Task 19, and its call `Desk::open_tool`: an editor is an app that the owner picked in a window of the Mac. Whichever of the two tasks comes first makes the list and the call as they are written there.
+**As it was built (2026-12-30).** CodeMirror isn’t in the page yet. `compare.ts` compares lines with `diff`. `changes.tsx` colors the displayed lines in small pieces using the drawing’s rules. The file list has a search field. In small windows the file picker shows the position and “Follow along” stays available. `openText` and the shadow root come with the editor (Task 10). `compare.ts` gives each line a name that it keeps, and `stays.ts` keeps the place of whoever reads. "Open in…" asks for the app in the Mac's own window each time, until 9h's list of tools is there. See `gallery.html?only=code&show=text` and `gallery.html?only=code&show=gone`.
+- “What this does” comes from a comment by an agent who worked in the folder, as shown in the guide for agents. For an issue with one folder the opening paragraph of the agent’s resolution can also describe the work. No model is asked.
+- Activity is an estimate from the current claim and file times. The marker shows the last new or changed line between two saves the page saw. Git supplies neither a live caret nor the identity of the person typing. Changes by turn belong to 9i, Task 2.
+
 - [ ] **Step 1: Write the failing tests:** an agent's saved file changes on the screen within a second, and my place stays; only the list and one file are open at first, and what I closed stays closed; two thousand changed files scroll without a frame over 32 ms; a generated file is folded, a hidden one says why, a picture shows both versions; lines are marked with the mouse and with the keyboard, and N writes a note there; a note moves with its lines, a guess has a question mark, a lost one is at the top with its old lines; letters that nobody can see are shown (right-to-left marks, zero-width: CodeMirror's `highlightSpecialChars`); a file with HTML, a script or a link in it is text and nothing else; the main copy says why nothing can be written there; a password file says why it is closed, and "Show it anyway" opens it to be read; a worktree that went away keeps what was on the screen, with the time; two agents on one issue: a switch, and each folder says whose it is; "Open in…" hands over the folder (our page names no program).
 - [ ] **Step 2: Implement** as drawn. A live file is changed by its differences, not loaded anew, so the place and the selection stay. One column by default, two at over 1,200 pixels if chosen. **Step 3: Commit.** `git commit -m "web: show an issue's files and changes, live, with notes on lines"`
 

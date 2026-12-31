@@ -113,7 +113,7 @@ export function FolderAsk(props: FolderAskProps) {
               else setAgain(askKey(ask))
             }}
           >
-            {isAgain ? 'Leave it as it is' : folder.counts === null ? 'Answer it' : 'Answer it again'}
+            {isAgain ? 'Leave it as it is' : folder.counts === null ? 'Answer' : 'Change answer'}
           </Button>
           {foldersHref !== undefined && <Button icon="folder" href={foldersHref}>All folders</Button>}
         </div>
@@ -121,7 +121,7 @@ export function FolderAsk(props: FolderAskProps) {
       {isAgain && <Ways {...{ ask, off, onTaken, sending, going, isAgain, leave }} key={`again ${askKey(ask)}`} returnTo={() => again.current} />}
       <p className="opened-note">
         {foldersHref === undefined
-          ? `You can ${can} while this question is under “Over”.`
+          ? `You can ${can} while this question is under “Closed”.`
           : isOpen
             ? 'You can change your answer at any time, under Crew and accounts.'
             : `You can ${can} here at any time. All folders and what you said are under Crew and accounts, ${crewPages.crew}.`}
@@ -130,13 +130,13 @@ export function FolderAsk(props: FolderAskProps) {
   )
 }
 
-const WHY = 'An agent has started in a new folder, and a file there says who it is. Such a file can come along with somebody else’s project. So Nonlinear asks you once.'
+const WHY = 'An agent started in a new folder. A file there identifies the agent, but it could have come from someone else’s project. Nonlinear asks you to confirm once.'
 
 function whatItMeans(counts: boolean | null): string {
-  if (counts === null) return 'You turned the question about new folders off, so this one needs no answer any more.'
+  if (counts === null) return 'You turned off questions about new folders. You can skip this one.'
   return counts
-    ? 'The agent there goes on under this name by itself. You don’t have to do anything.'
-    : 'Nobody works under this name there. The agent can still look at everything in Nonlinear.'
+    ? 'The agent automatically continues under this name. No action needed.'
+    : 'The agent can’t work under this name here. It can still view everything in Nonlinear.'
 }
 
 interface WaysProps extends Pick<FolderAskProps, 'ask' | 'off' | 'returnTo' | 'onTaken' | 'isAgain'> {

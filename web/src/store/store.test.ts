@@ -1134,7 +1134,7 @@ test.each([false, true])('stopping leaves the answer open, even after a lost rep
   expect(held(server).call.request_id).toBe(request)
   expect(store.unsaved()).toMatchObject([{
     state: 'only_here', needsYou: false, mayBeDone: true,
-    says: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
+    says: 'Nonlinear hasn’t confirmed the save. This window keeps your change and retries automatically.',
   }])
   held(server).answer()
   expect(await saved).toBe('kept')
@@ -2034,7 +2034,7 @@ test('the answer to a move that was sent a second time names nothing by itself: 
   const store = await open(server)
   server.byHand.add('move_to_team').add('view')
   const sent = outcome(store.call(moveAway))
-  held(server).refuse(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.')
+  held(server).refuse(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
   expect(await sent).toBeInstanceOf(Refused)
   // It was done, and somebody took it back since. Then the owner says "Save it again": the
   // server knows that request, and answers what it answered then.
@@ -3290,10 +3290,10 @@ test('after a fault of the server nobody knows whether it was done: trying again
   server.byHand.add('comment')
   const sent = outcome(store.call({ comment: { id: 'TST-1', body: 'Only once' } }))
   const first = held(server).call.request_id
-  held(server).refuse(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.')
+  held(server).refuse(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
   expect(await sent).toBeInstanceOf(Refused)
   const [left] = store.unsaved()
-  expect(left).toMatchObject({ state: 'refused', needsYou: true, says: expect.stringContaining('Look whether') as string })
+  expect(left).toMatchObject({ state: 'refused', needsYou: true, says: expect.stringContaining('Check whether the request went through') as string })
   left?.again()
   await until('it to be sent again', () => server.held.length === 1)
   expect(held(server).call.request_id).toBe(first)
@@ -6263,19 +6263,20 @@ for (const [name, last] of covering) {
   })
 }
 
-test('a newer priority leaves the earlier edit with a title, labels and owners intact', async () => {
+test('a newer priority leaves the earlier title, labels, owners and other custom fields intact', async () => {
   const server = one()
   const store = await open(server)
   server.goAway()
   await until('away', () => store.standing().is === 'away')
   const old: Op = { edit: [{ what: { issue: 'TST-1' }, changes: [priority, { field: 'title', from: 'Before', to: 'My title' }] }] }
-  const edits = [old, change('labels', null, [1]), change('owners', null, ['agent-a'])]
+  const edits = [old, change('labels', null, [1]), change('owners', null, ['agent-a']), change('own', { 1: null }, { 1: 'first' })]
   const undo = edits.map((op) => {
     store.call(op).catch(() => undefined)
     return store.unsaved()[0]?.drop()
   })
   const next: Op = { edit: [{ what: { issue: 'TST-1' }, changes: [
     { ...priority, to: 2 }, { field: 'labels', from: null, to: [2] }, { field: 'owners', from: null, to: ['agent-b'] },
+    { field: 'own', from: { 2: null }, to: { 2: 'second' } },
   ] }] }
   store.call(next).catch(() => undefined)
   await loadBackup(server, store)

@@ -47,19 +47,19 @@ export function FoldersPage({ now, crew, isOpen, questionHref, crewHref, off, us
     <CrewScreen page="folders" behindHref={crewHref} action={<WhatIsSaved saving={savedFolders(useUnsaved())} />}>
       <Scroller label={crewPages.folders} className="folders">
         <div className="folders-inside">
-          <p className="folders-intro">A file in a folder can name one of your agents. You decide in which folders that name counts.</p>
+          <p className="folders-intro">A file can name one of your agents. You decide which folders can use that name.</p>
           <Asking {...{ useSend, useUnsaved, off }} on={now.ask} />
           {now.folders.length === 0 ? (
             <div className="folders-none">
               <Empty icon="folder" title="No folders yet">
-                When Nonlinear asks you about a folder, it stands here with your answer. You can change it here later.
+                Folders appear here when Nonlinear asks about them. You can change your answers here.
               </Empty>
             </div>
           ) : (
             <section data-setting="folders" aria-label="Folders">
               <div className="folders-head">
                 <h2>Folders</h2>
-                <span aria-hidden="true">Is that them?</span>
+                <span aria-hidden="true">Is this your agent?</span>
               </div>
               <ul className="folders-list" ref={lines}>
                 {now.folders.map((folder) => (
@@ -91,14 +91,14 @@ function Asking({ on, off, useSend, useUnsaved }: Sends & { on: boolean }) {
   const going = askingOnItsWay(useUnsaved())
   const elsewhere = sayTurnedElsewhere(useSaidElsewhere(on, going), on)
   const isBusy = isSaving || going !== undefined
-  const name = 'Ask once for each new folder'
+  const name = 'Ask once per new folder'
   return (
     <section className="folders-ask" data-setting="ask-about-folders" aria-label={name}>
       <div className="folders-ask-line">
         <h2>
           {name}
           <About what="Why you are asked about a new folder">
-            Somebody else’s project can bring a file along that names one of your agents. So you are asked before that name counts. Turned off, it counts at once. Where you said No, it stays No.
+            A project from someone else may include a file naming one of your agents. With this setting on, you confirm each name before it takes effect. Turn it off to accept names immediately. Previous “No” answers still apply.
           </About>
         </h2>
         <Switch

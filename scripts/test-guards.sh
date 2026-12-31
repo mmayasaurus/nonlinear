@@ -1569,7 +1569,7 @@ check_addr --skip crates/carry-kit/src --source crates/carry-kit/src crates/newc
 expect "new crate beside skipped crate is still checked" 1 \
   "crates/newcrate/src/lib.rs: https://new-crate-leak.example/x"
 check_addr --skip crates/carry-kit/src --source crates/carry-kit/src
-expect "a check that has nothing left to look at doesn't pass" 2 "Nothing is left to look at: --skip leaves out every target."
+expect "a check that has nothing left to look at doesn't pass" 2 "Nothing to check. --skip excludes every target."
 
 # Minor 2: empty file and unreadable subfolder inside a target are refused (exit 2).
 addr_repo

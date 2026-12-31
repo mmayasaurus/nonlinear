@@ -291,7 +291,7 @@ async function readBody(
       const next = await Promise.race([reader.read(), timedOut]);
       if (next === "timeout") {
         await reader.cancel().catch(() => {});
-        return badRequest("It took too long to arrive. Send it again.");
+        return badRequest("The request timed out. Send it again.");
       }
       if (next.done) {
         break;
@@ -308,7 +308,7 @@ async function readBody(
       }
     }
   } catch {
-    return badRequest("Not all of it arrived. Send it again.");
+    return badRequest("The request was incomplete. Send it again.");
   } finally {
     clearTimeout(timer);
   }
@@ -1067,10 +1067,10 @@ export class Boxes extends DurableObject<Env> {
       body = null;
     }
     if (!isRecord(body) || !Array.isArray(body.doors)) {
-      return badRequest("That doesn't say how the place should be.");
+      return badRequest("Invalid place settings.");
     }
     if (body.kind !== "box") {
-      return badRequest("This carrier has only boxes.");
+      return badRequest("This carrier supports boxes only.");
     }
 
     const doorsValid = body.doors.every(
@@ -1080,10 +1080,10 @@ export class Boxes extends DurableObject<Env> {
         (door.may === "take" || door.may === "put" || door.may === "both"),
     );
     if (!doorsValid || (body.until != null && !isSafeInt(body.until))) {
-      return badRequest("That doesn't say how the place should be.");
+      return badRequest("Invalid place settings.");
     }
     if (body.app_at != null && (typeof body.app_at !== "string" || !ORIGIN_PATTERN.test(body.app_at))) {
-      return badRequest("app_at isn't an address such as https://app.example.");
+      return badRequest("Use a valid address for app_at, such as https://app.example.");
     }
 
     const doors: Door[] = (body.doors as Door[]).map((door) => ({
@@ -1098,7 +1098,7 @@ export class Boxes extends DurableObject<Env> {
     const existing = this.boxes.get(place);
     if (existing) {
       if (existing.closed !== null) {
-        return badRequest("This place was closed. Open another one.");
+        return badRequest("This place is closed. Open another one.");
       }
       this.sql.exec(
         "UPDATE boxes SET doors = ?, until = ?, app_at = ? WHERE place = ?",
@@ -1142,7 +1142,7 @@ export class Boxes extends DurableObject<Env> {
 
     const lastHead = raw.length > 0 ? parseHead(raw) : null;
     if (raw.length > 0 && (!lastHead || lastHead.mailbox !== place || lastHead.way !== "to_phone")) {
-      return badRequest("The last frame doesn't belong to this place.");
+      return badRequest("Invalid last frame. Use a frame addressed to the phone for this place.");
     }
 
     const at = this.now();
@@ -1220,7 +1220,7 @@ export class Boxes extends DurableObject<Env> {
 
     const head = parseHead(raw);
     if (!head || head.mailbox !== place || head.way !== "to_mac") {
-      return badRequest("That isn't a frame to the home for this place.");
+      return badRequest("Expected a frame addressed to the home for this place.");
     }
     if (
       compareMarks([head.series, head.n], box.taken) <= 0 ||
@@ -1265,7 +1265,7 @@ export class Boxes extends DurableObject<Env> {
 
     const uploaded = unpackBundle(raw);
     if (!uploaded) {
-      return badRequest("That isn't a bundle, or a part of it is missing.");
+      return badRequest("The bundle is invalid or incomplete.");
     }
     if (uploaded.beside > MAX_BESIDE_BYTES || uploaded.frameBytes > MAX_TOGETHER_BYTES) {
       return jsonResponse({ most: MAX_TOGETHER_BYTES }, 413);
@@ -1274,7 +1274,7 @@ export class Boxes extends DurableObject<Env> {
     const takenList = parseMarkList(uploaded.first.taken);
     const sendAgainList = parseMarkList(uploaded.first.send_again);
     if (!takenList || !sendAgainList) {
-      return badRequest("That isn't a bundle, or a part of it is missing.");
+      return badRequest("The bundle is invalid or incomplete.");
     }
 
     const at = this.now();

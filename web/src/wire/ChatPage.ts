@@ -15,4 +15,4 @@ instructions: string, said: Array<ChatSaid>,
 /**
  * There are older messages. Ask for them with the number of the first one here.
  */
-more: boolean, limit: LimitView | null, };
+more: boolean, limit: LimitView | null, limit_at?: number, };

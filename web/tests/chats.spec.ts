@@ -62,7 +62,7 @@ test('Enter in “New chat” starts the model that was used last', async ({ pag
 test('typing finds a model by its name, its account and its company, and the arrows choose', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
-  for (const [typed, count] of [['gemma', 1], ['account 2', 2], ['anthropic', 4], ['openai', 1], ['gpu-box', 1]] as const) {
+  for (const [typed, count] of [['gemma', 1], ['account 2', 2], ['anthropic', 4], ['openai', 2], ['gpu-box', 1]] as const) {
     await which(page).fill(typed)
     await expect(page.getByRole('option')).toHaveCount(count)
   }
@@ -89,23 +89,23 @@ test('an account that isn’t signed in stands last, and its line signs in', asy
   await open(page, 'chats')
   await press(page, 'New chat')
   const last = page.getByRole('option').last()
-  await expect(last).toContainText('Gemini, in Antigravity')
+  await expect(last).toContainText('Work plan')
   await expect(last).toContainText('Not signed in')
-  await which(page).fill('google')
+  await which(page).fill('work plan')
   await expect(page.getByRole('option')).toHaveCount(1)
   await page.keyboard.press('Enter')
-  expect(await did(page)).toEqual([['sign in', { account: { program: 'antigravity', account: null } }]])
+  expect(await did(page)).toEqual([['sign in', { account: { program: 'codex', account: 3 } }]])
 })
 
 test('a press on “Sign in…” signs in, also if its line is marked already', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
-  await which(page).fill('google')
+  await which(page).fill('work plan')
   await expect(page.getByRole('option')).toHaveAttribute('aria-selected', 'true')
   await pointAt(page, page.getByText('Sign in…'))
   await page.mouse.down()
   await page.mouse.up()
-  expect(await did(page)).toEqual([['sign in', { account: { program: 'antigravity', account: null } }]])
+  expect(await did(page)).toEqual([['sign in', { account: { program: 'codex', account: 3 } }]])
 })
 
 test('each limit of a plan says what is left, the tightest first, or that nobody knows', async ({ page }) => {
@@ -793,8 +793,8 @@ test('while an answer is written, one more message can be sent', async ({ page }
 
 const troubles: [string, string, string, string[]][] = [
   ['runs', 'How a claim runs out', 'Stopped here', ['Go on', 'Ask again']],
-  ['letter', 'Thank-you letter', '“This week, all models” of Claude, account 2 is used up', ['Go on with another model…']],
-  ['phone', 'Colors for the phone', 'Codex isn’t signed in any more', ['Sign in…', 'Go on with another model…']],
+  ['letter', 'Thank-you letter', 'You’ve reached the limit for Claude, account 2', ['Ask again', 'Go on with another model…']],
+  ['phone', 'Colors for the phone', 'Sign in to Codex with your plan', ['Sign in…', 'Ask again', 'Go on with another model…']],
   ['stuck', 'Warm grays', 'Gemma 27B can’t go on yet', ['Try again', 'Its settings…', 'Go on with another model…']],
   ['missing', 'Without its program', 'Codex isn’t on this Mac', ['Try again', 'Go on with another model…']],
   ['failed', 'One that failed', 'Opus 5.6 couldn’t finish', ['Ask again', 'Go on with another model…']],
@@ -852,7 +852,8 @@ test('the line below says where the words go, and never more than somebody knows
     ['money', 'Runs at Ollama. What you write goes there, and it counts toward your account there. Just talks. It can’t open files or run anything. Costs money by use.'],
   ] as const) {
     await open(page, `chats/${name}`)
-    await expect(foot).toHaveText(says)
+    if (name === 'second') await expect(foot.locator(':scope > div')).toHaveText([says, 'Codex · This week · 9% left'])
+    else await expect(foot).toHaveText(says)
   }
   // Only what the server says today.
   await open(page, 'chats/stuck', { plain: '1' })
@@ -873,9 +874,9 @@ test('where nobody said whether a model costs money, the list says that it may',
 test('“Sign in…” can be read with the pointer on its line, too', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
-  await expect(option(page, /^Gemini/)).toBeVisible()
+  await expect(option(page, /^Work plan/)).toBeVisible()
   await pointAt(page, page.getByText('Not signed in'))
-  await expect(option(page, /^Gemini/)).toHaveAttribute('data-hovered', 'true')
+  await expect(option(page, /^Work plan/)).toHaveAttribute('data-hovered', 'true')
   const color = (what: string) => page.locator(what).evaluate((one) => getComputedStyle(one).color)
   expect(await color('.pick-sign-in')).toBe(await color('.pick-off .pick-name'))
 })
@@ -1315,7 +1316,7 @@ test('two chats beside each other are two: each has its own words', async ({ pag
 test('while Nonlinear doesn’t answer, nothing is sent, and one can still read and copy', async ({ page }) => {
   await open(page, 'chats/second', { off: '1' })
   await button(page, 'Send').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await expect(button(page, 'Copy the answer').first()).toBeEnabled()
   await press(page, 'More about A second opinion')
   await expect(page.getByRole('menuitem', { name: /Rename/ })).toHaveAttribute('aria-disabled', 'true')

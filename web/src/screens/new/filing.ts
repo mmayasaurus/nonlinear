@@ -99,14 +99,14 @@ type Tells = Pick<Undoing, 'changed' | 'noted' | 'sent'>
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id))
 
-const LOOKS_FILED = 'It looks like it is filed already. Look at the issues above. If yours is different work, press “Create issue” again.'
-const MANY_LOOKS_FILED = 'Some lines look like issues that are filed already, or repeat each other. If yours are different work, press the Add button again.'
+const LOOKS_FILED = 'This issue may already exist. Check the issues above. If yours is different, choose “Create issue” again.'
+const MANY_LOOKS_FILED = 'Some lines match existing issues or repeat other lines. If they describe different work, choose Add again.'
 /** The same request never files anything twice, so pressing once more is always right. */
-const AGAIN = 'Press “Create issue” again to find out. It is never filed twice.'
-const MANY_AGAIN = 'Press the Add button again to find out. Nothing is added twice.'
-const ADDED_ALREADY = 'This list was added already.'
-const LOADED_ANEW = 'It was on its way when this page was loaded anew.'
-const KEEPS_NOTHING = 'This browser keeps nothing for this page. If you pressed “Create issue” before the page was loaded, look first whether the issue is there.'
+const AGAIN = 'Choose “Create issue” again to check. This won’t create a duplicate.'
+const MANY_AGAIN = 'Choose Add again to check. This won’t add anything twice.'
+const ADDED_ALREADY = 'This list was already added.'
+const LOADED_ANEW = 'The request was still in progress when the page reloaded.'
+const KEEPS_NOTHING = 'This browser doesn’t save information for this page. If you chose “Create issue” before reloading, check for the issue first.'
 /** The server names the likely ones, and says how a program files it all the same. */
 const likelyIn = (why: unknown) => (why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: Sent['likely'] }).issues : undefined)
 const isThere = ({ now }: MadeIssue) => now === 'there'
@@ -319,11 +319,14 @@ export class NewIssues {
     this.#set({ open: id, begins })
   }
 
-  /** The next one is open: an empty one, or one with this title. `after`: another of its kind. */
-  readonly begin = (title = '', after?: Begins) => {
+  /** The next one is open: an empty one, or one with this title and optional description.
+      `after`: another of its kind. */
+  readonly begin = (title = '', after?: Begins, description = '') => {
     const id = crypto.randomUUID()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent } : this.#last())
-    if (title.trim() !== '') this.change({ ...this.draft(id), title })
+    if (title.trim() !== '' || description.trim() !== '') {
+      this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
+    }
   }
 
   /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
@@ -446,7 +449,7 @@ export class NewIssues {
       if (before && !isNothing(before.known) && (this.#textsOf(id).title === '' && before.known.title !== '' || isNothing(this.#textsOf(id)))) {
         return this.#filedSoon(before.known, before.since).then((its) => {
           if (its !== undefined) throw new Error(`${its} was filed meanwhile. Attach it there.`)
-          if (isNothing(this.#textsOf(id))) throw new Error('The draft that it was for isn’t there any more.')
+          if (isNothing(this.#textsOf(id))) throw new Error('The draft for this file is no longer available.')
           comes()
           return undefined
         })
@@ -512,7 +515,7 @@ export class NewIssues {
     }
     const sent: Sent = isSame ? earlier : {
       id, texts, another, request: crypto.randomUUID(),
-      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway } } },
+      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway, ...(draft.template !== undefined && { template: draft.template }) } } },
     }
     sent.another = another
     sent.isAgain = isSame
@@ -770,7 +773,7 @@ export class NewIssues {
         this.#no.delete(id)
         this.#set({ refused: without(this.#now.refused, id) })
         const its = likely?.find(({ title }) => title === texts.title.trim()) ?? likely?.[0]
-        if (its) this.#tell(`${its.id} was filed already, from another window.`)
+        if (its) this.#tell(`${its.id} was already created in another window.`)
       }
     }
     for (const [id, one] of this.#awaiting) {
@@ -811,7 +814,7 @@ export class NewIssues {
         else if (sent.isAgain === true) this.#goesAnew(sent)
         else {
           this.#isGone(sent, filed.id)
-          throw new Error('There is nothing to take back.')
+          throw new Error('Nothing to undo.')
         }
       },
       (why: unknown) => {
@@ -876,7 +879,7 @@ export class NewIssues {
       this.#undoing.noted(filed.events, [filed.id])
       this.#set({ filed: { id: filed.id, hasOwner: owners.length > 0 } })
     } else {
-      const [text, note] = [`${filed.id} is filed.`, isAsSent ? undefined : 'What you wrote since then is still a draft.']
+      const [text, note] = [`Created ${filed.id}.`, isAsSent ? undefined : 'Later edits are still in your draft.']
       if (filed.events.length > 0) this.#undoing.changed(text, filed.events, [filed.id], note)
       else this.#tell(text, note)
     }
@@ -900,7 +903,7 @@ export class NewIssues {
         if (ids && made.every(isThere)) this.#endsMany(sent, made)
         else {
           this.#isAddedAlready(sent, made)
-          throw new Error('There is nothing to take back.')
+          throw new Error('Nothing to undo.')
         }
       },
       (why: unknown) => {
@@ -938,7 +941,7 @@ export class NewIssues {
     }
     const [first] = made
     // One Undo takes all of them back together.
-    if (first) this.#undoing.changed(`${countedIssues(made.length)} added`, [first.event], made.map((one) => one.id), isLeft ? 'What you wrote since then is still a draft.' : undefined)
+    if (first) this.#undoing.changed(`${countedIssues(made.length)} added`, [first.event], made.map((one) => one.id), isLeft ? 'Later edits are still in your draft.' : undefined)
   }
 
   /** Whether this change only comes along with something else that isn't saved, or with nothing that

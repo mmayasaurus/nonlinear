@@ -21,7 +21,7 @@ export function bigInWords(n: number): string {
 
 /** "62% used". It says 100 only when it is, and 0 only when nothing is used. */
 export function percent(used: number | null): string {
-  if (!isNumber(used)) return 'Not known'
+  if (!isNumber(used)) return 'Unknown'
   if (used > 0 && used < 1) return 'Under 1%'
   return `${String(shown(used))}%`
 }
@@ -165,7 +165,7 @@ export function headline(accounts: readonly PlanAccount[], now: Ms): Headline {
   if (first === undefined) {
     if (roomy > 0) return { look: 'done', first: roomy === 1 ? 'Your plan has room.' : 'Your plans have room.', rest: '' }
     const isAsking = kind('asking').length > 0
-    return { look: 'mut', first: isAsking ? 'Asking how much is left.' : 'Nobody can say how much is left.', rest: '' }
+    return { look: 'mut', first: isAsking ? 'Asking how much is left.' : 'Remaining usage unknown.', rest: '' }
   }
   const rest = others.length === 0 && roomy > 0 ? ['The others have room.'] : others.slice(0, 2)
   const more = others.length - 2

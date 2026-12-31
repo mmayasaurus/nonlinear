@@ -78,7 +78,7 @@ test('choosing a second todo status keeps that status in the draft instead of fa
   pickers.length = 0
   const { props, written, thrown } = propsFor(team)
   renderToStaticMarkup(<Answers {...props} />)
-  const where = pickers.find(({ label }) => label === 'Where it goes')
+  const where = pickers.find(({ label }) => label === 'Destination')
   if (!where) throw new Error('The destination picker did not render.')
   where.onChange(10)
   expect(thrown).toEqual([])
@@ -96,7 +96,7 @@ test('choosing a second todo status keeps that status in the draft instead of fa
     takePress = () => { act('take') }
   }
   renderToStaticMarkup(<Answers {...second.props} />)
-  expect(pickers.find(({ label }) => label === 'Where it goes')?.value).toBe(10)
+  expect(pickers.find(({ label }) => label === 'Destination')?.value).toBe(10)
   takePress?.()
   expect(sent).toEqual([{ take: { to: 'Ready next' } }])
 })
@@ -112,13 +112,13 @@ test('choosing the default status clears a previous status choice, also when onl
   pickers.length = 0
   const first = propsFor(team)
   renderToStaticMarkup(<Answers {...first.props} />)
-  pickers.find(({ label }) => label === 'Where it goes')?.onChange(11)
+  pickers.find(({ label }) => label === 'Destination')?.onChange(11)
   expect(takingIn(first.written[0]?.[1]).to).toBe('Later')
 
   pickers.length = 0
   const second = propsFor(team, { [TAKE]: { from: '', text: JSON.stringify({ to: 'Later', given: {}, from: {} }) } })
   renderToStaticMarkup(<Answers {...second.props} />)
-  pickers.find(({ label }) => label === 'Where it goes')?.onChange(2)
+  pickers.find(({ label }) => label === 'Destination')?.onChange(2)
   expect(second.written).toEqual([])
   expect(second.thrown).toEqual([TAKE])
 })

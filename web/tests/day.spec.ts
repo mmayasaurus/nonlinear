@@ -8,7 +8,7 @@ const open = async (page: Page, name: string) => {
   await enter(page, name)
   await expect(page.getByRole('dialog')).toBeVisible()
 }
-const line = (page: Page) => page.getByRole('textbox', { name: 'Type a day' })
+const line = (page: Page) => page.getByRole('textbox', { name: 'Enter a date' })
 const choices = (page: Page) => page.getByRole('menuitemradio')
 const month = (page: Page) => page.locator('.month-name')
 const day = (page: Page, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true })
@@ -98,8 +98,8 @@ test('what is no day says so, and Enter takes nothing', async ({ page }) => {
   // On the way to "Friday". Below still stands "Fri".
   await page.keyboard.type('d')
   await keys(page, 'Enter')
-  const odd = page.getByRole('status').filter({ hasText: 'That isn’t a day.' })
-  await expect(odd).toHaveText('That isn’t a day.Try “Friday”, “Jan 3” or “in 2 weeks”.')
+  const odd = page.getByRole('status').filter({ hasText: 'Enter a valid date.' })
+  await expect(odd).toHaveText('Enter a valid date.Try “Friday”, “Jan 3” or “in 2 weeks”.')
   await expect(choices(page)).toHaveCount(0)
   await expect(looked(page)).toHaveCount(0)
   await expect(foot(page)).toHaveCount(0)
@@ -148,7 +148,7 @@ test('what is wrong with a text is said at its line, and again with each Enter',
   await page.keyboard.type('soonish')
   await keys(page, 'Enter')
   await expect(line(page)).toHaveAttribute('aria-invalid', 'true')
-  await expect(line(page)).toHaveAccessibleDescription('That isn’t a day. Try “Friday”, “Jan 3” or “in 2 weeks”.')
+  await expect(line(page)).toHaveAccessibleDescription('Enter a valid date. Try “Friday”, “Jan 3” or “in 2 weeks”.')
   // VoiceOver only reads out what is new in the page.
   const words = await page.locator('.day-odd').elementHandle()
   await keys(page, 'Enter')
@@ -176,7 +176,7 @@ test('for something that comes back, only a day after today can be picked, typed
   for (const words of ['today', 'Dec 26', 'yesterday']) {
     await line(page).fill(words)
     await keys(page, 'Enter')
-    await expect(page.locator('.day-odd')).toContainText('That isn’t after today.')
+    await expect(page.locator('.day-odd')).toContainText('Choose a date after today.')
     await expect(page.getByRole('dialog')).toBeVisible()
   }
   await line(page).fill('tuesday')
@@ -192,7 +192,7 @@ test('nobody is told that it is no day while they are still writing', async ({ p
   await openGallery(page)
   await open(page, '2026-12-28')
   await page.clock.pauseAt(Date.now() + 60_000)
-  const odd = page.getByText('That isn’t a day.')
+  const odd = page.getByText('Enter a valid date.')
   await page.keyboard.type('j')
   for (const letter of 'an ') {
     await page.clock.runFor(600)
@@ -247,9 +247,9 @@ test('Tab goes from the line to the months and the days, and round', async ({ pa
   await openGallery(page)
   await open(page, 'No date')
   await keys(page, 'Tab')
-  await expect(page.getByRole('button', { name: 'The month before' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Previous month' })).toBeFocused()
   await keys(page, 'Tab', 'Enter')
-  await expect(page.getByRole('button', { name: 'The month after' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Next month' })).toBeFocused()
   await expect(month(page)).toHaveText('January 2027')
   await expect(looked(page)).toHaveCount(0)
   await keys(page, 'Tab')
@@ -277,9 +277,9 @@ test('there are always six weeks, and nothing jumps', async ({ page }) => {
   await open(page, 'No date')
   const box = () => page.locator('.pop').boundingBox()
   const before = await box()
-  const after = page.getByRole('button', { name: 'The month after' })
+  const after = page.getByRole('button', { name: 'Next month' })
   // A February of four weeks is among them: that of 2026.
-  await page.getByRole('button', { name: 'The month before' }).click({ clickCount: 11 })
+  await page.getByRole('button', { name: 'Previous month' }).click({ clickCount: 11 })
   await expect(month(page)).toHaveText('January 2026')
   for (let i = 0; i < 12; i++) {
     await after.click()
@@ -438,7 +438,7 @@ test('near the edge it moves up when it grows, and the page has nothing to compl
   const { y = 0, height = 0 } = (await page.locator('.pop').boundingBox()) ?? {}
   expect(y + height).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0)
   expect(await page.locator('.popup').evaluate((one) => one.scrollHeight - one.clientHeight)).toBe(0)
-  await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
+  await page.getByRole('textbox', { name: 'Enter a date' }).fill('soonish')
   await expect(page.locator('.day-odd')).toBeVisible()
   expect(said).toEqual([])
 })
@@ -476,7 +476,7 @@ async function openNearTheEdge(page: Page, name: string, less = 0) {
 // press on a day leaves the keys in the month.
 const pressed: Record<string, (page: Page) => Promise<void>> = {
   'an arrow': async (page) => {
-    await press(page, page.getByRole('button', { name: 'The month after' }))
+    await press(page, page.getByRole('button', { name: 'Next month' }))
     await expect(month(page)).toHaveText('January 2027')
   },
   'a choice': async (page) => {
@@ -550,7 +550,7 @@ test('without an end the end is being chosen, and the band follows the arrow key
   await expect(page.getByRole('dialog', { name: 'From, to' })).toBeVisible()
   await expect(from(page)).toHaveValue('December 1')
   await expect(to(page)).toHaveValue('')
-  await expect(to(page)).toHaveAttribute('placeholder', 'Type a day')
+  await expect(to(page)).toHaveAttribute('placeholder', 'Enter a date')
   await expect(to(page)).toBeFocused()
   await expect(choices(page)).toHaveText(['End of the monthThu, December 31', 'In 3 monthsFri, March 26', 'No end yet'])
   await expect(page.getByRole('menuitemradio', { checked: true })).toHaveText('No end yet')
@@ -575,7 +575,7 @@ test('days before the beginning can’t be pressed, typed or picked', async ({ p
   await before.click({ force: true })
   await expect(page.getByRole('dialog')).toBeVisible()
   // The month before is all before it.
-  await expect(page.getByRole('button', { name: 'The month before' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Previous month' })).toBeDisabled()
   await day(page, 'Wednesday, December 2, 2026').focus()
   await keys(page, 'ArrowLeft', 'ArrowLeft', 'ArrowUp')
   await expect(day(page, 'Tuesday, December 1, 2026, the beginning')).toBeFocused()
@@ -583,7 +583,7 @@ test('days before the beginning can’t be pressed, typed or picked', async ({ p
   await to(page).fill('nov 30 2026')
   await keys(page, 'Enter')
   await expect(page.getByRole('status').filter({ hasText: 'before' })).toHaveText(
-    'That’s before it begins.It begins on December 1.',
+    'That’s before the start date.It begins on December 1.',
   )
   await expect(page.getByRole('dialog')).toBeVisible()
   // Without its year it is the first one after that.
@@ -644,7 +644,7 @@ test('a beginning after the end takes the end away, and asks for a new one', asy
   await page.keyboard.type('dec 30')
   await expect(foot(page)).toHaveText('December 30 to January 8, 10 daysEnter')
   await from(page).fill('feb 1')
-  await expect(foot(page)).toHaveText('From: Monday, February 1, in 37 daysThe end on January 8 goes away.Enter')
+  await expect(foot(page)).toHaveText('From: Monday, February 1, in 37 daysThis clears the end date of January 8.Enter')
   await day(page, 'Tuesday, February 2, 2027').click()
   await expect(to(page)).toBeFocused()
   await expect(to(page)).toHaveValue('')
@@ -740,7 +740,7 @@ test('a beginning that is typed after the end takes the end away, and the foot s
   await open(page, '2026-12-01 to 2027-01-08')
   await from(page).click()
   await page.keyboard.type('feb 1')
-  await expect(foot(page)).toHaveText('From: Monday, February 1, in 37 daysThe end on January 8 goes away.Enter')
+  await expect(foot(page)).toHaveText('From: Monday, February 1, in 37 daysThis clears the end date of January 8.Enter')
   await keys(page, 'Tab')
   await expect(to(page)).toBeFocused()
   await expect(to(page)).toHaveValue('')
@@ -758,7 +758,7 @@ test('what is no day stays in its field, and is never dropped without a word', a
   await expect(to(page)).toBeFocused()
   await expect(from(page)).toHaveValue('soonish')
   await expect(from(page)).toHaveAttribute('aria-invalid', 'true')
-  await expect(from(page)).toHaveAccessibleDescription('That isn’t a day.')
+  await expect(from(page)).toHaveAccessibleDescription('Enter a valid date.')
   await expect(to(page)).not.toHaveAttribute('aria-invalid')
   await expectNoBarriers(page, '.pop')
   // The end is taken, but the window doesn't close over the other one.
@@ -767,7 +767,7 @@ test('what is no day stays in its field, and is never dropped without a word', a
   await expect(from(page)).toBeFocused()
   await expect(to(page)).toHaveValue('January 20')
   await expect(from(page)).toHaveValue('soonish')
-  await expect(page.locator('.day-odd')).toHaveText('That isn’t a day.Try “Friday”, “Jan 3” or “in 2 weeks”.')
+  await expect(page.locator('.day-odd')).toHaveText('Enter a valid date.Try “Friday”, “Jan 3” or “in 2 weeks”.')
   // It can be put right where it stands.
   await from(page).fill('dec 14')
   await keys(page, 'Enter')
@@ -792,7 +792,7 @@ test('an end that comes before the beginning stays in its field too', async ({ p
   await page.keyboard.type('nov 30 2026')
   await keys(page, 'Shift+Tab')
   await expect(to(page)).toHaveValue('nov 30 2026')
-  await expect(to(page)).toHaveAccessibleDescription('That’s before it begins.')
+  await expect(to(page)).toHaveAccessibleDescription('That’s before the start date.')
   // An earlier beginning makes a day of it.
   await page.keyboard.type('nov 20 2026')
   await keys(page, 'Tab')
@@ -1020,8 +1020,8 @@ test('the month that was turned to is that of one end only', async ({ page }) =>
   await openGallery(page)
   await open(page, '2026-12-01 to 2027-01-08')
   await from(page).focus()
-  await page.getByRole('button', { name: 'The month after' }).click()
-  await page.getByRole('button', { name: 'The month after' }).click()
+  await page.getByRole('button', { name: 'Next month' }).click()
+  await page.getByRole('button', { name: 'Next month' }).click()
   await expect(month(page)).toHaveText('February 2027')
   await to(page).focus()
   await expect(month(page)).toHaveText('December 2026')

@@ -82,7 +82,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   }, [notes])
   const called = (thing: CanvasThing) => nameOf(thing, inside.get(thing.id))
   const typed = find.trim().toLowerCase()
-  const hits = all.filter((thing) => typed === '' || `${called(thing)} ${kindOf(thing)} #${String(thing.n)}`.toLowerCase().includes(typed))
+  const hits = all.filter((thing) => typed === '' || `${called(thing).name} ${kindOf(thing)} #${String(thing.n)}`.toLowerCase().includes(typed))
   // A part that was found stands below its screen, or nobody would know which one it is.
   const isHit = new Set(hits.flatMap(({ id }) => [id, on.get(id) ?? id]))
   const partsOf = new Map<string, CanvasThing[]>()
@@ -123,8 +123,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   }
   const drawThing = (thing: CanvasThing) => {
     const its = notesOn.get(thing.n) ?? []
-    const says = called(thing)
-    const isNamed = thing.name !== '' || says.startsWith('“')
+    const { name: says, isNamed } = called(thing)
     const parts = partsOf.get(thing.id) ?? []
     const isPicked = picked?.thing === thing.n
     const text = [
@@ -225,16 +224,16 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         <h2>With the keyboard</h2>
         <dl>
           <dt><Keys press={['↑', '↓']} /></dt><dd>Go through the list</dd>
-          <dt><Keys press={['⏎']} /></dt><dd>Name it, move it and more</dd>
-          <dt><Keys press={['←', '→']} /></dt><dd>Close and open a screen</dd>
+          <dt><Keys press={['⏎']} /></dt><dd>Open the actions menu</dd>
+          <dt><Keys press={['←', '→']} /></dt><dd>Collapse or expand a screen</dd>
           <dt><Keys press={['⌥', '←', '→']} /></dt><dd>Move it. Add ⇧ for small steps</dd>
           <dt><Keys press={['N']} /></dt><dd>Write a note on it</dd>
           <dt><Keys press={['⌫']} /></dt><dd>Delete it</dd>
-          <dt><Keys press={['F6']} /></dt><dd>Go to the canvas and back</dd>
+          <dt><Keys press={['F6']} /></dt><dd>Switch between the canvas and the panel</dd>
         </dl>
       </section>
       {now && open.what === 'menu' && (
-        <Menu label={called(now)} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
+        <Menu label={called(now).name} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
           <MenuItem icon="comment" off={off} right={<Keys press={['N']} />} onAction={() => { onNote(now) }}>Write a note</MenuItem>
           <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="point" off={off} right={<Keys press={['←', '↑', '↓', '→']} />} onAction={() => { setMoving(now.id) }}>Move it</MenuItem>
@@ -247,9 +246,9 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         </Menu>
       )}
       {now && open.what === 'name' && (
-        <Popup label={`Name ${called(now)}`} anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
+        <Popup label={`Name ${called(now).name}`} anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
           <div className="canvas-ask">
-            <Field label="Name" look="medium" autoFocus value={name} onChange={setName} hint="Agents can call it by this name." onKeyDown={({ key }) => { if (key === 'Enter') sayName() }} />
+            <Field label="Name" look="medium" autoFocus value={name} onChange={setName} hint="Agents can use this name to find it." onKeyDown={({ key }) => { if (key === 'Enter') sayName() }} />
             <Button look="primary" off={off} onPress={sayName}>Save</Button>
           </div>
         </Popup>
