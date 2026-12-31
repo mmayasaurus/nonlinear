@@ -3,7 +3,7 @@ agentic AI work.
 Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
   non --practice list     Use the open practice copy. Access is read-only at first.
   1. non sign-on           Start your shift in the folder you'll work in.
-  2. non next              List available work in priority order.
+  2. non next              See what you can claim.
   3. non claim ABC-12      Claim an issue to avoid duplicating work.
   4. non brief ABC-12      Get context. Share findings with non comment.
   5. non done ABC-12 "What you did, and how you know that it works"
@@ -23,7 +23,9 @@ Use --outside for outside text in create, edit or comment. Read stdin with -. Li
   pause        Pause new claims with the owner’s confirmation in the Mac app
   resume       Resume new claims with the owner’s confirmation in the Mac app
 Find and work on issues:
-  next         List work you can claim now, starting with answers and checks, then new work
+  next         Show answers, then checks, then new work. Urgent issues come first.
+               Within each group, projects waiting on others come last. Ties go by
+               current cycle, priority, current milestone, then oldest issue.
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues

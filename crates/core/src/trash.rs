@@ -851,6 +851,7 @@ pub(crate) fn take_out(
         TrashKind::Fact => "brain.put_back",
         TrashKind::Team => {
             pass_projects(conn, one.id, Lead::PutBack)?;
+            crate::cycles::restore_team(tx, one.id)?;
             "team.put_back"
         }
         TrashKind::View => "view.put_back",

@@ -25,6 +25,43 @@ fn rule(b: &Bench, name: &str, when: Value, then: Value) -> i64 {
 }
 
 #[test]
+fn moving_open_work_triggers_cycle_rules_once_at_each_boundary() {
+    let b = Bench::quick();
+    common::edits::change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    )
+    .unwrap();
+    let id = b.issue("Open");
+    let cycles = || b.store.cycles(nonlinear_core::Actor::Owner, "TST").unwrap();
+    set(&b, &id, Field::Cycle, Value::Null, json!(cycles()[0].id)).unwrap();
+    rule(
+        &b,
+        "Moved",
+        json!({"changed":"cycle"}),
+        json!([{"comment":"New cycle"}]),
+    );
+    b.clock.sleep(7 * common::DAY);
+    b.store.tick().unwrap();
+    let after_tick = row(&b, &id).comments;
+    let now = cycles();
+    let next = &now[2];
+    b.store
+        .cycle_dates(
+            &owner_ctx(),
+            next.id,
+            &now[1].days.last().unwrap().day,
+            &next.ends_on,
+            &(next.starts_on.clone(), next.ends_on.clone()),
+        )
+        .unwrap();
+    assert_eq!((after_tick, row(&b, &id).comments), (1, 2));
+}
+
+#[test]
 fn first_wins_and_one_undo_reverses_the_whole_chain() {
     let b = Bench::quick();
     let id = b.issue("Original");

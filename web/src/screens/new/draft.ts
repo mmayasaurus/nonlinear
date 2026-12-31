@@ -80,9 +80,9 @@ export interface DraftLine {
 
 /** A new one, where the last issue was filed and as urgent as that was. "Create another" is
     for several of a kind. */
-export function emptyDraft(id: string, { team, project, priority = 0, parent = null }: { team: string; project: number | null; priority?: Priority; parent?: string | null }): IssueDraft {
-  // Only these four: `last` may be the whole draft that was sent.
-  return { id, team, project, priority, parent, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], startsOn: null, dueOn: null, files: [] }
+export function emptyDraft(id: string, { team, project, priority = 0, parent = null, cycle }: { team: string; project: number | null; priority?: Priority; parent?: string | null; cycle?: number | null }): IssueDraft {
+  // Only the starting choices: `last` may be the whole draft that was sent.
+  return { id, team, project, priority, parent, ...(cycle && { cycle }), title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], startsOn: null, dueOn: null, files: [] }
 }
 
 /** What is said of one that was sent and has no clear answer. */
@@ -154,13 +154,15 @@ export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<
     } while (ids.has(id))
     return { id, text }
   })
+  const project = before.project ?? known.projects.find((item) => item.team === draft.team && item.id === shape.project)?.id ?? null
   const after: IssueDraft = {
     ...before, template: one.id,
     title: before.title || shape.title,
     description: before.description || shape.description,
     kind: before.kind ?? shape.kind ?? undefined,
     priority: before.priority || priorities.find((level) => level === shape.priority) || 0,
-    project: before.project ?? known.projects.find((item) => item.team === draft.team && item.id === shape.project)?.id ?? null,
+    project,
+    ...(project !== draft.project && { milestone: undefined }),
     labels: before.labels.length ? before.labels : labels.map((item) => item.id),
     owners: before.owners.length || !owner ? before.owners : [owner],
     doneMeans: [...before.doneMeans, ...added],

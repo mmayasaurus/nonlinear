@@ -86,7 +86,7 @@ export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>
 export function AboutCycles() {
   return (
     <About what="About cycles">
-      A cycle is a short period with a start and end date. Choose what to finish by then. Unfinished issues move to the next cycle.
+      Choose what to finish by the end of each cycle. You can move open issues to the next cycle automatically. Agents see urgent issues before other work. In each group, projects waiting on others come last. Ties go by current cycle, priority, current milestone, then oldest issue.
     </About>
   )
 }

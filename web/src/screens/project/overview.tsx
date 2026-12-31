@@ -89,7 +89,6 @@ export function Overview(props: OverviewProps) {
 function Inside(props: OverviewProps) {
   const { planned, others, today, update, ways, onWay, onShow, onShowIssues, onWriteUpdate, onShift, onWaitsFor, timelineHref, off } = props
   const { project, steps } = planned
-  /** Nothing has begun yet: no milestone is the present one, there is no graph, and nobody asks for an update. */
   const isPlanned = project.state === 'planned'
   const [isNarrow, watch] = useNarrow(SMALL)
   const whole = useRef<HTMLElement>(null)
@@ -106,10 +105,10 @@ function Inside(props: OverviewProps) {
           {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} returnTo={() => list.current} />}
           {isNarrow && (props.waiting ?? update) && <UpdateInShort update={update} draft={props.waiting?.draft} whole={whole} />}
           <section ref={list} tabIndex={-1} aria-label="Milestones">
-            <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, isPlanned, onShow, off }} writing={props.writing} />
-            {isPlanned && waits.length > 0 && (
+            <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
+            {(isPlanned || project.state === 'started') && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
-                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, your agents get these issues last, and each of them says: “Waits for the {waits.length === 1 ? 'project' : 'projects'} <Words>{listed(waits)}</Words>.” Whoever wants to can begin on one all the same.
+                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, agents see this project’s issues last among urgent issues and again among the rest. They can still claim them.
               </p>
             )}
           </section>

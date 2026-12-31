@@ -89,10 +89,19 @@ fn names(c: &Connection, by: &str) -> Result<Vec<(String, Value)>, CoreError> {
             "SELECT s.name,s.id FROM statuses s JOIN teams t ON t.id=s.team_id WHERE t.trashed_at IS NULL ORDER BY s.position,s.id"
         }
         "label" => {
-            "SELECT coalesce(grp||' › ','')||name,id FROM labels WHERE trashed_at IS NULL ORDER BY id"
+            "SELECT coalesce(l.grp||' › ','')||l.name,l.id FROM labels l
+             LEFT JOIN teams t ON t.id=l.team_id
+             WHERE l.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY l.id"
         }
-        "project" => "SELECT name,id FROM projects WHERE trashed_at IS NULL ORDER BY id",
-        "milestone" => "SELECT name,id FROM milestones WHERE trashed_at IS NULL ORDER BY id",
+        "project" => {
+            "SELECT p.name,p.id FROM projects p JOIN teams t ON t.id=p.team_id
+             WHERE p.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY p.id"
+        }
+        "milestone" => {
+            "SELECT m.name,m.id FROM milestones m JOIN projects p ON p.id=m.project_id
+             JOIN teams t ON t.id=p.team_id WHERE m.trashed_at IS NULL AND p.trashed_at IS NULL
+             AND t.trashed_at IS NULL ORDER BY m.id"
+        }
         _ => return Ok(Vec::new()),
     };
     let mut q = c.prepare_cached(sql)?;
@@ -156,7 +165,9 @@ fn meant(c: &Connection, by: &str, word: &str) -> Result<Vec<Value>, CoreError> 
         "type" | "area" => {
             let column = if by == "type" { "type" } else { "area" };
             let mut q = c.prepare_cached(&format!(
-                "SELECT DISTINCT {column} FROM issues WHERE {column} IS NOT NULL AND trashed_at IS NULL"
+                "SELECT DISTINCT i.{column} FROM issues i JOIN teams t ON t.id=i.team_id
+                 LEFT JOIN projects p ON p.id=i.project_id WHERE i.{column} IS NOT NULL
+                 AND i.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL"
             ))?;
             let all: Vec<String> = q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
             all.into_iter()

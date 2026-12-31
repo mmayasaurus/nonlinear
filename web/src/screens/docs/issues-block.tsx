@@ -115,7 +115,7 @@ function Shown({ text, onText }: IssuesBlockProps) {
                   </MenuSection>
                 </Menu>
               )}
-              <FilterMenu {...filtering} />
+              <FilterMenu {...filtering} canFilterByCycle={false} />
             </span>
           )}
         </div>

@@ -275,6 +275,10 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     }
     // Refused if it is in the trash.
     Thing::find(conn, &What::Team(prefix))?;
+    let cycle = then["cycle"].as_i64();
+    if let Some(id) = cycle {
+        crate::cycles::check(tx, Some(team), id, Some(issue.id))?;
+    }
     let project = then["project"].as_i64();
     if let Some(project) = project {
         Thing::find(conn, &What::Project(project))?;
@@ -329,7 +333,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         status_since,
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
-        cycle: then["cycle"].as_i64(),
+        cycle,
     };
     let had = numbers(&then["labels"]);
     let looks = own_looks(conn, issue.id)?;

@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { waysBack } from './way-back.ts'
+import { dayAt, later } from '../../parts/days.ts'
+import { wayBack, waysBack } from './way-back.ts'
 
 // ⌘Z takes back the last change of this window, so it has to know each one. One that it isn't told
 // of would be passed over, and it would take back the change before. This reads the screens and
@@ -74,6 +75,11 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
     .map(([, name = '', text, its]) => [name, text ?? (its === undefined ? '' : words.get(its) ?? '?')]))
   whys.set('check', words.get('CHECKED') ?? '?')
   expect(whys.size).toBeGreaterThan(80)
+  const today = dayAt(Date.now())
+  const tomorrow = later(today, { days: 1 })
+  const dates = (start: string) => wayBack({ owner: { cycle_dates: { cycle: 2, starts_on: start, ends_on: later(tomorrow, { days: 6 }), from: [tomorrow, later(tomorrow, { days: 7 })] } } })
+  expect(dates(today)).toBe('none')
+  expect(dates(tomorrow)).toBe('goes back')
   const said = Object.entries(waysBack).map(([name, way]) => ({ name, way, why: whys.get(inTheCore[name] ?? name) }))
   expect(said.filter(({ why }) => why === undefined || why === '?')).toEqual([])
   expect(said.filter(({ way, why }) => (way === 'goes back') !== (why === ''))).toEqual([])

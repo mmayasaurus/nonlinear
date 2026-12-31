@@ -57,6 +57,9 @@ fn two_ends_while_asleep() {
         urgent
     );
     b.clock.sleep(13 * 86_400_000);
+    let basics = b.store.basics(nonlinear_core::CopyKind::Test).unwrap();
+    let team = basics.teams.iter().find(|t| t.prefix == "TST").unwrap();
+    assert!(team.cycle_choices.as_ref().unwrap()[0].2);
     let awake = b.store.cycles(Actor::Owner, "TST").unwrap();
     assert_eq!(
         awake
@@ -346,40 +349,148 @@ fn a_teams_cycle_notices_follow_it_into_the_trash() {
 #[test]
 fn restoring_skips_the_gap_in_one_move() {
     use nonlinear_core::{Home, Store, restore_into};
-    let (b, first, id) = planned();
-    let done = b.issue("Done before the backup");
-    set(&b, &done, Field::Cycle, Value::Null, json!(first[0].id)).unwrap();
+    for (carry, open) in [(true, true), (false, true), (true, false)] {
+        let (b, first, id) = planned();
+        if !carry {
+            change_it(
+                &b,
+                What::Team("TST".into()),
+                Field::Cycles,
+                json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+                json!({"weeks":1,"weekday":1,"ahead":2,"carry":false}),
+            )
+            .unwrap();
+        }
+        b.clock
+            .sleep((7 - first[0].days.len() as i64) * common::DAY);
+        let early = b.issue("Finished ahead of time");
+        set(&b, &early, Field::Cycle, Value::Null, json!(first[1].id)).unwrap();
+        drag(&b, &early, status(&b, "TST", "done"), None).unwrap();
+        let done = b.issue("Done before the backup");
+        set(&b, &done, Field::Cycle, Value::Null, json!(first[0].id)).unwrap();
+        drag(&b, &done, status(&b, "TST", "done"), None).unwrap();
+        let agent = b.agent("agent-a", "one");
+        if open {
+            b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+        } else {
+            set(&b, &id, Field::Cycle, json!(first[0].id), Value::Null).unwrap();
+        }
+        let copy = b.store.back_up().unwrap();
+        let dir = tempfile::TempDir::new().unwrap();
+        let home = dir.path().join("restored");
+        restore_into(&copy.dir, &home).unwrap();
+        b.clock.sleep(21 * common::DAY);
+        let store = Store::open(Home::open(&home).unwrap(), b.clock.clone()).unwrap();
+        store.start_worked().unwrap();
+        store.tick().unwrap();
+        // A window can send an old draft before the backup has settled.
+        let mut draft = common::new_issue("Old draft");
+        draft.cycle = Some(first[0].id);
+        assert!(store.create_issue(&owner_ctx(), draft, true).is_err());
+        store.after_going_back().unwrap();
+        store.tick().unwrap();
+        let all = store.cycles(Actor::Owner, "TST").unwrap();
+        assert_eq!(
+            store.view_issue(&id).unwrap().cycle,
+            open.then_some(if carry { all[3].id } else { all[0].id })
+        );
+        assert_eq!(
+            store
+                .inbox(nonlinear_core::InboxFilter::Happened, None, 20)
+                .unwrap()
+                .lines
+                .iter()
+                .filter(|l| l.kind == nonlinear_wire::InboxKind::Automation)
+                .count(),
+            usize::from(open)
+        );
+        assert_eq!(all[0].days.last().unwrap().begun, u32::from(open));
+        assert_eq!(all[1].completed, 1);
+        if !open || !carry {
+            continue;
+        }
+        assert_eq!(all[0].completed, 1);
+        assert_eq!(all[0].moved_to, Some(all[3].id));
+        assert_eq!(all[3].days.first().unwrap().all, 0);
+        assert_eq!(all[3].moves, [(id, 1)]);
+        assert!(all[3].days.iter().all(|d| d.begun == 0 && d.done == 0));
+    }
+}
+
+#[test]
+fn undo_does_not_hide_an_issue_in_a_finished_cycle() {
+    let (b, all, issue) = planned();
+    let moved = set(&b, &issue, Field::Cycle, json!(all[0].id), Value::Null).unwrap();
+    let other = b.issue("Moved to another team");
+    set(&b, &other, Field::Cycle, Value::Null, json!(all[0].id)).unwrap();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let done = b.issue("Finished before the move");
+    set(&b, &done, Field::Cycle, Value::Null, json!(all[0].id)).unwrap();
     drag(&b, &done, status(&b, "TST", "done"), None).unwrap();
-    let agent = b.agent("agent-a", "one");
-    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
-    let copy = b.store.back_up().unwrap();
-    let dir = tempfile::TempDir::new().unwrap();
-    let home = dir.path().join("restored");
-    restore_into(&copy.dir, &home).unwrap();
-    b.clock.sleep(21 * common::DAY);
-    let store = Store::open(Home::open(&home).unwrap(), b.clock.clone()).unwrap();
-    store.start_worked().unwrap();
-    store.tick().unwrap();
-    store.after_going_back().unwrap();
-    store.tick().unwrap();
-    let all = store.cycles(Actor::Owner, "TST").unwrap();
-    assert_eq!(store.view_issue(&id).unwrap().cycle, Some(all[3].id));
+    let ids = [other];
+    let away = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    b.clock.sleep(7 * common::DAY);
+    assert!(b.store.undo(&owner_ctx(), moved[0], None).is_err());
+    assert_eq!(row(&b, &issue).cycle, None);
+    assert!(b.store.undo(&owner_ctx(), away.events[0], None).is_err());
+    assert_eq!(row(&b, "OTH-1").cycle, None);
+
+    // The old result includes work that moved away after the cycle ended.
+    let ids = [done];
+    let after = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
     assert_eq!(
-        store
-            .inbox(nonlinear_core::InboxFilter::Happened, None, 20)
+        b.store.cycles(Actor::Owner, "TST").unwrap()[0].done,
+        ["OTH-2"]
+    );
+    b.store.undo(&owner_ctx(), after.events[0], None).unwrap();
+    assert_eq!(row(&b, &ids[0]).cycle, Some(all[0].id));
+}
+
+#[test]
+fn restoring_a_team_carries_work_only_once() {
+    let (b, _, issue) = planned();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let team = nonlinear_core::TrashKind::Team;
+    common::bin::trash(&b, team, "TST");
+    b.clock.sleep(42 * common::DAY);
+    let restored = b
+        .store
+        .put_all_back(&owner_ctx(), &common::bin::these(&[(team, &"TST")]))
+        .unwrap();
+    let all = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let now = all
+        .iter()
+        .find(|c| c.state == nonlinear_wire::CycleState::Running)
+        .unwrap();
+    assert_eq!(now.moves, [(issue.clone(), 1)]);
+    assert_eq!(
+        b.store
+            .history(None, None, 20)
             .unwrap()
-            .lines
             .iter()
-            .filter(|l| l.kind == nonlinear_wire::InboxKind::Automation)
+            .filter(|line| line.what == "cycle.end")
             .count(),
         1
     );
-    assert!(all[1].days.iter().all(|d| d.all == 0));
-    assert_eq!(all[0].completed, 1);
-    assert_eq!(all[0].moved_to, Some(all[3].id));
-    assert_eq!(all[3].days.first().unwrap().all, 0);
-    assert_eq!(all[3].moves, [(id, 1)]);
-    assert!(all[3].days.iter().all(|d| d.begun == 0 && d.done == 0));
+    assert_eq!(
+        b.store
+            .inbox(nonlinear_core::InboxFilter::Happened, None, 20)
+            .unwrap()
+            .lines
+            .len(),
+        1
+    );
+    b.store
+        .undo(&owner_ctx(), restored.events[0], None)
+        .unwrap();
+    common::bin::put_back(&b, team, "TST");
+    assert_eq!(row(&b, &issue).cycle, Some(now.id));
 }
 
 #[test]
@@ -418,6 +529,45 @@ fn an_undo_cannot_end_the_current_cycle() {
         assert!(!lines.iter().find(|l| l.event == event).unwrap().can_undo);
         assert!(b.store.undo(&owner_ctx(), event, None).is_err());
     }
+}
+
+#[test]
+fn a_pause_ends_only_while_off_and_out_of_trash() {
+    let (b, all, _) = planned();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let change =
+        |from, to| change_it(&b, What::Team("TST".into()), Field::Cycles, from, to).unwrap();
+    let on = json!({"weeks":1,"weekday":1,"ahead":2,"carry":true});
+    let closed = || {
+        b.store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT end_event IS NOT NULL FROM cycles WHERE id=?1",
+                    [all[0].id],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    };
+    change(on.clone(), Value::Null);
+    let team = nonlinear_core::TrashKind::Team;
+    common::bin::trash(&b, team, "TST");
+    b.clock.sleep(common::DAY);
+    b.store.tick().unwrap();
+    assert!(!closed());
+    b.clock.sleep(-common::DAY);
+    common::bin::put_back(&b, team, "TST");
+    b.clock.sleep(-common::DAY);
+    change(Value::Null, on.clone());
+    b.clock.sleep(2 * common::DAY);
+    b.store.tick().unwrap();
+    assert!(!closed());
+    change(on.clone(), Value::Null);
+    let enabled = change(Value::Null, on);
+    b.store.undo(&owner_ctx(), enabled[0], None).unwrap();
+    b.clock.sleep(common::DAY);
+    b.store.tick().unwrap();
+    assert!(closed());
 }
 
 #[test]

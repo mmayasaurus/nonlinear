@@ -35,8 +35,6 @@ export interface MilestonesProps {
   /** Of one project, in their order. */
   milestones: readonly Milestone[]
   today: string
-  /** The project hasn't begun, so none of them is the present one. */
-  isPlanned: boolean
   onShow: OnShow
   /** The drafts of the project: what is begun of a new milestone, and of a change of one. */
   writing: Drafting
@@ -60,10 +58,10 @@ const quietly = () => {
 
 /** The milestones of a project in their order: how far each is, until when, and writing them. */
 export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement | null> }) {
-  const { ref, milestones, today, isPlanned, onMove, writing, off } = props
+  const { ref, milestones, today, onMove, writing, off } = props
   const [open, setOpen] = useState<number | 'new' | null>(null)
   /** The present one is the first that isn't finished. */
-  const here = isPlanned ? undefined : milestones.find((one) => !isFinished(one))?.id
+  const here = milestones.find((one) => !isFinished(one))?.id
   const box = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => { clearTimeout(settling.current) }, [])
@@ -112,7 +110,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       </div>
       {milestones.length === 0 && open !== 'new' && (
         <Empty title="No milestones yet" icon="goal" actions={add}>
-          Milestones split a project into parts that are finished one after the other. Agents take the issues of the current one first.
+          Milestones divide a project into stages. When work is otherwise tied, agents see the current milestone’s issues first.
         </Empty>
       )}
       {milestones.length > 0 && (

@@ -62,6 +62,10 @@ test('switching templates replaces only untouched defaults and keeps the authorâ
   const next = withTemplate(edited, { ...one, id: 2, shape: { ...one.shape, kind: 'Fix', done_means: ['Second check'] } }, known, first)
   expect(next.after).toMatchObject({ title: full.title, description: edited.description, kind: 'Fix', files: full.files, owners: full.owners })
   expect(toNewIssue(next.after, labels, []).done_means).toEqual(['It is said', 'Second check'])
+  // A milestone picked after the first template belongs to its project.
+  const other = withTemplate({ ...edited, milestone: 8 }, one, known, { ...first, before: { ...first.before, project: null } })
+  expect(other.after.project).toBeNull()
+  expect(other.after.milestone).toBeUndefined()
 })
 
 test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {
