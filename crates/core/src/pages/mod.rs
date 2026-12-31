@@ -4,6 +4,7 @@ mod export;
 pub use export::PageForExport;
 mod tree;
 mod write;
+pub(crate) use write::resolve_links;
 
 mod around;
 pub(crate) use around::{index_issue_pages, issue_links, link_text};

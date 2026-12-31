@@ -44,9 +44,13 @@ pub enum Wrote {
     Moved {
         version: u32,
         places: Vec<PageConflict>,
+        // Writers of the current text at each place.
+        writers: Vec<Vec<String>>,
     },
     LeavesOut {
         pieces: Vec<String>,
+        // One writer for each omitted passage, in the same order.
+        writers: Vec<String>,
         of_the_owner: u32,
         share: u8,
     },

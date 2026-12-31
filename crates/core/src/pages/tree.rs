@@ -353,7 +353,7 @@ impl Store {
                         });
                     }
                     c.execute("UPDATE pages SET name=?2 WHERE id=?1", params![page, clean_title(name)?])?;
-                    write::resolve_links(c, page)?;
+                    write::resolve_links(c, page, None)?;
                 }
                 PageAction::Access { private, only_owner_writes } => {
                     let access = if *private {

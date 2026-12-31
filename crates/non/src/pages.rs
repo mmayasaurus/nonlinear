@@ -1,12 +1,20 @@
 //! A page name is resolved only among the pages this caller can see.
 use nonlinear_wire::{
-    Checked, NewPage, Op, PageLine, PageVersion, PageView, WritePage, Wrote, by_an_agent, name_key,
-    quoted, quoted_by,
+    Checked, NewPage, Op, PageLine, PageVersion, PageView, Show, WritePage, Wrote, by_an_agent,
+    name_key, quoted, quoted_by,
 };
 
 use crate::args::{Command, PageCommand, PageText};
 use crate::commands::Ready;
 use crate::ending::{Done, Failed};
+
+fn passage<'a>(show: &Show, text: &str, writers: impl Iterator<Item = &'a String>) -> String {
+    let mut authors = writers.filter_map(|name| show.another(name));
+    let first = authors.next();
+    let mut lines: Vec<_> = authors.map(by_an_agent).collect();
+    lines.push(quoted_by(text, false, first));
+    lines.join("\n")
+}
 
 fn markdown(words: &PageText) -> Result<String, Failed> {
     words.text.clone().ok_or_else(|| {
@@ -112,14 +120,11 @@ impl Ready {
                             });
                         }
                         lines.push("--- Markdown ---".into());
-                        let mut authors = p
+                        let writers = p
                             .writers
                             .iter()
-                            .chain((!p.writers.contains(&p.line.writer)).then_some(&p.line.writer))
-                            .filter_map(|a| show.another(a));
-                        let first = authors.next();
-                        lines.extend(authors.map(by_an_agent));
-                        lines.push(quoted_by(&p.text, false, first));
+                            .chain((!p.writers.contains(&p.line.writer)).then_some(&p.line.writer));
+                        lines.push(passage(show, &p.text, writers));
                         lines.join("\n")
                     },
                 )
@@ -197,15 +202,23 @@ impl Ready {
                     beside: matches!(what, Some(PageCommand::Write { beside: true, .. })),
                     ..Default::default()
                 };
-                let done = self.change(cmd, Op::WritePage(write), |_, result: Wrote| match result {
+                let done = self.change(cmd, Op::WritePage(write), |show, result: Wrote| match result {
                     Wrote::Done { beside, .. } if !beside.is_empty() => format!("Saved page {page}. The owner can review the conflicting text beside it."),
                     Wrote::Done { .. } => format!("Saved page {page}."),
                     Wrote::WhichStart => format!("Sign on and read the page with non page {page} before writing it."),
-                    Wrote::LeavesOut { pieces, .. } => format!("The page is unchanged. To remove these passages, repeat the write with --take-out.\n{}", quoted("", &pieces.join("\n"))),
-                    Wrote::Moved { places, .. } => {
+                    Wrote::LeavesOut { pieces, writers, .. } => {
+                        let parts = pieces.iter().zip(&writers)
+                            .map(|(piece, by)| quoted_by(piece, false, show.another(by)))
+                            .collect::<Vec<_>>().join("\n");
+                        format!("The page is unchanged. To remove these passages, repeat the write with --take-out.\n{parts}")
+                    }
+                    Wrote::Moved { places, writers, .. } => {
                         let parts = places
-                            .iter()
-                            .map(|p| format!("On the page now\n{}\nYour text\n{}", quoted("", p.now.as_deref().unwrap_or("")), quoted("", p.text.as_deref().unwrap_or(""))))
+                            .iter().zip(&writers)
+                            .map(|(p, by)| {
+                                let now = passage(show, p.now.as_deref().unwrap_or(""), by.iter());
+                                format!("On the page now\n{now}\nYour text\n{}", quoted("", p.text.as_deref().unwrap_or("")))
+                            })
                             .collect::<Vec<_>>()
                             .join("\n");
                         format!("Read non page {page} and revise your text, or repeat the write with --beside.\n{parts}")
