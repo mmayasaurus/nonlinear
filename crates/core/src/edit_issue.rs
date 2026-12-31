@@ -141,6 +141,10 @@ pub(crate) fn as_seen(
         Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
             Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
         }
+        // One of another project or in the trash doesn't show, and somebody may have chosen it since.
+        Field::Milestone if let Purpose::TakeBack { event, .. } = purpose => {
+            Ok(milestone_is_from(conn, issue.id, event)?)
+        }
         // Whoever would end a claim by it has to have seen that claim.
         Field::Status => {
             if !(there(from)? || there(to)?) {
@@ -490,7 +494,16 @@ fn set_milestone(
     let shows = now(tx.conn, issue, Field::Milestone)?;
     let to = match (to, purpose) {
         // What a change is taken back to can be one of the project before, too.
-        (Some(_), Purpose::TakeBack { .. }) => to,
+        (Some(milestone), Purpose::TakeBack { .. }) => {
+            let sql = "SELECT emptied_at IS NOT NULL FROM milestones WHERE id = ?1";
+            if tx.conn.query_row(sql, [milestone], |r| r.get(0))? {
+                return Err(CoreError::NotFound(format!(
+                    "The milestone that {} had was removed for good.",
+                    issue.name
+                )));
+            }
+            to
+        }
         (Some(milestone), Purpose::Change) => {
             let project = issue.column(tx.conn, "project_id")?.as_i64();
             crate::milestones::fits_issue(tx.conn, milestone, project, &issue.name)?;
@@ -521,6 +534,17 @@ fn set_milestone(
             now(tx.conn, issue, Field::Milestone)?,
         )
         .save(tx, rule.event)
+}
+
+/// Whether an issue has the milestone that an event left it with, or already the one from before it, also if that
+/// doesn't show. One that was removed for good is gone from the issue.
+fn milestone_is_from(conn: &Connection, issue: i64, event: i64) -> Result<bool, CoreError> {
+    let sql =
+        "SELECT milestone_id IS after ->> 'milestone' OR milestone_id IS before ->> 'milestone'
+                   OR milestone_id IS NULL AND EXISTS(SELECT 1 FROM milestones gone
+                       WHERE gone.id = after ->> 'milestone' AND gone.emptied_at IS NOT NULL)
+               FROM issues, events WHERE issues.id = ?1 AND events.id = ?2";
+    Ok(conn.query_row(sql, [issue, event], |r| r.get(0))?)
 }
 
 /// Whether an issue still has the parent that an event left it with, also if that is in the

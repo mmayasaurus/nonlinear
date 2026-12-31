@@ -11,6 +11,7 @@ import type { Effect, RuleBy } from './made-of.ts'
 import type { When } from '../../wire/When.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { added, automationSaid } from './words.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 export const triggers = {
   enters_triage: { name: 'Enters Triage', icon: 'triage' },
@@ -45,7 +46,7 @@ const plain = (names: readonly string[], icon: Choice['icon']): Choice[] => name
 const ofTeam = ({ known, team }: RuleKnown): Known => ({
   ...known,
   labels: known.labels.filter((one) => one.team === null || one.team === team.prefix),
-  projects: known.projects.filter((one) => one.team === team.prefix),
+  projects: known.projects.filter((one) => isOfTeam(one, team.prefix)),
 })
 const crewOf = (known: Known, id: (name: string) => string): Choice[] =>
   known.crew.map(({ name }) => ({ id: id(name), values: [id(name)], name, icon: <Face name={name} known={known} size={18} /> }))

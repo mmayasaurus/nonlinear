@@ -148,6 +148,11 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(said).toBeVisible()
   // One sentence about it is enough.
   await expect(page.getByText(/anew/)).toHaveCount(0)
+  // Until both were compared, a press would put the owner's words over ones that they haven't read.
+  await page.waitForTimeout(500)
+  await enter(page, 'Publish')
+  await enter(page, 'Save draft')
+  expect(await called(page)).toEqual([])
   await enter(page, 'Compare both')
   await expect(page.getByRole('alertdialog')).toContainText('Another text of the agent.')
   await enter(page, 'Use mine')
@@ -165,6 +170,21 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   // Who isn't writing just sees the new one.
   await others(page, { draft: { ...theirs, text: 'A fourth one.' } })
   await expect(words(page)).toHaveValue('A fourth one.')
+})
+
+test('if the draft is published elsewhere while the owner writes, their words aren’t published after it by themselves', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await words(page).fill('My own words.')
+  await others(page, { draft: null })
+  await expect(page.getByText('This draft was published. Your edits aren’t in it, but they’re still here.')).toBeVisible()
+  await page.waitForTimeout(500)
+  await enter(page, 'Publish')
+  expect(await called(page)).toEqual([])
+  await enter(page, 'Use them for the next update')
+  await expect(words(page)).toBeFocused()
+  await health(page, 'On track').click()
+  await enter(page, 'Publish')
+  expect(await called(page)).toEqual(['onPublish new on_track: My own words.'])
 })
 
 test('throwing one’s own words away in "Compare both" has an Undo', async ({ page }) => {

@@ -1218,6 +1218,10 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Milestone,
+        "UPDATE issues SET milestone_id = NULL WHERE milestone_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Milestone,
         "UPDATE milestones SET name = '', note = '', due_on = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),

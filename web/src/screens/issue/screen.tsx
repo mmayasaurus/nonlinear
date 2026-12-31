@@ -54,6 +54,7 @@ import { crewNowOf } from './holder.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
 import { useSendsFrom } from './sent.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 // The page of an issue, with what the store has.
 
@@ -125,7 +126,7 @@ export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
     return {
       statuses: team?.statuses ?? [],
       labels: labels.filter((one) => one.team === null || one.team === prefix),
-      projects: projects.filter((one) => one.team === prefix),
+      projects: projects.filter((one) => isOfTeam(one, prefix)),
       types: unique([...types, ...ruled, ...rows.map(({ type }) => type)]),
       areas: unique(rows.map(({ area }) => area)).sort(),
     }

@@ -125,6 +125,11 @@ test('a change is one’s own only if it came as it was sent, and nothing else w
   const claim = { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, ends_at: 100, running_quiet: false }
   expect(isOnlyAsSent(free, { ...free, priority: 4, claim }, low)).toBe(false)
   expect(isOnlyAsSent(free, { ...free, labels: [3], claim: null }, toLabel([free], 3, true, known))).toBe(true)
+  // A milestone goes with its project, and comes back with it.
+  const inOne = { ...free, project: 1, milestone: 5 }
+  const out: Partial<typeof inOne> = { ...inOne, project: 2 }
+  delete out.milestone
+  expect(isOnlyAsSent(inOne, out as typeof free, toProject([inOne], 2))).toBe(true)
 })
 
 test('taking off a label doesn’t explain another label coming or going', () => {

@@ -128,8 +128,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
   const hasCycles = !!basics.teams.find((one) => one.prefix === team)?.cycles
-  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) &&
-    (address !== '/triage' || hasTriage) && (address !== '/team/:team/cycles' || hasCycles)), [built, isStill, hasTriage, hasCycles])
+  const lasting = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
+  const offered = useMemo(() => lasting.filter(({ address }) => address !== '/team/:team/cycles' || hasCycles), [lasting, hasCycles])
   const home = homeOf(built, team)
   const isStarting = useIsStarting()
   const start = isStarting && !isStill ? built.find(({ is }) => is === 'first-start')?.address : undefined
@@ -245,7 +245,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites } = useFavorites(offered, views, currentPlace, canKeepLately && !isStill ? name : undefined)
+  const { star, list: favorites, hasFavorites } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name

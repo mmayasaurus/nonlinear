@@ -8,6 +8,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { isLimited } from '../crew/agent-draft.ts'
 import { labelInFull, pickedLabels } from '../issues/edits.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 /** Word-keyed overrides from the default ticks of a pasted list (`on`: ticked despite `[x]`,
     `off`: unticked despite default). Kept in `picks` so ticks survive close, reload and edits. */
@@ -160,7 +161,7 @@ export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<
     description: before.description || shape.description,
     kind: before.kind ?? shape.kind ?? undefined,
     priority: before.priority || priorities.find((level) => level === shape.priority) || 0,
-    project: before.project ?? known.projects.find((item) => item.team === draft.team && item.id === shape.project)?.id ?? null,
+    project: before.project ?? known.projects.find((item) => isOfTeam(item, draft.team) && item.id === shape.project)?.id ?? null,
     labels: before.labels.length ? before.labels : labels.map((item) => item.id),
     owners: before.owners.length || !owner ? before.owners : [owner],
     doneMeans: [...before.doneMeans, ...added],

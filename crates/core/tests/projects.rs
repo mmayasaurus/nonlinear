@@ -582,3 +582,173 @@ fn an_earlier_day_is_as_it_was_then() {
     let course = b.store.project_course(shop).unwrap();
     assert_eq!((course.points[0].all, course.points[0].done), (1, 1));
 }
+
+/// The milestone of the project before stays on the issue and doesn't show there. So nobody sees it when an undo
+/// takes it for another one.
+#[test]
+fn an_undo_never_loses_a_milestone_that_does_not_show() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let add_one = |name| {
+        b.store
+            .add_project(&owner_ctx(), new_project(name))
+            .unwrap()
+    };
+    let (one, two) = (add_one("One"), add_one("Two"));
+    let first = milestone(&b, one, "First", None);
+    let next = milestone(&b, one, "Next", None);
+    let far = milestone(&b, two, "Far", None);
+    let id = create(&b, new_issue("An issue"));
+    let set = |field, to: Value| {
+        let now = row(&b, &id);
+        let from = match field {
+            Field::Project => json!(now.project),
+            _ => json!(now.milestone),
+        };
+        change_it(&b, What::Issue(id.clone()), field, from, to).unwrap()[0]
+    };
+    let undo = |event| b.store.undo(&owner_ctx(), event, None);
+    set(Field::Project, json!(one));
+    let put_first = set(Field::Milestone, json!(first.id));
+    set(Field::Project, json!(two));
+    let put_far = set(Field::Milestone, json!(far.id));
+    set(Field::Project, json!(null));
+    // The second one was chosen since, and would go. The question names both.
+    match undo(put_first) {
+        Err(CoreError::ChangedSince { changed, .. }) => {
+            let far = (changed[0].now.as_deref(), changed[0].by.as_deref());
+            assert_eq!(far, (Some("Far"), Some("owner")));
+        }
+        other => panic!("{other:?}"),
+    }
+    undo(put_far).unwrap();
+    set(Field::Project, json!(one));
+    assert_eq!(row(&b, &id).milestone, Some(first.id));
+
+    // Nobody chose another one since, so nobody is asked.
+    let put_next = set(Field::Milestone, json!(next.id));
+    set(Field::Project, json!(two));
+    undo(put_next).unwrap();
+    set(Field::Project, json!(one));
+    assert_eq!(row(&b, &id).milestone, Some(first.id));
+
+    // Nor is it lost on the way to another team and back, if there was another one meanwhile.
+    let third = NewProject {
+        team: "OTH".into(),
+        ..new_project("Third")
+    };
+    let third = b.store.add_project(&owner_ctx(), third).unwrap();
+    let theirs = milestone(&b, third, "Theirs", None);
+    let ids = [id.clone()];
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    let there = moved.issues[0].to.clone();
+    let put = |field, from: Value, to: Value| {
+        change_it(&b, What::Issue(there.clone()), field, from, to).unwrap()
+    };
+    put(Field::Project, json!(null), json!(third));
+    put(Field::Milestone, json!(null), json!(theirs.id));
+    put(Field::Project, json!(third), json!(null));
+    let Err(CoreError::ChangedSince { changed, shown }) = undo(moved.events[0]) else {
+        panic!("nobody was asked")
+    };
+    let asked: Vec<_> = changed.iter().map(|one| one.now.as_deref()).collect();
+    assert_eq!(asked, [Some("Theirs")]);
+    b.store
+        .undo(&owner_ctx(), moved.events[0], Some(&shown))
+        .unwrap();
+    assert_eq!(row(&b, &id).milestone, Some(first.id));
+    // Going back is coming in again, for whoever counts since the last update.
+    let since = b.store.project_plan(&owner_ctx(), "One").unwrap().since;
+    assert_eq!(since.added, [id.as_str()]);
+
+    // What was removed for good doesn't come back as a number that means nothing.
+    let cleared = set(Field::Milestone, json!(null));
+    trash(&b, TrashKind::Milestone, first.id);
+    empty(&b, &[(TrashKind::Milestone, &first.id)]);
+    let refused = undo(cleared).unwrap_err();
+    assert!(
+        refused.to_string().contains("removed for good"),
+        "{refused}"
+    );
+}
+
+/// Taking the restoration of a project back puts all of it into Trash, also what is new in it.
+#[test]
+fn new_milestones_are_named_before_their_project_goes_again() {
+    let b = Bench::quick();
+    let id = b
+        .store
+        .add_project(&owner_ctx(), new_project("Shop"))
+        .unwrap();
+    milestone(&b, id, "There before", None);
+    trash(&b, TrashKind::Project, id);
+    let ((), events) = left(&b, || put_back(&b, TrashKind::Project, id));
+    milestone(&b, id, "New one", None);
+    let Err(CoreError::ChangedSince { changed, .. }) =
+        b.store.undo(&owner_ctx(), events[0].id, None)
+    else {
+        panic!("nobody was asked")
+    };
+    let now = changed[0].now.as_deref().unwrap_or_default();
+    assert!(now.contains("New one") && !now.contains("before"), "{now}");
+}
+
+/// Such a notice has no issue, and doesn't show while its project lies in the trash.
+#[test]
+fn a_notice_of_a_restored_project_stays_unread_until_somebody_saw_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b
+        .store
+        .add_project(&owner_ctx(), new_project("Shop"))
+        .unwrap();
+    let fine = ProjectHealth::OnTrack;
+    b.store
+        .draft_update(&a.ctx(), "Shop", None, fine, "It goes on.")
+        .unwrap();
+    trash(&b, TrashKind::Project, id);
+    let page = b.store.inbox(InboxFilter::Happened, None, 9).unwrap();
+    put_back(&b, TrashKind::Project, id);
+    let all = |page_at| nonlinear_wire::ReadLines::All { page_at };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &all(page.at)).unwrap(), 0);
+    let page = b.store.inbox(InboxFilter::Happened, None, 9).unwrap();
+    assert_eq!(b.store.mark_read(&owner_ctx(), &all(page.at)).unwrap(), 1);
+}
+
+/// What else happened to the projects of an initiative is no part of what an undo takes back.
+#[test]
+fn a_change_of_an_initiative_goes_back_around_a_project_in_the_trash() {
+    let b = Bench::quick();
+    let add_one = |name| {
+        b.store
+            .add_project(&owner_ctx(), new_project(name))
+            .unwrap()
+    };
+    let (one, two, three) = (add_one("One"), add_one("Two"), add_one("Three"));
+    let there = || {
+        let all = b.store.roadmap(nonlinear_core::Actor::Owner).unwrap();
+        all.initiatives[0].clone()
+    };
+    let save = |from: Option<&nonlinear_wire::Initiative>, name: &str, projects: Vec<i64>| {
+        let to = nonlinear_wire::Initiative {
+            id: from.map_or(0, |from| from.id),
+            name: name.into(),
+            goal: String::new(),
+            parent: None,
+            projects,
+        };
+        b.store.save_initiative(&owner_ctx(), from, &to).unwrap()[0]
+    };
+    save(None, "Goal", vec![one, two]);
+    let change = save(Some(&there()), "Another", vec![one, two, three]);
+    trash(&b, TrashKind::Project, two);
+    trash(&b, TrashKind::Project, three);
+    b.store.undo(&owner_ctx(), change, None).unwrap();
+    assert_eq!((&*there().name, there().projects), ("Goal", vec![one]));
+    put_back(&b, TrashKind::Project, two);
+    put_back(&b, TrashKind::Project, three);
+    assert_eq!(there().projects, [one, two]);
+}

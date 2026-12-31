@@ -353,6 +353,8 @@ fn compare(
         (Field::Order, Purpose::TakeBack { .. }) => json!(place_in_words(tx.conn, thing.id)?),
         // One in the trash doesn't show, and can be what makes the difference.
         (Field::Teams, Purpose::TakeBack { .. }) => json!(teams_in_words(tx.conn, thing)?),
+        // So can one of another project.
+        (Field::Milestone, Purpose::TakeBack { .. }) => thing.column(tx.conn, "milestone_id")?,
         _ => now_there(tx.conn, thing, change)?,
     };
     changed(thing, field, now, purpose)

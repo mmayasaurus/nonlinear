@@ -48,6 +48,8 @@ export interface OverviewProps {
   /** An update that waits to be published, with what was counted since the last one. */
   waiting?: { draft: UpdateDraft; since: Facts } | null | undefined
   onPublish: (update: WrittenUpdate) => Promise<unknown>
+  /** An update was sent before somebody looked at something else and came back. */
+  isUpdateOnItsWay?: boolean
   /** What it is for, as it is written here. */
   goal: Writing
   isGoalSaving: boolean
@@ -119,7 +121,7 @@ function Inside(props: OverviewProps) {
         </div>
         <aside aria-label="About the project" className="overview-side">
           {props.waiting
-            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={['update', 'update health'].some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} onWrite={onWriteUpdate} roomHref={props.roomHref} />
+            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={['update', 'update health'].some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} isOnItsWay={props.isUpdateOnItsWay === true} onWrite={onWriteUpdate} roomHref={props.roomHref} />
             : <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />}
           <About {...props} />
         </aside>

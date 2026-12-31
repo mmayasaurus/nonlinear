@@ -242,6 +242,11 @@ function doneMeans(lines: readonly DoneMeans[], to: JsonValue, now: number): Don
 }
 
 function changedView(view: IssueView, { field, to }: Change, { teams, labels: all }: Named, now: number): IssueView {
+  // As in the row: a milestone is one of its project.
+  if (field === 'project') {
+    const { milestone, ...rest } = view
+    return { ...rest, project: to as number | null, ...(milestone && to === view.project && { milestone }) }
+  }
   if (Object.hasOwn(plain, field)) return { ...view, [plain[field as keyof typeof plain]]: to }
   switch (field) {
     case 'description':
