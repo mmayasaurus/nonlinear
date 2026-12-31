@@ -412,7 +412,7 @@ test.describe('the list and the board', () => {
     const page = await openWindow({ path: '/team/TST/issues' })
     await row(page, first).click({ modifiers: ['Meta'] })
     await page.getByRole('toolbar').getByRole('button', { name: 'More' }).click()
-    await page.getByRole('menuitem', { name: 'Move to another team…' }).click()
+    await page.getByRole('menuitem', { name: 'Move it to another team…' }).click()
     const dialog = page.getByRole('dialog', { name: `Move ${first} to another team` })
     await dialog.getByRole('button', { name: 'Move it to Website' }).click()
     await expect(dialog).toHaveCount(0)
@@ -502,7 +502,7 @@ test.describe('the page of an issue', () => {
     await expect(elsewhere).toHaveCount(0)
     await undo(page)
     const all = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
-    await expect(all).toContainText('here, and on 1 other issue')
+    await expect(all).toContainText('here and on 1 other issue')
     await has(nonlinear, first).toBe({ priority: 2 })
     await page.mouse.move(6, 6)
     await all.getByRole('button', { name: 'Undo all' }).click()
@@ -644,12 +644,12 @@ test.describe('the page of an issue', () => {
     await agent.call({ claim: { id, anyway: true, with: [] } })
     await button(page, 'End claim').click()
     await page.mouse.move(3, 3)
-    await button(page, 'End claim').click()
+    await page.getByRole('dialog', { name: /End agent-a’s claim/ }).getByRole('button', { name: 'End claim', exact: true }).click()
     await has(nonlinear, id).toBe({ status: 'To do', claim: null })
     await expect(part(page, 'Unclaimed')).toBeVisible()
     // Only somebody who is on shift can be given an issue.
     await (await nonlinear.asAgent('agent-b')).call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
-    await button(page, 'Assign claim…').click()
+    await button(page, 'Assign…').click()
     await page.mouse.move(3, 3)
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expect.poll(async () => (await there(nonlinear, id)).claim?.crew).toBe('agent-b')
@@ -671,7 +671,7 @@ test.describe('the page of an issue', () => {
       await page.getByRole('menuitem', { name }).click()
     }
     await more('Edit')
-    await field(page, 'Comment').fill('The vat is hot.')
+    await field(page, 'Edit comment').fill('The vat is hot.')
     await page.keyboard.press('Meta+Enter')
     await expect.poll(bodies).toEqual(['The vat is hot.'])
     await more('Move to Trash')
@@ -680,9 +680,9 @@ test.describe('the page of an issue', () => {
     await expect(said).toHaveCount(1)
 
     for (let i = 0; i < 60; i++) await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'priority', from: i % 4, to: (i + 1) % 4 }] }] })
-    await expect(page.getByText('You filed it')).toHaveCount(0)
+    await expect(page.getByText('You created this issue')).toHaveCount(0)
     await button(page, 'Show older changes').click()
-    await expect(page.getByText('You filed it')).toBeVisible()
+    await expect(page.getByText('You created this issue')).toBeVisible()
   })
 
   test('files go on it from the button and by dropping them, one after the other, and a second one with the same name is its next version', async ({ nonlinear, openWindow }) => {

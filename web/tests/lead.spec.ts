@@ -532,7 +532,7 @@ test('after they were made the focus is on the page, and nothing can be made a s
   // The server has them, and the page still shows the list.
   await expect(page.getByText('6 issues are in To do')).toBeVisible()
   await page.keyboard.press('Enter')
-  await press(page, /^Make these/)
+  await press(page, 'Create 6 issues')
   expect((await did(page)).filter((one) => (one as string[])[0] === 'make')).toHaveLength(1)
   await page.evaluate(() => { window.lead.notes(() => null) })
   await expect(page.getByText('Nothing waits here')).toBeVisible()
@@ -623,7 +623,7 @@ test('another list comes while a title is being typed: the words are still there
 // ---------------------------------------------------------------- A goal while it is written
 
 const want = (page: Page) => page.getByRole('textbox', { name: 'Goal' })
-const lines = (page: Page) => page.getByRole('textbox', { name: 'Requirement under “Done means”' })
+const lines = (page: Page) => page.getByRole('textbox', { name: 'Requirement under “Done means”', exact: true })
 const newLine = (page: Page) => page.getByRole('textbox', { name: 'New requirement under “Done means”' })
 
 test('Enter saves a line with what stood there when the writing began', async ({ page }) => {

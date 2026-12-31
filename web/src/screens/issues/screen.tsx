@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { issueViews } from '../../keys.ts'
+import { capsFor, issueViews } from '../../keys.ts'
+import { Keys } from '../../parts/keys.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -165,11 +166,17 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
       copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
     },
     onSearchEverything: isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined,
+    onNew: isBuilt('/new') ? onNew : undefined,
     empty: (
       <Empty
         title="Nothing here yet"
         icon="list"
-        actions={isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}
+        actions={isBuilt('/new') && (
+          <>
+            <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+            <span className="issue-board-empty-hint">or <Keys press={capsFor('new')} /></span>
+          </>
+        )}
       >
         Write down one thing that needs doing. You or an agent can pick it up.
       </Empty>

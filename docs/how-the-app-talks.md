@@ -28,7 +28,7 @@ and what they can do next. Stop there. Read the message aloud where it appears.
 | Navigation | Sidebar, Command menu, Recent, Search everything, Search in this view, Shortcuts, Guide |
 | Issues | New issue, Quick Add, Issue ID prefix, Title, Description, Status, Priority, Labels, Affected files |
 | Responsibility | Owner is responsible for the issue. Claimed by names the agent working on it. An issue can be Unclaimed and still have an owner. |
-| Claims | Assign claim…, Reassign claim…, End claim. A brief gives context. A handoff records Tried, Works, and Next. |
+| Claims | Assign…, Reassign…, End claim. A brief gives context. A handoff records Tried, Works, and Next. |
 | Status and flags | To do, In progress, In review, Needs a check, Done. Flag issue, Remove flag, Clear stuck flag. |
 | Linked issues | Link issue, Blocks, Blocked by, Sub-issue of, Duplicate of, Related to, Mentioned in, Remove link |
 | Views | My issues, All issues, List, Board, Table, Calendar, Map. Preview issue opens a preview. Snooze hides an issue until it returns. |

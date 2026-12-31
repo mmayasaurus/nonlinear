@@ -68,7 +68,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/4 | finished | #219 | |
 | 1c/5 | finished | #225 | Practice has its own folder, server and keys. After a restart, choose the same teams to continue. The page and the first real run belong to 1c/7. |
 | 1c/6 | finished | #219 | |
-| 1c/7 | begun | #225 | The pages are built. The first run with the owner's own key, "Compare 20" by eye and trying one agent are missing. |
+| 1c/7 | begun | #225, #0 | The pages match the drawings for key setup, team timing and warnings, folded people/status matching, progress/wait bars, report status/Linear links and the Practice top bar. Still missing: server support for team project/archived counts, Practice Agents state in the top bar, direct Compare 20 navigation and made-up issues, plus the first run with the owner's own key, "Compare 20" by eye and trying one agent. |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |
@@ -170,6 +170,6 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | guide/1 | finished | #171, #195 | |
 | guide/2 | begun | #187 | Reading article heads, checking shape, the Vite plugin and the Article component are built. Resolving `setting:` forms waits on stage 13's `SETTINGS` table, and `head.ts` still accepts `tried: not yet`. |
 | guide/3 | finished | #189 | |
-| guide/4 | begun | #189 | The panel, search and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
+| guide/4 | begun | #189, #0 | The panel, search, collapsible All articles with current-screen mark, nothing-found options, offline footer, Search everything card and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
 | guide/5 | finished | #200 | |
 | guide/6 | begun | #202, #204 | All 86 articles are written so every built screen has one. None has been tried step by step by hand yet (all say `tried: not yet`), and `scripts/guide-old.sh`, `docs/notes/guide-old.md`, `web/tests/guide-buttons.spec.ts` and checking `non:` in `crates/non/src/mentions_tests.rs` are missing. |

@@ -25,6 +25,8 @@ export interface Command {
   off?: string | undefined
   /** Smaller, below the words. */
   note?: string | undefined
+  /** Quiet note at the right of the line, such as a guide summary. */
+  right?: string | undefined
   /** It changes something at once, with no choice and no question after it. Typing never
       marks such a line, and Enter does it only after an arrow or the pointer went to it. */
   changes?: true
@@ -330,7 +332,7 @@ export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => vo
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,
     // Without a summary, or with an empty one, the line says why it is here.
-    note: summary && !why.startsWith('Called ') ? summary : why,
+    right: summary && !why.startsWith('Called ') ? summary : why,
     onDo: () => {
       open(article.id)
     },

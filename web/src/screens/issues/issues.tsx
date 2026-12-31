@@ -65,6 +65,8 @@ export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'>
   above?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
+  /** Opens "New issue" from the empty board card. Without it the card omits the button and key hint. */
+  onNew?: (() => void) | undefined
   /** Another way to look at them, instead of the list and the board. */
   another?: AnotherWay | undefined
   ways?: ReactNode
@@ -341,9 +343,10 @@ export function Issues(props: IssuesProps) {
     onSearchEverything(word)
   })
   /** What the page says if there is nothing to show, and why. */
+  const isEmptyBoard = all.length === 0 && isBoard && view.groupBy === 'status' && groups.length > 0
   let instead: ReactNode = null
   if (all.length === 0) {
-    instead = empty
+    instead = isEmptyBoard ? null : empty
   } else if (found === 0 && word === '' && view.snoozed === 'only' && view.filter.length === 0) {
     instead = (
       <Empty title="Nothing here is snoozed" icon="moon" actions={<Button onPress={() => { onView({ ...view, snoozed: 'hide' }) }}>Show all</Button>} />
@@ -430,6 +433,7 @@ export function Issues(props: IssuesProps) {
                 open={openNow}
                 onOpenColumns={onOpenColumns}
                 {...{ focusOn, hidden }}
+                emptyBoard={isEmptyBoard ? { onNew: props.onNew } : undefined}
                 hand={onPlace && canCarry(view) ? { groups, carried, onCarry: setCarried, onPlace: placed, isByHand: view.sortBy === 'hand', sortBy: view.sortBy } : undefined}
                 whyNoMove={onPlace ? (off ?? (!canCarry(view) ? 'Cards move when they are grouped by status.' : undefined)) : undefined}
               />

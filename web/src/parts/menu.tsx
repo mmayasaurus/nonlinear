@@ -354,6 +354,8 @@ interface SectionBase {
   title?: string
   /** Before the title: the mark of the issue that the lines are about, for example. */
   icon?: IconName | ReactElement
+  /** Quiet note at the right of the title, such as "Opens in guide". */
+  right?: ReactNode
   /** For VoiceOver, if it has no title. */
   label?: string
 }
@@ -384,6 +386,7 @@ export function MenuSection({
   children,
   title,
   icon,
+  right,
   label,
   ...chosen
 }: SomeOf<Id> | OneOf<Id> | (SectionBase & { value?: undefined })) {
@@ -406,9 +409,10 @@ export function MenuSection({
   return (
     <Section {...chooses} aria-label={title ? undefined : label}>
       {title && (
-        <Header className={icon ? 'pop-title pop-title-marked' : 'pop-title'}>
+        <Header className={icon || right !== undefined ? 'pop-title pop-title-marked' : 'pop-title'}>
           <Lead icon={icon} size={15} />
           <span><Words>{title}</Words></span>
+          {right !== undefined && <span className="pop-title-right"><AnyWords inRow>{right}</AnyWords></span>}
         </Header>
       )}
       {children}

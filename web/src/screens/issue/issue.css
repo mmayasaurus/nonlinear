@@ -1019,6 +1019,11 @@
         height: 38px;
       }
     }
+    /* Keep both claim actions on one line in the narrow sidebar. */
+    .issue-holder-acts .button {
+      padding: 0 4px;
+      font-size: 13px;
+    }
     /* Its name needs all the room. */
     .issue-about[data-fact='project'] .picker-button > .mark {
       display: none;

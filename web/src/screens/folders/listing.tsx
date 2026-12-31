@@ -73,7 +73,7 @@ export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, o
                         {entry.kind === 'keys' ? (
                           <>
                             <span><Title>{entry.name}</Title></span>
-                            <Button look="text" label={`Show ${entry.name} anyway`} onPress={() => { onOpen(entry.path) }}>Show file anyway</Button>
+                            <Button look="text" label={`Show file anyway: ${entry.name}`} onPress={() => { onOpen(entry.path) }}>Show file anyway</Button>
                           </>
                         ) : (
                           <Leads href={hrefOf(entry.path)} className="docs-table-name"><Title>{entry.name}</Title></Leads>

@@ -39,22 +39,32 @@ export interface PracticeProps extends Snapshot {
   pending: boolean
   error?: { message: string; theirs?: string } | undefined
   report?: AnswerTo<{ window: 'practice_report' }> | undefined
+  missingUrls?: Readonly<Record<string, string>> | undefined
   send: (action: Action, then?: (cancelled: boolean) => void) => void
   teams: (then: (teams: PracticeTeam[]) => void) => void
 }
 
-export function Problem({ error }: Pick<PracticeProps, 'error'>) {
+export function Problem({ error, checklist = false }: Pick<PracticeProps, 'error'> & { checklist?: boolean }) {
   if (!error) return null
   return (
     <div className="practice-error" role="alert">
-      <Words>{error.message}</Words>
-      {error.theirs && <>
-        <div className="practice-line">
-          <strong>Linear’s response</strong>
-          <Button size="small" onPress={() => { copyLater('The answer', Promise.resolve(error.theirs ?? '')) }}>Copy</Button>
+      {checklist ? <strong><Words>{error.message}</Words></strong> : <Words>{error.message}</Words>}
+      {checklist && (
+        <ol className="practice-checklist">
+          <li>Copy the whole key again, or make a new read-only key in Linear.</li>
+          <li>Check that personal keys are allowed in your workspace.</li>
+          <li>Press “Paste another key…” above to open the Mac’s window again.</li>
+        </ol>
+      )}
+      {error.theirs && (
+        <div className="practice-raw">
+          <div className="practice-line">
+            <strong>Linear’s response</strong>
+            <Button look="text" size="small" onPress={() => { copyLater('The answer', Promise.resolve(error.theirs ?? '')) }}>Copy</Button>
+          </div>
+          <FromOutside /> <code><Words>{error.theirs}</Words></code>
         </div>
-        <FromOutside /> <Words>{error.theirs}</Words>
-      </>}
+      )}
     </div>
   )
 }

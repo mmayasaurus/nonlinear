@@ -95,7 +95,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
           <Refused what="Couldn’t load Trash.">{problem}</Refused>
         </div>
       )}
-      {refused.map(({ key, what = 'It', says, onDrop }) => (
+      {refused.map(({ key, what = 'this item', says, onDrop }) => (
         <div key={key} className="thrown-error">
           <Refused what={`Couldn’t restore ${what}.`}>{says}</Refused>
           {onDrop && (

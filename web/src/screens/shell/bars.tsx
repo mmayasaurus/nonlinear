@@ -3,6 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { listed } from '../../parts/listed.ts'
 import type { Standing } from '../../store/store.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 
@@ -35,8 +36,13 @@ function Bar({ color, icon, name, children, actions, label }: BarProps) {
 }
 
 /** Which copy of the data the window shows. The everyday one has no bar. `actions`: what can be
-    done with a backup, `BackupActions`. */
-export function CopyBar({ copy, actions }: { copy: CopyKind; actions?: ReactNode }) {
+    done with a backup or Practice (`BackupActions`, `PracticeActions`). */
+export function CopyBar({ copy, actions, teams, agents }: {
+  copy: CopyKind
+  actions?: ReactNode
+  teams?: readonly string[] | undefined
+  agents?: boolean | undefined
+}) {
   const from = typeof copy === 'object' ? ('backup' in copy ? copy.backup.of : copy.practice.since) : 0
   const made = useClock((now) => when(from, now, 'line').replace(/^[A-Z]/, (first) => first.toLowerCase()))
   if (copy === 'everyday') return null
@@ -54,9 +60,16 @@ export function CopyBar({ copy, actions }: { copy: CopyKind; actions?: ReactNode
       </Bar>
     )
   }
+  const filled = copy.practice.filled === 'made_up'
+    ? 'Filled with made-up issues'
+    : teams && teams.length > 0
+      ? `Filled with ${listed(teams)} from Linear`
+      : 'Filled from Linear'
   return (
-    <Bar color="rev" icon="cloud" name={`Practice copy, from ${made}`} label="About this copy">
-      Changes here won’t affect your real board.
+    <Bar color="rev" icon="cloud" name="Practice" label="About this copy" actions={actions}>
+      {filled}, {made}
+      {agents !== undefined && <> · Agents: {agents ? 'On' : 'Off'}</>}
+      {' · '}Changes here won’t affect your real board.
     </Bar>
   )
 }

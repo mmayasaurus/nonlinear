@@ -1828,7 +1828,7 @@ test('a copy says which kind it is, and the everyday one says nothing', async ({
   await expect(heading(backup, 'Inbox')).toBeVisible()
   await expect(backup.getByRole('dialog')).toHaveCount(0)
   const practice = await openWindow({ ...shell, path: '/waiting?copy=practice', size: 'least', font: 'lexend' })
-  await expect(bar(practice)).toHaveText('Practice copy, from today, 1:10 PM Changes here won’t affect your real board.')
+  await expect(bar(practice)).toHaveText('Practice Filled with Test from Linear, today, 1:10 PM · Changes here won’t affect your real board.Discard copy…Close')
   await expectWellMade(practice)
   const everyday = await openWindow({ ...shell, path: '/waiting?copy=everyday' })
   await expect(heading(everyday, 'Waiting on you')).toBeVisible()
