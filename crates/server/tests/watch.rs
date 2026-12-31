@@ -310,6 +310,14 @@ impl Running {
         Agent { crew, session }
     }
 
+    /// A new key for it. While the server starts, it gives one to everybody who isn't in its file,
+    /// and that would end this one. So it has to be through with that.
+    fn key_of(&self, agent: &Agent) -> String {
+        until("it to listen", || self.says(" is listening on ") > 0);
+        let mut keys = self.store.issue_keys(&[agent.crew]).unwrap();
+        keys.remove(0).1
+    }
+
     /// The same, with an issue that it has claimed.
     fn at_work(&self, name: &str, worktree: &Path) -> Agent {
         let agent = self.agent(name, worktree);
@@ -1020,8 +1028,7 @@ fn an_agent_that_goes_to_another_worktree_is_watched_there() {
     let s = Running::new(&place);
     let (one, two) = (place.worktree("one"), place.worktree("two"));
     let a = s.agent("agent-a", &one);
-    let key = s.store.issue_keys(&[a.crew]).unwrap();
-    let key = &key[0].1;
+    let key = &s.key_of(&a);
     let calls = |tree: &Path, op: Value| {
         let run = "run-1";
         let from = json!({ "program": "test", "folder": tree, "worktree": tree, "session": run });
@@ -1051,8 +1058,7 @@ fn an_agent_whose_commands_name_no_run_has_more_time_in_another_worktree() {
     let s = Running::new(&place);
     let (one, two) = (place.worktree("one"), place.worktree("two"));
     let a = s.at_work("agent-a", &one);
-    let key = s.store.issue_keys(&[a.crew]).unwrap();
-    let key = &key[0].1;
+    let key = &s.key_of(&a);
     let answers = |tree: &Path, op: Value| {
         let from = json!({ "program": "test", "folder": tree, "worktree": tree });
         ask(s.port, key, &from, &op).0
@@ -1090,8 +1096,7 @@ fn an_agent_that_types_in_one_worktree_and_works_in_another_keeps_its_issue() {
     let (one, two) = (place.worktree("one"), place.worktree("two"));
     let a = s.agent("agent-a", &one);
     let id = s.claims(&a);
-    let key = s.store.issue_keys(&[a.crew]).unwrap();
-    let key = &key[0].1;
+    let key = &s.key_of(&a);
     let from = json!({ "program": "test", "folder": one, "worktree": one });
     s.watches(&[&a]);
     for turn in 0..6 {
@@ -1116,8 +1121,7 @@ fn a_look_from_another_agents_worktree_takes_nothing_from_it() {
     let s = Running::new(&place);
     let (one, two) = (place.worktree("one"), place.worktree("two"));
     let a = s.agent("agent-a", &one);
-    let key = s.store.issue_keys(&[a.crew]).unwrap();
-    let key = &key[0].1;
+    let key = &s.key_of(&a);
     let looks = |tree: &Path| {
         let run = "run-1";
         let from = json!({ "program": "test", "folder": tree, "worktree": tree, "session": run });

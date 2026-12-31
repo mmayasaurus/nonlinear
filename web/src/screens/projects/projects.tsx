@@ -74,9 +74,7 @@ export function Projects(props: ProjectsProps) {
       {newHref && <Button look="primary" icon="plus" href={newHref}>Add a project</Button>}
     </>}>
       <Problem>{problem}</Problem>
-      {projects.length === 0 ? <Quiet><Empty title="No projects yet" icon="folder">
-        {newHref && 'Choose “Add a project” to enter a name or paste a list.'}
-      </Empty></Quiet> : <>
+      {projects.length > 0 && <>
         <div className="projects-tools">
           <Field label="Search projects" hideLabel placeholder="Search projects" icon="search" look="medium"
             inputRef={field} value={search} onChange={onSearch}
@@ -88,35 +86,38 @@ export function Projects(props: ProjectsProps) {
           <span role="status">{hiddenText}</span>
           <Button look="text" size="small" onPress={reveal}>Show hidden</Button>
         </WhileHere>}
-        <div ref={list} className="projects-list" {...actions.events}>
-          {shown.length === 0 ? (
-            <Quiet>{hidden === 0
-              ? <Empty title="No matching projects" icon="search" actions={<Button onPress={clear}>Clear search and filters</Button>} />
-              : <Empty title="All matching projects are hidden" icon="folder" />}</Quiet>
-          ) : <>
-            <div className="projects-head projects-columns" aria-hidden="true">
-              <span>Project</span><span>Team</span><span>State</span><span>Health</span>
-              <span>Done</span><span>Priority</span><span>Lead</span><span>Start date</span><span>End date</span>
-            </div>
-            <GridList aria-label="Projects" className="projects-grid" data-place="projects" {...lettersAreShortcuts}
-              onAction={(key) => { onOpen(Number(key)) }}>
-              {shown.flatMap((project, index) => {
-                const { state } = project
-                const row = projectRow(project, props, actions.more(project))
-                if (view.group === 'none' || shown[index - 1]?.state === state) return [row]
-                const label = stateName(state)
-                return [
-                  <GridListItem key={state} id={state} isDisabled className="issue-group" textValue={label}>
-                    <span className="issue-group-title">{label}</span>
-                    <span className="issue-group-count">{counts.get(state)}</span>
-                  </GridListItem>, row,
-                ]
-              })}
-            </GridList>
-          </>}
-        </div>
-        {actions.menu}
       </>}
+      {/* There from the start: what guards the keys listens on it, also when the first project comes. */}
+      <div ref={list} className="projects-list" {...actions.events}>
+        {projects.length === 0 ? <Quiet><Empty title="No projects yet" icon="folder">
+          {newHref && 'Choose “Add a project” to enter a name or paste a list.'}
+        </Empty></Quiet> : shown.length === 0 ? (
+          <Quiet>{hidden === 0
+            ? <Empty title="No matching projects" icon="search" actions={<Button onPress={clear}>Clear search and filters</Button>} />
+            : <Empty title="All matching projects are hidden" icon="folder" />}</Quiet>
+        ) : <>
+          <div className="projects-head projects-columns" aria-hidden="true">
+            <span>Project</span><span>Team</span><span>State</span><span>Health</span>
+            <span>Done</span><span>Priority</span><span>Lead</span><span>Start date</span><span>End date</span>
+          </div>
+          <GridList aria-label="Projects" className="projects-grid" data-place="projects" {...lettersAreShortcuts}
+            onAction={(key) => { onOpen(Number(key)) }}>
+            {shown.flatMap((project, index) => {
+              const { state } = project
+              const row = projectRow(project, props, actions.more(project))
+              if (view.group === 'none' || shown[index - 1]?.state === state) return [row]
+              const label = stateName(state)
+              return [
+                <GridListItem key={state} id={state} isDisabled className="issue-group" textValue={label}>
+                  <span className="issue-group-title">{label}</span>
+                  <span className="issue-group-count">{counts.get(state)}</span>
+                </GridListItem>, row,
+              ]
+            })}
+          </GridList>
+        </>}
+      </div>
+      {actions.menu}
     </Screen>
   )
 }

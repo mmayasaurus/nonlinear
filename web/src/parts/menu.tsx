@@ -432,16 +432,18 @@ interface SubMenuProps extends ListProps, CanBeOff {
   note?: ReactNode
   right?: ReactNode
   width?: number
+  /** Told when the menu beside this one opens or closes, however that came about. */
+  onOpenChange?: (isOpen: boolean) => void
 }
 
 /** A line that opens another menu beside this one. `label` is what the line says. */
-export function SubMenu({ label, icon, note, right, off, width = 220, ...list }: SubMenuProps) {
+export function SubMenu({ label, icon, note, right, off, width = 220, onOpenChange, ...list }: SubMenuProps) {
   return (
     <SubmenuTrigger>
       <MenuItem icon={icon} note={note} right={right} off={off}>
         {label}
       </MenuItem>
-      <Beside isOff={off !== undefined} width={width}>
+      <Beside isOff={off !== undefined} {...{ width, onOpenChange }}>
         <List label={label} {...list} />
       </Beside>
     </SubmenuTrigger>
@@ -449,8 +451,11 @@ export function SubMenu({ label, icon, note, right, off, width = 220, ...list }:
 }
 
 /** The window of a menu beside another one. It closes when its line goes off. */
-function Beside({ isOff, width, children }: { isOff: boolean; width: number; children: ReactNode }) {
+function Beside({ isOff, width, onOpenChange, children }: Pick<SubMenuProps, 'onOpenChange'> & { isOff: boolean; width: number; children: ReactNode }) {
   const state = use(OverlayTriggerStateContext)
+  const isOpen = state?.isOpen === true
+  const tell = useEffectEvent(() => { onOpenChange?.(isOpen) })
+  useLayoutEffect(() => { tell() }, [isOpen])
   const around = use(MenuAround)
   const close = useEffectEvent(() => {
     if (!state?.isOpen) return
