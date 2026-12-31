@@ -44,7 +44,7 @@ and what they can do next. Stop there. Read the message aloud where it appears.
 | Team settings | Statuses, Labels, Proof, GitHub. Use Status type, Ungrouped, Merge labels…, Add a repository, Unlink. |
 | Project settings | Name, Description, Mark, State, Priority, Dates, Lead. Use Start date and End date for a project, Due date for an issue. |
 | Planning | Initiatives, Cycles, Estimates, Templates, Recurring issues, Triage rules |
-| Triage | Found by your agents, Sent from outside, Deferred. Accept, Decline…, Duplicate…, Snooze… |
+| Triage | Found by your agents, Sent from outside, Snoozed. Accept, Decline…, Duplicate…, Snooze… |
 | Conversations | Chats, Rooms, Models, Model settings. Distinguish a chat reply, an issue comment, and a message to an agent. |
 | Docs and files | Page, note, Review by, Folders, Attach a file, Add a new version, Versions, Save as…, Show in Finder |
 | Drafts | Save draft, Resume draft, Copy draft, Discard draft. Cancel can leave a draft. |

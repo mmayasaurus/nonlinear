@@ -1,5 +1,7 @@
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { roomKey } from '../../store/ops.ts'
+import { RoomDraft } from '../rooms/live.tsx'
 import { Head } from './head.tsx'
 import { addressOf, nameOf, type Leads } from './screen.ts'
 
@@ -56,6 +58,9 @@ export function Nowhere({ nothing, path, home }: NowhereProps) {
   return (
     <>
       <Head title={titleOf(nothing)} />
+      {nothing.why === 'project' && nothing.named && path === `/project/${nothing.named}/room` && (
+        <div className="room-lost"><RoomDraft about={roomKey({ project: Number(nothing.named) })} /></div>
+      )}
       <div className="nowhere">
         <Empty
           icon="search"

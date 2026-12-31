@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { issueViews } from '../../keys.ts'
+import { mineViews } from '../../keys.ts'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
@@ -26,7 +26,7 @@ import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
-import { useSnoozed } from '../yours/live-snooze.ts'
+import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useFields } from '../yours/live-fields.tsx'
 import { LiveTable, useTableChoice } from '../table/live.tsx'
@@ -35,7 +35,6 @@ import { groupMine } from './group.ts'
 import { MyIssues } from './mine.tsx'
 
 const HOUR = 60 * 60_000
-const mineViews = issueViews.filter(({ id }) => id === 'board' || id === 'list' || id === 'calendar' || id === 'table')
 const usualMine: View = { ...usualView, layout: 'list', show: ['priority', 'number', 'who'] }
 
 /** "My issues", of all teams, with what the store has. */
@@ -45,9 +44,8 @@ export function Mine() {
   const { fields } = useFields()
   const known = useMemo(() => ({ ...basics, fields }), [basics, fields])
   const choice = useTableChoice('mine')
-  const allRows = useRows()
-  const snoozed = useSnoozed()
-  const rows = useMemo(() => allRows.filter(({ id }) => !snoozed.has(id)), [allRows, snoozed])
+  const rows = useRows()
+  const snoozing = useSnoozing()
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -73,7 +71,7 @@ export function Mine() {
   const hasPage = isBuilt('/issue/:issue')
   const openIssue = (id: string) => { if (hasPage) go.to(addressOf('/issue/:issue', { issue: id })) }
   const listView = useMemo(() => ({ ...effectiveView, groupBy: 'nothing' as const, layout: 'list' as const }), [effectiveView])
-  const searched = useViewSearch({ rows: all, view: listView, known, today, searchHere, onSearchEverything })
+  const searched = useViewSearch({ rows: all, snoozing, view: listView, known, today, searchHere, onSearchEverything })
   const groups = useMemo(() => {
     const byId = new Map(all.map((row) => [row.id, row]))
     const ordered = searched.matches.flatMap((row) => (byId.has(row.id) ? [row] : []))
@@ -117,16 +115,18 @@ export function Mine() {
     copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
   }
   const ways = <Segments label="How to look at your issues" size="medium" choices={mineViews} value={layout} onChange={changeView} />
-  const filtering = { view: effectiveView, onView, rows: all, known, today, showsProject: true }
+  const filtering = { view: effectiveView, onView, rows: all, known, today, showsProject: true, canSnooze: true }
   const onNew = isBuilt('/new') ? () => { go.to('/new') } : undefined
   const toMove = all.filter(({ id }) => moving.includes(id))
   const why: IssuesProps['why'] = (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />
 
+  const allSnoozed = all.length > 0 && all.every(({ id }) => snoozing.of.has(id))
   const shared: IssuesProps = {
     ...work,
     label: 'My issues',
     kept: 'Kept for My issues',
     rows: all,
+    snoozing,
     known,
     today,
     view: effectiveView,
@@ -165,7 +165,7 @@ export function Mine() {
         <MyIssues
           {...work}
           {...groups}
-          {...{ known, today, off, onEdit, onTrash, onCopy, why }}
+          {...{ known, today, off, onEdit, onTrash, onCopy, why, snoozing }}
           show={effectiveView.show}
           words={searched.word}
           looks={LiveLook}
@@ -190,9 +190,11 @@ export function Mine() {
             </>
           )}
           {...(all.length > 0 && searched.matches.length === 0 && {
-            filtered: searched.noHits ?? (
-              <Empty title="No issues match these filters" icon="filter" actions={<Button onPress={() => { onView({ ...effectiveView, filter: [] }) }}>Clear filters</Button>} />
-            ),
+            filtered: searched.noHits ?? (allSnoozed ? (
+              <Empty title="Everything here is snoozed" icon="moon" actions={<Button onPress={() => { onView({ ...effectiveView, filter: [], snoozed: 'only' }) }}>Show snoozed issues</Button>} />
+            ) : (
+              <Empty title="No issues match these filters" icon="filter" actions={<Button onPress={() => { onView({ ...effectiveView, filter: [], snoozed: 'hide' }) }}>Clear filters</Button>} />
+            )),
           })}
         />
       ) : (

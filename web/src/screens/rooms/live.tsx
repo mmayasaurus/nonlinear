@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } fr
 import { textOf } from '../../parts/drafts.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { anId } from '../../parts/pieces.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
 import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
@@ -35,6 +36,7 @@ import { Asking } from '../waiting/waiting.tsx'
 import { Become } from './become.tsx'
 import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
+import type { RoomsProps } from './props.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { hasSettled, lineAt, roomKey, saidKey } from './words.ts'
 import { readGiven } from './naming.ts'
@@ -44,7 +46,7 @@ const LiveChangesTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').
 const LiveDiffTab = lazy(() => import('../../parts/side-tabs/code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
 const LiveFileTab = lazy(() => import('../../parts/side-tabs/file-tab.tsx').then(({ LiveFileTab }) => ({ default: LiveFileTab })))
 
-const byRoom: GoesBy = { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] }
+export const byRoom: GoesBy = { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] }
 export const roomHref = (room: RoomId, post?: SaidId) => `${addressOf('/rooms')}?room=${encodeURIComponent(roomKey(room))}${post ? `&post=${saidKey(post)}` : ''}`
 
 export function useUnreadRooms() {
@@ -137,7 +139,6 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const sameRoom = useSameIssue(key)
   const { page, isLoading, problem, onEarlier } = usePage(room, sameRoom)
   const off = useNotNow()
-  const rows = useRows()
   const isSmall = useMedia('(max-width: 1000px), (max-height: 680px)')
   const id = typeof room === 'object' && 'issue' in room ? room.issue : undefined
   const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
@@ -266,13 +267,17 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const attached = match && file ? { id: Number(match[1]), version: Number(match[2]), name: match[3] ?? '', key: file } : undefined
   const attach = (files: File[]) => {
     const [bytes] = files
-    if (!id || !bytes || upload || attached) return
+    if (!id || !bytes || upload || file) return
     if (files.length > 1) {
       toast({ text: 'Choose one file per comment.' })
       return
     }
+    // The issue page can open before the upload finishes. Keep Send off there too.
+    const waiting = `waiting ${bytes.name}`
     setUpload(bytes.name)
+    writing.write('room file', waiting)
     onTheirWay(store).addOne(bytes, toIssue(id)).then((added) => {
+      if (store.drafts(key).drafts['room file']?.text !== waiting) return
       writing.write('room file', `${String(added.id)} ${String(added.version)} ${added.name}`)
     }).catch((error: unknown) => {
       toast({ text: error instanceof Error ? error.message : 'The file couldn’t be attached. Try again.' })
@@ -354,9 +359,11 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       })
     },
     fileHref: ({ id: file, version }) => `${addressOf('/issue/:issue/file/:file', { issue: key, file })}?version=${String(version)}`,
-    files: attached ? [{ key: attached.key, name: attached.name, state: 'here' }] : upload ? [{ key: upload, name: upload, state: 'sending' }] : [],
-    ...(id && !attached && !upload && { onAddFiles: attach }),
-    ...(attached && { onLeaveOut: () => { writing.putAway('room file', attached.key) } }),
+    files: attached ? [{ key: attached.key, name: attached.name, state: 'here' }]
+      : upload ? [{ key: upload, name: upload, state: 'sending' }]
+      : file ? [{ key: file, name: file.replace(/^waiting /, ''), state: { refused: 'Wait for the file or leave it out and attach it again.' } }] : [],
+    ...(id && !file && !upload && { onAddFiles: attach }),
+    ...(file && !upload && { onLeaveOut: () => { writing.putAway('room file', file) } }),
     circle: null, settling: {}, leaving: { isSaving: false, refused: undefined },
     onCopyLine: () => { copyLater('The command', Promise.resolve('non read new')) },
     question: (ask) => <Asking key={askKey(ask)} ask={ask} hideWho crew={crew} about={issue} off={off} {...{ useSend, useDrafts, useUnsaved }} />,
@@ -366,7 +373,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     },
     sidebar,
   }
-  return { props, dialog, problem: problem ?? trash.refused ?? listing.refused, rows }
+  return { props, dialog, problem: problem ?? trash.refused ?? listing.refused }
 }
 
 export function ProjectRoom({ project }: { project: ProjectView }) {
@@ -387,6 +394,11 @@ export function ProjectRoom({ project }: { project: ProjectView }) {
   )
 }
 
+export function RoomDraft({ about }: { about: string }) {
+  const writing = useDrafts(about)
+  return <YouWereWriting {...writing} gone={(name) => name === WORDS || name.startsWith('become ') ? 'in a room that’s no longer available' : null} />
+}
+
 export function LiveRooms() {
   const [key] = useWords('room')
   const { answer, problem } = useAnswer('rooms', byRoom)
@@ -400,28 +412,36 @@ export function LiveRooms() {
   const issue = row ?? older.rows.get(id)
   const selected = listed ?? (issue && { room: { issue: issue.id }, name: `${issue.id}, ${issue.title}` })
   const current = selected ?? (key === '' ? answer?.[0] : undefined)
-  if (!answer || (!current && older.isLoading)) return <Screen title="Rooms"><Problem>{problem ?? older.problem}</Problem></Screen>
-  if (!current) return <Screen title="Rooms"><Problem>This room is unavailable. Open Rooms to choose another one.</Problem></Screen>
-  return <Opened key={sameRoom} rooms={answer} current={current} open={selected?.room ?? null} />
-}
-
-function Opened({ current, open, rooms }: { current: Pick<RoomView, 'room' | 'name'>; open: RoomId | null; rooms: RoomView[] }) {
-  const { props, dialog, problem, rows } = useRoom(current)
   const { crew, projects } = useBasics()
+  const rows = useRows()
+  const store = useStore()
+  const off = useNotNow()
   const go = useGo()
   const listing = useSend()
   const [search, setSearch] = useState('')
   const typed = search.trim().toLowerCase()
+  if (!answer) return <Screen title="Rooms"><Problem>{problem}</Problem></Screen>
+  const list: RoomsProps = {
+    rooms: answer, open: selected?.room ?? null, crew, hrefOf: roomHref, off,
+    projectColor: (id) => projects.find((p) => p.id === id)?.color ?? null,
+    statusOf: (id) => store.row(id)?.status_kind,
+    found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),
+    onSearch: setSearch,
+    onListRoom: (issue) => listing.send({ window: { list_room: { issue, hide: false } } }, () => { go.to(roomHref({ issue })) }),
+  }
+  if (!current) return <>
+    <Problem>{listing.refused ?? older.problem ?? (older.isLoading ? undefined : 'This room is unavailable. Choose another room or check Trash.')}</Problem>
+    {!older.isLoading && (id || called.startsWith('room-')) && <div className="room-lost"><RoomDraft key={sameRoom} about={called} /></div>}
+    <Rooms room={null} list={list} />
+  </>
+  return <Opened key={sameRoom} current={current} list={list} refused={listing.refused} />
+}
+
+function Opened({ current, list, refused }: { current: Pick<RoomView, 'room' | 'name'>; list: RoomsProps; refused: string | undefined }) {
+  const { props, dialog, problem } = useRoom(current)
   return <>
     {dialog}
-    <Problem>{problem ?? listing.refused}</Problem>
-    <Rooms room={props} list={{
-      rooms, open, crew, hrefOf: roomHref, off: props.off,
-      projectColor: (id) => projects.find((p) => p.id === id)?.color ?? null,
-      statusOf: (id) => props.issue(id)?.status,
-      found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),
-      onSearch: setSearch,
-      onListRoom: (issue) => listing.send({ window: { list_room: { issue, hide: false } } }, () => { go.to(roomHref({ issue })) }),
-    }} />
+    <Problem>{problem ?? refused}</Problem>
+    <Rooms room={props} list={{ ...list, statusOf: (id) => props.issue(id)?.status }} />
   </>
 }

@@ -261,7 +261,7 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
   // Nothing waits any more, and the five that were put away are still to be found.
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
   await expect(heard(page)).toContainText('Nothing else waits.')
-  await expect(button(page, /^Deferred/)).toHaveText(/5, the next comes back on Monday/)
+  await expect(button(page, /^Snoozed/)).toHaveText(/5, the next comes back on Monday/)
 })
 
 test('declining asks why, keeps the words when the window is closed, and tells the one who found it', async ({ page }) => {
@@ -384,7 +384,7 @@ test('the focus goes along when an issue goes to the other list, and is never no
   await line(page, 'TST-41').focus()
   await meanwhile(page, 'away-gone')
   await page.clock.runFor(1_500)
-  await expect(page.getByRole('listbox', { name: 'Deferred' })).toHaveCount(0)
+  await expect(page.getByRole('listbox', { name: 'Snoozed' })).toHaveCount(0)
   await expect(line(page, 'TST-44')).toBeFocused()
 
   // The last one that waits goes, and what is put away is folded.
@@ -395,7 +395,7 @@ test('the focus goes along when an issue goes to the other list, and is never no
   await page.clock.runFor(1_500)
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(button(page, /^Deferred \d/)).toBeVisible()
+  await expect(button(page, /^Snoozed \d/)).toBeVisible()
 })
 
 test('an answer on its way is still known after a look at something else, and isn’t sent twice', async ({ page }) => {
@@ -815,8 +815,8 @@ test('if somebody else puts the open one away, it stays open, its line is in sig
   await meanwhile(page, 'open-away')
   await pause(page)
   await title(page, first)
-  await expect(heard(page)).toHaveText('TST-53 was deferred. It comes back on Monday.')
-  await expect(button(page, /^Deferred \d/)).toHaveAttribute('aria-expanded', 'true')
+  await expect(heard(page)).toHaveText('TST-53 was snoozed. It comes back on Monday.')
+  await expect(button(page, /^Snoozed \d/)).toHaveAttribute('aria-expanded', 'true')
   await expect(line(page, 'TST-53')).toBeFocused()
   await expect(line(page, 'TST-53')).toHaveAttribute('aria-selected', 'true')
 })
@@ -824,7 +824,7 @@ test('if somebody else puts the open one away, it stays open, its line is in sig
 test('an answer to one that is folded away goes on with what waits', async ({ page }) => {
   await openStill(page, 'TriagePutAway')
   await pause(page)
-  await button(page, /^Deferred \d/).press('Enter')
+  await button(page, /^Snoozed \d/).press('Enter')
   await pause(page)
   await expect(page.locator('.opened-who')).toContainText('TST-44')
   await page.keyboard.press('1')
@@ -836,10 +836,10 @@ test('an answer to one that is folded away goes on with what waits', async ({ pa
   // Nothing waits, and all that is left is folded: the page has the focus.
   await openStill(page, 'TriageOnlyAway')
   await pause(page)
-  await button(page, /^Deferred \d/).press('Enter')
+  await button(page, /^Snoozed \d/).press('Enter')
   await pause(page)
   await line(page, 'TST-44').click()
-  await button(page, /^Deferred \d/).press('Enter')
+  await button(page, /^Snoozed \d/).press('Enter')
   await pause(page)
   await page.keyboard.press('1')
   await answered(page)
@@ -847,7 +847,7 @@ test('an answer to one that is folded away goes on with what waits', async ({ pa
 })
 
 test('a no to an answer that somebody else was quicker with says that it isn’t here any more', async ({ page }) => {
-  for (const [does, words] of [['open-gone', 'It is no longer in Triage.'], ['open-away', 'It’s deferred.']] as const) {
+  for (const [does, words] of [['open-gone', 'It is no longer in Triage.'], ['open-away', 'It’s snoozed.']] as const) {
     await openStill(page)
     await pause(page)
     await meanwhile(page, 'holds')
@@ -961,8 +961,8 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
 test('one is put away until a day, and asking back puts it away until the next update', async ({ page }) => {
   await openStill(page)
   await pause(page)
-  const away = button(page, /^Deferred \d/)
-  await expect(away).toHaveText('Deferred2, the next comes back on Saturday')
+  const away = button(page, /^Snoozed \d/)
+  await expect(away).toHaveText('Snoozed2, the next comes back on Saturday')
   await expect(away).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('h')
   await expect(page.getByRole('menuitem')).toHaveText(['Later today5:00 PM', 'TomorrowThu, 8:00 AM', 'MondayDec 21, 8:00 AM', 'Pick a day…', 'No dateUntil the next update'])
@@ -970,9 +970,9 @@ test('one is put away until a day, and asking back puts it away until the next u
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).click()
   await answered(page)
   await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: null, until_ms: new Date(2026, 11, 17, 8).getTime() } })])
-  await expect(heard(page)).toHaveText('Deferred TST-53. It comes back tomorrow at 8:00 AM. TST-52 is open now.')
+  await expect(heard(page)).toHaveText('Snoozed TST-53. It comes back tomorrow at 8:00 AM. TST-52 is open now.')
   await expect(line(page, 'TST-52')).toBeFocused()
-  await expect(away).toHaveText('Deferred3, the next comes back tomorrow at 8:00 AM')
+  await expect(away).toHaveText('Snoozed3, the next comes back tomorrow at 8:00 AM')
   await pause(page)
   await button(page, 'Ask a question…').press('Enter')
   await expect(page.getByRole('dialog')).toContainText('agent-a hears it at its next step. Until you take it or decline it, it stays in Triage.')
@@ -987,7 +987,7 @@ test('one is put away until a day, and asking back puts it away until the next u
   await away.press('Enter')
   await expect(away).toHaveAttribute('aria-expanded', 'true')
   await page.clock.runFor(100)
-  const list = page.getByRole('listbox', { name: 'Deferred' })
+  const list = page.getByRole('listbox', { name: 'Snoozed' })
   await expect(list.getByRole('option')).toHaveCount(4)
   await expect(line(page, 'TST-53')).toContainText('Comes back tomorrow')
   await expect(line(page, 'TST-52')).toContainText('Until the next update')
@@ -1237,8 +1237,8 @@ test('putting away never writes over somebody who did it meanwhile', async ({ pa
   await page.clock.runFor(100)
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).press('Enter')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('Couldn’t save your answer for TST-53. It’s deferred.')
-  await expect(page.locator('.toast')).toContainText('TST-53 was deferred while you were reviewing it.')
+  await expect(page.locator('.toast')).toContainText('Couldn’t save your answer for TST-53. It’s snoozed.')
+  await expect(page.locator('.toast')).toContainText('TST-53 was snoozed while you were reviewing it.')
 })
 
 test('asking back never puts away over somebody who did it meanwhile, and the question stays', async ({ page }) => {
@@ -1251,7 +1251,7 @@ test('asking back never puts away over somebody who did it meanwhile, and the qu
   await page.clock.runFor(100)
   await page.keyboard.press('Meta+Enter')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('TST-53 was deferred while you were reviewing it.')
+  await expect(page.locator('.toast')).toContainText('TST-53 was snoozed while you were reviewing it.')
   await line(page, 'TST-53').click()
   await pause(page)
   await button(page, 'Resume question…').press('Enter')
@@ -1304,7 +1304,7 @@ for (const how of ['declined', 'called a duplicate', 'put away'] as const) {
     await expect(sent(page)).toHaveCount(1)
     await expect(lost(page)).toHaveCount(0)
     if (how !== 'put away') return
-    await button(page, /^Deferred \d/).press('Enter')
+    await button(page, /^Snoozed \d/).press('Enter')
     await line(page, 'TST-53').click()
     await pause(page)
     await button(page, 'Accept').press('Enter')

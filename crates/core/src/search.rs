@@ -159,7 +159,11 @@ pub(crate) fn refresh_issue(conn: &Connection, issue: i64) -> Result<(), CoreErr
     let mut lines: Vec<String> = statement
         .query_map([issue], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    lines.extend(crate::own_fields::search_words(conn, issue)?);
+    lines.extend(
+        crate::own_fields::search_words(conn, issue)?
+            .into_iter()
+            .map(|(text, _)| text),
+    );
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     change_row(conn, Of::Issues, issue, &title, &description)?;
     set_lines(conn, issue, &lines)

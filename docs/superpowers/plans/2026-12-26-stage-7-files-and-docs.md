@@ -328,7 +328,7 @@ page_reads(session_id, device_id, page_id, sha, at)      page_beside(id, page_id
 ```rust
 pub struct WritePage { pub page: i64, pub from: Option<String>, pub start: Option<String>, pub text: String, pub section: Option<String>, pub append: bool, pub take_out: bool, pub beside: bool, pub cuts: bool }   // `from`: a hash. `start`: the text itself, only from the owner's window
 pub enum Wrote { Done { at: i64, version: Option<u32>, sha: String, text: Option<String>, beside: Vec<i64>, cuts: Option<[Vec<u32>; 2]> },    // `text` only if it isn't what was sent
-  Moved { version: u32, places: Vec<Place> }, LeavesOut { pieces: Vec<String>, of_the_owner: u32, share: u8 },
+  Moved { version: u32, places: Vec<PageConflict>, writers: Vec<Vec<String>> }, LeavesOut { pieces: Vec<String>, writers: Vec<String>, of_the_owner: u32, share: u8 },
   WhichStart }                                                          // `from` names a text that isn't kept any more: nothing is written, and the owner's phone sends `start`. An agent is told to read the page
 impl Store { pub fn write_page(&self, ctx: &Ctx, w: &WritePage) -> Result<Wrote, CoreError>;  pub fn page(&self, ctx: &Ctx, page: i64, version: Option<u32>) -> Result<PageView, CoreError>; }
 Op::WritePage(WritePage)                                                // for the owner and for agents; who writes comes from the key

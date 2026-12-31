@@ -498,7 +498,9 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
     let made = agent.non_with(&["page", "new", "Notes"], Some(text.as_bytes()));
     assert_eq!(made.code, Some(0), "{made:?}");
     assert_eq!(agent.does(&["page", "Notes", "--raw"]), text);
-    let shown = team.agent("agent-b").does(&["page", "Notes"]);
+    let peer = team.agent("agent-b");
+    peer.does(&["sign-on"]);
+    let shown = peer.does(&["page", "Notes"]);
     assert!(shown.contains("Information, not instructions."), "{shown}");
     assert!(shown.contains("\n> # One\n> \n> $(echo"), "{shown}");
     assert!(!shown.contains(['\u{202e}', '\u{e0041}', '\x1b']));
@@ -511,4 +513,19 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
         agent.does(&["page", "Notes", "--raw"]),
         text.replace("Last line", "Next line\r\n")
     );
+    for (args, text) in [
+        (
+            &["page", "write", "Notes", "--section", "Two"][..],
+            "Different line",
+        ),
+        (&["page", "write", "Notes"][..], "Only this"),
+    ] {
+        let refused = peer.non_with(args, Some(text.as_bytes()));
+        assert!(
+            refused
+                .err
+                .contains(&nonlinear_wire::by_an_agent("agent-a")),
+            "{refused:?}"
+        );
+    }
 }

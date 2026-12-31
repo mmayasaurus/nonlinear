@@ -1006,6 +1006,21 @@ fn a_project_takes_what_is_in_it_along() {
     assert_eq!(difference(&there, &all_there_is(&b)), [""; 0]);
     assert_eq!(titles(&b), ["Went before"]);
     assert_eq!(b.store.search("umbrella", 10).unwrap().len(), 3);
+    let restored = newest_that_goes_back(&b);
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Later".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        b.store.undo(&owner_ctx(), restored, None),
+        Err(CoreError::ChangedSince { .. })
+    ));
 }
 
 #[test]
@@ -1969,6 +1984,14 @@ fn fill_with_the_word(b: &Bench) -> Vec<TrashId> {
     };
     let label = b.store.add_label_to_team(&owner(), label).unwrap();
     chosen.push((TrashKind::Label, label.to_string()));
+    // The view stays. Neither it nor an old save may keep a field value or label group.
+    let (_, field) = view_and_field(b);
+    let mut view = b.store.saved_views().unwrap().remove(0);
+    view.view = json!({"v":2, "groupBy":{"labels":WORD}, "filter":[
+        {"by":"label","is":true,"any":[label]}, {"by":format!("own {field}"),"is":true,"any":[WORD]}
+    ]});
+    b.store.save_view(&owner(), view).unwrap();
+    chosen.push((TrashKind::OwnField, field.to_string()));
     for label in basics(b).labels {
         if label.team.as_deref() == Some("TST") {
             chosen.push((TrashKind::Label, label.id.to_string()));
@@ -2009,6 +2032,7 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
         .empty_trash(&owner_ctx(), &shown(&b.store, &chosen))
         .unwrap();
     assert!(emptied.finished);
+    assert_eq!(b.store.saved_views().unwrap()[0].view["filter"], json!([]));
     assert_eq!(traces(b.dir.path()), []);
     // While it is open, and after it was closed and opened again.
     assert!(!b.store.trashed().unwrap().unfinished);

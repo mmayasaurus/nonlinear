@@ -215,19 +215,24 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
             .unwrap()
             .is_empty()
     );
+    let pages = [parent, child].map(|id| nonlinear_wire::TrashId {
+        kind: TrashKind::Page,
+        id: id.to_string(),
+    });
+    let events = s
+        .trash_all(&owner_ctx(), &pages.clone().map(Into::into))
+        .unwrap();
+    s.undo(&owner_ctx(), events[0], None).unwrap();
     s.trash(&owner_ctx(), TrashKind::Page, &child.to_string())
         .unwrap();
     s.trash(&owner_ctx(), TrashKind::Page, &parent.to_string())
         .unwrap();
     assert!(s.page(&owner_ctx(), child, None).is_err());
-    s.put_all_back(
-        &owner_ctx(),
-        &[child, parent].map(|id| nonlinear_wire::TrashId {
-            kind: TrashKind::Page,
-            id: id.to_string(),
-        }),
-    )
-    .unwrap();
+    let late = b.issue("Late link");
+    s.comment(&owner_ctx(), &late, "See [[Schedule]]").unwrap();
+    let [parent_id, child_id] = pages;
+    s.put_all_back(&owner_ctx(), &[child_id, parent_id])
+        .unwrap();
     s.change_page(
         &owner_ctx(),
         parent,
@@ -248,7 +253,7 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
         .comment(&owner_ctx(), &issue, "See [[Plan#Dates|the dates]].")
         .unwrap();
     assert_eq!(s.page_named_in(&owner_ctx(), parent).unwrap().len(), 1);
-    assert!(s.page_named_in(&owner_ctx(), child).unwrap().is_empty());
+    assert_eq!(s.page_named_in(&owner_ctx(), child).unwrap().len(), 1);
     s.change_page(
         &owner_ctx(),
         parent,
