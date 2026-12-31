@@ -93,7 +93,7 @@ fn nothing_but_queries_is_ever_sent() {
         assert!(
             inspect(
                 &text,
-                &json!({"first": 5, "teams":["TST"], "team":"TST", "id":"1"})
+                &json!({"first": 5, "teams":["TST"], "team":"TST", "id":"1", "details":true})
             )
             .is_some()
         );
@@ -121,7 +121,7 @@ fn archived_records_are_asked_for() {
     for text in queries() {
         let request = inspect(
             &text,
-            &json!({"first": 5, "teams":["TST"], "team":"TST", "id":"1"}),
+            &json!({"first": 5, "teams":["TST"], "team":"TST", "id":"1", "details":true}),
         )
         .unwrap();
         for list in request.lists {
@@ -491,6 +491,40 @@ fn a_refused_team_list_names_the_list_and_the_team_problem() {
         .unwrap()
         .to_string();
     assert!(error.contains("can't access the team's") && error.contains("issues"));
+}
+
+#[test]
+fn refused_details_leave_the_issues_and_all_pages_of_history_in_the_copy() {
+    let server = Server::new(|r| match r.name.as_str() {
+        "Issues" if r.variables["details"] == true => Reply::json(
+            200,
+            json!({
+                "data":{"issues":{"nodes":[{"id":"half"}],"pageInfo":{"hasNextPage":false}}},
+                "errors":[{"path":["issues","nodes",0,"releases"],
+                    "extensions":{"type":"feature not accessible"}}]
+            }),
+        ),
+        "Histories" if r.variables["details"] == true => Reply::error(403, "FORBIDDEN"),
+        _ => r.sample(1, 16, 0),
+    })
+    .unwrap();
+    let raw = Memory::default();
+    let fetched = copy(&server.linear(), &raw).unwrap();
+    assert_eq!(raw.count(Kind::Issue), 1);
+    assert_eq!(raw.count(Kind::History), 16);
+    assert_eq!(raw.count(Kind::Link), 16);
+    let rows = raw.records.borrow();
+    let issue = &rows[&(Kind::Issue, "TST-1".into())];
+    assert_eq!(issue["title"], "Issue 1");
+    assert!(issue.get("releases").is_none());
+    let last = &rows[&(Kind::History, "h-TST-1-15".into())];
+    assert_eq!(last["toTitle"], "Title 15");
+    assert!(last.get("customerNeedId").is_none());
+    assert_eq!(fetched.hidden.len(), 2);
+    for gap in &fetched.hidden {
+        assert_eq!(gap.reason, Error::Details);
+        assert_eq!(gap.team_key.as_deref(), Some("TST"));
+    }
 }
 
 #[test]

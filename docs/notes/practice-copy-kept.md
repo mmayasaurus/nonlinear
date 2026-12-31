@@ -23,7 +23,7 @@ sends it. See below for what to check in a real copy.
 - On-call schedules, rules for deadlines and skills for agents stay in Linear. The copy keeps deadlines on issues.
 - Settings for other services, conversations there and details of when those services ran or exchanged changes stay there. The copy keeps the links and source information sent with the work.
 - The reader never asks for keys or sign-in details as part of a record. It does not ask Linear to add temporary access to file links.
-- File contents come separately. A later step must ask for each upload and report missing files. The reader skips other sites and redirects to protect the key. Open those links in Linear.
+- The reader asks only Linear for uploads. If Linear sends it to another HTTPS address, it follows once without the key. A file it can’t read is marked as missing. Check its link in Linear.
 
 ## What is kept in less detail
 
@@ -47,6 +47,9 @@ If a saved place is refused, it tries that list from the start once. A broken
 connection or an invalid key can still stop the copy.
 
 Issues and their history arrive separately. One can arrive without the other.
+If Linear refuses a page, the reader tries again without release, SLA, request
+and support ticket details. If that works, it leaves those details out for the
+rest of that team's list and notes the gap in the report.
 Check for work added, changed, moved or removed during the copy. Reading a page
 again updates matching records. An older record can remain in the copy after
 someone erases it in Linear.

@@ -79,7 +79,7 @@ https://uploads.linear.app/a/* | only text, never called (crates/linear/tests/tr
 https://z.ai/manage-apikey/apikey-list | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 httpsuploads.linear.app | only text, never called (crates/linear/src/files.rs: the scheme and the host that it compares with, which lie beside each other in the Mac's program)
 # The same read-only API listed above counts the records again for the comparison.
-uploads.linear.app | crates/linear/src/files.rs: only this HTTPS host may receive the Linear key when the owner copies an upload. Change the host check there if Linear moves its files.
+uploads.linear.app | crates/linear/src/files.rs: only this HTTPS host may receive the Linear key when the owner copies an upload. The reader can follow one HTTPS redirect from this host without the key. Change the host check there if Linear moves its files.
 webhook.office.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
 
 metadata.goog | only text, never called (server/src/keys/http.rs rejects this host)

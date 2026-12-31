@@ -36,12 +36,22 @@ fn a_limit_is_waited_for() {
 fn the_key_goes_to_linear_and_nowhere_else() {
     let other = Server::new(|_| Reply::text(200, "wrong place")).unwrap();
     let location = other.url("/stolen");
-    let server = Server::new(move |r| {
-        if r.path == "/file" {
-            Reply::text(200, "abc")
-        } else {
-            Reply::text(307, "").header("Location", &location)
+    let server = Server::new(move |r| match r.path.as_str() {
+        "/file" => Reply::text(200, "abc"),
+        "/upload" | "/twice" | "/signed?test=2" => {
+            let next = if r.path == "/twice" {
+                "/signed?test=2"
+            } else {
+                "/signed?test=1"
+            };
+            Reply::text(302, "ignore")
+                .header("Location", &format!("http://{}{next}", r.headers["host"]))
         }
+        "/signed?test=1" => {
+            assert!(!r.headers.contains_key("authorization"));
+            Reply::text(200, "xyz")
+        }
+        _ => Reply::text(307, "").header("Location", &location),
     })
     .unwrap();
     let client = server.linear();
@@ -66,6 +76,23 @@ fn the_key_goes_to_linear_and_nowhere_else() {
     );
     assert_eq!(other.calls(), 0);
     assert_eq!(server.calls(), 3);
+    assert_eq!(
+        client.file(&server.url("/upload"), &mut out, &Stop::default()),
+        Ok(3)
+    );
+    assert_eq!(out, b"abcxyz");
+    assert_eq!(
+        client.file(&server.url("/twice"), &mut out, &Stop::default()),
+        Err(Error::Redirect)
+    );
+    assert!(
+        !server
+            .requests()
+            .last()
+            .unwrap()
+            .headers
+            .contains_key("authorization")
+    );
 }
 
 #[test]
@@ -347,6 +374,7 @@ fn files_retry_into_an_empty_destination_and_distinguish_failures() {
             }
         }
         "/gone" => Reply::text(410, "private-words"),
+        "/unauthorized" => Reply::text(401, ""),
         "/denied" => Reply::text(403, ""),
         "/lost" => Reply::text(200, "abcd").cut(1),
         "/redirect" => Reply::text(302, "").header("Location", "https://elsewhere.invalid"),
@@ -359,6 +387,7 @@ fn files_retry_into_an_empty_destination_and_distinguish_failures() {
     let stop = Stop::default();
     for (path, error) in [
         ("/gone", Error::Gone),
+        ("/unauthorized", Error::Gone),
         ("/denied", Error::Gone),
         ("/lost", Error::Connection),
         ("/redirect", Error::Redirect),

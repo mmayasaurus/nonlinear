@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[test]
 fn wrong_fields_arguments_and_variable_types_are_refused() {
-    let vars = json!({"after":null,"first":5,"team":"TST"});
+    let vars = json!({"after":null,"first":5,"team":"TST","details":true});
     let query = include_str!("../src/queries/Users.graphql");
     assert!(inspect(query, &vars).is_some());
     for bad in [

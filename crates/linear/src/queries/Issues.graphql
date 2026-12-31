@@ -1,21 +1,24 @@
-query Issues($first: Int!, $after: String, $team: ID!) {
+query Issues($first: Int!, $after: String, $team: ID!, $details: Boolean!) {
   issues(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
     nodes {
       id createdAt updatedAt archivedAt
-      releases(first: 2, includeArchived: true) {
-        nodes { id }
-        pageInfo { hasNextPage endCursor }
-      }
       identifier number previousIdentifiers title description url trashed
       priority estimate sortOrder subIssueSortOrder dueDate labelIds reactionData
       startedAt completedAt canceledAt autoArchivedAt autoClosedAt snoozedUntilAt triagedAt
       team { id } state { id } project { id } projectMilestone { id } cycle { id } parent { id }
       assignee { id } delegate { id } creator { id } externalUserCreator { id }
       botActor { id type subType name userDisplayName }
-      addedToCycleAt addedToProjectAt addedToTeamAt branchName customerTicketCount inheritsSharedAccess
+      addedToCycleAt addedToProjectAt addedToTeamAt branchName inheritsSharedAccess
       priorityLabel prioritySortOrder startedTriageAt integrationSourceType
-      slaBreachesAt slaHighRiskAt slaMediumRiskAt slaStartedAt slaType
-      asksRequester { id } asksExternalUserRequester { id } documentContent { id }
+      ... @include(if: $details) {
+        releases(first: 2, includeArchived: true) {
+          nodes { id }
+          pageInfo { hasNextPage endCursor }
+        }
+        slaBreachesAt slaHighRiskAt slaMediumRiskAt slaStartedAt slaType
+        asksRequester { id } asksExternalUserRequester { id } customerTicketCount
+      }
+      documentContent { id }
       sourceComment { id } snoozedBy { id } recurringIssueTemplate { id } lastAppliedTemplate { id }
       subscribers(first: 5, includeArchived: true, includeDisabled: true) {
         nodes { id }
