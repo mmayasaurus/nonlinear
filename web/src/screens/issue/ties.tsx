@@ -290,7 +290,7 @@ function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, ch
   const ask = useAsked()
   const from = statuses.find((one) => one.name === issue.status)?.id
   const duplicate = statuses.find((one) => one.kind === 'duplicate' && !one.hidden)
-  const [closing, setClosing] = useState<{ from: number; to: number }>()
+  const [isClosing, setClosing] = useState(false)
   const [how, setHow] = useState<TieKind | null>(null)
   const [isChoosing, setChoosing] = useState(false)
   const [typed, setTyped] = useState('')
@@ -322,7 +322,7 @@ function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, ch
               note={note}
               onAction={() => {
                 setTyped('')
-                setClosing(undefined)
+                setClosing(false)
                 setHow(kind)
               }}
             >
@@ -332,7 +332,7 @@ function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, ch
           {onDuplicate && duplicate && from !== undefined && issue.finished_at === null && (
             <MenuItem note={`Link the original issue and close ${issue.id}.`} onAction={() => {
               setTyped('')
-              setClosing({ from, to: duplicate.id })
+              setClosing(true)
               setHow('duplicate_of')
             }}>
               Mark as duplicate and close…
@@ -364,8 +364,8 @@ function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, ch
               />
             </span>
             <strong>{`${issue.id} ${how ? tieName(how).toLowerCase() : ''}…`}</strong>
+            {isClosing && <span className="issue-note">Choosing an issue closes {issue.id} as a duplicate.</span>}
             {/* An issue belongs to one other issue only. So this is said before one is chosen. */}
-            {closing && <span className="issue-note">Choosing an issue closes {issue.id} as a duplicate.</span>}
             {how === 'parent' && parent && <span className="issue-note">{`The current parent is ${parent.issue}. Choose another issue to replace it.`}</span>}
           </div>
         }
@@ -402,8 +402,10 @@ function Tie({ issue, statuses, writing, found, onSearch, onTie, onDuplicate, ch
                 )
               }
               onAction={() => {
-                if (closing && onDuplicate) {
-                  ask([{ what: { issue: issue.id }, changes: [{ field: 'status', ...closing }] }], at, {
+                if (isClosing) {
+                  if (!onDuplicate || !duplicate || from === undefined || issue.finished_at !== null) return
+                  ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: duplicate.id }] }], at, {
+                    returnTo: button,
                     send: ([edit]) => {
                       const status = edit?.changes[0]
                       if (status) onDuplicate(one.id, status)

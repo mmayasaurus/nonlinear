@@ -24,7 +24,7 @@ export function WeekHeads({ days, today, isNarrow, ...adding }: NewOnDay & { day
       {days.map((day) => (
         <span key={day} data-over={day < today || undefined} data-now={day === today || undefined}>
           <DayNumber {...adding} day={day} today={today}>{Number(day.slice(8))}</DayNumber>
-          <span>{(isNarrow ? short : long).format(Date.parse(`${day}T12:00Z`))}</span>
+          <span aria-hidden="true">{(isNarrow ? short : long).format(Date.parse(`${day}T12:00Z`))}</span>
         </span>
       ))}
     </div>

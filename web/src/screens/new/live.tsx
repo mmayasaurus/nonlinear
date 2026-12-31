@@ -107,7 +107,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
     close()
   }
   const onFiled = useEffectEvent(shut)
+  const openedCycle = useRef<string>(undefined)
   useLayoutEffect(() => {
+    // Strict Mode repeats this effect for the same opening, including its starting choices.
+    if (parent === '' && openedCycle.current === cycle) return
+    openedCycle.current = parent === '' ? cycle : undefined
     const place = parentTeam !== undefined ? { team: parentTeam, project: parentProject ?? null } : undefined
     its.opens(parent === '' ? null : parent, place, Number(cycle))
     if (parent !== '') {

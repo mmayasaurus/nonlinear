@@ -156,7 +156,7 @@ export function Day({ onNewDay, off, newStop, one: { day, issues, more }, all, t
       <span className="calendar-day-head" aria-hidden={!onNewDay || undefined}>
         {/* The first day of the next month says which one that is. */}
         <DayNumber {...{ day, today, onNewDay, off, newStop }}>{number === 1 && isFar && !isFirst && `${shortMonths[Number(month) - 1] ?? ''} `}{number}</DayNumber>
-        {late > 0 && <span className="calendar-late">{late} late</span>}
+        {late > 0 && <span className="calendar-late" aria-hidden="true">{late} late</span>}
       </span>
       <GridList
         {...list}

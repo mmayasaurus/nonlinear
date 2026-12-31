@@ -30,8 +30,12 @@
     outline: none;
   }
 
+  .issue-list:not([data-movable]) .table-grip {
+    display: none;
+  }
   .issue-group {
     display: flex;
+    outline: none;
     align-items: center;
     gap: 9px;
     min-height: 36px;
@@ -39,7 +43,8 @@
     background: var(--well);
     --ko: var(--well);
   }
-  .issue-group[data-focus-visible] {
+  .issue-group[data-focus-visible],
+  .issue-group[data-press-held] {
     outline: 2px solid var(--acc);
     outline-offset: -2px;
   }

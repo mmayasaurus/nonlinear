@@ -981,6 +981,26 @@ async function withParent() {
   return { server, ...(await open(server)) }
 }
 
+test('ordinary New issue drops untouched column, day and milestone choices but keeps a written draft', async () => {
+  const { its } = await withParent()
+  const place = { team: 'TST', project: 7 }
+  for (const choice of [{ status: 2 }, { dueOn: '2026-12-28' }, { milestone: 3 }]) {
+    its.beginAt({ ...place, ...choice })
+    its.opens()
+    expect(its.draft(its.now().open)).toMatchObject(choice)
+    its.opens(null, 'milestone' in choice ? place : undefined)
+    const draft = its.draft(its.now().open)
+    expect(draft).toMatchObject({ status: null, dueOn: null })
+    expect(draft.milestone).toBeUndefined()
+    if ('milestone' in choice) expect(draft.project).toBe(7)
+  }
+  its.beginAt({ ...place, status: 2 })
+  its.opens()
+  write(its, 'Keep this')
+  its.opens()
+  expect(its.draft(its.now().open)).toMatchObject({ title: 'Keep this', status: 2 })
+})
+
 test('"New issue" belongs to nothing after a sub-issue in which nobody wrote', async () => {
   const { its } = await withParent()
   its.opens('TST-1')

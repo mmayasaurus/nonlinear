@@ -123,15 +123,17 @@
   .calendar-day-head {
     position: absolute;
     z-index: 1;
-    inset: 4px 7px auto 4px;
+    inset: 2px 7px auto 2px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 22px;
+    height: 24px;
     font-size: 13px;
     pointer-events: none;
   }
   button.calendar-number {
+    min-width: 24px;
+    height: 24px;
     pointer-events: auto;
     border: 0;
     background: none;

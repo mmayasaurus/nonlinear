@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
@@ -13,7 +13,7 @@ import { sizeName, summedUp } from '../estimates/scale.ts'
 import type { Estimates } from '../planning/made-of.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { placeIn } from './carry.ts'
-import type { Group } from './arrange.ts'
+import { statusesOf, type Group } from './arrange.ts'
 import { Look, RowInside } from './row.tsx'
 import { useRows, type RowsProps } from './rows.ts'
 import type { Known } from './view.ts'
@@ -24,24 +24,36 @@ interface ListProps extends RowsProps {
   /** What it is a list of, for VoiceOver. */
   label: string
   onPlace?: ((to: Place) => void) | undefined
-  visible?: readonly Group[]
-  onFold?: ((id: string) => void) | undefined
+  folding?: {
+    lines: (Group | IssueRow)[]
+    closed: ReadonlySet<string>
+    open: readonly Group[]
+    focusOn: (id: string) => void
+    onFold: (id: string) => void
+  } | undefined
+}
+
+/** The same lines, in the same order, for the list and for handing on the focus. */
+export function listLines(groups: readonly Group[], closed?: ReadonlySet<string>) {
+  return groups.flatMap((group): (Group | IssueRow)[] => {
+    if (groups.length === 1 && group.of.by === 'nothing') return group.rows
+    return closed?.has(group.id) ? [group] : [group, ...group.rows]
+  })
 }
 
 /** The issues of a view in one long list. Only what is in sight is drawn, so it can have
     thousands. The heads of the groups are lines of the same list: an issue that goes to
     another group stays the same element then, and keeps the focus. */
-export function IssueList({ label, visible, onFold, onPlace, ...props }: ListProps) {
+export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
   const { groups, chosen, known, today, snoozing, estimates } = props
   const waiting = props.show.includes('in_status')
-  const open = visible ?? groups
-  const { around, list } = useRows({ ...props, groups: open })
+  const open = folding?.open ?? groups
+  const { around, list } = useRows({ ...props, groups: open }, false, folding)
   const heads = useMemo(() => groups.map(({ id }) => id), [groups])
-  const expanded = useMemo(() => new Set(open.map(({ id }) => id)), [open])
-  const lines = useMemo(
-    () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : expanded.has(group.id) ? [group, ...group.rows] : [group])),
-    [groups, expanded],
-  )
+  const lines = useMemo(() => folding?.lines ?? listLines(groups), [groups, folding?.lines])
+  // A cached heading still needs the latest choice, without rebuilding every issue in the list.
+  const fold = useRef(folding?.onFold)
+  useLayoutEffect(() => { fold.current = folding?.onFold })
   const taken = useRef<IssueRow | undefined>(undefined)
   const canMove = onPlace !== undefined && props.off === undefined && chosen.size < 2
   const moving = useMoving({
@@ -61,7 +73,13 @@ export function IssueList({ label, visible, onFold, onPlace, ...props }: ListPro
       // A gap can be named by either neighbor, including the heading of the next group.
       const gap = target + (side === 'after' ? 1 : 0)
       const at = gap - lines.indexOf(group.rows[0] ?? group)
-      if (group.rows[at]?.status !== row.status && group.rows[at - 1]?.status !== row.status) {
+      // A status can have a different number in each team, as on the board.
+      const inStatus = () => {
+        if (group.of.by === 'status') return true
+        const same = statusesOf(known).find(({ statuses }) => statuses.includes(row.status))?.statuses ?? [row.status]
+        return [group.rows[at], group.rows[at - 1]].some((one) => one && same.includes(one.status))
+      }
+      if (at < 0 || at > group.rows.length || !inStatus()) {
         toast({ text: 'Move the issue within its group and status.' })
         return
       }
@@ -75,21 +93,22 @@ export function IssueList({ label, visible, onFold, onPlace, ...props }: ListPro
       <div className="issue-list-around" {...around}>
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           <GridList aria-label={label} className="issue-list" data-place="issues"
-            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing, estimates, waiting, expanded, onFold, canMove]} {...list}
+            data-choosing={chosen.size > 0 || undefined} data-movable={canMove || undefined}
+            items={lines} dependencies={[known, today, snoozing?.of, estimates, waiting, folding?.closed, Boolean(onPlace)]} {...list}
             {...(onPlace && moving)}
-            disabledKeys={heads} disabledBehavior={onFold ? 'selection' : 'all'}
+            disabledKeys={heads} disabledBehavior={folding ? 'selection' : 'all'}
             onAction={(key) => {
-              if (heads.includes(String(key))) onFold?.(String(key))
+              if (heads.includes(String(key))) folding?.onFold(String(key))
               else list.onAction(key)
             }}>
             {(line) =>
               'of' in line ? (
                 <GridListItem id={line.id} textValue={[headSaid(line, known), ...(estimates ? [sumSaid(line, estimates.of)] : [])].filter((part) => part !== '').join(', ')} className="issue-group">
                   {onPlace && <Handle slot="drag" hidden isDisabled />}
-                  {onFold && (
-                    <IconButton icon="chevron" size={26} iconSize={13} aria-expanded={expanded.has(line.id)}
-                      label={`${expanded.has(line.id) ? 'Fold' : 'Open'} ${groupHead(line.of, known).title}`}
-                      onPress={() => { onFold(line.id) }} />
+                  {folding && (
+                    <IconButton icon="chevron" size={26} iconSize={13} aria-expanded={!folding.closed.has(line.id)}
+                      label={`${folding.closed.has(line.id) ? 'Open' : 'Fold'} ${groupHead(line.of, known).title}`}
+                      onPress={() => { fold.current?.(line.id) }} />
                   )}
                   <GroupHead group={line} known={known} />
                   {estimates && <GroupSum group={line} of={estimates.of} />}
@@ -99,7 +118,7 @@ export function IssueList({ label, visible, onFold, onPlace, ...props }: ListPro
                 <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id), waiting) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
                   {({ isSelected }) => (
                     <>
-                      {onPlace && (canMove ? <MoveGrip name={line.id} /> : <Handle slot="drag" hidden isDisabled />)}
+                      {onPlace && <MoveGrip name={line.id} />}
                       <RowInside row={line} isChosen={isSelected} />
                     </>
                   )}

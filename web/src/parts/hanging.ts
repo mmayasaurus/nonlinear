@@ -88,7 +88,7 @@ function isMove({ key, altKey, target }: KeyboardEvent): boolean {
   if (altKey || !(target instanceof Element)) return false
   // A link can leave with its sheet while the reader is still scrolling.
   if (target.closest('.pdf-pages')) return MOVES.includes(key) || (key === ' ' && target.matches('.pdf-pages'))
-  return MOVES.includes(key) && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
+  return MOVES.includes(key) && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], button[data-new-day], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
