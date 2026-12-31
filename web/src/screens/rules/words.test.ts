@@ -30,13 +30,13 @@ test('a rule is said in one sentence', () => {
     'If the type is bug or docs, the priority isn’t Urgent and the project is Phone app, it gets the priority Medium, the label Import and the owner agent-a.',
   )
   expect(said([when('filed_by', 'owner', 'crew agent-a')], goes('Backlog'), project)).toBe('If you filed it or agent-a found it, it goes to Backlog in Phone app.')
-  expect(said([not('filed_by', 'outside')], { comment: 'Thanks' })).toBe('If nobody outside sent it, it gets a comment.')
+  expect(said([not('filed_by', 'outside')], { comment: 'Thanks' })).toBe('If it came from the team, it gets a comment.')
   expect(said([], goes('To do'))).toBe('Whatever it is, it goes to To do.')
 })
 
 test('what somebody chose stands out, and what is gone is said', () => {
   expect(ruleSaid({ only_if: [when('type', 'chore')], then: [goes('To do')] }, known).filter(({ isChosen }) => isChosen).map(({ text }) => text)).toEqual(['chore', 'To do'])
-  expect(said([when('label', 99)], { set: { field: 'project', to: 99 } })).toBe('If the label is something that is gone, it goes to something that is gone.')
+  expect(said([when('label', 99)], { set: { field: 'project', to: 99 } })).toBe('If the label is an unavailable item, it goes to an unavailable item.')
 })
 
 test('a grouped label keeps its group name in both conditions and effects', () => {
@@ -62,7 +62,7 @@ test('the rule above wins over the same thing, and it is named', () => {
   const now = draft([when('type', 'bug')], [priority(1), owner])
   const clash = clashOf(rules, now)
   expect(clash?.rule.id).toBe(2)
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 2” sets the priority, too', why: 'It stands above this one, so it wins: High, not Urgent.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 2” sets the priority, too', why: 'It runs first, so the value will be “High” instead of “Urgent”.' })
   // Once it stands above that one, it wins itself.
   expect(clashOf(rules, { ...now, before: 2 })).toBeNull()
   // One that is changed goes by its own place.
@@ -74,7 +74,7 @@ test('the rule above wins over the same thing, and it is named', () => {
 
 test('a team and a status are both a place to go to', () => {
   const clash = clashOf([rule(1, [], [{ to_team: 'WEB' }])], draft([], [goes('To do')]))
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” says where it goes, too', why: 'It stands above this one, so it wins: Website, not To do.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” sets the destination, too', why: 'It runs first, so the value will be “Website” instead of “To do”.' })
 })
 
 test('nothing is said about rules that are never in each other’s way', () => {
@@ -177,7 +177,7 @@ test('two rules clash only if one issue can match every condition of both', () =
 
 test('a circle says which issue, which rule, and after how many times', () => {
   expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 3 })).toBe(
-    'It moved TST-46 to the team Website, and their rule “Not ours” moved it back. After the third time Nonlinear turned both rules off. TST-46 stayed in Triage for you.',
+    'This rule moved TST-46 to Website. Their rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.',
   )
-  expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 25 })).toContain('After 25 times Nonlinear')
+  expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 25 })).toContain('After 25 times, Nonlinear')
 })

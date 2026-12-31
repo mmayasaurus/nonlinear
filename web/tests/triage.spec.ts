@@ -145,13 +145,13 @@ test('it says what was found, by whom and where, and what came from outside stan
   await expect(page.getByText('7 issues need your approval before agents can start.')).toBeVisible()
   await expect(page.locator('.pane-title')).toHaveText(['Found by your agents 5', 'Sent from outside 2'])
   await expect(line(page, 'TST-53')).toContainText('agent-c, TST-53')
-  await expect(line(page, 'TST-53')).toContainText('Found while at TST-21')
+  await expect(line(page, 'TST-53')).toContainText('Found while working on TST-21')
   await expect(line(page, 'TST-48')).toContainText('From outside')
   await title(page, first)
   await expect(page.getByText('agent-c found this')).toBeVisible()
   await expect(page.getByRole('link', { name: 'TST-53, while at work on TST-21' })).toBeVisible()
   await expect(page.locator('.triage-means li')).toHaveText(['Every picture in an old issue is here after the import', 'What couldn’t be fetched is named in the report'])
-  await expect(page.getByText('agent-c goes on with TST-21 in the meantime.')).toBeVisible()
+  await expect(page.getByText('agent-c keeps working on TST-21.')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Suggestions' })).toMatchAriaSnapshot(`
     - region "Suggestions":
       - heading "Suggestions" [level=3]
@@ -160,8 +160,9 @@ test('it says what was found, by whom and where, and what came from outside stan
         - listitem "Label Database":
           - paragraph: Label Database
           - paragraph:
+            - text: This value appears on
             - button "4 of the 5 most similar issues"
-            - text: have it.
+            - text: .
           - button "Use it, Label Database"
           - button "Change it, Label Database"
           - button "Leave it, Label Database"
@@ -191,7 +192,7 @@ test('1 takes it, the next one is open at once with the focus on its line, and t
   await expect(line(page, 'TST-53')).toHaveCount(0)
   await expect(line(page, 'TST-52')).toBeFocused()
   await expect(page.getByText('6 issues need your approval before agents can start.')).toBeVisible()
-  await expect(heard(page)).toHaveText('Moved TST-53 to To do. TST-52 is open now.')
+  await expect(heard(page)).toHaveText('Moved TST-53 to To do. Opened TST-52.')
   await expect(sent(page)).toHaveText([taken('TST-53')])
   await meanwhile(page, 'answers')
   await answered(page)
@@ -260,7 +261,7 @@ test('fifty are answered with the keyboard alone', async ({ page }) => {
   await expect(sent(page).nth(8)).toHaveText(said('TST-992', { put_away: { until: null, until_ms: new Date(2026, 11, 21, 8).getTime() } }))
   // Nothing waits any more, and the five that were put away are still to be found.
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
-  await expect(heard(page)).toContainText('Nothing else waits.')
+  await expect(heard(page)).toContainText('Nothing else is waiting.')
   await expect(button(page, /^Snoozed/)).toHaveText(/5, the next comes back on Monday/)
 })
 
@@ -464,18 +465,18 @@ test('what comes in meanwhile takes nobody away from what is open, and a new tit
 test('it can go to the backlog, where no agent begins on it yet, and that is said', async ({ page }) => {
   await openStill(page)
   await pause(page)
-  await expect(page.locator('.triage-to')).toContainText('and an agent can begin on it.')
+  await expect(page.locator('.triage-to')).toContainText('and an agent can start work.')
   await page.getByRole('button', { name: /Destination/ }).click()
   await option(page, 'Backlog').click()
   await page.clock.runFor(100)
   await noneOpen(page)
-  await expect(page.locator('.triage-to')).toContainText('and no agent begins on it yet.')
+  await expect(page.locator('.triage-to')).toContainText('and agents can’t start work yet.')
   await pause(page)
   await page.keyboard.press('1')
   await answered(page)
   await expect(sent(page)).toHaveText([taken('TST-53', 'Backlog')])
   // Nothing is carried over to the next one.
-  await expect(page.locator('.triage-to')).toContainText('and an agent can begin on it.')
+  await expect(page.locator('.triage-to')).toContainText('and an agent can start work.')
 })
 
 test('if a team has two statuses of the same kind, choosing the second one sends it there', async ({ page }) => {
@@ -486,7 +487,7 @@ test('if a team has two statuses of the same kind, choosing the second one sends
   await page.clock.runFor(100)
   await noneOpen(page)
   await expect(page.locator('.triage-to')).toContainText('Ready next')
-  await expect(page.locator('.triage-to')).toContainText('and an agent can begin on it.')
+  await expect(page.locator('.triage-to')).toContainText('and an agent can start work.')
   await pause(page)
   await page.keyboard.press('1')
   await answered(page)
@@ -495,7 +496,7 @@ test('if a team has two statuses of the same kind, choosing the second one sends
   await expect(page.locator('.triage-to')).toContainText('To do')
 })
 
-const missing = (page: Page) => page.getByRole('dialog', { name: /^Take TST-\d+: something is missing$/ })
+const missing = (page: Page) => page.getByRole('dialog', { name: /^Accept TST-\d+: missing requirements$/ })
 const level = (page: Page, name: string) => missing(page).getByRole('radio', { name, exact: true })
 const given = (changes: object[], issue = 'TST-53') => JSON.stringify({ edit: [{ what: { issue }, changes }] })
 
@@ -505,7 +506,7 @@ test('what the team wants to know is asked for at “Accept”, and goes out bef
   await page.keyboard.press('1')
   await page.clock.runFor(100)
   // It has a project and its lines already.
-  await expect(missing(page)).toContainText('Before it goes to To do, this team wants a priority.')
+  await expect(missing(page)).toContainText('Before moving this issue to To do, add a priority.')
   await expect(missing(page)).toContainText('Set requirements in team settings. There are none by default.')
   await expect(sent(page)).toHaveCount(0)
   await expect(level(page, 'Urgent')).toBeFocused()
@@ -534,7 +535,7 @@ test('what the team wants to know is asked for at “Accept”, and goes out bef
   // The next one has none of the three. What can't be given here is on its own page.
   await pause(page)
   await page.keyboard.press('1')
-  await expect(missing(page)).toContainText('this team wants a project, a priority and a requirement under “Done means”.')
+  await expect(missing(page)).toContainText('add a project, a priority and a requirement under “Done means”.')
   await expect(missing(page)).toContainText('You can add the rest on its own page.')
   await level(page, 'Low').press('Enter')
   await page.keyboard.press('Meta+Enter')
@@ -561,7 +562,7 @@ test('only the way to To do asks for what is missing, and no other answer does',
   await answered(page)
   await pause(page)
   await page.getByRole('button', { name: /Destination/ }).click()
-  await expect(page.locator('.pop')).toContainText('The next one is open at once.')
+  await expect(page.locator('.pop')).toContainText('The next issue opens immediately.')
   await option(page, 'Backlog').click()
   await page.clock.runFor(100)
   await noneOpen(page)
@@ -598,7 +599,7 @@ test('what an agent fills in while it is asked for shows there, and a choice of 
   await button(page, 'Accept').press('Enter')
   await page.clock.runFor(100)
   await expect(level(page, 'Low')).toHaveAttribute('aria-checked', 'true')
-  await expect(missing(page)).toContainText('Priority is Urgent now. You chose Low before that came.')
+  await expect(missing(page)).toContainText('Priority changed to Urgent after you chose Low.')
   await page.keyboard.press('Meta+Enter')
   await answered(page)
   await answered(page)
@@ -635,7 +636,7 @@ test('a suggestion opens the issues that it counted, one press takes it and one 
   // Each of them can be linked to this one.
   await button(page, 'TST-34: related to this issue').press('Enter')
   await answered(page)
-  await expect(similar.nth(1)).toContainText('They link to each other')
+  await expect(similar.nth(1)).toContainText('Issues linked')
   await expect(similar.nth(1).getByRole('link')).toBeFocused()
   await expect(sent(page)).toHaveText([JSON.stringify({ relate: { id: 'TST-53', other: 'TST-34' } })])
   await page.keyboard.press('Escape')
@@ -970,12 +971,12 @@ test('one is put away until a day, and asking back puts it away until the next u
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).click()
   await answered(page)
   await expect(sent(page)).toHaveText([said('TST-53', { put_away: { until: null, until_ms: new Date(2026, 11, 17, 8).getTime() } })])
-  await expect(heard(page)).toHaveText('Snoozed TST-53. It comes back tomorrow at 8:00 AM. TST-52 is open now.')
+  await expect(heard(page)).toHaveText('Snoozed TST-53. It comes back tomorrow at 8:00 AM. Opened TST-52.')
   await expect(line(page, 'TST-52')).toBeFocused()
   await expect(away).toHaveText('Snoozed3, the next comes back tomorrow at 8:00 AM')
   await pause(page)
   await button(page, 'Ask a question…').press('Enter')
-  await expect(page.getByRole('dialog')).toContainText('agent-a hears it at its next step. Until you take it or decline it, it stays in Triage.')
+  await expect(page.getByRole('dialog')).toContainText('agent-a gets your question at its next step. The issue stays in Triage until you accept or decline it.')
   await expect(button(page, 'Ask agent-a')).toBeDisabled()
   await page.keyboard.type('On battery too?')
   await page.keyboard.press('Meta+Enter')
@@ -1040,7 +1041,7 @@ test('if Nonlinear goes while somebody writes why not, the words stay and aren�
 
 test('the first time it asks whether what agents find should wait here', async ({ page }) => {
   await openStill(page, 'TriageEmpty')
-  await expect(page.getByText('Right now that goes straight to To do')).toBeVisible()
+  await expect(page.getByText('Issues your agents find while working go straight to To do')).toBeVisible()
   await meanwhile(page, 'fails')
   await button(page, 'Require approval').press('Enter')
   await answered(page)
@@ -1053,7 +1054,7 @@ test('the first time it asks whether what agents find should wait here', async (
   expect(await hasFocus(page)).toBe(true)
   // A press on the one that says no changes nothing for the agents.
   await openStill(page, 'TriageEmpty')
-  await button(page, 'Leave it as it is').click()
+  await button(page, 'Keep current settings').click()
   await answered(page)
   await expect(sent(page).last()).toHaveText(JSON.stringify({ agents_wait: false }))
   await expect(page.getByText('go straight to To do. Outside submissions wait here.')).toBeVisible()
@@ -1067,7 +1068,7 @@ test('the last one is answered: the focus is on the page, and nothing is left be
   await answered(page)
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(heard(page)).toHaveText('Moved TST-1000 to To do. Nothing else waits.')
+  await expect(heard(page)).toHaveText('Moved TST-1000 to To do. Nothing else is waiting.')
 })
 
 test('several teams with Triage have a part each, with the head of a group, and one answer leads into the next part', async ({ page }) => {
@@ -1077,16 +1078,16 @@ test('several teams with Triage have a part each, with the head of a group, and 
   await pause(page)
   const heads = page.locator('.triage-team')
   await expect(heads).toHaveText([/^Test team\s*7/, /^Website\s*2/, /^Phone\s*0/])
-  await expect(page.locator('.pane-title')).toHaveText([/Found by your agents 5$/, /Sent from outside 2$/, /Found by your agents 1$/, /Sent from outside 1$/, /Nothing waits$/])
+  await expect(page.locator('.pane-title')).toHaveText([/Found by your agents 5$/, /Sent from outside 2$/, /Found by your agents 1$/, /Sent from outside 1$/, /Nothing waiting$/])
   await expect(page.getByText('9 issues need your approval before agents can start.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Rules of Test team' })).toHaveAttribute('href', '#rules-TST')
+  await expect(page.getByRole('link', { name: 'Triage rules for Test team' })).toHaveAttribute('href', '#rules-TST')
   // What one team wants to know, and the types that it has, are its own.
   await line(page, 'WEB-7').click()
   await pause(page)
-  await expect(page.getByRole('link', { name: 'Rules of Website' })).toHaveAttribute('href', '#rules-WEB')
+  await expect(page.getByRole('link', { name: 'Triage rules for Website' })).toHaveAttribute('href', '#rules-WEB')
   await page.keyboard.press('1')
   await page.clock.runFor(100)
-  await expect(page.getByRole('dialog', { name: 'Take WEB-7: something is missing' })).toContainText('Before it goes to To do, this team wants a type.')
+  await expect(page.getByRole('dialog', { name: 'Accept WEB-7: missing requirements' })).toContainText('Before moving this issue to To do, add a type.')
   await close(page)
   await line(page, 'TST-47').click()
   await pause(page)
@@ -1117,7 +1118,7 @@ test('with one team nothing stands above its lists', async ({ page }) => {
 
 test('with several teams and nothing that waits, each says what happens there, and only who wasn’t asked yet is', async ({ page }) => {
   await openStill(page, 'TriageTeamsEmpty')
-  await expect(page.getByText('Website: While they work, your agents often find something else that needs doing.')).toBeVisible()
+  await expect(page.getByText('Website: Issues your agents find while working go straight to')).toBeVisible()
   await button(page, 'Require approval').press('Enter')
   await answered(page)
   await expect(sent(page)).toHaveText([JSON.stringify({ agents_wait: true, team: 'WEB' })])
@@ -1268,7 +1269,7 @@ test('a no to the first question is said also after the page was left', async ({
   await meanwhile(page, 'fails')
   await meanwhile(page, 'answers')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('What your agents find goes on as before.')
+  await expect(page.locator('.toast')).toContainText('Your Triage settings haven’t changed.')
 })
 
 test('if the status that was chosen for “Accept” goes, that is said before the press', async ({ page }) => {
@@ -1277,10 +1278,10 @@ test('if the status that was chosen for “Accept” goes, that is said before t
   await button(page, 'To do Destination').click()
   await option(page, 'Backlog').click()
   await page.clock.runFor(100)
-  await expect(page.locator('.triage-to')).toContainText('and no agent begins on it yet.')
+  await expect(page.locator('.triage-to')).toContainText('and agents can’t start work yet.')
   await meanwhile(page, 'backlog-hidden')
   await answered(page)
-  await expect(page.locator('.triage-to')).toContainText('You chose Backlog, which this team doesn’t show any more.')
+  await expect(page.locator('.triage-to')).toContainText('This team no longer shows Backlog, the status you chose.')
   await expect(page.locator('.triage-to')).toContainText('To do')
 })
 

@@ -2,14 +2,16 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Keys } from '../../parts/keys.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import { Article } from './article.tsx'
+import { Article, type ArticleProps } from './article.tsx'
 import { WikiHome, type WikiHomeProps } from './home.tsx'
 import type { OldVersions, OpenPage, PageChanges, PageLine } from './made-of.ts'
+import type { PlaceOfPage } from './moving.ts'
 import { PageTree, type PageTreeProps, type PageTreeRef } from './page-tree.tsx'
 import { fromTop, insideOf, inGroups, inTree, nextTo } from './tree.ts'
 import { Versions } from './versions.tsx'
@@ -36,6 +38,8 @@ export interface PagesProps extends PageChanges, Pick<PageTreeProps, 'homeName' 
   /** Makes a page at the top of the list with this name, and gives back which one it is. As the
       others that change something, it ends in the sentence of the server if that says no. */
   onNew: (name: string, parent?: number) => Promise<number>
+  /** Puts a page somewhere else in the list. `isShown`: whoever did it sees where it went. */
+  onMove?: ((page: number, to: PlaceOfPage, isShown: boolean) => Promise<void>) | undefined
   /** Whether all versions of the open page show, in the place of the list and the page. The head of
       the project is quiet then (`isQuiet`): "Put this one back" is what to press. */
   isVersionsOpen: boolean
@@ -136,7 +140,7 @@ export function Pages(props: PagesProps) {
       openPage(made)
     })
   }
-  const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
+  const refused = problem !== undefined && <Refused what="Couldn’t create the page.">{problem}</Refused>
   // Unless somebody else took the last one away: then the page says so, with what was being written.
   const isNothing = pages.length === 0 && (open === null || open === goneHere)
   // In a narrow window the list goes when a page is opened in it, and the focus with it. The page
@@ -204,12 +208,15 @@ export function Pages(props: PagesProps) {
           isHome={isHome}
           onHome={openHome}
           isOwn={(page) => own.current.has(page)}
+          {...{ pages, whole, off }}
+          onMove={props.onMove && ((page, to) => props.onMove?.(page, to, true) ?? Promise.resolve())}
         />
         <div className="docs-list-foot">
           {refused}
           <Button icon="plus" off={off} isPending={isSending} onPress={() => { make() }}>
             New page
           </Button>
+          {props.onMove && pages.length > 1 && <p className="docs-list-hint">Drag, or press <Keys press={['⌥↑']} /> <Keys press={['⌥↓']} /> to move.</p>}
         </div>
       </section>
       <div className="docs-open" tabIndex={-1} data-behind={!isAtPage || undefined}>
@@ -229,6 +236,7 @@ export function Pages(props: PagesProps) {
             {...props}
             id={id}
             inside={inside.length}
+            places={props.onMove && { list: fromTop(whole), inside: inside.map((page) => page.id), onPut: (parent) => props.onMove?.(id, { parent, above: null }, false) ?? Promise.resolve() }}
             linked={linked}
             onList={() => {
               setAtList(true)
@@ -278,6 +286,7 @@ interface OpenedProps extends PagesProps {
   linked: (name: string) => string | undefined
   onList: () => void
   inside: number
+  places: ArticleProps['places']
   isNew: boolean
   onSeen: () => void
   /** Where the focus goes if the page goes while somebody is in it: to the next one in the list. */
@@ -313,7 +322,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
-          gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
+          gone={(where) => (where === 'name' ? 'the name of a page that’s no longer available' : where === 'text' ? 'on a page that’s no longer available' : 'about a page that’s no longer available')}
           write={write}
           throwAway={throwAway}
           drop={drop}

@@ -331,7 +331,21 @@ fn putting_back_restores_every_link() {
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
     let font = common::own_font(&b);
+    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let docs = b
+        .store
+        .add_docs_folder(&owner_ctx(), &folder, Some(project), false, false)
+        .unwrap();
     let form = template(&b, "Bug");
+    let rule = b
+        .store
+        .save_automation(
+            &owner_ctx(),
+            None,
+            &common::edited::automation("Alert"),
+            None,
+        )
+        .unwrap();
     let (saved, field) = view_and_field(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
@@ -361,6 +375,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Page, page.to_string()),
+        (TrashKind::DocsFolder, docs.to_string()),
         (TrashKind::Chat, chat.to_string()),
         (TrashKind::Message, message),
         (TrashKind::Canvas, canvas.to_string()),
@@ -368,6 +383,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Look, look.to_string()),
         (TrashKind::Font, font.to_string()),
         (TrashKind::Template, form.to_string()),
+        (TrashKind::Automation, rule.id.to_string()),
         (TrashKind::View, saved.to_string()),
         (TrashKind::OwnField, field.to_string()),
         (TrashKind::Crew, a.id.to_string()),
@@ -388,6 +404,12 @@ fn putting_back_restores_every_link() {
             TrashKind::Crew => there(&b),
             _ => before.clone(),
         };
+        if kind == TrashKind::Project || (kind == TrashKind::Team && one == "TST") {
+            let folder = b.store.docs_folders(&owner_ctx()).unwrap().remove(0);
+            b.store
+                .add_docs_folder(&owner_ctx(), &folder, Some(project), true, false)
+                .unwrap();
+        }
         trash(&b, kind, &one);
         assert_ne!(
             difference(&before, &all_and(&b, &before)),
@@ -2061,6 +2083,7 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("pauses", "scope"),
         ("snoozed", "whose until"),
         ("reactions", "author"),
         ("own_fields", "kind"),
@@ -2209,6 +2232,14 @@ fn every_column_with_a_text_is_thought_of() {
 
     // One of everything, in one team.
     template(&b, WORD);
+    b.store
+        .save_automation(&owner_ctx(), None, &common::edited::automation(WORD), None)
+        .unwrap();
+    let (_dir, folder) = common::bin::pick_docs_folder(&b);
+    let folder = b
+        .store
+        .add_docs_folder(&owner_ctx(), &folder, None, false, false)
+        .unwrap();
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];
@@ -2320,6 +2351,9 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // It gets the canvas with each message, so its link knows the words that it saw last.
+    let link = json!({"add":[{"to":{"chat":chat},"thing":null}]});
+    change_it(&b, What::Canvas(canvas), Field::Links, json!(null), link).unwrap();
     // And what makes the window the owner's own.
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
@@ -2379,6 +2413,8 @@ fn every_column_with_a_text_is_thought_of() {
     trash(&b, TrashKind::Look, look);
     trash(&b, TrashKind::Font, font);
     empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
+    trash(&b, TrashKind::DocsFolder, folder);
+    empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

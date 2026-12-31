@@ -36,10 +36,10 @@ export interface CrewProps extends Pick<FromStore, 'useAllDrafts' | 'write'> {
 export function doingSaid({ crew, work, last_heard }: CrewMember, projects: CrewProps['projects']): { says: ReactNode; color: Color; needsYou: boolean } {
   const now = doingNow(work, crew.on_shift)
   if (!crew.on_shift) return { says: last_heard === null ? 'Hasn’t signed on yet' : <>Since <When at={last_heard} /></>, color: 'mut', needsYou: false }
-  if (now.word === 'Waiting on you') return { says: 'Asks you something', color: 'ask', needsYou: true }
+  if (now.word === 'Waiting on you') return { says: 'Has a question for you', color: 'ask', needsYou: true }
   if (now.word === 'Quiet' && last_heard !== null) return { says: <>Quiet for <Lasting since={quietSince(work.has) ?? last_heard} /></>, color: 'prog', needsYou: false }
   const [leads] = projects.filter(({ lead, state }) => lead === crew.name && state === 'started')
-  if (now.words === 'Has nothing now') return { says: leads ? <>Leading <Words>{leads.name}</Words></> : now.words, color: 'mut', needsYou: false }
+  if (now.words === 'Has nothing now') return { says: leads ? <>Leading <Words>{leads.name}</Words></> : 'No current claims', color: 'mut', needsYou: false }
   return { says: now.word, color: now.color === 'ink' ? 'mut' : now.color, needsYou: now.color === 'stuck' }
 }
 const quietSince = (rows: readonly IssueRow[]) => rows.find(({ flags }) => flags.some((flag) => flagKind(flag) === 'running_quiet'))?.claim?.last_heard
@@ -52,7 +52,7 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
   /** Where words were written whose agent isn't in the crew any more. */
   const gone = (about: string, name: string) => {
     const [agent, issue] = [agentOf(about), issueOfComment(name)]
-    return agent === null || issue === null || members.some(({ crew }) => crew.id === agent) ? null : `to an agent that isn’t in the crew any more, about ${issue}`
+    return agent === null || issue === null || members.some(({ crew }) => crew.id === agent) ? null : `to an agent who’s no longer in Crew, about ${issue}`
   }
   const here = members.filter(({ crew }) => crew.on_shift)
   const groups = [
@@ -63,7 +63,7 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
   return (
     <Place name="Crew" tab="crew" around={around}>
       {groups.length === 0 && (
-        <div className="nothing-waits"><Empty icon="crew" title="Nobody is in the crew yet">You add agents on your Mac, under Crew and accounts.</Empty></div>
+        <div className="nothing-waits"><Empty icon="crew" title="No agents in Crew yet">Add agents on your Mac under Crew and accounts.</Empty></div>
       )}
       {groups.length > 0 && (
         <Groups

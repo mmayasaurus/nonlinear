@@ -416,6 +416,25 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         let Ok(id) = first.parse::<i64>() else {
             return Ok(Unknown);
         };
+        // Two windows editing the same rule can leave a separate "other 7 1" draft.
+        let mut original = without_copy_number(field);
+        while let Some((name, copy)) = original
+            .strip_prefix("other ")
+            .and_then(|s| s.rsplit_once(' '))
+            && copy.parse::<u32>().is_ok()
+        {
+            original = name;
+        }
+        if kind == "rules"
+            && let Ok(rule) = original.parse::<i64>()
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM automations WHERE id=?1 AND team_id=?2)",
+                (rule, id),
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(Item(TrashKind::Automation, rule));
+        }
         let is_there = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM teams WHERE id = ?1)",
             [id],
@@ -572,6 +591,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.rules-1.7",
                 "draft.rules-1.other 7",
                 "draft.rules-1.hand on",
+                "draft.rules-1-schedule.new",
+                "draft.rules-1-schedule.7",
             ],
         ),
         (

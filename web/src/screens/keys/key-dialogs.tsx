@@ -13,7 +13,7 @@ import { draftFromLimit, LimitControl, resolveLimit, type LimitDraft } from './l
 import { companyNameOf, formatLimit, formatMoney, keyDescription, keyNeedsSecret } from './money.ts'
 import './keys.css'
 
-export const limitNote = 'Whichever limit is reached first stops new messages and ends a reply that would go over it.'
+export const limitNote = 'The first limit you reach stops new messages and ends any reply that would exceed it.'
 
 export function KeyLink({ row, companies, billing = false }: { row: KeyRow; companies: readonly Company[]; billing?: boolean }) {
   const company = companies.find(({ id }) => id === row.settings.company)
@@ -70,8 +70,8 @@ export function KeyReplaceDialog({
           <li>
             <Icon name="key" size={18} />
             <div>
-              <strong>You enter the new key in a native Mac password window</strong>
-              <span>This page never sees or stores the key. The new secret replaces the previous one in Keychain.</span>
+              <strong>Enter the new key in your Mac’s password window</strong>
+              <span>This page never sees or stores the key. The new key replaces the old one in Keychain.</span>
             </div>
           </li>
           <li>
@@ -89,7 +89,7 @@ export function KeyReplaceDialog({
         </p>
         {cancelled && (
           <p className="keys-muted" role="status">
-            Cancelled—the existing key was left unchanged.
+            Canceled. Your existing key hasn’t changed.
           </p>
         )}
         <Refused what="Key wasn’t replaced.">{refused}</Refused>
@@ -131,7 +131,7 @@ export function KeyRemoveDialog({
       title={`Remove “${row.settings.name}”?`}
       sub={`${keyDescription(row, companies)} · ${formatMoney(row.spent)} spent this month`}
       onClose={() => { if (canClose) onClose() }}
-      note="This cannot be undone."
+      note="You can’t undo this."
       actions={
         <>
           <Button isDisabled={!canClose} onPress={onClose}>Cancel</Button>

@@ -417,6 +417,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
         ("pages", &[], "id"),
+        ("docs_folders", &["revision"], "id"),
         ("page_links", &[], "page_id, name"),
         (
             "text_page_links",
@@ -460,6 +461,11 @@ pub fn all_there_is(b: &Bench) -> Value {
             "id",
         );
     }
+    all["automations"] = table(
+        "automations WHERE trashed_at IS NULL",
+        &columns("automations", &[]),
+        "id",
+    );
     all["issue_fields"] = table(
         "issue_fields WHERE value IS NOT NULL",
         &columns("issue_fields", &[]),

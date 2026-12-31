@@ -38,6 +38,7 @@ pub enum InboxKind {
     NamedYou,
     WentInCircles,
     Triage,
+    Automation,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -45,7 +46,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 15] = [
+    pub const ALL: [InboxKind; 16] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -61,6 +62,7 @@ impl InboxKind {
         InboxKind::NamedYou,
         InboxKind::WentInCircles,
         InboxKind::Triage,
+        InboxKind::Automation,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -81,6 +83,7 @@ impl InboxKind {
             InboxKind::NamedYou => "named_you",
             InboxKind::WentInCircles => "went_in_circles",
             InboxKind::Triage => "triage",
+            InboxKind::Automation => "automation",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -108,6 +111,7 @@ impl InboxKind {
             | InboxKind::Finished
             | InboxKind::Woke
             | InboxKind::Reaction
+            | InboxKind::Automation
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -131,6 +135,7 @@ impl InboxKind {
             | InboxKind::Finished
             | InboxKind::Woke
             | InboxKind::Reaction
+            | InboxKind::Automation
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou

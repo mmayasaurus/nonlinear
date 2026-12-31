@@ -68,7 +68,7 @@ function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, o
             value={text}
             onChange={(now) => { writing.write(draft, now) }}
             sending={sending}
-            hint={at === has?.id ? `Goes to ${at}` : `Goes to ${at}. ${crew.name} doesn’t have that one now.`}
+            hint={at === has?.id ? `Goes to ${at}` : `Goes to ${at}. ${crew.name} no longer holds that claim.`}
             onSend={() => { onComment(at, text.trim(), () => { writing.putAway(draft, text) }) }}
             below={waits && <OnItsWay waits={waits} around={around} />}
           />
@@ -95,9 +95,9 @@ function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, o
             </Goes>
           </div>
         )}
-        {work.has.length > 0 && <Part name="Has now"><Rows>{work.has.map((row) => <Now key={row.id} row={row} href={to.issue(row.id)} saidOf={saidOf} pullHref={pullHref} />)}</Rows></Part>}
-        {work.has.length + work.checks.length === 0 && <Part name="Has now"><Small>{crew.on_shift ? 'Nothing. It can take an issue by itself.' : 'Nothing.'}</Small></Part>}
-        {work.checks.length > 0 && <Part name="Is checking"><Rows>{work.checks.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={row.claim && <>for <Lasting since={row.claim.since} /></>} />)}</Rows></Part>}
+        {work.has.length > 0 && <Part name="Claimed"><Rows>{work.has.map((row) => <Now key={row.id} row={row} href={to.issue(row.id)} saidOf={saidOf} pullHref={pullHref} />)}</Rows></Part>}
+        {work.has.length + work.checks.length === 0 && <Part name="Claimed"><Small>{crew.on_shift ? 'No claims. This agent can claim an issue automatically.' : 'Nothing.'}</Small></Part>}
+        {work.checks.length > 0 && <Part name="Checking"><Rows>{work.checks.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={row.claim && <>for <Lasting since={row.claim.since} /></>} />)}</Rows></Part>}
         {work.owns.length > 0 && <Part name="Also owns"><Rows>{work.owns.map((row) => <Brief key={row.id} row={row} href={to.issue(row.id)} more={whyOf(row)} />)}</Rows></Part>}
         {work.lately.length > 0 && (
           <Part name="In the last day">
@@ -122,7 +122,7 @@ function whyOf({ flags }: IssueRow): string | null {
 
 function Became({ row, what, at }: Lately) {
   const on = useClock((now) => atTime(at, now))
-  if (row.flags.includes('needs_your_check')) return 'waits for your check'
+  if (row.flags.includes('needs_your_check')) return 'needs your review'
   const words = { done: 'done', let_go: 'let go', checked: 'checked', sent_back: 'sent back' }[what]
   return <>{words} {on}</>
 }
@@ -160,7 +160,7 @@ function Now({ row, href, saidOf, pullHref }: { row: IssueRow; href: string } & 
           {all > 0 && (
             <>
               {all <= 12 && <span className="bits" aria-hidden="true">{Array.from({ length: all }, (_, i) => <span key={i} data-on={i < shown || undefined} />)}</span>}
-              <span className="small">{shown} of {all} shown to work</span>
+              <span className="small">{shown} of {all} demonstrated</span>
             </>
           )}
         </span>

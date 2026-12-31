@@ -60,6 +60,23 @@ pub fn company_key_ops(word: &str) -> Vec<WindowOp> {
     ]
 }
 
+pub fn automation(word: &str) -> nonlinear_wire::Automation {
+    nonlinear_wire::Automation {
+        id: 0,
+        team: "TST".into(),
+        name: word.into(),
+        when: nonlinear_wire::When::Filed,
+        only_if: vec![],
+        then: vec![nonlinear_wire::Effect::Comment(word.into())],
+        on: true,
+        minute: Some(200),
+        hour: Some(10),
+        next_at: None,
+        why: None,
+        stopped_at: None,
+    }
+}
+
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
 /// Everything about a file is about the attachment with the number 1, and what could go to the
 /// trash is `TST-1`.
@@ -70,6 +87,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Basics,
         WindowOp::Favorites,
         WindowOp::SavedViews,
+        WindowOp::AutomationRuns { team: "TST".into() },
+        WindowOp::TryAutomation(automation(word)),
         WindowOp::Snoozed,
         WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
         WindowOp::RunningCounts,
@@ -137,6 +156,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             limit: 10,
             by: HistoryBy::Agents,
         },
+        WindowOp::Pauses,
+        WindowOp::PreviewUndo {
+            crew: 1,
+            since: 0,
+            before: None,
+        },
         WindowOp::CanGoBack { limit: 10 },
         WindowOp::HistoryTexts { event: 0 },
         WindowOp::ChangesSince { at: 0 },
@@ -155,6 +180,46 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::IssuePageLinks { id: "TST-1".into() },
         WindowOp::ProjectFiles { project: None },
+        WindowOp::PageFile { id: 99 },
+        WindowOp::PagesMap { project: None },
+        WindowOp::IssuesLines {
+            text: word.into(),
+            team: None,
+            view: None,
+            filter: vec![],
+        },
+        WindowOp::FarPicture {
+            url: format!("https://example.com/{word}.png"),
+        },
+        WindowOp::PickDocsFolder { replace: None },
+        WindowOp::ShowDocsItem {
+            id: 1,
+            path: word.into(),
+            open_in: true,
+        },
+        WindowOp::AddDocsFolder {
+            pick: word.into(),
+            project: None,
+            agents: false,
+            hidden: false,
+        },
+        WindowOp::ChangeDocsFolder {
+            from: 0,
+            pick: None,
+            id: 1,
+            project: None,
+            agents: false,
+            hidden: false,
+        },
+        WindowOp::ReadDocsFolder {
+            visible: vec![],
+            id: 1,
+            path: word.into(),
+            words: String::new(),
+            offset: 0,
+            known: None,
+            reveal: true,
+        },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,
@@ -172,6 +237,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             canvas: 0,
             thing: None,
             change: 0,
+            picture: None,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),

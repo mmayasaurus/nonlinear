@@ -79,8 +79,8 @@ test('each rule is said in a sentence, with how often it did something, and why 
   await expect(rule(page, chores).getByRole('link', { name: '21 times' })).toHaveAttribute('href', '#rule-1')
   await expect(rule(page, chores).getByRole('switch')).toBeChecked()
   await expect(rule(page, website).getByRole('switch')).not.toBeChecked()
-  await expect(rule(page, website)).toContainText('Turned off on Monday, because it went in a circle')
-  await expect(rule(page, website)).toContainText('It moved TST-46 to the team Website, and their rule “Not ours” moved it back. After the third time Nonlinear turned both rules off. TST-46 stayed in Triage for you.')
+  await expect(rule(page, website)).toContainText('Turned off on Monday because it triggered a loop')
+  await expect(rule(page, website)).toContainText('This rule moved TST-46 to Website. Their rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.')
   await expect(page.getByRole('link', { name: 'General' }).last()).toHaveAttribute('href', '#general')
 })
 
@@ -166,12 +166,12 @@ test('a new rule names the one that is in its way, and one press puts it above t
   await answered(page)
   await expect(dialog(page)).toContainText('Both conditions must match.')
   await expect(dialog(page)).toContainText('“Database work” sets the priority, too')
-  await expect(dialog(page)).toContainText('It stands above this one, so it wins: High, not Urgent.')
+  await expect(dialog(page)).toContainText('It runs first, so the value will be “High” instead of “Urgent”.')
   await expect(dialog(page)).toContainText('It would have changed 14 of the last 100')
   await expect(page.locator('.rule-tried li')).toHaveCount(3)
   await button(page, 'Show all 14').press('Enter')
   await expect(page.locator('.rule-tried li')).toHaveCount(14)
-  await button(page, 'Move this rule above it').press('Enter')
+  await button(page, 'Move above this rule').press('Enter')
   await answered(page)
   await expect(dialog(page)).not.toContainText('sets the priority, too')
   expect(await page.evaluate(() => document.activeElement?.closest('.dialog') !== null)).toBe(true)
@@ -210,7 +210,7 @@ test('a rule is made with the keyboard alone', async ({ page }) => {
   await expect(dialog(page).locator('.rule-fit')).toHaveText(['Type is docs', 'Status becomes Backlog'])
   await pick('Then', 'Priority', 'Low')
   // One is taken away again: the focus goes to what comes after it.
-  await button(page, 'Take Priority away').press('Enter')
+  await button(page, 'Remove Priority').press('Enter')
   await answered(page)
   expect(await page.evaluate(() => document.activeElement?.closest('.rule-fits') !== null)).toBe(true)
   await turnOn(page).press('Enter')
@@ -276,7 +276,7 @@ test('a rule that somebody else changed meanwhile isn’t written over', async (
   await page.getByRole('textbox', { name: 'Rule name' }).fill('Mine')
   await dialog(page).getByRole('button', { name: 'Save' }).press('Enter')
   await answered(page)
-  await expect(dialog(page)).toContainText('Somebody changed this rule meanwhile. Nothing was written over.')
+  await expect(dialog(page)).toContainText('The rule changed while you were editing. Nothing was overwritten.')
 })
 
 test('how often an issue may be handed on takes any whole number', async ({ page }) => {
@@ -286,7 +286,7 @@ test('how often an issue may be handed on takes any whole number', async ({ page
   const field = page.getByRole('textbox', { name: 'Team transfer limit' })
   await expect(field).toHaveValue('3')
   await field.fill('none')
-  await expect(page.getByText('Enter a whole number of 1 or more.')).toBeVisible()
+  await expect(page.getByText('Enter a whole number greater than zero.')).toBeVisible()
   await field.fill('250')
   await field.press('Enter')
   await answered(page)
@@ -337,7 +337,7 @@ test('a draft knows what it began from, also after its dialog was closed', async
   await nameOf(page).fill('Mine, and more')
   await dialog(page).getByRole('button', { name: 'Save' }).press('Enter')
   await answered(page)
-  await expect(dialog(page)).toContainText('Somebody changed this rule meanwhile. Nothing was written over.')
+  await expect(dialog(page)).toContainText('The rule changed while you were editing. Nothing was overwritten.')
   await expect(nameOf(page)).toHaveValue('Mine, and more')
   await expect(names(page)).toHaveText([chores, 'All of the database', website, texts])
 })
@@ -352,7 +352,7 @@ test('a rule that goes while somebody changes it says so, and the words stay unt
   const gone = page.getByRole('dialog', { name: 'This rule is no longer available' })
   await expect(gone).toContainText('Mine')
   await expect(gone).toContainText('If the label is Database, it goes to Claims and status with the priority High.')
-  await expect(gone.getByRole('status').first()).toHaveText('The rule “Database work” isn’t there any more.')
+  await expect(gone.getByRole('status').first()).toHaveText('The rule “Database work” is no longer available.')
   await expect(gone.getByRole('button', { name: 'Close' })).toBeFocused()
   await page.keyboard.press('Enter')
   await closed(page)
@@ -435,13 +435,13 @@ test('“Cancel” lets the change of a rule go, Esc keeps it, and the list says
   await nameOf(page).fill('Mine')
   await page.keyboard.press('Escape')
   await closed(page)
-  await expect(rule(page, database)).toContainText('You were changing this.')
-  await expect(rule(page, chores)).not.toContainText('You were changing this.')
+  await expect(rule(page, database)).toContainText('You have unsaved edits.')
+  await expect(rule(page, chores)).not.toContainText('You have unsaved edits.')
   await begin('Resume editing')
   await expect(nameOf(page)).toHaveValue('Mine')
   await dialog(page).getByRole('button', { name: 'Cancel' }).press('Enter')
   await closed(page)
-  await expect(rule(page, database)).not.toContainText('You were changing this.')
+  await expect(rule(page, database)).not.toContainText('You have unsaved edits.')
   await begin(database)
   await expect(nameOf(page)).toHaveValue(database)
   // Whoever only looks has changed nothing, and neither has whoever writes the old words again.
@@ -449,7 +449,7 @@ test('“Cancel” lets the change of a rule go, Esc keeps it, and the list says
   await nameOf(page).fill(database)
   await page.keyboard.press('Escape')
   await closed(page)
-  await expect(rule(page, database)).not.toContainText('You were changing this.')
+  await expect(rule(page, database)).not.toContainText('You have unsaved edits.')
   // Of a new rule both keep the draft.
   await begin('Add triage rule')
   await nameOf(page).fill('Something new')
@@ -491,7 +491,7 @@ test('0 teams, a half one or fewer than none can’t hand an issue on', async ({
   const field = page.getByRole('textbox', { name: 'Team transfer limit' })
   for (const odd of ['0', '-1', '1.5']) {
     await field.fill(odd)
-    await expect(page.getByText('Enter a whole number of 1 or more.')).toBeVisible()
+    await expect(page.getByText('Enter a whole number greater than zero.')).toBeVisible()
     await field.press('Enter')
     await answered(page)
   }
@@ -508,7 +508,7 @@ test('what is on its way stays as it was sent', async ({ page }) => {
   await expect(sent(page)).toHaveCount(1)
   const fits = dialog(page).locator('.rule-fit')
   await expect(fits).toHaveCount(4)
-  await button(page, 'Take Type away').press('Enter')
+  await button(page, 'Remove Type').press('Enter')
   await answered(page)
   await expect(fits).toHaveCount(4)
   await expect(nameOf(page)).toHaveAttribute('readonly', '')
@@ -520,7 +520,7 @@ test('a rule for what comes from outside can’t set a status, an owner or a pro
   await answered(page)
   await nameOf(page).fill('From outside')
   const then = dialog(page).getByRole('group', { name: 'Then', exact: true })
-  const cant = then.getByRole('button', { name: /^(Status|Project|Owner)$/ })
+  const cant = then.getByRole('button', { name: /^(Status|Team|Project|Owner|Type)$/ })
   const add = async (part: string) => {
     await dialog(page).getByRole('group', { name: part, exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
     await answered(page)
@@ -544,11 +544,11 @@ test('a rule for what comes from outside can’t set a status, an owner or a pro
   await add('If')
   await page.getByRole('menuitem', { name: 'Who filed it' }).press('ArrowRight')
   await answered(page)
-  await page.getByRole('menuitemcheckbox', { name: 'Somebody outside' }).press('Enter')
+  await page.getByRole('menuitemcheckbox', { name: 'Someone outside the team' }).press('Enter')
   await answered(page)
   await none()
   // One that is chosen already is marked, and the rule can't go out with it.
-  await expect(cant).toHaveCount(3)
+  await expect(cant).toHaveCount(5)
   const why = 'Rules can’t set the status of outside submissions. They need your approval.'
   await cant.first().focus()
   await page.keyboard.press('Shift')
@@ -560,10 +560,10 @@ test('a rule for what comes from outside can’t set a status, an owner or a pro
   await turnOn(page).press('Enter')
   await answered(page)
   await expect(sent(page)).toHaveCount(0)
-  await button(page, 'Take Status away').press('Enter')
+  await button(page, 'Remove Status').press('Enter')
   await answered(page)
   await add('Then')
-  await expect(page.getByRole('menuitem')).toHaveText(['Team', 'Priority', 'Label', 'Type'])
+  await expect(page.getByRole('menuitem')).toHaveText(['Priority', 'Label'])
   await page.getByRole('menuitem', { name: 'Priority' }).press('ArrowRight')
   await answered(page)
   await page.getByRole('menuitemradio', { name: 'Low' }).press('Enter')
@@ -607,7 +607,7 @@ for (const [what, screen, opens] of [['a rule', 'TriageRules', 'Database work'],
     await answered(page)
     await closed(page)
     await expect(names(page).filter({ hasText: 'Mine' })).toHaveText(['Mine, and an hour more of it'])
-    await expect(page.locator('.rules-box')).not.toContainText('You were changing this.')
+    await expect(page.locator('.rules-box')).not.toContainText('You have unsaved edits.')
     await expect(button(page, 'Add triage rule')).toBeVisible()
   })
 }
@@ -654,7 +654,7 @@ test('whoever saves a rule doesn’t turn it on again over somebody who turned i
   await answered(page)
   await dialog(page).getByRole('button', { name: 'Enable rule' }).press('Enter')
   await answered(page)
-  await expect(dialog(page)).toContainText('Somebody changed this rule meanwhile. Nothing was written over.')
+  await expect(dialog(page)).toContainText('The rule changed while you were editing. Nothing was overwritten.')
   await expect(sent(page)).toContainText('"on":true')
 })
 
@@ -681,7 +681,7 @@ test('a number that was typed stays, and never writes over another one that came
   await awayAndBack(page)
   // It isn't folded away while something in it isn't saved.
   await expect(field).toHaveValue('about ten')
-  await expect(page.getByText('Enter a whole number of 1 or more.')).toBeVisible()
+  await expect(page.getByText('Enter a whole number greater than zero.')).toBeVisible()
   await field.fill('10')
   await meanwhile(page, 'hand-ons-change')
   await answered(page)
@@ -727,7 +727,7 @@ test('if two windows change a rule at once, one of them goes on and the other on
   await openStill(page)
   await meanwhile(page, 'two-windows')
   await answered(page)
-  await expect(lost(page)).toContainText('a change of a rule, set aside')
+  await expect(lost(page)).toContainText('a saved draft of a rule change')
   await expect(lost(page)).toContainText('Theirs')
   await button(page, 'Resume editing').press('Enter')
   await answered(page)
@@ -792,7 +792,7 @@ for (const [what, screen, opens, goesOn] of [['a rule', 'TriageRules', 'Database
       await answered(page)
       await expect(names(page).filter({ hasText: 'Mine' })).toHaveText([next])
       await expect(messages(page)).toHaveCount(0)
-      await expect(page.locator('.rules-box')).not.toContainText(/You were changing this|Not saved|Not turned on|Resume editing/)
+      await expect(page.locator('.rules-box')).not.toContainText(/You have unsaved edits|Not saved|Not turned on|Resume editing/)
       // The same words don't go out twice.
       await expect(sent(page)).toHaveCount(next === 'Mine' ? 1 : 2)
     })
@@ -855,7 +855,7 @@ test('what is left of a new rule’s draft goes to the rule that was made, never
   await pick('If', 'Type', 'docs')
   await pick('Then', 'Status', 'To do')
   // It clashes with "Texts can wait", so it can be placed above it.
-  await button(page, 'Move this rule above it').press('Enter')
+  await button(page, 'Move above this rule').press('Enter')
   await answered(page)
   // Give it the same status as "Texts can wait" so both rules have identical words.
   await dialog(page).getByRole('button', { name: 'Status becomes To do' }).press('Enter')
@@ -970,7 +970,7 @@ test('throwing away a refused hand-on number offers “Undo” and never writes 
   await button(page, 'Undo').press('Enter')
   await answered(page)
   await expect(field).toHaveValue('about twelve')
-  await expect(messages(page)).toContainText('Your earlier words didn’t come back.')
+  await expect(messages(page)).toContainText('Couldn’t restore your earlier draft.')
 })
 
 test('a rule with grouped labels names their groups in the editor, the label menu and the sentence', async ({ page }) => {
@@ -1151,7 +1151,7 @@ test('a no to toggling a rule is said in a toast if that rule disappears before 
   await meanwhile(page, 'answers')
   await answered(page)
   await expect(messages(page)).toContainText('“Database work” wasn’t turned off.')
-  await expect(messages(page)).toContainText('This rule isn’t there any more.')
+  await expect(messages(page)).toContainText('This rule is no longer available.')
 })
 
 test('a no to saving an open rule is said in a toast if that rule disappears while the dialog stays open', async ({ page }) => {
@@ -1166,8 +1166,8 @@ test('a no to saving an open rule is said in a toast if that rule disappears whi
   await expect(page.getByRole('dialog', { name: 'This rule is no longer available' })).toBeVisible()
   await meanwhile(page, 'answers')
   await answered(page)
-  await expect(messages(page)).toContainText('Your change of “Mine” wasn’t saved.')
-  await expect(messages(page)).toContainText('This rule isn’t there any more.')
+  await expect(messages(page)).toContainText('Your changes to “Mine” weren’t saved.')
+  await expect(messages(page)).toContainText('This rule is no longer available.')
 })
 
 test('two hand-on saves in a row wait in turn, and after a no to the first the second still succeeds from the old value', async ({ page }) => {
@@ -1237,17 +1237,17 @@ test('opposite “is” and “is not” conditions do not trigger a false clash
 
   // Switching to Status To do against "Texts can wait" (type is docs -> Backlog):
   // "Type is not docs" cannot clash, while "Type is not bug" still can.
-  await button(page, 'Take Label away').press('Enter')
-  await button(page, 'Take Priority away').press('Enter')
+  await button(page, 'Remove Label').press('Enter')
+  await button(page, 'Remove Priority').press('Enter')
   await pick('Then', 'Status', 'To do')
-  await expect(dialog(page)).toContainText('“Texts can wait” says where it goes, too')
+  await expect(dialog(page)).toContainText('“Texts can wait” sets the destination, too')
   await pick('If', 'Type', 'docs')
   await dialog(page).getByRole('button', { name: 'Type is docs' }).press('Enter')
   await answered(page)
   await page.getByRole('radio', { name: 'is not', exact: true }).press('Enter')
   await answered(page)
   await closeMenus()
-  await expect(dialog(page)).not.toContainText('says where it goes, too')
+  await expect(dialog(page)).not.toContainText('sets the destination, too')
   await dialog(page).getByRole('button', { name: 'Type is not docs' }).press('Enter')
   await answered(page)
   // Space ticks one and the menu stays. Enter would close it.
@@ -1255,5 +1255,5 @@ test('opposite “is” and “is not” conditions do not trigger a false clash
   await page.getByRole('menuitemcheckbox', { name: 'docs', exact: true }).press('Enter')
   await answered(page)
   await closeMenus()
-  await expect(dialog(page)).toContainText('“Texts can wait” says where it goes, too')
+  await expect(dialog(page)).toContainText('“Texts can wait” sets the destination, too')
 })

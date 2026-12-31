@@ -38,6 +38,7 @@ const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>
   'gallery/rooms.tsx': roomDrafts,
   'screens/rooms/live.tsx': roomDrafts,
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },
+  'screens/rules/live.tsx': { abouts: ['rules-1-schedule'], fields: ['new', '7'] },
 }
 
 test.skipIf(!existsSync(core))('the core tries the draft names of the window, gallery and phone before emptying the trash', () => {

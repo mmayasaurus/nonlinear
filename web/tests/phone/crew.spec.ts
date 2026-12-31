@@ -21,7 +21,7 @@ test('whoever needs you stands first, with what they have and when they were las
   await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Needs you 2', 'At work 5', 'Not on shift 1'])
   const row = (name: string) => page.getByRole('link', { name: new RegExp(`^${name}`) })
   await expect(row('agent-b')).toHaveAccessibleName(/agent-b Stuck 2 min TST-21, Bring issues over from another tracker/)
-  await expect(row('agent-d')).toContainText('Asks you something')
+  await expect(row('agent-d')).toContainText('Has a question for you')
   await expect(row('agent-a')).toContainText('Pull request 33, 5 of 6 checks passed')
   await expect(row('agent-c')).toContainText('1 of 6 checks failed')
   // It has no issue of its own, and gives out the work of a project.
@@ -31,19 +31,19 @@ test('whoever needs you stands first, with what they have and when they were las
 
 test('nobody is there yet', async ({ page }) => {
   await open(page, 'PhoneCrew', {}, { nobody: '1' })
-  await expect(page.getByRole('heading', { name: 'Nobody is in the crew yet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No agents in Crew yet' })).toBeVisible()
 })
 
 test('one of the crew: what it has now, how much of it is shown, and what it did', async ({ page }) => {
   await open(page, 'PhoneCrew')
   await tap(page, page.getByRole('link', { name: /^agent-a/ }))
   await expect(page.getByRole('heading', { level: 1, name: 'agent-a' })).toBeVisible()
-  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Has now', 'Also owns', 'In the last day'])
-  await expect(page.locator('.has-now')).toContainText('2 of 3 shown to work')
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Claimed', 'Also owns', 'In the last day'])
+  await expect(page.locator('.has-now')).toContainText('2 of 3 demonstrated')
   await expect(page.locator('.has-now')).toContainText('5 of 6 checks passed, 1 is running')
   await expect(page.locator('.has-now')).toContainText('1 comment to answer')
   await expect(page.locator('.brief').first()).toContainText('TST-35, blocked by 3 issues')
-  await expect(page.locator('.brief').last()).toContainText('TST-6, waits for your check')
+  await expect(page.locator('.brief').last()).toContainText('TST-6, needs your review')
   await tap(page, page.getByRole('link', { name: /^Pull request 33/ }))
   await expect.poll(() => asked(page)).toEqual(['open https://example.com/pull/33'])
 })
@@ -59,7 +59,7 @@ test('what one writes goes to the issue that the agent has now', async ({ page }
 
 test('to somebody without an issue nobody can write yet', async ({ page }) => {
   await open(page, 'PhoneCrewFree')
-  await expect(page.getByText('Nothing. It can take an issue by itself.')).toBeVisible()
+  await expect(page.getByText('No claims. This agent can claim an issue automatically.')).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveCount(0)
 })
 
@@ -80,7 +80,7 @@ test('words go to the issue at which they were begun, whatever the agent takes m
   await expect(page.locator('.has-now')).toContainText('TST-99')
   await expect(field).toHaveValue('Stop, take the other way')
   await expect(field).toBeFocused()
-  await expect(field).toHaveAccessibleDescription('Goes to TST-14. agent-a doesn’t have that one now.')
+  await expect(field).toHaveAccessibleDescription('Goes to TST-14. agent-a no longer holds that claim.')
   await tap(page, page.getByRole('button', { name: 'Send' }))
   await expect.poll(() => asked(page)).toEqual(['comment TST-14 Stop, take the other way'])
   await expect(field).toHaveAccessibleDescription('Goes to TST-99')
@@ -91,7 +91,7 @@ test('a field with words stays when the agent has nothing any more, and goes onc
   const field = page.getByRole('textbox', { name: 'Write to agent-a' })
   await field.fill('One more thing')
   await meanwhile(page, 'rests')
-  await expect(page.getByText('Nothing. It can take an issue by itself.')).toBeVisible()
+  await expect(page.getByText('No claims. This agent can claim an issue automatically.')).toBeVisible()
   await expect(field).toHaveValue('One more thing')
   await field.fill('')
   await expect(field).toHaveCount(0)
@@ -109,7 +109,7 @@ test('words stay with the agent that they are for, also from one page straight t
   await meanwhile(page, 'moves')
   await page.evaluate(() => { window.location.hash = 'crew/1' })
   await expect(toA).toHaveValue('Stop, take the other way')
-  await expect(toA).toHaveAccessibleDescription('Goes to TST-14. agent-a doesn’t have that one now.')
+  await expect(toA).toHaveAccessibleDescription('Goes to TST-14. agent-a no longer holds that claim.')
   await tap(page, page.getByRole('button', { name: 'Send' }))
   await expect(toA).toHaveValue('')
   await page.evaluate(() => { window.location.hash = 'crew/2' })
@@ -125,7 +125,7 @@ test('words that are taken back stand on the page of their agent again', async (
   await expect(field).toHaveValue('')
   await page.evaluate(() => { window.location.hash = 'crew' })
   await tap(page, page.locator('.band'))
-  await tap(page, page.getByRole('button', { name: 'Take back: Your comment' }))
+  await tap(page, page.getByRole('button', { name: 'Undo: Your comment' }))
   await page.evaluate(() => { window.location.hash = 'crew/1' })
   await expect(field).toHaveValue('Show me first.')
 })
@@ -136,7 +136,7 @@ test('words for an agent that is retired since are on the page of the crew', asy
   await meanwhile(page, 'retires')
   await expect(page.getByRole('heading', { level: 1, name: 'Crew' })).toBeVisible()
   await expect(wereWriting(page)).toContainText('Thank you')
-  await expect(wereWriting(page)).toContainText('to an agent that isn’t in the crew any more, about TST-14')
+  await expect(wereWriting(page)).toContainText('to an agent who’s no longer in Crew, about TST-14')
 })
 
 test('an agent that goes to another group keeps the focus', async ({ page }) => {
@@ -160,7 +160,7 @@ test('the focus has a place when the agent has another issue, or none', async ({
   await page.keyboard.press('Tab')
   await expect(page.locator('.has-issue')).toBeFocused()
   await meanwhile(page, 'rests')
-  await expect(page.getByText('Nothing. It can take an issue by itself.')).toBeVisible()
+  await expect(page.getByText('No claims. This agent can claim an issue automatically.')).toBeVisible()
   await expectOnPage(page)
 })
 
@@ -183,7 +183,7 @@ test('when the issue goes with its pull request, the list has the focus', async 
 test('an issue keeps the focus when something else becomes of it', async ({ page }) => {
   await open(page, 'PhoneCrewOne')
   const link = page.getByRole('link', { name: /Undo anything an agent did/ })
-  await expect(link).toContainText('waits for your check')
+  await expect(link).toContainText('needs your review')
   await link.focus()
   await meanwhile(page, 'sends back')
   await expect(link).toContainText('sent back')

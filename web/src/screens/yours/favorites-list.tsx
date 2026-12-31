@@ -231,7 +231,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   const [isOpen, setOpen] = useState(false)
   const [name, setName] = useState('')
   const isTwice = taken.some((one) => one.trim().toLowerCase() === name.trim().toLowerCase())
-  useNotSaved(() => (isSaving ? null : { words: name, why: off === undefined ? 'You went on before the folder was made.' : `${off}.` }))
+  useNotSaved(() => (isSaving ? null : { words: name, why: off === undefined ? 'You left before the folder was created.' : `${off}.` }))
   const add = () => {
     const now = name.trim()
     // A key sends as little as the button does.

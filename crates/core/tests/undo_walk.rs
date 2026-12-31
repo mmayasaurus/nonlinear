@@ -176,11 +176,13 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::Chat => "chats",
         TrashKind::Message => "messages",
         TrashKind::Page => "pages",
+        TrashKind::DocsFolder => "docs_folders",
         TrashKind::Canvas => "canvases",
         TrashKind::Note => "notes",
         TrashKind::Look => "looks",
         TrashKind::Font => "fonts",
         TrashKind::Template => "templates",
+        TrashKind::Automation => "automations",
     };
     let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
     texts(b, &sql)

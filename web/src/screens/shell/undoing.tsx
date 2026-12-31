@@ -88,10 +88,10 @@ interface Since {
 }
 
 /** What the server says if something has changed again since then. */
-function sinceIn(why: unknown, event: number, data: number): Since | undefined {
+export function changedSince(why: unknown): Pick<Since, 'shown' | 'changed'> | undefined {
   if (!(why instanceof Refused) || typeof why.detail !== 'object' || why.detail === null) return undefined
   const { changed, shown } = why.detail as { changed?: unknown; shown?: unknown }
-  return Array.isArray(changed) && typeof shown === 'string' ? { event, data, changed: changed as ChangedSince[], shown } : undefined
+  return Array.isArray(changed) && typeof shown === 'string' ? { changed: changed as ChangedSince[], shown } : undefined
 }
 
 interface Mine {
@@ -352,7 +352,8 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
       else setTaken(event, data, false)
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
       waited.delete(key)
-      const now = sinceIn(why, event, data)
+      const changes = changedSince(why)
+      const now = changes && { ...changes, event, data }
       setSince(answered(asked, now && { ...now, then, one, isAgain, isOpen: true, isGoing: false }))
       if (!now) toast({ text: 'Couldn’t undo this change.', note: why.message, wrong: true })
     },

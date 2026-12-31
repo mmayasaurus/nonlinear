@@ -110,7 +110,7 @@ export function SearchNote({ typed, found, of, folded, onEverything }: {
       <span role="status">
         {word !== '' && (
           <>
-            {found === 0 ? 'None' : found} of {issues(of)} {found > 1 ? 'have' : 'has'} “<Words>{word}</Words>” in {found > 1 ? 'them' : 'it'}.
+            Matches for “<Words>{word}</Words>” in {found} of {issues(of)}.
             {away > 0 && (
               <> {found === 1 ? 'It is' : `${away === found ? 'All' : String(away)} of them ${away === 1 ? 'is' : 'are'}`} in <Words>{listed(folded?.names ?? [])}</Words>.</>
             )}
@@ -123,7 +123,7 @@ export function SearchNote({ typed, found, of, folded, onEverything }: {
 }
 
 export function NoHits({ word, onEverything }: { word: string; onEverything: (() => void) | undefined }) {
-  return <Empty title={`No issue here has “${word}” in it`} icon="search" actions={onEverything && <Button onPress={onEverything}>Search everything</Button>} />
+  return <Empty title={`No matches for “${word}” in this view`} icon="search" actions={onEverything && <Button onPress={onEverything}>Search everything</Button>} />
 }
 
 export function NoMatches({ onShowAll }: { onShowAll: () => void }) {

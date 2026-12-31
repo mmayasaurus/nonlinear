@@ -10,6 +10,8 @@
 /crew/hooks
 /docs
 /drafts
+/file/A-b_9
+/file/a
 /history
 /inbox
 /issue/A1B2C3D-9007199254740991
@@ -44,6 +46,7 @@
 /search
 /team/A1B2C3D/issues
 /team/A1B2C3D/settings
+/team/A1B2C3D/settings/automations
 /team/A1B2C3D/settings/fields
 /team/A1B2C3D/settings/general
 /team/A1B2C3D/settings/github
@@ -53,6 +56,7 @@
 /team/A1B2C3D/settings/templates
 /team/T/issues
 /team/T/settings
+/team/T/settings/automations
 /team/T/settings/fields
 /team/T/settings/general
 /team/T/settings/github

@@ -82,7 +82,7 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   // or reveal it in another tab, even when the path stays the same.
   await expect(code).toContainText('updated_two')
   save('claims.rs', '// PRIVATE KEY-----\nkeep this local\n')
-  const reveal = page.getByRole('button', { name: 'Show it anyway', exact: true })
+  const reveal = page.getByRole('button', { name: 'Show file anyway', exact: true })
   const quote = page.getByRole('button', { name: 'Quote in chat' })
   await expect(reveal).toBeVisible()
   await expect(page.locator('.code-summary')).toHaveCount(0)

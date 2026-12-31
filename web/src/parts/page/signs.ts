@@ -8,7 +8,8 @@ import { clean, leadsTo } from '../markdown.tsx'
 import { webAddress } from '../link.tsx'
 import { issueId } from '../pieces.ts'
 import { toggleBox } from './commands.ts'
-import { signOf } from './markdown.ts'
+import { fileIn, type PageFile } from './files.tsx'
+import { FOLD, signOf } from './markdown.ts'
 
 /** What the window knows of something that a text names. */
 export interface Named {
@@ -20,6 +21,8 @@ export interface Named {
 export interface Known {
   issue: (id: string) => Named | undefined
   page: (name: string) => string | undefined
+  /** A file of the page. */
+  file: (id: number) => PageFile | undefined
   /** A copy of a drawn icon, such as `check` or `status-todo`. */
   icon: (name: string) => globalThis.Node | undefined
 }
@@ -123,7 +126,8 @@ function look(doc: Node, from: number, to: number, known: Known): Decoration[] {
     const { name } = node.type
     if (name === 'blockquote') {
       const sign = signOf(node)
-      if (sign) {
+      if (sign?.kind === FOLD) out.push(quiet(pos + 2, pos + 2 + sign.length))
+      else if (sign) {
         const { kind, length } = sign
         out.push(Decoration.node(pos, pos + node.nodeSize, { class: 'page-callout', 'data-callout': kind }))
         out.push(quiet(pos + 2, pos + 2 + length))
@@ -164,6 +168,20 @@ function look(doc: Node, from: number, to: number, known: Known): Decoration[] {
       }))
     }
     if (!node.isTextblock) return true
+    // A file that stands alone is a row with what it is and how large. Its words stay text.
+    const only = node.childCount === 1 ? node.firstChild : null
+    const leads = name === 'paragraph' && only?.isText ? only.marks.find(({ type }) => type.name === 'link') : undefined
+    const at = leads && fileIn(String(leads.attrs['href']))
+    const file = at && known.file(at.id)
+    if (file) {
+      out.push(Decoration.node(pos, pos + node.nodeSize, { class: 'page-file' }))
+      out.push(beside(pos + 1, `file ${file.icon}`, -1, () => {
+        const dom = make('page-file-icon')
+        dom.append(known.icon(file.icon) ?? '')
+        return dom
+      }))
+      out.push(beside(pos + 1 + node.content.size, `size ${file.size}`, 1, () => make('page-file-size', file.size)))
+    }
     /** A link can have several pieces, such as a bold word in it. What it says is all of them. */
     let link: { mark: Mark; words: string } | undefined
     const endLink = (at: number) => {

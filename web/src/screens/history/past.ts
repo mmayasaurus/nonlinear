@@ -126,7 +126,7 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  automation: 'an automation', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', page: 'a page', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
@@ -143,6 +143,12 @@ export function aboutWhat(what: string): { field: string | undefined; thing: str
 
 const deeds: Record<string, string> = {
   'issue.snooze': 'changed when the issue comes back',
+  'automation.skip': 'skipped a scheduled issue',
+  'automation.save': 'saved an automation',
+  'automation.run': 'ran an automation',
+  'automation.stop': 'turned off an automation',
+  'automation.tell': 'sent an Inbox notification',
+  'automation.undo': 'undid an automation',
   'template.save': 'saved an issue template',
   'team.triage': 'changed Triage settings',
   'triage.told': 'notified the agent who filed the issue',
@@ -169,9 +175,14 @@ const deeds: Record<string, string> = {
   'import.page': 'saved a page from the source',
   'import.batch': 'imported a batch of records',
   'brain.add': 'added to the shared brain',
+  'docs_folder.add': 'added a folder to Docs',
+  'docs_folder.change': 'changed folder settings',
+  'docs_folder.trash': 'removed a folder from Docs',
+  'docs_folder.put_back': 'restored a folder in Docs',
   'page.new': 'created a page',
   'page.version': 'saved a page version',
   'page.change': 'changed a page',
+  'page.move': 'moved a page',
   'page.check': 'checked a page',
   'page.wrong': 'flagged a page for review',
   'page.settle': 'resolved a page conflict',
@@ -202,6 +213,7 @@ const deeds: Record<string, string> = {
   'crew.bring_back': 'reactivated an agent',
   'inbox.read': 'marked Inbox items as read',
   'owner.name': 'changed what the agents call you',
+  'owner.pause': 'changed the pause on new work',
   'owner.waits_for_me': 'changed the limit on new work',
   'look.wear': 'changed how Nonlinear looks',
   'look.add': 'saved a look',

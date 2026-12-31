@@ -52,6 +52,14 @@ export function signOf(quote: Node): { kind: string; length: number } | undefine
   if (quote.type.name !== 'blockquote' || sign === undefined || kind === undefined) return undefined
   return { kind: kind.toLowerCase(), length: sign.length + (/^[ \t]*/.exec(text.slice(sign.length))?.[0].length ?? 0) }
 }
+/** Whether a quote is a part that folds, and how it shows at first. The sign behind the kind says so. */
+export function foldIn(quote: Node): 'open' | 'closed' | undefined {
+  if (quote.type.name !== 'blockquote') return undefined
+  const sign = /^\[![^\]\s[]+\]([+-])/u.exec(quote.firstChild?.firstChild?.text ?? '')?.[1]
+  return sign === undefined ? undefined : sign === '+' ? 'open' : 'closed'
+}
+/** The kind of a part that only folds. Any other one is a callout that folds, too. */
+export const FOLD = 'fold'
 /** A box with another sign in it than an x. */
 const OTHER_BOX = /^\[[^\sxX[\]]\](?= )/u
 

@@ -10,5 +10,5 @@ test('the name of a project that somebody leads can break, like everything that 
   expect(leads('Claims and status')).toBe('Leading Claims and status')
   // WebKit takes very long for a long word of several scripts, if it may break nowhere.
   expect(leads('אع'.repeat(200))).toContain('<wbr')
-  expect(renderToStaticMarkup(doingSaid(free, []).says)).toBe('Has nothing now')
+  expect(renderToStaticMarkup(doingSaid(free, []).says)).toBe('No current claims')
 })

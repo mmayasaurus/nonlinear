@@ -17,11 +17,17 @@ pub(crate) const FOLDER: &str = "folder";
 const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 18] = [
+const NONE: [(&str, &str); 21] = [
+    ("pause", "Only the owner can pause new claims"),
+    ("resume", "Only the owner can resume new claims"),
     ("page new", "Create a page with non page new"),
     (
         "page add",
         "Use write_page with the complete section instead",
+    ),
+    (
+        "page attach",
+        "Opening files here would use the MCP server’s permissions",
     ),
     ("page versions", "List versions with non page versions"),
     ("page check", "Record your check with non page check"),
@@ -253,7 +259,7 @@ impl Tool {
                             | "fact"
                             | "why"
                             | "choice"
-                    ) | (_, "canvas")
+                    ) | (_, "canvas" | "project")
                         | ("canvas" | "note", "id")
                         | ("canvas_new" | "canvas_list", "of")
                         | ("canvas_new", "title")
@@ -266,8 +272,9 @@ impl Tool {
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
-                        | ("pages", "words" | "project")
-                        | ("page", "page" | "section" | "version")
+                        | ("folder", "name" | "path" | "offset")
+                        | ("pages", "words")
+                        | ("page", "page" | "section" | "version" | "live")
                         | ("write_page", "text")
                         | ("comment" | "resolve", "text")
                         | (

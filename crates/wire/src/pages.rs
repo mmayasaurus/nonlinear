@@ -118,6 +118,77 @@ pub struct PageView {
     pub targets: Vec<(String, i64)>,
     pub checked_at: Option<i64>,
     pub readers: Vec<PageReader>,
+    /// Its files. The text names the ones it shows as `/file/12`.
+    pub files: Vec<crate::FileView>,
+}
+
+/// What the map says of a page beside its line.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageOnMap {
+    pub id: i64,
+    /// Its first sentence. Empty if there is none.
+    pub begins: String,
+    /// How many pages and issues link to it.
+    pub links: u32,
+}
+
+/// A code block named `issues` in a page, and what it lists now.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct IssuesBlock {
+    /// The most urgent first, and 50 at most.
+    pub rows: Vec<crate::IssueRow>,
+    /// So many more fit.
+    pub more: u32,
+    /// Its lines that say nothing here, or name something that isn't there any more.
+    pub unknown: Vec<String>,
+    pub team: Option<String>,
+    /// The number of a saved view.
+    pub view: Option<i64>,
+    /// The conditions, as a saved view has them.
+    pub filter: Vec<serde_json::Value>,
+}
+
+/// The code blocks named `issues` in a Markdown text: what is in each, and where it ends.
+pub fn issues_blocks(text: &str) -> Vec<(String, usize)> {
+    let mut found = Vec::new();
+    let mut open: Option<(String, bool, String)> = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        at += line.len();
+        // A quote can have one, too.
+        let bare = line.trim().trim_start_matches(['>', ' ']);
+        let fence = |sign: char| bare.chars().take_while(|c| *c == sign).count();
+        if let Some((sign, is_issues, body)) = &mut open {
+            let closes =
+                bare.starts_with(sign.as_str()) && bare.trim_matches(['`', '~']).is_empty();
+            if !closes {
+                body.push_str(bare);
+                body.push('\n');
+                continue;
+            }
+            if *is_issues {
+                found.push((std::mem::take(body), at));
+            }
+            open = None;
+        } else if let Some(sign) = ['`', '~'].into_iter().find(|sign| fence(*sign) >= 3) {
+            let length = fence(sign);
+            let is_issues = bare[length..].trim() == "issues";
+            open = Some((sign.to_string().repeat(length), is_issues, String::new()));
+        }
+    }
+    found
+}
+
+/// A file of a page, for a page of its own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageFile {
+    pub file: crate::FileView,
+    pub page: i64,
+    pub name: String,
+    pub project: Option<i64>,
 }
 
 /// An agent that has read the page a moment ago, and the issue that it is working on.
@@ -219,10 +290,6 @@ pub enum PageAction {
     Rename {
         from: String,
         name: String,
-    },
-    Move {
-        parent: Option<i64>,
-        position: i64,
     },
     Owner(Option<String>),
     Access {

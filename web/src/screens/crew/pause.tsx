@@ -7,7 +7,7 @@ import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
-import type { Sending } from '../../parts/drafts.ts'
+import { letGoOfNo, type Sending } from '../../parts/drafts.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -76,8 +76,8 @@ const names: Record<Exclude<Kind, 'all'>, { which: string; none: string }> = {
 
 /** What the pause does, in two parts. */
 function means(kind: Kind, name: string | undefined): [string, string] {
-  if (kind === 'crew') return [`${name ?? 'This agent'} takes no new issue.`, 'If it has one, it keeps it, works on, and hears messages as before.']
-  const who = kind === 'all' ? 'Nobody takes a new issue.' : kind === 'account' ? `Nobody on ${name ?? 'this account'} takes a new issue.` : 'Nobody takes a new issue there.'
+  if (kind === 'crew') return [`${name ?? 'This agent'} can’t claim new issues.`, 'Current work and message delivery continue as usual.']
+  const who = kind === 'all' ? 'No agent can claim new issues.' : kind === 'account' ? `Agents on ${name ?? 'this account'} can’t claim new issues.` : 'Agents can’t claim new issues here.'
   return [who, 'Agents keep working on claimed issues and still receive messages.']
 }
 
@@ -120,7 +120,9 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
   const { isSaving, refused } = saving
   // While it is being saved nobody would hear whether it worked.
   const close = () => {
-    if (!isSaving || off !== undefined) onClose()
+    if (isSaving && off === undefined) return
+    letGoOfNo(saving)
+    onClose()
   }
   return (
     <Dialog
@@ -152,7 +154,7 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
           <h3>What do you want to pause?</h3>
           {isFixed ? <p className="pause-fixed"><Words>{kind === 'all' ? 'Everybody' : (one?.name ?? '')}</Words></p> : (
             <>
-              <Segments label="What do you want to pause?" choices={kinds} value={kind} onChange={setKind} size="medium" />
+              <Segments label="What do you want to pause?" choices={kinds} value={kind} onChange={(value) => { saving.changed?.(); setKind(value) }} size="medium" />
               {kind !== 'all' && (
                 <Picker
                   label={names[kind].which}
@@ -161,7 +163,7 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
                   choices={choices}
                   none={names[kind].none}
                   value={one?.id ?? null}
-                  onChange={(now) => { setPicked({ ...picked, [kind]: now }) }}
+                  onChange={(now) => { saving.changed?.(); setPicked({ ...picked, [kind]: now }) }}
                 />
               )}
             </>
@@ -169,8 +171,8 @@ export function PauseNew({ start = 'all', isFixed = false, saving, onPause, onCl
         </section>
         <section>
           <h3>How long?</h3>
-          <Choices label="How long?" hideLabel look="lines" choices={lines} value={until?.id ?? null} onChange={setChosen} />
-          {until?.id === 'own' && <OwnTime value={own} onChange={setOwn} read={read} />}
+          <Choices label="How long?" hideLabel look="lines" choices={lines} value={until?.id ?? null} onChange={(value) => { saving.changed?.(); setChosen(value) }} />
+          {until?.id === 'own' && <OwnTime value={own} onChange={(value) => { saving.changed?.(); setOwn(value) }} read={read} />}
         </section>
         <p><strong><Words>{first}</Words></strong> {rest}</p>
       </div>
@@ -213,7 +215,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
       <div className="there-head">
         <Icon name="pause" size={16} color="acc" />
         <h2>{`Paused, ${String(all.length)}`}</h2>
-        <p>Agents can finish work they’ve claimed there, but can’t claim new issues.</p>
+        <p>Agents can finish claimed issues but can’t claim new ones.</p>
       </div>
       <ul className="there-card" ref={lines}>
         {all.map((one) => {
@@ -228,7 +230,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
                 {refused !== undefined && !isSaving && <No>{refused}</No>}
               </div>
               <strong>{`Until ${untilSaid(one.until, now)}`}</strong>
-              <Button off={off} isPending={isSaving} label={`Continue for ${name}`} onPress={() => { onGoOn(one) }}>Continue</Button>
+              <Button off={off} isPending={isSaving} label={`Resume new work for ${name}`} onPress={() => { onGoOn(one) }}>Resume</Button>
             </li>
           )
         })}
@@ -263,16 +265,16 @@ export function PausedBar({ pause, goingOn: { isSaving, refused }, onAnother, on
       <div role="status">
         {isOn && (
           <p>
-            <strong>{`Paused until ${untilSaid(pause.until, now)}.`}</strong> New claims are paused here.
+            <strong>{`Paused until ${untilSaid(pause.until, now)}.`}</strong> New claims are paused {pause.what === 'all' ? 'for everyone' : 'team' in pause.what ? `for team ${pause.what.team}` : 'here'}.
             <span className="paused-more"> Work on claimed issues continues.</span>
           </p>
         )}
-        {isOn && refused !== undefined && !isSaving && <Refused what="It is still paused.">{refused}</Refused>}
+        {isOn && refused !== undefined && !isSaving && <Refused what="New claims are still paused.">{refused}</Refused>}
       </div>
       {isOn && (
         <BarDoes>
-          <Button off={off} onPress={onAnother}>Another time…</Button>
-          <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Continue</Button>
+          <Button off={off} onPress={onAnother}>Change duration…</Button>
+          <Button look="primary" off={off} isPending={isSaving} onPress={onGoOn}>Resume</Button>
         </BarDoes>
       )}
     </div>

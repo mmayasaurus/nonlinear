@@ -26,7 +26,7 @@ const MARK: &str = "shape";
 
 /// For each released step in order, the SHA-256 of the SQL file (including starting data)
 /// and the mark of the shape after all steps through this one (including their Rust parts).
-/// For a new file, append ("7a5ebe342c968a10fc4f43f21946f8bede222ba4e800fcaaaab5889d41776917", "03b2e94406cb24dd8ce62e6bf0377473298710e0d8e6e5fa8d9fc4083824b7fd"), run `cargo test -p nonlinear-core --lib
+/// For a new file, append `("", "")`, run `cargo test -p nonlinear-core --lib
 /// a_frozen_table_file_never_changes` and copy the pair on the left into that line.
 #[cfg(test)]
 const FROZEN: &[(&str, &str)] = &[
@@ -101,6 +101,34 @@ const FROZEN: &[(&str, &str)] = &[
     (
         "a1f2dfe0b535ae4968e5252ea0051cb2949dc0ac7c48bb3bb14353fd7350a155",
         "2dfaee0998425a5b457c2bc361c8f004912e24eb099a93ae91b08797a0a85a02",
+    ),
+    (
+        "669ee04e136acb57c342c0435377566e8456e90336a59b8e264c361100cd5382",
+        "0fb10928d14e6b77f45c94e5b1702db8caf32d9149f2440f75000d80a01825c4",
+    ),
+    (
+        "d957507df22756071e5ce132e8f0faf197b7df7fb2362c75f67c8459ab635781",
+        "6341f8cfb71862147cd80e63bd664535e5ef20418499c5ee4fb2ba5d1855a3b1",
+    ),
+    (
+        "13c97297c655a0ad9394fb75e13d8f00bbeaa327fcdc262bbfcd3760bb4e87ad",
+        "6b756a5f99673cffc5eebd893beca2b5ead5fdc89f39b2681caacc7f182789dd",
+    ),
+    (
+        "c6fd6bf89a5f034ce9643793df2d67a0dd20166b5c7997eeffb36c831f861123",
+        "09703fa5fd82a680148b6244c91c03582820b2c3ca25275f3d69e47189923d5e",
+    ),
+    (
+        "9db912457cf5e48051873ba5ae91cb18746f75798c43e3437ed80de0b5d487d5",
+        "f6da59c383a7d49836c65a66a27e1678f8439f4b9ecbf9a56d851eb54e3e1f48",
+    ),
+    (
+        "97f5830658ac6ada4565aa72624ba78c061f5a204a6855fd59fbe0ccfaae1a2c",
+        "b4516c5a3095dbdf0b9ed1c82bf5564d2149ae9bffcc7317d8c629bc14ba5d81",
+    ),
+    (
+        "cd014109974ad05b2f0992750f917f07ce5be070835eed67ab6cda9b9364ae79",
+        "62fe505bbc0587ce2901cc4daa18f133831c20c6c1be0508bb1ea7e2fbef9187",
     ),
 ];
 

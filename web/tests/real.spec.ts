@@ -160,7 +160,7 @@ test.describe('the list and the board', () => {
     // A search without a hit says so, and the days come back with the end of the search.
     await page.keyboard.press('Meta+f')
     await page.getByRole('searchbox', { name: 'Search in this view' }).fill('felt')
-    await expect(page.getByText('No issue here has “felt” in it')).toBeVisible()
+    await expect(page.getByText('No matches for “felt” in this view')).toBeVisible()
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await expect(card).toBeVisible()

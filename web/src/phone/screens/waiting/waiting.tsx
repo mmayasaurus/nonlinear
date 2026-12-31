@@ -51,7 +51,7 @@ export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, wr
     { id: 'notice', name: 'From Nonlinear', things: left(sorted.notice) },
     { id: 'question', name: 'To answer', things: left(sorted.question) },
     { id: 'check', name: 'To check', things: left(sorted.check) },
-    { id: 'said', name: 'Passed on for you', things: left(sorted.said) },
+    { id: 'said', name: 'Answers relayed by agents', things: left(sorted.said) },
     { id: 'going', name: 'On its way', things: going },
   ].filter(({ things }) => things.length > 0)
   return (
@@ -73,8 +73,8 @@ export function Waiting({ around, asks, checks, crew, knowsAll, useAllDrafts, wr
 export function NothingWaits() {
   return (
     <div className="nothing-waits">
-      <Empty icon="check" color="done" title="Nothing waits for you">
-        When an agent has a question, or something needs your check, it stands here.
+      <Empty icon="check" color="done" title="Nothing waiting on you">
+        Agent questions and work that needs your review appear here.
       </Empty>
     </div>
   )

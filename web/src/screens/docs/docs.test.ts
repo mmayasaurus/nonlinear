@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Checked, PageLine } from './made-of.ts'
+import { oneStep } from './moving.ts'
 import { fromTop, inGroups, insideOf, inTree, nextTo } from './tree.ts'
 import { untilOf } from './check.tsx'
 import { needsCheck, piecesInWords, stateInTable, stateOf, versionInWords, whosePage } from './words.ts'
@@ -52,8 +53,8 @@ test('what was taken out, and what both changed, is called what it is', () => {
 test('how far a page can be trusted is said in words, wherever it stands', () => {
   const today = '2026-12-29'
   const all: Checked[] = ['no', { until: '2027-01-23' }, { until: null }, { due: '2026-12-03' }, { changed_since: { by: 'agent-a' } }]
-  expect(all.map((one) => stateOf(one, today).says)).toEqual(['Not checked yet', 'Checked, good until January 23', 'Checked, for good', 'Needs a fresh look', 'Changed since it was checked'])
-  expect(all.map((one) => stateInTable(one, today).says)).toEqual(['Not yet', 'Until January 23', 'For good', 'Needs a fresh look', 'Changed since then'])
+  expect(all.map((one) => stateOf(one, today).says)).toEqual(['Not checked yet', 'Checked, valid until January 23', 'Checked, no expiration', 'Needs a fresh look', 'Changed since it was checked'])
+  expect(all.map((one) => stateInTable(one, today).says)).toEqual(['Not yet', 'Until January 23', 'No expiration', 'Needs a fresh look', 'Changed since then'])
   expect(all.map(needsCheck)).toEqual([false, false, false, true, true])
 })
 
@@ -63,7 +64,14 @@ test('whose page it is, and what made a version', () => {
   expect(versionInWords({ ...version, author: 'owner', how: 'not_taken' })).toBe('Your changes weren’t applied')
   expect(versionInWords({ ...version, how: 'not_taken', left_out: 2 })).toBe('agent-a left out 2 paragraphs, so this version wasn’t applied')
   expect(versionInWords({ ...version, how: 'put_back' })).toBe('agent-a restored an earlier version')
-  expect([versionInWords(version), versionInWords({ ...version, places: 1 })]).toEqual(['agent-a wrote in it', 'agent-a changed 1 place'])
+  expect([versionInWords(version), versionInWords({ ...version, places: 1 })]).toEqual(['agent-a edited this page', 'agent-a changed 1 place'])
   expect(versionInWords({ ...version, version: 1, author: 'owner' })).toBe('You created this page')
   expect(versionInWords({ ...version, places: 3, checked_by: 'owner' })).toBe('You checked it')
+})
+
+test('one step passes only what stands beside a page in the list, and not one of the owner’s own', () => {
+  const pages = [page(1), page(2, 1), { ...page(3, 1), private: true }, page(4, 1), page(5, 1)]
+  expect(oneStep(pages, 2, 1)).toEqual({ parent: 1, above: 5 })
+  expect(oneStep(pages, 4, -1)).toEqual({ parent: 1, above: 2 })
+  expect(oneStep(pages, 3, 1)).toBeUndefined()
 })

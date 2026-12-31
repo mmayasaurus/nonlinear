@@ -115,6 +115,10 @@ pub enum WindowOp {
     },
     /// Answers a `RowsPage`.
     Rows(Rows),
+    AutomationRuns {
+        team: String,
+    },
+    TryAutomation(crate::Automation),
     SavedViews,
     Favorites,
     Snoozed,
@@ -356,6 +360,26 @@ pub enum WindowOp {
     PageNamedIn {
         page: i64,
     },
+    /// The text of a block named `issues` after another choice in its menus. Answers a text.
+    IssuesLines {
+        text: String,
+        team: Option<String>,
+        view: Option<i64>,
+        filter: Vec<serde_json::Value>,
+    },
+    /// Answers a list of `PageOnMap`: the pages of one project, or those of none.
+    PagesMap {
+        project: Option<i64>,
+    },
+    /// Gets a picture from the internet that a page links to, because somebody asked to see it.
+    /// Answers a `data:` address.
+    FarPicture {
+        url: String,
+    },
+    /// Answers a `PageFile`: a file of a page, with the page that has it.
+    PageFile {
+        id: i64,
+    },
     /// Saved page targets for one message, comment, note or reply.
     TextPageLinks {
         source: PageSource,
@@ -404,6 +428,7 @@ pub enum WindowOp {
         canvas: i64,
         thing: Option<u32>,
         change: i64,
+        picture: Option<crate::CanvasPicture>,
     },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink {
@@ -520,6 +545,40 @@ pub enum WindowOp {
         folder: String,
     },
 
+    // ---- Folders in Docs ----
+    PickDocsFolder {
+        replace: Option<i64>,
+    },
+    ShowDocsItem {
+        id: i64,
+        path: String,
+        open_in: bool,
+    },
+    AddDocsFolder {
+        pick: String,
+        project: Option<i64>,
+        agents: bool,
+        hidden: bool,
+    },
+    ChangeDocsFolder {
+        id: i64,
+        from: i64,
+        pick: Option<String>,
+        project: Option<i64>,
+        agents: bool,
+        hidden: bool,
+    },
+    /// Paths are always relative to the chosen folder. A reveal is one read only.
+    ReadDocsFolder {
+        id: i64,
+        visible: Vec<String>,
+        path: String,
+        words: String,
+        offset: u32,
+        reveal: bool,
+        known: Option<String>,
+    },
+
     // ---- Usage and stats ----
     /// How full the AI plans are. Answers a list of `AccountLimits`, in the order in which
     /// accounts are listed: what their programs said last. It asks no program. A new answer of
@@ -630,6 +689,12 @@ pub enum WindowOp {
     /// Ask once, only for a line that says it stops here.
     StopRunning {
         id: String,
+    },
+    Pauses,
+    PreviewUndo {
+        crew: i64,
+        since: crate::Ms,
+        before: Option<i64>,
     },
 }
 

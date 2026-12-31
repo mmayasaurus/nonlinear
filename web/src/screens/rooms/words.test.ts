@@ -41,8 +41,8 @@ describe('talks', () => {
   })
   test('a settled one says who did it, how much there is, and how it began', () => {
     expect(talksOf(lines(said(1, { settled: ['owner', 3] }), said(2))).map(isSettled)).toEqual([true, false])
-    expect(settledSaid('owner', 3)).toEqual({ who: 'Settled by you', many: '3 answers' })
-    expect(settledSaid('agent-a', 1)).toEqual({ who: 'Settled by agent-a', many: '1 answer' })
+    expect(settledSaid('owner', 3)).toEqual({ who: 'Resolved by you', many: '3 answers' })
+    expect(settledSaid('agent-a', 1)).toEqual({ who: 'Resolved by agent-a', many: '1 answer' })
     expect(settledSaid('agent-a', 0).many).toBe('no answers')
     expect(beginning('  Do all of them come along?\nI ask because …')).toBe('Do all of them come along?')
     expect(beginning('🎉'.repeat(70))).toBe(`${'🎉'.repeat(60)}…`)
@@ -74,18 +74,18 @@ test('a time inside a sentence', () => {
 
 test('whoever can be named, and when they hear of it', () => {
   expect([working, resting, out, off, finished].map((one) => choiceSaid(one, now))).toEqual([
-    'Hears it at its next step', 'Resting, hears it at 4:10 PM', 'Out of plan, hears it on Friday at 7:00 PM', 'Not on shift, hears it when it is back', 'Finished, hears it when it goes on',
+    'Hears it at its next step', 'Resting, hears it at 4:10 PM', 'Out of plan, hears it on Friday at 7:00 PM', 'Not on shift, hears it when it returns', 'Finished, hears it when it resumes',
   ])
   // Its time is over, and it has given no sign yet.
-  expect(choiceSaid(agent('agent-c', { shift: { resting: { until: at(14), holds: [] } } }), now)).toBe('Resting, hears it when it is back')
-  expect(choiceSaid(agent('agent-c', { shift: { resting: { until: null, holds: [] } } }), now)).toBe('Resting, hears it when it is back')
+  expect(choiceSaid(agent('agent-c', { shift: { resting: { until: at(14), holds: [] } } }), now)).toBe('Resting, hears it when it returns')
+  expect(choiceSaid(agent('agent-c', { shift: { resting: { until: null, holds: [] } } }), now)).toBe('Resting, hears it when it returns')
 })
 
 describe('below the field', () => {
   const none: Hearing = { room: 'everyone', named: [], everybody: false, holder: undefined, asHolder: false, both: [], circle: false }
   const says = (more: Partial<Hearing>) => hearingSaid({ ...none, ...more }, now)
   test('nobody is named', () => {
-    expect(says({})).toBe('Everybody reads it the next time they look. To reach one at its next step, write @ and the name.')
+    expect(says({})).toBe('Everybody reads it the next time they look. Type @ and an agent’s name to reach them at their next step.')
     expect(says({ room: { project: 1 } })).toMatch(/^Everybody here reads it/)
     // On an issue, whoever has it is told in any case.
     expect(says({ room: { issue: 'TST-21' }, holder: other })).toBe('agent-b hears this at its next step. Everybody else reads it the next time they look.')
@@ -94,15 +94,15 @@ describe('below the field', () => {
   test('those who are named, together if they hear it at the same moment', () => {
     expect(says({ named: [working] })).toBe('agent-a hears this at its next step. Everybody else reads it the next time they look.')
     expect(says({ named: [working, resting, other, finished] })).toBe(
-      'agent-a and agent-b hear this at their next step. agent-c hears this at 4:10 PM. agent-f hears this when it goes on. Everybody else reads it the next time they look.',
+      'agent-a and agent-b hear this at their next step. agent-c hears this at 4:10 PM. agent-f hears this when it resumes. Everybody else reads it the next time they look.',
     )
-    expect(says({ named: [off, agent('agent-g', { shift: 'off' })] })).toMatch(/^agent-e and agent-g hear this when they are back\./)
-    expect(says({ everybody: true, named: [working] })).toBe('Everybody who is on shift hears this at their next step.')
+    expect(says({ named: [off, agent('agent-g', { shift: 'off' })] })).toMatch(/^agent-e and agent-g hear this when they return\./)
+    expect(says({ everybody: true, named: [working] })).toBe('Everyone on shift gets this at their next step.')
   })
   test('whoever has the issue', () => {
     const room = { issue: 'TST-21' }
     expect(says({ room, asHolder: true, holder: other, named: [other] })).toBe('agent-b hears this at its next step. Everybody else reads it the next time they look.')
-    expect(says({ room, asHolder: true })).toBe('Nobody has it now. Whoever takes it hears this first. Everybody here reads it the next time they look.')
+    expect(says({ room, asHolder: true })).toBe('This issue is unclaimed. The next agent to claim it gets this first. Everybody here reads it the next time they look.')
   })
   test('two agents', () => {
     const room = { pair: [1, 2] as [number, number] }
@@ -110,16 +110,16 @@ describe('below the field', () => {
     expect(says({ room, both: [working, resting] })).toBe('agent-a hears it at its next step. agent-c hears it at 4:10 PM.')
   })
   test('after a circle', () => {
-    expect(says({ circle: true })).toBe('A word from you, and they hear of each other again.')
+    expect(says({ circle: true })).toBe('Send a message to resume notifications between these agents.')
     expect(says({ circle: true, named: [working] })).toMatch(/^agent-a hears/)
   })
   test('when the text is too long to read in time, nobody is told by a name', () => {
-    expect(says({ tooLong: true })).toBe('This text is too long to read in time, so nobody is told by a name. Everybody reads it the next time they look.')
-    expect(says({ room: { project: 1 }, tooLong: true })).toBe('This text is too long to read in time, so nobody is told by a name. Everybody here reads it the next time they look.')
+    expect(says({ tooLong: true })).toBe('This message is too long to scan in time. Mentions won’t notify anyone. Everybody reads it the next time they look.')
+    expect(says({ room: { project: 1 }, tooLong: true })).toBe('This message is too long to scan in time. Mentions won’t notify anyone. Everybody here reads it the next time they look.')
     expect(says({ room: { issue: 'TST-21' }, holder: other, tooLong: true })).toBe(
-      'This text is too long to read in time, so nobody is told by a name. agent-b hears this at its next step. Everybody else reads it the next time they look.',
+      'This message is too long to scan in time. Mentions won’t notify anyone. agent-b hears this at its next step. Everybody else reads it the next time they look.',
     )
-    expect(says({ circle: true, tooLong: true })).toBe('This text is too long to read in time, so nobody is told by a name. A word from you, and they hear of each other again.')
+    expect(says({ circle: true, tooLong: true })).toBe('This message is too long to scan in time. Mentions won’t notify anyone. Send a message to resume notifications between these agents.')
     expect(says({ room: { pair: [1, 2] }, both: [working, other], tooLong: true })).toBe('Both hear it at their next step.')
   })
 })
@@ -130,14 +130,14 @@ describe('how far a message got', () => {
   test('each state in words, alone and among others', () => {
     expect(one({ read: at(14, 54) })).toMatchObject({ mark: 'check', state: 'Read 2:54 PM', more: null, sentence: 'agent-a read it at 2:54 PM.' })
     expect(one({ told: at(14, 53) })).toMatchObject({ state: 'Told 2:53 PM', more: 'No read receipt yet' })
-    expect(one({ waits: 'working' })).toMatchObject({ state: 'Not told yet', more: 'Hears it at its next step', sentence: 'agent-a gets this at its next step.' })
-    expect(one({ waits: { finished: at(14, 10) } })).toMatchObject({ isFinished: true, sentence: 'agent-a finished at 2:10 PM. It hears this when it goes on.' })
+    expect(one({ waits: 'working' })).toMatchObject({ state: 'Not notified yet', more: 'Hears it at its next step', sentence: 'agent-a gets this at its next step.' })
+    expect(one({ waits: { finished: at(14, 10) } })).toMatchObject({ isFinished: true, sentence: 'agent-a finished at 2:10 PM. It gets this message when it resumes.' })
     expect(one({ waits: { resting: at(16, 10) } }).sentence).toBe('agent-a gets this at 4:10 PM.')
-    expect(one({ not_told: 'talk_off' }).sentence).toBe('agent-a isn’t told of this. Talk between agents is off.')
+    expect(one({ not_told: 'talk_off' }).sentence).toBe('agent-a won’t be notified. Agent conversations are off.')
   })
   test('somebody who is no agent, or has gone', () => {
     expect(reachOf({ who: 'holder', to: null, state: { waits: 'working' } }, undefined, 'TST-21', now).name).toBe('Whoever has TST-21')
-    expect(reachOf(named({ waits: 'working' }), undefined, undefined, now).name).toBe('An agent that isn’t in the crew any more')
+    expect(reachOf(named({ waits: 'working' }), undefined, undefined, now).name).toBe('A former Crew member')
   })
   test('below a message of an agent only what one may wonder about', () => {
     const says = (state: NamedView['state'], answers: SaidView[] = []) => agentsReach(said(1, { at: at(14, 31), names: [named(state)] }), answers, () => 'agent-b', undefined, now)
@@ -193,6 +193,6 @@ test('back and forth', () => {
   const circle = { room: { issue: 'TST-34' }, room_name: 'TST-34', between: ['agent-a', 'agent-b'] as [string, string], rounds: 3 }
   expect(circleSaid(circle)).toBe('agent-a and agent-b went back and forth 3 times')
   expect(circleSaid({ ...circle, rounds: 1 })).toBe('agent-a and agent-b went back and forth once')
-  expect(circleWhy(circle)).toMatch(/^Nothing has changed on TST-34 in between\. So Nonlinear/)
+  expect(circleWhy(circle)).toMatch(/^Nothing has changed on TST-34 in between\. Nonlinear/)
   expect(circleWhy({ ...circle, room: 'everyone' })).toMatch(/^Nothing else happened there/)
 })

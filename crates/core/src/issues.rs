@@ -1175,3 +1175,44 @@ pub(crate) fn inside_spelling(
     }
     Ok(None)
 }
+
+pub(crate) fn scheduled(
+    tx: &Tx,
+    team: &str,
+    template: i64,
+    owner: Option<&String>,
+    due_on: Option<String>,
+) -> Result<i64, CoreError> {
+    let team_id = crate::teams::team_id(tx.conn, team)?;
+    if let Some(name) = owner
+        && let Some(crew) = crate::people::person(tx.conn, &json!(name))?
+            .can_be_chosen()?
+            .crew
+        && !crate::claims::may_work_in(tx.conn, crew, team_id)?
+    {
+        return Err(CoreError::Invalid(
+            "Choose an agent who can work on this team.".into(),
+        ));
+    }
+    let mut new = NewIssue {
+        owners: owner.cloned().into_iter().collect(),
+        due_on,
+        team: Some(team.into()),
+        ..Default::default()
+    };
+    let chosen = crate::templates::scheduled(tx, team_id, &mut new, template)?;
+    let given = Given::read(
+        &new,
+        parse_labels(&new.labels)?,
+        clean_touches(&new.touches)?,
+    )?;
+    let place = Destination::of(tx, &new)?;
+    let (issue, _) = insert_issue(tx, &new, given, place, true)?;
+    tx.conn.execute(
+        "UPDATE issues SET template_id=?1 WHERE id=?2",
+        (template, issue.id),
+    )?;
+    crate::templates::set_owner(tx, &issue, &chosen, &new)?;
+    crate::named_in::issue(tx.conn, issue.id)?;
+    Ok(issue.id)
+}

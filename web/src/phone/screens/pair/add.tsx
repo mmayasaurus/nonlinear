@@ -28,7 +28,7 @@ export function AddToHome({ address }: { address: string }) {
         <AppIcon />
         <div className="pair-says">
           <h1>Put Nonlinear on your Home Screen</h1>
-          <p>It works from there only. Here in Safari it can’t keep anything, so it shows nothing.</p>
+          <p>Nonlinear only works from your Home Screen. It can’t save data in Safari, so nothing appears here.</p>
         </div>
         <Steps>
           {[

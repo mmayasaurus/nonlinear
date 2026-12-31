@@ -19,6 +19,15 @@ pub trait Outside: Send + Sync {
     fn open_in(&self, _folder: &Path, _app: &str) -> Result<(), String> {
         Err("Open the folder in your editor on the Mac.".into())
     }
+    fn docs_item(
+        &self,
+        _file: &std::fs::File,
+        _root: &nonlinear_core::code::Fenced,
+        _relative: &str,
+        _app: Option<&str>,
+    ) -> Result<(), String> {
+        Err("Use Finder to open this item.".into())
+    }
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
     /// Shows in the Finder what is in a folder.
     fn show_inside(&self, folder: &Path) -> Result<(), String>;
@@ -64,6 +73,76 @@ impl Outside for TheMac {
     fn open_in(&self, folder: &Path, app: &str) -> Result<(), String> {
         open_path(folder, Some(app))
             .map_err(|_| "Couldn’t open the folder. Try a different app.".into())
+    }
+
+    fn docs_item(
+        &self,
+        file: &std::fs::File,
+        root: &nonlinear_core::code::Fenced,
+        relative: &str,
+        app: Option<&str>,
+    ) -> Result<(), String> {
+        use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+        use objc2_foundation::{NSArray, NSError, NSString, NSURL};
+        use std::os::unix::fs::MetadataExt;
+        // Finder's usual helper resolves the name again. Give the Mac a reference to the
+        // open file instead, so a link swapped in after the check cannot redirect it.
+        let changed = "Can’t locate this item. Open it again in Docs.";
+        let info = file.metadata().map_err(|_| changed)?;
+        let identity = format!("/.vol/{}/{}", info.dev(), info.ino());
+        let reference = std::fs::symlink_metadata(&identity)
+            .ok()
+            .filter(|found| (info.dev(), info.ino()) == (found.dev(), found.ino()))
+            .and_then(|_| {
+                NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&identity), info.is_dir())
+                    .fileReferenceURL()
+                    .filter(|url| url.isFileReferenceURL())
+            });
+        let url = if let Some(reference) = reference {
+            reference
+        } else {
+            // Some volumes have no file references. Check both the root and the selected
+            // item again just before passing the name to the Mac.
+            root.check().map_err(|_| changed)?;
+            let again = if info.is_dir() {
+                root.directory(relative)
+            } else {
+                root.file(relative)
+            }
+            .and_then(|item| item.metadata())
+            .map_err(|_| changed)?;
+            if (info.dev(), info.ino()) != (again.dev(), again.ino()) {
+                return Err(changed.into());
+            }
+            let path = root.path().join(relative);
+            NSURL::fileURLWithPath_isDirectory(
+                &NSString::from_str(path.to_str().ok_or(changed)?),
+                info.is_dir(),
+            )
+        };
+        let items = NSArray::from_retained_slice(&[url]);
+        let desk = NSWorkspace::sharedWorkspace();
+        let Some(app) = app else {
+            desk.activateFileViewerSelectingURLs(&items);
+            return Ok(());
+        };
+        let program = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(app), true);
+        let (send, receive) = std::sync::mpsc::channel();
+        let done =
+            block2::RcBlock::new(move |_: *mut NSRunningApplication, error: *mut NSError| {
+                let _ = send.send(error.is_null());
+            });
+        desk.openURLs_withApplicationAtURL_configuration_completionHandler(
+            &items,
+            &program,
+            &NSWorkspaceOpenConfiguration::configuration(),
+            Some(&done),
+        );
+        match receive.recv_timeout(std::time::Duration::from_secs(15)) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("Couldn’t open this file. Choose another app.".into()),
+            Err(_) => Err("Check whether the file opened in the app you chose.".into()),
+        }
     }
 
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {

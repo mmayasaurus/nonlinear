@@ -196,7 +196,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 ```
 **Who builds what:** a *talk builder* (2 to 7), a *crew builder* (8 to 10, 13), a *screen builder* (11, 11b, 12, 14). Never more than one open change to the tables.
 
-**What it waits for:** 2 to 7 need 1b. 12 needs 12a, and its part about running chats 12b. 8 needs 1b's Task 18b. 9 needs stage 3's Task 10. 14 needs stage 2. **8 to 10 don't need rooms** and can come earlier.
+**What it waits for:** 2 to 7 need 1b. 12 needs 12a, and its part about running chats 12b. 8 needs 1b's Task 18b. 9 can come before stage 3’s Task 10. 14 needs stage 2. **8 to 10 don't need rooms** and can come earlier.
 
 **Who waits for it:** the canvas's Task 12 (a message that points at a spot) needs 2 to 6. 6a needs nothing from here. 6b uses 8 and 9, and builds "Resting" itself if it comes first (its Task 15). The room beside the code in stage 11 needs `<RoomTalk>` from 11.
 
@@ -204,7 +204,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 |---|---|---|
 | `notices.rs`, `wire/src/views.rs` (`Notice`) | 1b, canvas (notes), 11a | One kind of notice at a time. New lists in `Notice` have `#[serde(default)]` |
 | `hook.rs`, `help.txt`, `mcp.rs` | canvas, 3, 4 | Additions only. Whoever is last corrects the number of tools in the test |
-| `pause.rs`, `claims.rs`, `next.rs` | 3, 4, 6b | Task 9 after 3 and 4 |
+| `pause.rs`, `claims.rs`, `next.rs` | 3, 4, 6b | Task 9 handles the owner’s pauses only |
 | `usage/allowances.rs`: what is left on each allowance | 6b (`room(allowances, ...)`: 80, 95 and 100 percent, for starting) | One reading, two questions. Whoever is second uses what the first has built |
 | `crossSessionInbound` for a session of ours | 6b (its driver refuses messages between sessions too) | In one place, in `talk/claude.rs` |
 | `screens/chats/`, `parts/` | 12b, 6a | Task 12 between them, never beside them |
@@ -422,22 +422,24 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 - [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Step 3: Commit.** `git commit -m "core: let an agent rest without losing its issues"`
 
 ### Task 9: Pausing
-**Files:** Modify: `crates/core/src/pause.rs` (stage 3), `claims.rs`, `next.rs`, `NNNN_pauses.sql`, `wire/src/call.rs`. Test: `crates/core/tests/pause.rs`
-**Waits for:** stage 3's Task 10
 
-**Interfaces (produces):** `enum PauseWhat { All, Team(String), Project(i64), Account(String), Crew(i64) }`; stage 3's `OwnerOp::{Pause, GoOn}` take `what: PauseWhat` in place of `team`, changed together with its callers; `Store::pauses() -> Vec<PauseView>`; `StandDownCode::Paused` as it is.
+**Files:** `crates/core/src/pause.rs`, `claims.rs`, `next.rs`, `migrations/0019_pauses.sql`, the wire, server, `non` and `web/src/screens/crew/live-pause.tsx`. Stage 3’s move to GitHub will need a separate hold that resuming work here cannot lift.
 
-- [ ] **Step 1: Write the failing tests:** `each_kind_stops_new_claims_and_nothing_else` (work and checks; exit 2 with who paused what until when; comments, handoffs, done, messages go on); `what_somebody_has_stays_theirs_and_can_be_claimed_again_by_them`; `next_leaves_out_what_is_paused_and_says_why_it_is_empty`; `two_pauses_over_each_other` (one ends, the other holds); `a_pause_with_a_time_ends_by_itself`, also over a sleep; `stage_3s_move_isnt_ended_by_the_owners_go_on` (its own pause has its own end); `no_agent_can_pause_or_go_on`; `both_can_be_undone`.
-- [ ] **Step 2: Run, implement, run.** Expected: 8 passed, and stage 3's. **Step 3: Commit.** `git commit -m "core: pause new claims for all, a project, an account or one agent"`
+**Interfaces:** `OwnerOp::{Pause, GoOn}` take `PauseWhat` for everybody, a team prefix, a project number, an account label or an agent number. The store keeps the account’s stable key. `WindowOp::Pauses` lists active pauses. The terminal asks the Mac for confirmation with `Op::AskPause`. No crew key can do it.
+
+- [x] Use the wall clock for the end, including after sleep. Check only new claims, including checks. Keep paused work out of `next`. Record each change as `owner.pause` so Undo can restore either side.
+- [x] Connect Crew, the agent menu, the command menu and the bar on the issues page. Exercise the claim rules in `claims.rs` and confirmation in `carried.rs`.
+- [ ] Try the window in WebKit and the terminal confirmation on a Mac.
 
 ### Task 10: Taking back what one agent did since a time
-**Files:** Create: `crates/core/src/undo_since.rs`. Modify: `wire/src/call.rs`, `crates/server/src/call.rs`. Test: `crates/core/tests/undo_since.rs`
-**Waits for:** 1b's Task 5
 
-**Interfaces (produces):** `Store::undo_since(&Ctx, crew: i64, since: Ms, only: Option<&[i64]>, really: bool) -> UndoAll` with `UndoAll { back: Vec<HistoryLine>, moved_on: Vec<Changed>, cant: Vec<(HistoryLine, String)> }`; `OwnerOp::UndoSince`. With `really: false` nothing is changed.
+**Files:** `crates/core/src/undo_since.rs`, history and undo, the wire, server and live Crew page. Tests in `crates/core/tests/undo.rs` and `web/tests/real-crew.spec.ts`.
 
-- [ ] **Step 1: Write the failing tests:** `the_list_and_the_doing_are_the_same`; `newest_first_so_that_each_finds_what_it_expects` (one field changed five times ends where it was before the first); `what_somebody_changed_since_stays_unless_it_is_ticked`; `what_cant_go_back_is_named_with_the_reason`; `it_is_one_change_and_one_undo_takes_it_back`; `only_this_agent` (its own name in two sessions, somebody who took over its issue); `what_happened_after_the_list_was_shown_isnt_touched`; `messages_stay`; `a_thousand_at_once_and_then_the_next` (the limit of `sizes.rs`; with more, the newest 1,000 come first and the list says how many are left).
-- [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Step 3: Commit.** `git commit -m "core: take back what one agent did since a time"`
+**Interfaces:** `Store::undo_since(ctx, crew, since, before, accept)`. `WindowOp::PreviewUndo` looks with no acceptance. `OwnerOp::UndoSince` gives the mark of the list shown and the event numbers of later edits the owner also chose. A changed list comes back with no events and needs a new choice.
+
+- [x] Try the existing undo in a savepoint, newest first, by crew number across sessions. Show what can go back, what needs permission and what stays. Keep whole calls together, up to 1,000 per page. Use `before` for older calls.
+- [x] Check the list again inside the write transaction. Save the changes as one step for Undo.
+- [ ] Run the browser test on a Mac outside the command sandbox.
 
 ### Task 11: Web: Rooms
 **Files:** `web/src/screens/rooms/live.tsx` supplies the existing `rooms.tsx`, `talk.tsx` and `write.tsx`. The sidebar and command menu share the entry in `screens/all.ts`. `/rooms?room=…` uses `roomKey`, the same key as the drafts. The project tab at `/project/:project/room` uses the same room. `&post=c812` or `&post=m41` opens the message. Search covers older pages, with up to 500 hits in the room or across listed rooms. An invitation inserts a mention into the current draft. Send the message to notify the agent. Tests in `web/tests/{rooms,real-rooms}.spec.ts`.
@@ -468,7 +470,7 @@ A thread is a comment or a message with the answers below it. "Settled" says tha
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Tasks 12 and 13 add what each agent left running, and who uses most when the Mac is in trouble.*
 
-**Files:** Create: `web/src/screens/crew/{State,Pause,TakeBack}.tsx`. Modify: 1b's crew and account pages. Test: `web/tests/crew-states.spec.ts`
+**Files:** Extend 1b's crew and account pages. Tasks 9 and 10 connect the existing `pause.tsx` and `take-back.tsx` through `live-pause.tsx`. Test: `web/tests/crew-states.spec.ts`
 **Waits for:** 3 (for the switch and the numbers of "Talk between agents"), 9, 10, a yes to the drawings
 
 - [ ] **Step 1: Write the failing tests:** the groups of `Shift` (on shift, resting, out of plan, not on shift), each state in words and with its sign, never by color alone, live; "Give it to…" at an issue of somebody out of plan; each account with each of its allowances as a line of its own (from stage 1b's `Allowance`, tightest first, never an average, "Not known" where not told, and `"Google says that a limit is reached. It didn't say which."` when a run hit an unnamed limit and no reading has named it yet), when each starts anew and who is on it; "nearly used up" names which allowance is low (and says if another allowance on the same account still has room), says which issues are in danger and proposes agents (or another model on the same account) who may work there, are free and have room, 1b's "At this speed it runs out today around 3 PM" stands there too; "Move TST-12" uses 1b's way to move a claim, after a question; it never proposes money; pausing from the page, a project, a team and one agent, until a time or until "Go on", with a bar that says so on the board too; the same from the command menu; "Talk between agents" with its three steps, and how often each heard and read something today; "Claude Code's own messages between sessions are on" with the line for its settings, and nothing is changed by us; "Take back since…" with a time, the three lists, nothing done before the press, and one undo; no ranking of agents, as in 1b.

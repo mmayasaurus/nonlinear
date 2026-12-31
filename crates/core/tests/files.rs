@@ -1435,6 +1435,7 @@ fn a_file_is_found_by_its_number_alone() {
     let first = AttachedFile {
         outside: false,
         issue: id.clone(),
+        page: None,
         name: "z.txt".into(),
         version: 1,
         newest: 2,

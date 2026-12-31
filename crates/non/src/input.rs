@@ -246,7 +246,11 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
                 .into_iter()
                 .collect(),
         ),
-        Command::Pages { .. }
+        Command::Pause { .. }
+        | Command::Resume { .. }
+        | Command::Folders
+        | Command::Folder { .. }
+        | Command::Pages { .. }
         | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }
@@ -255,6 +259,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Mcp
         | Command::Whoami
         | Command::Next { .. }
+        | Command::Automations { .. }
         | Command::Templates { .. }
         | Command::Triage { .. }
         | Command::List { .. }

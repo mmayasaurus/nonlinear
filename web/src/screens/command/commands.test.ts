@@ -201,7 +201,7 @@ test('for several selected issues it offers what their bar offers, and says who 
 test('the guide is always in Anywhere, and “From the guide” stands last and opens its article', () => {
   const did = vi.fn()
   const [group] = anywhereAmong({ makes: [], places: [] }, did, null)
-  expect(group?.commands.map(({ words }) => words)).toEqual(['Undo last change', 'Open guide for this screen'])
+  expect(group?.commands.map(({ words }) => words)).toEqual(['Pause new work…', 'Undo last change', 'Open guide for this screen'])
   const open = group?.commands.find(({ id }) => id === 'guide')
   expect(open).toMatchObject({ words: 'Open guide for this screen', caps: ['⌘', '?'] })
   expect(open?.off).toBeUndefined()

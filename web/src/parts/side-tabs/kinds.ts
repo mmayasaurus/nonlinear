@@ -52,7 +52,7 @@ function fileBaseName(path: string): string {
 export const OVERVIEW_KIND: SideTabKindDef<'overview'> = {
   kind: 'overview',
   label: 'Overview',
-  description: 'Who is here and what they’re working on',
+  description: 'Participants and their current work',
   icon: 'crew',
   addable: true,
   shortName: () => 'Overview',
@@ -79,7 +79,7 @@ export const sideTabKinds: readonly AnySideTabKindDef[] = [
   {
     kind: 'diff',
     label: 'Changed file',
-    description: 'Diff of one changed file',
+    description: 'Changes in one file',
     icon: 'file',
     addable: false,
     shortName: (tab) => fileBaseName(tab.path),

@@ -192,6 +192,17 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let automation = common::edited::automation("Alert");
+    says(
+        &|| {
+            drop(
+                b.store
+                    .save_automation(&owner_ctx(), None, &automation, None)
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
     let mut form = nonlinear_wire::IssueTemplate {
         name: "Bug".into(),
         ..Default::default()
@@ -260,6 +271,35 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let page = |name: &str| {
+        let new = nonlinear_wire::NewPage {
+            name: name.into(),
+            ..Default::default()
+        };
+        b.store.new_page(&owner_ctx(), &new).unwrap()
+    };
+    let (upper, lower) = (page("Upper"), page("Lower"));
+    says(
+        &|| {
+            drop(
+                b.store
+                    .pause(&owner_ctx(), &nonlinear_wire::PauseWhat::All, None)
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+    says(
+        &|| {
+            drop(
+                b.store
+                    .move_page(&owner_ctx(), lower, None, Some(upper))
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -273,20 +313,20 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 /// Every kind of event that can be taken back, if somebody made it by hand.
 const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
-    issue.own issue.snooze_time owner.favorites view.save own_field.save
+    automation.save issue.own issue.snooze_time owner.favorites view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
-    label.pick_one label.unjoin owner.name owner.waits_for_me look.wear look.name font.name project.agreement project.color project.due_on project.goal project.health project.labels
+    label.pick_one label.unjoin owner.name owner.pause owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
-    page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    docs_folder.trash docs_folder.put_back page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
+    automation.trash automation.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -295,6 +335,7 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+    automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
@@ -303,7 +344,7 @@ const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
-    page.new page.version page.change page.check page.wrong page.settle
+    docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
 
@@ -1345,4 +1386,155 @@ fn a_waiting_pass_did_not_change_the_lines() {
     b.store.check(&z.ctx(), &id, true, "Looked.").unwrap();
     let asked = since(undo(&b, changed)).remove(0);
     assert_eq!(asked.by.as_deref(), Some("owner"));
+
+    // Bringing the verdict back must bring back an unrelated edit in the same batch.
+    let other = b.issue("Another");
+    b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
+    b.store
+        .edit(
+            &z.ctx(),
+            &[edit(issue(&other), Field::Priority, json!(0), json!(1))],
+        )
+        .unwrap();
+    let comments = || b.store.view_issue(&id).unwrap().comments.len();
+    let before = comments();
+    let all = b
+        .store
+        .undo_since(&owner_ctx(), z.id, 0, None, None)
+        .unwrap();
+    let back = b
+        .store
+        .undo_since(&owner_ctx(), z.id, 0, None, Some((&all.shown, &[])))
+        .unwrap();
+    assert_eq!(row(&b, &other).priority, 0);
+    assert_eq!(comments() + 1, before, "{all:?}");
+    let undone = undo(&b, back.events[0]).unwrap();
+    assert_eq!(row(&b, &other).priority, 1);
+    assert_eq!(comments(), before);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(row(&b, &other).priority, 0);
+    assert_eq!(comments() + 1, before);
+}
+
+#[test]
+fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let other = b.agent("agent-b", "one");
+    let account = b.store.accounts().unwrap()[0].which();
+    b.store
+        .move_crew(&owner_ctx(), &[a.id, other.id], account)
+        .unwrap();
+    let first = b.issue("First");
+    let second = b.issue("Second");
+    let third = b.issue("Third");
+    let since = b.store.now();
+    let change = |ctx: Ctx, id: &str, from: i64, to: i64| {
+        b.store
+            .edit(
+                &ctx,
+                &[edit(issue(id), Field::Priority, json!(from), json!(to))],
+            )
+            .unwrap()[0]
+    };
+    for id in [&first, &second] {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        change(a.ctx(), id, 0, 1);
+    }
+    b.store.claim(&other.ctx(), &third, false, &[]).unwrap();
+    change(other.ctx(), &third, 0, 4);
+    let latest = change(a.ctx(), &first, 1, 2);
+    let preview = || {
+        b.store
+            .undo_since(&owner_ctx(), a.id, since, None, None)
+            .unwrap()
+    };
+    let old = preview();
+    assert_eq!(old.back[0].event, latest);
+    assert_eq!(old.back.len(), 3, "{old:#?}");
+    assert!(!old.cant.is_empty());
+    change(owner_ctx(), &second, 1, 3);
+    let apply = |shown: &str, also: &[i64]| {
+        b.store
+            .undo_since(&owner_ctx(), a.id, since, None, Some((shown, also)))
+            .unwrap()
+    };
+    let current = apply(&old.shown, &[]);
+    assert!(current.events.is_empty());
+    assert_eq!(current.moved_on.len(), 1);
+    assert_eq!(row(&b, &first).priority, 2);
+    let done = apply(&current.shown, &[]);
+    assert_eq!(done.back, current.back);
+    assert_eq!(row(&b, &first).priority, 0);
+    assert_eq!(row(&b, &second).priority, 3);
+    assert_eq!(row(&b, &third).priority, 4);
+    undo(&b, done.events[0]).unwrap();
+    assert_eq!(row(&b, &first).priority, 2);
+    let again = preview();
+    let both = apply(
+        &again.shown,
+        &[again
+            .moved_on
+            .iter()
+            .find(|one| one.issue.as_ref() == Some(&second))
+            .unwrap()
+            .event],
+    );
+    assert_eq!(row(&b, &second).priority, 0);
+    undo(&b, both.events[0]).unwrap();
+    assert_eq!(row(&b, &first).priority, 2);
+    assert_eq!(row(&b, &second).priority, 3);
+
+    // Choosing the intermediate value is still a later edit by the owner.
+    change(owner_ctx(), &first, 2, 1);
+    let keep = preview();
+    assert!(keep.back.is_empty(), "{keep:#?}");
+    change(owner_ctx(), &first, 1, 4);
+    let all = preview();
+    let selected: Vec<_> = all.moved_on.iter().map(|one| one.event).collect();
+    let taken = apply(&all.shown, &selected);
+    assert_eq!(row(&b, &first).priority, 0);
+    undo(&b, taken.events[0]).unwrap();
+    assert_eq!(row(&b, &first).priority, 4);
+
+    let fourth = b.issue("Fourth");
+    b.store.claim(&a.ctx(), &fourth, false, &[]).unwrap();
+    let priority = change(a.ctx(), &fourth, 0, 1);
+    undo(&b, change(a.ctx(), &fourth, 1, 2)).unwrap();
+    let label = |ctx: Ctx, diff| {
+        b.store
+            .edit(
+                &ctx,
+                &[edit(issue(&fourth), Field::Labels, json!(null), diff)],
+            )
+            .unwrap()[0]
+    };
+    let added = label(a.ctx(), add(json!(["bug"])));
+    label(a.ctx(), common::edits::remove(json!(["bug"])));
+    label(owner_ctx(), add(json!(["bug"])));
+    let again = preview();
+    let offered = |id| again.moved_on.iter().any(|one| one.event == id);
+    assert_eq!((offered(priority), offered(added)), (true, true));
+    let back = apply(&again.shown, &[priority, added]);
+    assert_eq!(row(&b, &fourth).priority, 0);
+    assert!(row(&b, &fourth).labels.is_empty());
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(row(&b, &fourth).priority, 1);
+    assert_eq!(row(&b, &fourth).labels.len(), 1);
+
+    // The second choice reveals another value the owner picked in between.
+    let fifth = b.issue("Fifth");
+    b.store.claim(&a.ctx(), &fifth, false, &[]).unwrap();
+    let older = change(a.ctx(), &fifth, 0, 1);
+    change(owner_ctx(), &fifth, 1, 2);
+    let newer = change(a.ctx(), &fifth, 2, 3);
+    change(owner_ctx(), &fifth, 3, 4);
+    let choices = [older, newer];
+    let revised = apply(&preview().shown, &choices);
+    assert!(revised.events.is_empty());
+    assert_eq!(row(&b, &fifth).priority, 4);
+    let taken = apply(&revised.shown, &choices);
+    assert_eq!(row(&b, &fifth).priority, 0);
+    undo(&b, taken.events[0]).unwrap();
+    assert_eq!(row(&b, &fifth).priority, 4);
 }

@@ -59,7 +59,7 @@ export function Check({ page, due, writing, onCheck, onKeepWords, onIssue, onNot
             send('keep', () => onKeepWords(page, words), () => {
               taken()
               writing.putAway('wrong', words)
-              toast({ text: 'Your words are kept', note: 'The page still needs a fresh look.', icon: 'check' })
+              toast({ text: 'Feedback saved', note: 'The page still needs a fresh look.', icon: 'check' })
               onNotNow()
             })
           }}
@@ -92,7 +92,7 @@ export function Check({ page, due, writing, onCheck, onKeepWords, onIssue, onNot
             send('yes', () => onCheck(page, until, how), () => {
               taken()
               writing.putAway('how', how)
-              toast({ text: until === null ? 'Checked, for good' : `Checked, good until ${dayInWords(until, today, 'plain')}`, icon: 'seal' })
+              toast({ text: until === null ? 'Checked, no expiration' : `Checked, valid until ${dayInWords(until, today, 'plain')}`, icon: 'seal' })
             })
           }}
           onNo={() => {
@@ -147,8 +147,8 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
             choices={[
               { id: 'month', name: '1 month' },
               { id: 'quarter', name: '3 months' },
-              { id: 'day', name: 'Until a day…' },
-              { id: 'good', name: 'For good' },
+              { id: 'day', name: 'Until a date…' },
+              { id: 'good', name: 'No expiration' },
             ]}
           />
           <DayPick
@@ -177,10 +177,10 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
         </span>
       </div>
       <div className="docs-check-line">
-        <span className="docs-check-label" aria-hidden="true">How you know</span>
+        <span className="docs-check-label" aria-hidden="true">How you checked</span>
         <div className="docs-check-how">
           <Field
-            label="How you know"
+            label="How you checked"
             hideLabel
             look="medium"
             placeholder="Optional"
@@ -200,7 +200,7 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
           { id: 'later', name: 'Not now', onPress: onNotNow },
         ]}
       />
-      {problem !== undefined && <Refused what="It isn’t checked.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="The page hasn’t been checked.">{problem}</Refused>}
     </div>
   )
 }
@@ -246,7 +246,7 @@ function Wrong({ writing, typed, sending, problem, onKeep, onIssue, onBack, retu
           { id: 'back', name: 'Back', onPress: onBack },
         ]}
       />
-      {problem !== undefined && <Refused what="Your words are still here.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="Your feedback is still here.">{problem}</Refused>}
     </div>
   )
 }

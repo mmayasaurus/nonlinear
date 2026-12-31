@@ -21,7 +21,7 @@ use nonlinear_core::{
     SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files, states};
-use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings};
+use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings, PauseWhat};
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
@@ -293,6 +293,19 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     for team in ["TST", "OTH"] {
         store.add_team(&owner_ctx(), team, team).unwrap();
     }
+    store
+        .pause(&owner_ctx(), &PauseWhat::Team("OTH".into()), None)
+        .unwrap();
+    let rule = json!({"id":0,"team":"OTH","name":"Say hello","when":"filed","only_if":[],
+        "then":[{"comment":"Welcome."}],"on":true});
+    let rule = serde_json::from_value(rule).unwrap();
+    store
+        .save_automation(&owner_ctx(), None, &rule, None)
+        .unwrap();
+    let new = json!({"team":"OTH","title":"The rule greets this one"});
+    store
+        .create_issue(&owner_ctx(), serde_json::from_value(new).unwrap(), true)
+        .unwrap();
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
@@ -369,6 +382,18 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
             )
             .unwrap();
     }
+    store
+        .attach_to_page(&owner_ctx(), page, "sketch.png", &picture, None, None)
+        .unwrap();
+    // What lies in a system folder can't be picked.
+    let notes = tempfile::Builder::new()
+        .prefix("notes-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let notes = store.pick_docs_folder(notes.path(), None).unwrap();
+    store
+        .add_docs_folder(&owner_ctx(), &notes, Some(project), false, false)
+        .unwrap();
     let look = json!({"v":1,"theme":"fleece","mode":"mac","rows":"roomy","icons":"pencil"});
     store
         .save_look(
@@ -859,7 +884,13 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     is_the_same(&Look::at(&old.data), &Look::at(&new.data));
 
     let original = open(&old).file_state(saved.state).unwrap();
-    let restored_list = open(&new).file_state(saved.state).unwrap();
+    let restored = open(&new);
+    let pauses = restored.pauses().unwrap();
+    assert_eq!(pauses.len(), 1);
+    assert_eq!(pauses[0].what, PauseWhat::Team("OTH".into()));
+    assert_eq!(pauses[0].until, None);
+    let restored_list = restored.file_state(saved.state).unwrap();
+    drop(restored);
     assert_eq!(original.list, restored_list.list);
     assert!(original.whole && !restored_list.whole);
     says(

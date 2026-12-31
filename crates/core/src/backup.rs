@@ -53,6 +53,8 @@ pub(crate) struct Running {
     /// Going back takes this lock for the backup of now. Once the pause starts, no
     /// cleanup can take a turn after it, even one that began reading the backups earlier.
     first: Mutex<()>,
+    /// The folder was taken between the server's check and the start of a backup.
+    retry: AtomicBool,
     /// The folders of the second copies that are running, one for each, and when
     /// it was started. Without a time, its copying has ended and it only has to
     /// be told of. A disk may never answer, and that must stop neither the copies
@@ -213,6 +215,11 @@ enum Second {
 }
 
 impl Store {
+    /// A refused backup hasn't used this hour's turn. Only retry once the folder is free.
+    pub fn take_backup_retry(&self) -> bool {
+        self.running.retry.swap(false, Ordering::SeqCst)
+    }
+
     /// Makes a snapshot, copies it to the second folder if there is one, and
     /// takes away the old ones that are no longer needed. Nobody waits for it.
     ///
@@ -417,8 +424,10 @@ impl Store {
         written: &dyn Fn(&Path),
     ) -> Result<(Made, u64, Held<'_>), CoreError> {
         let Some(_only_one) = hold(&self.running.first) else {
+            self.running.retry.store(true, Ordering::SeqCst);
             return Err(CoreError::Invalid(ALREADY_RUNNING.into()));
         };
+        self.running.retry.store(false, Ordering::SeqCst);
         // If this one fails, the next hour's is soon enough. One that was refused above hasn't
         // begun, so the folder still waits.
         self.running.wants_second.store(false, Ordering::SeqCst);

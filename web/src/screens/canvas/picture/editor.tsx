@@ -29,7 +29,7 @@ const tools: readonly { id: Tool; icon: IconName; name: string; says: string }[]
   { id: 'fill', icon: 'bucket', name: 'Fill', says: 'Click an area to fill it with the color.' },
   { id: 'pick', icon: 'dropper', name: 'Pick a color', says: 'Click a color in the picture to use it.' },
   { id: 'shape', icon: 'shape', name: 'Shapes', says: 'Drag to draw a shape. The arrow keys move it.' },
-  { id: 'text', icon: 'text', name: 'Text', says: 'Write the text, then click where it goes. The arrow keys move it.' },
+  { id: 'text', icon: 'text', name: 'Text', says: 'Enter text, then click to place it. Use the arrow keys to move it.' },
 ]
 
 /* eslint-disable no-restricted-syntax -- What somebody paints with on their own picture. No theme changes it. */
@@ -76,7 +76,7 @@ export interface EditorProps {
 }
 
 const isSame = (one: Touched, other: Touched) => JSON.stringify(one) === JSON.stringify(other)
-const pngOf = (sheet: HTMLCanvasElement) => new Promise<Blob>((done, fail) => { sheet.toBlob((blob) => { if (blob) done(blob); else fail(new Error('This picture is too big for this.')) }, 'image/png') })
+const pngOf = (sheet: HTMLCanvasElement) => new Promise<Blob>((done, fail) => { sheet.toBlob((blob) => { if (blob) done(blob); else fail(new Error('This picture is too large for this tool.')) }, 'image/png') })
 
 export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutOut, onSave, onClose, onOpenAgain, drafting, off }: EditorProps) {
   const draft = `picture ${id}`
@@ -358,7 +358,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     onClose()
     if (!isNew) return
     drafting.throwAway(draft)
-    toast({ text: 'Changes to the picture discarded.', onlyWayBack: true, action: { name: 'Undo', icon: 'undo', onPress: () => {
+    toast({ text: 'Picture edits discarded.', onlyWayBack: true, action: { name: 'Undo', icon: 'undo', onPress: () => {
       drafting.write(draft, JSON.stringify(whole), JSON.stringify(start), 'choice')
       onOpenAgain()
     } } })
@@ -400,7 +400,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
         <div className="canvas-side-body picture-body" inert={isSaving}>
           {!its && (
             <p className="picture-part">
-              {isBack && isNew ? (isOther ? 'Your changes from last time are here, but this picture was changed since. Save yours as a copy to keep both.' : 'Your changes from last time are here. They aren’t saved yet.') : 'Pick a tool below the picture, or make a change here.'} The original is kept, so you can always go back to it.
+              {isBack && isNew ? (isOther ? 'The picture changed since your last edits. Save your edits as a copy to keep both versions.' : 'Your previous edits are here but haven’t been saved yet.') : 'Pick a tool below the picture, or make a change here.'} You can always restore the original.
             </p>
           )}
           {its && (
@@ -459,7 +459,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
             <Picker label="Cut into a shape" none="Cut into a shape…" caret look="field" size="medium" choices={cuts} value={null} onChange={(to) => { if (!noRoom) add({ cut: to }) }} off={off} />
             {size && <Numbers key={`${String(size.w)} ${String(size.h)}`} label="Size in pixels" value={size} keepsRatio most={{ w: 8_000, h: 8_000 }} onChange={(to) => { if (off === undefined) add({ size: to }) }} />}
           </Part>
-          {!isUntouched(whole) && <Button look="text" size="small" icon="undo" onPress={() => { setWords(''); put({ from: now.from, look: plain, steps: [] }); stage.current?.focus() }}>Back to the original</Button>}
+          {!isUntouched(whole) && <Button look="text" size="small" icon="undo" onPress={() => { setWords(''); put({ from: now.from, look: plain, steps: [] }); stage.current?.focus() }}>Restore original</Button>}
         </div>
         <div className="canvas-side-foot picture-foot">
           <Problem>{problem}</Problem>
@@ -497,7 +497,7 @@ function ColorNumber({ color, onColor }: { color: string; onColor: (color: strin
   return (
     <div className="picture-line">
       <span className="picture-color" style={{ background: color }} />
-      <Field label="Color number" hideLabel look="medium" value={typed ?? color} onChange={setTyped} onBlur={done} onKeyDown={({ key }) => { if (key === 'Enter') done() }} />
+      <Field label="Hex color" hideLabel look="medium" value={typed ?? color} onChange={setTyped} onBlur={done} onKeyDown={({ key }) => { if (key === 'Enter') done() }} />
     </div>
   )
 }

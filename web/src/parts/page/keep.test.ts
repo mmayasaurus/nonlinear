@@ -6,7 +6,9 @@ import { expect, test } from 'vitest'
 import { carry } from './carry.ts'
 import { addBelow, insertLine, insertTable, moveBy, removeBlock, setLink, toggleBox, toggleHighlight, toggleLook, turnInto } from './commands.ts'
 import { bare, keptText } from './keep.ts'
+import { insertIssues } from './live-blocks.ts'
 import { made } from './milkdown.ts'
+import { putFile } from './uploads.ts'
 
 // The editor writes into pages that people and agents wrote by hand. A mistake here changes words or
 // lines that nobody touched, and nobody would see it at once. `CHANCES=400` tries more by chance.
@@ -205,4 +207,61 @@ test('what is done to a block is the Markdown that everybody knows, done in one 
   expect(await after(two, 1, 4, toggleLook('strong'))).toBe('**One**\n\nTwo\n')
   expect(await after(two, 1, 4, toggleHighlight)).toBe('==One==\n\nTwo\n')
   expect(await after(two, 1, 4, setLink('https://example.com/'))).toBe('[One](https://example.com/)\n\nTwo\n')
+})
+
+test('a file that has come is in the text, wherever its place has gone meanwhile', async () => {
+  const chance = byChance(7)
+  for (const { name, text } of short) {
+    const { state, textOf } = await open(text)
+    const { size } = state.doc.content
+    for (const at of [0, size, ...Array.from({ length: CHANCES }, () => chance(size))]) {
+      let now = state
+      const isIn = putFile(at, { id: 987_654, name: 'plan.pdf', isPicture: false })(state, (tr) => { now = state.apply(tr) })
+      expect([isIn, textOf(now).split('/file/987654').length], `${name} at ${String(at)}`).toEqual([true, 2])
+      now.doc.check()
+    }
+  }
+})
+
+test('a file goes below the row or the point that its place is in, and not into another one', async () => {
+  const put = async (text: string, before: string) => {
+    const { state, textOf } = await open(text)
+    let [at, now] = [0, state]
+    state.doc.descendants((node, pos) => { if (node.isTextblock && node.textContent === before) at = pos })
+    putFile(at, { id: 1, name: 'a.png', isPicture: true })(state, (tr) => { now = state.apply(tr) })
+    return textOf(now)
+  }
+  expect(await put('| A | B |\n| - | - |\n| 1 | 2 |\n\nEnd.\n', '1')).toBe('| A | B |\n| - | - |\n| 1 | 2 |\n\n![](/file/1)\n\nEnd.\n')
+})
+
+test('a file at the end of a page leaves no gap above it, and one further up adds nothing below', async () => {
+  const { state } = await open('- one\n')
+  const { paragraph } = state.schema.nodes
+  const end = state.doc.content.size
+  const file = { id: 1, name: 'a.pdf', isPicture: false }
+  const kinds = (before: EditorState, at: number, cursor: number) => {
+    let now = before.apply(before.tr.setSelection(TextSelection.near(before.doc.resolve(cursor))))
+    putFile(at, file)(now, (tr) => { now = now.apply(tr) })
+    return [...now.doc.content.content].map((one) => one.textContent)
+  }
+  const three = state.apply(state.tr.insert(end, [1, 2, 3].map(() => paragraph?.create() ?? state.doc)))
+  expect(kinds(three, end + 4, end + 5)).toEqual(['one', 'a.pdf', ''])
+  // The cursor keeps the line that it is in.
+  expect(kinds(three, end + 6, end + 5)).toEqual(['one', '', '', '', 'a.pdf', ''])
+  expect(kinds(state, 0, 3)).toEqual(['a.pdf', 'one'])
+})
+
+test('a list of issues goes where it has room: not into a cell, and below the words of a point', async () => {
+  const insert = async (text: string, word: string) => {
+    const { state, textOf } = await open(text)
+    let from = 0
+    state.doc.descendants((node, pos) => { if (node.isTextblock && node.textContent === word) from = pos + 1 })
+    let now = state.apply(state.tr.setSelection(TextSelection.create(state.doc, from)))
+    const isIn = insertIssues(now, (tr) => { now = now.apply(tr) })
+    now.doc.check()
+    return [isIn, textOf(now)]
+  }
+  const table = '| A | B |\n| - | - |\n| 1 | 2 |\n'
+  expect(await insert(table, '1')).toEqual([false, table])
+  expect(await insert('- one\n-\n', '')).toEqual([true, expect.stringMatching(/^- one\n-\s+```issues\n\s+```\n/)])
 })

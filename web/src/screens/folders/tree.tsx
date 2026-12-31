@@ -21,6 +21,7 @@ interface FolderTreeProps {
   seen: Seen
   /** Asks for what is in a folder. It comes with `seen`. */
   onLook: (path: string) => void
+  onUnfold?: ((paths: ReadonlySet<string>) => void) | undefined
   open: string
   /** What is open is a file, so the folders around it are unfolded. */
   isFile: boolean
@@ -39,13 +40,13 @@ const DEEPEST = 6
 
 /** All paths that show, from top to bottom. */
 function shownIn(seen: Seen, unfolded: ReadonlySet<string>, at = ''): string[] {
-  return (seen[at] ?? []).flatMap(({ path, kind }) => [path, ...(kind === 'folder' && unfolded.has(path) ? shownIn(seen, unfolded, path) : [])])
+  return (Object.hasOwn(seen, at) ? seen[at] ?? [] : []).flatMap(({ path, kind }) => [path, ...(kind === 'folder' && unfolded.has(path) ? shownIn(seen, unfolded, path) : [])])
 }
 
 /** The folder at the left, opened step by step. The arrow to the right unfolds a folder, the one to
     the left folds it or leads to the one around it, and Enter opens what the line stands for. It
     draws only what is in sight. */
-export function FolderTree({ name, seen, onLook, open, isFile, onOpen, isSearching, found: hits, refused, isOwn }: FolderTreeProps) {
+export function FolderTree({ name, seen, onLook, onUnfold, open, isFile, onOpen, isSearching, found: hits, refused, isOwn }: FolderTreeProps) {
   const found = useMemo(() => (isSearching ? (hits ?? []) : undefined), [isSearching, hits])
   const around = useRef<HTMLDivElement>(null)
   const [opened, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(isFile ? waysTo(open) : []))
@@ -55,13 +56,13 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, isSearchi
     // Whoever opens a file sees where it lies.
     if (isFile && waysTo(open).some((path) => !opened.has(path))) setUnfolded(new Set([...opened, ...waysTo(open)]))
   }
-  const unfolded = useMemo(() => new Set([...opened].filter((path) => refused[path] === undefined)), [opened, refused])
+  const unfolded = useMemo(() => new Set([...opened].filter((path) => !Object.hasOwn(refused, path))), [opened, refused])
   const top = found ?? seen[''] ?? []
   const shown = useMemo(() => [{ id: name, keys: found ? found.map(({ path }) => path) : shownIn(seen, unfolded) }], [name, found, seen, unfolded])
   useLines({ around, shown, isOwn })
   const nothingSays = isSearching
-    ? hits ? 'Nothing here has this name.' : 'Looking…'
-    : seen[''] ? 'This folder is empty.' : refused[''] === undefined ? 'Looking…' : 'It wasn’t looked into.'
+    ? hits ? 'No matching names.' : 'Looking…'
+    : seen[''] ? 'This folder is empty.' : refused[''] === undefined ? 'Looking…' : 'Couldn’t load this folder.'
   const draw = (entry: FolderEntry) => {
     const { path, kind } = entry
     const isFolder = kind === 'folder' && !found
@@ -87,7 +88,7 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, isSearchi
             {found && folderOf(path) !== '' && <small><Words>{plainName(folderOf(path))}</Words></small>}
           </span>
         </TreeItemContent>
-        {isFolder && <Collection items={seen[path] ?? []} dependencies={[open, unfolded, seen]}>{draw}</Collection>}
+        {isFolder && <Collection items={Object.hasOwn(seen, path) ? seen[path] ?? [] : []} dependencies={[open, unfolded, seen]}>{draw}</Collection>}
       </TreeItem>
     )
   }
@@ -104,7 +105,8 @@ export function FolderTree({ name, seen, onLook, open, isFile, onOpen, isSearchi
           expandedKeys={unfolded}
           onExpandedChange={(keys) => {
             const next = new Set([...keys].map(String))
-            for (const path of next) if (!unfolded.has(path) && !seen[path]) onLook(path)
+            for (const path of next) if (!unfolded.has(path) && !Object.hasOwn(seen, path)) onLook(path)
+            onUnfold?.(next)
             setUnfolded(next)
           }}
           onAction={(path) => {

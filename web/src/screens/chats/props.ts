@@ -38,6 +38,8 @@ export interface GoingAlong {
   /** In bytes. */
   size: number
   isPicture: boolean
+  /** Goes along only if the finished picture is different. */
+  check?: boolean
   /** `here`: the server has it. Nothing is sent before all of them are. */
   state: 'sending' | 'here' | { refused: string }
 }

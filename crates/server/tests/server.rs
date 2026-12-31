@@ -618,6 +618,12 @@ fn owner_ops() -> Vec<OwnerOp> {
             page: 1,
             change: nonlinear_wire::PageAction::Owner(None),
         },
+        OwnerOp::MovePage {
+            page: 1,
+            parent: None,
+            above: None,
+        },
+        OwnerOp::DuplicatePage { page: 1 },
         OwnerOp::RenameCrew {
             id: 1,
             name: "agent-y".into(),
@@ -677,6 +683,20 @@ fn owner_ops() -> Vec<OwnerOp> {
             team: "TST".into(),
             had: BTreeMap::new(),
         },
+        OwnerOp::Pause {
+            what: nonlinear_wire::PauseWhat::All,
+            until: None,
+        },
+        OwnerOp::GoOn {
+            what: nonlinear_wire::PauseWhat::All,
+        },
+        OwnerOp::UndoSince {
+            crew: 1,
+            since: 0,
+            before: None,
+            shown: String::new(),
+            also: vec![],
+        },
         OwnerOp::Undo {
             event: 1_000_000,
             anyway: None,
@@ -689,6 +709,17 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveAutomation {
+            from: None,
+            to: common::window_ops::automation("Welcome"),
+            before: None,
+        },
+        OwnerOp::SkipAutomation { rule: 1, at: 1 },
+        OwnerOp::UndoAutomation {
+            anyway: None,
+            rule: 1,
+            events: vec![1],
+        },
         OwnerOp::SaveTemplate {
             from: None,
             to: nonlinear_wire::IssueTemplate {
@@ -858,6 +889,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (Op::Automations { team: "TST".into() }, true),
         (Op::Templates { team: None }, true),
         (Op::Triage { team: None }, true),
         (
@@ -1159,6 +1191,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (Op::Folders, true),
+        (
+            Op::Folder {
+                name: "absent".into(),
+                path: String::new(),
+                offset: 0,
+            },
+            true,
+        ),
         (
             Op::Pages {
                 project: None,
@@ -1175,6 +1216,22 @@ fn agent_ops() -> Vec<(Op, bool)> {
             true,
         ),
         (Op::PageVersions { page: 1 }, true),
+        (
+            Op::IssuesBlock {
+                text: "priority: urgent".into(),
+            },
+            true,
+        ),
+        (
+            Op::AttachToPage {
+                page: 1,
+                name: "a.png".into(),
+                sha: "0".repeat(64),
+                file: None,
+                from: None,
+            },
+            false,
+        ),
         (
             Op::NewPage(nonlinear_wire::NewPage {
                 name: "Notes".into(),
@@ -1278,13 +1335,21 @@ async fn the_read_only_key_can_read_but_not_change() {
     let before: i64 = s.one("SELECT count(*) FROM events");
     let mut not_tried = all_calls::<Op>();
     not_tried.retain(|name| name != "owner" && name != "window");
+    // Only a Mac dialog can authorize a request from the terminal.
+    let pause = Op::AskPause {
+        what: nonlinear_wire::PauseWhat::All,
+        until: None,
+        resume: false,
+    };
+    s.call(&reader, json!(pause)).await.refused(403);
+    not_tried.remove(&call_name(&pause));
     for (op, looks) in agent_ops() {
         not_tried.remove(&call_name(&op));
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
-            (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
+            (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
             (Op::Canvas { .. } | Op::CanvasHtml { .. } | Op::CanvasLook(_), _) => {
                 assert_eq!(answer.status, 404);
@@ -1388,9 +1453,11 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let expected = match op {
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
+            // There is no such folder.
+            Op::Folder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
-            Op::Attach { .. } | Op::CanvasPicture(_) => 404,
+            Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
             Op::Check { .. } => 409,
             Op::Unclaim { .. } => 409,
             _ => 200,
@@ -1425,8 +1492,12 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::ReadNew | Op::Next { .. } | Op::Check { .. } | Op::Judge { .. } => 400,
-            Op::Attach { .. } | Op::CanvasPicture(_) => 404,
+            Op::ReadNew
+            | Op::Next { .. }
+            | Op::Check { .. }
+            | Op::Judge { .. }
+            | Op::Folder { .. } => 400,
+            Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
             _ => 200,
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
@@ -1443,6 +1514,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // This rule has no schedule or runs yet.
+            OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
@@ -3637,7 +3710,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::SaveCompanyKey { .. }
+            WindowOp::ShowDocsItem { .. }
+            | WindowOp::AddDocsFolder { .. }
+            | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::ReadDocsFolder { .. }
+            | WindowOp::SaveCompanyKey { .. }
             | WindowOp::AskCompanyKey { .. }
             | WindowOp::ForgetCompanyKey { .. }
             | WindowOp::AllKeysLimit { .. }
@@ -3661,10 +3738,13 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PracticeThrowAway { .. }
             | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
-            // The word is no hash of a file.
-            WindowOp::SaveMade { .. } | WindowOp::CutOut { .. } => 400,
+            // The word is no hash of a file, and only the everyday copy asks the internet for a picture.
+            WindowOp::SaveMade { .. } | WindowOp::CutOut { .. } | WindowOp::FarPicture { .. } => {
+                400
+            }
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::CanvasSince { .. }
+            WindowOp::PageFile { .. }
+            | WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::FinishShapes { .. }
             | WindowOp::BeforeJoin { .. }
@@ -3732,6 +3812,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::MoveCrew { .. }
         | WindowOp::AskAboutFolders { .. }
         | WindowOp::AnswerNameFolder { .. }
+        | WindowOp::AddDocsFolder { .. }
+        | WindowOp::ChangeDocsFolder { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SaveCompanyKey { .. }
         | WindowOp::AskCompanyKey { .. }
@@ -3759,6 +3841,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
+        | WindowOp::PreviewUndo { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
         | WindowOp::FindInRooms { .. }
@@ -3771,15 +3854,22 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Basics
         | WindowOp::SavedViews
         | WindowOp::Favorites
+        | WindowOp::AutomationRuns { .. }
+        | WindowOp::TryAutomation(_)
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
+        | WindowOp::PageFile { .. }
+        | WindowOp::PagesMap { .. }
+        | WindowOp::IssuesLines { .. }
+        | WindowOp::FarPicture { .. }
         | WindowOp::PageNamedIn { .. }
         | WindowOp::IssuePageLinks { .. }
         | WindowOp::TextPageLinks { .. }
         | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
+        | WindowOp::Pauses
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
         | WindowOp::HasEvent(_)
@@ -3799,6 +3889,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CompanyKeys
         | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
+        | WindowOp::PickDocsFolder { .. }
+        | WindowOp::ShowDocsItem { .. }
+        | WindowOp::ReadDocsFolder { .. }
         | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
@@ -4071,8 +4164,14 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
-            WindowOp::NonLink | WindowOp::SaveMade { .. } | WindowOp::KeyModels { .. } => 400,
-            WindowOp::RunningText { .. } => 404,
+            WindowOp::NonLink
+            | WindowOp::SaveMade { .. }
+            | WindowOp::KeyModels { .. }
+            | WindowOp::FarPicture { .. }
+            | WindowOp::PickDocsFolder { .. }
+            | WindowOp::ShowDocsItem { .. }
+            | WindowOp::ReadDocsFolder { .. } => 400,
+            WindowOp::RunningText { .. } | WindowOp::PageFile { .. } => 404,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::BeforeJoin { .. }

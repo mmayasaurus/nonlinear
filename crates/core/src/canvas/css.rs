@@ -44,7 +44,7 @@ pub(super) fn clean(css: &str) -> Result<(String, usize), CoreError> {
         Ok(()) => Ok((copy.css, copy.out)),
         // The reader stops by itself there, before it runs out of room.
         Err(_) => Err(CoreError::Invalid(
-            "The CSS nests more than 75 blocks inside one another. Use fewer levels.".into(),
+            "The CSS exceeds 75 levels of nesting. Use fewer levels.".into(),
         )),
     }
 }

@@ -93,6 +93,9 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(draftsOf({ say: { room: 'everyone', text: 'Keep this', names: ['owner'], answers: null, files: [] } })).toEqual([
     { about: 'room-everyone', name: 'comment', draft: { from: '', text: 'Keep this' } },
   ])
+  expect(texts({ owner: { pause: { what: 'all', until: null } } })).toEqual([])
+  expect(texts({ owner: { go_on: { what: { account: 'Main' } } } })).toEqual([])
+  expect(texts({ owner: { undo_since: { crew: 1, since: 0, before: null, shown: 'abc', also: [] } } })).toEqual([])
   expect(texts({ window: { seen_room: { room: 'everyone', upto: { message: 1 } } } })).toEqual([])
   const look = {
     v: 1, theme: 'fleece', mode: 'mac', rows: 'roomy', icons: 'pencil', fonts: {}, own: {}, on: null, paint: { light: {}, dark: {} },

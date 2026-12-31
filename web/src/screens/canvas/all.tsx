@@ -113,7 +113,7 @@ function Seen({ only, id, change, picked, useThings, getScreen, ...fills }: { on
 }
 
 const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => (
-  <span className="canvas-faces" role="img" aria-label={`Drawn or written on by ${who.map((one) => (one === 'owner' ? 'you' : one)).join(', ')}`}>
+  <span className="canvas-faces" role="img" aria-label={`Edited by ${who.map((one) => (one === 'owner' ? 'you' : one)).join(', ')}`}>
     {who.slice(0, 4).map((one) => <Face key={one} who={one} people={people} size={size} />)}
   </span>
 )
@@ -160,7 +160,7 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
     <div className="canvas-all" data-place="canvases">
       <Problem>{problem}</Problem>
       {canvases.length === 0
-        ? <Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty>
+        ? <div className="canvas-all-none"><Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty></div>
         : (
           <>
             <div className="canvas-all-head">
@@ -181,10 +181,10 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
                 {shows === 'all' && (
                   <li className="canvas-card-new">
                     {add((open) => (
-                      <MayBeOff off={off} onPress={open} aria-label="New canvas. Draw it yourself, or ask an agent">
+                      <MayBeOff off={off} onPress={open} aria-label="New canvas. Draw or ask an agent">
                         <Icon name="plus" size={26} color="mut" />
                         <strong>New canvas</strong>
-                        <span>Draw it yourself, or ask an agent</span>
+                        <span>Draw or ask an agent</span>
                       </MayBeOff>
                     ))}
                   </li>

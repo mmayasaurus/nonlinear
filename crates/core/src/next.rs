@@ -13,6 +13,7 @@ use crate::{Actor, CoreError, Ctx, Ms, NextItem, NextKind, Store};
 /// An issue that could be offered.
 struct Candidate {
     issue: Found,
+    project: Option<i64>,
     area: Option<String>,
     status_kind: String,
     asked_by: Option<String>,
@@ -54,6 +55,8 @@ impl Store {
             let waiting = crate::waits_for_me::held(conn, waits_for_me)?;
             // Time the computer slept doesn't count, as for a claim.
             let now = awake_until(conn, self.now(), self.limits())?;
+            let pauses = crate::pause::for_agent(conn, self.now(), crew, session)?;
+            let mut skipped = None;
             let mut offered = Vec::new();
             for mut candidate in candidates(conn)? {
                 if area.is_some() && candidate.area.as_deref().map(name_key) != area {
@@ -66,6 +69,12 @@ impl Store {
                     {
                         continue;
                     }
+                    if let Some(p) =
+                        crate::pause::holds(&pauses, &candidate.issue.name, candidate.project)
+                    {
+                        skipped.get_or_insert(p);
+                        continue;
+                    }
                     offered.push((rank, candidate));
                 }
             }
@@ -74,7 +83,7 @@ impl Store {
             let wanted = if limit == 0 { usize::MAX } else { limit };
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
             // Only what is given back is read in full.
-            let items = offered
+            let items: Vec<_> = offered
                 .into_iter()
                 .take(wanted)
                 .map(|((why, _), candidate)| {
@@ -91,7 +100,12 @@ impl Store {
                     })
                 })
                 .collect::<Result<_, CoreError>>()?;
-            let held = if let Some(waiting) = waiting {
+            let paused = if items.is_empty() {
+                skipped.map(crate::pause::reason)
+            } else {
+                None
+            };
+            let held = if waiting.is_some() || paused.is_some() {
                 let claims = crate::claims::held_by(conn, session)?;
                 let ids: Vec<_> = claims.iter().map(|claim| claim.issue).collect();
                 let still_open = if ids.is_empty() {
@@ -100,7 +114,8 @@ impl Store {
                     crate::rows::rows_in_order(conn, &ids, quiet_before)?
                 };
                 Some(HeldForOwner {
-                    waiting,
+                    waiting: waiting.unwrap_or_default(),
+                    paused,
                     still_open,
                 })
             } else {
@@ -116,7 +131,7 @@ impl Store {
 /// only the human owner owns is theirs to do.
 fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT i.id, i.team_id, t.prefix || '-' || i.number, i.area, s.kind FROM issues i
+        "SELECT i.id, i.team_id, t.prefix || '-' || i.number, i.area, s.kind, i.project_id FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
@@ -139,6 +154,7 @@ fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
                     name: r.get(2)?,
                 },
                 area: r.get(3)?,
+                project: r.get(5)?,
                 status_kind: r.get(4)?,
             })
         })?

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::bin::{empty, put_back, trash};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{CoreError, TrashKind, restore_into};
+use nonlinear_core::{CoreError, Ctx, TrashKind, restore_into};
 use nonlinear_wire::{ColorName, FontRef, InboxFilter, Look, Sides};
 
 fn plain(theme: &str) -> Look {
@@ -148,11 +148,13 @@ fn the_files_of_a_font_are_as_safe_as_attached_ones() {
     );
     let its = &b.store.looks().unwrap().fonts[0];
     assert_eq!((its.name.as_str(), its.files.len()), ("Lexend", 2));
-    assert!(
-        b.store
-            .outside_chats(&shas[0], nonlinear_core::Actor::ReadOnly, false)
-            .is_err()
-    );
+    let read_only = Ctx {
+        actor: nonlinear_core::Actor::ReadOnly,
+        session: None,
+        request_id: None,
+    };
+    let kept_away = || b.store.outside_chats(&read_only, &shas[0], false);
+    assert!(kept_away().is_err());
     let text = send(b"Not a font at all");
     let refused = b
         .store
@@ -188,9 +190,7 @@ fn the_files_of_a_font_are_as_safe_as_attached_ones() {
     // One of them is attached to an issue as well. Only the other one goes with the font.
     let issue = b.issue("One");
     common::bin::attach(&b, &owner_ctx(), &issue, "Lexend.ttf", &one);
-    b.store
-        .outside_chats(&shas[0], nonlinear_core::Actor::ReadOnly, false)
-        .unwrap();
+    kept_away().unwrap();
     empty(&b, &[(TrashKind::Font, &font)]);
     assert_eq!(there(b.dir.path()), [true, false]);
     assert_eq!(

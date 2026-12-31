@@ -128,11 +128,13 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
-        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.starts_on" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
-        | "issue.owners" | "issue.priority" | "issue.not_related" | "issue.relate"
-        | "issue.title" | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        // Pages have files too, and list those of their project.
+        "attachment.add" => (&[Part::Pages], Others::None),
+        "link.add" | "import.page" | "claim.override" | "comment.add" | "handoff.add"
+        | "issue.area" | "issue.description" | "issue.done_means" | "issue.starts_on"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
+        | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
@@ -140,7 +142,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
         | "issue.type" => (&[Part::Inbox], Others::None),
-        "template.save" => (&[Part::Teams], Others::None),
+        "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
+            (&[Part::Teams, Part::Inbox], Others::None)
+        }
+        "automation.skip" | "automation.save" | "template.save" => (&[Part::Teams], Others::None),
+        "automation.trash" | "automation.put_back" => {
+            (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
+        }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "team.triage" => (&[Part::Teams], Others::None),
         "issue.outside" => (&[], Others::Tied),
@@ -199,6 +207,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[
+                Part::Teams,
                 Part::Projects,
                 Part::Crew,
                 Part::Names,
@@ -210,7 +219,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             Others::Named,
         ),
         // The owner's own line there.
-        "owner.name" => (&[Part::Crew], Others::None),
+        "owner.name" | "owner.pause" => (&[Part::Crew], Others::None),
         "owner.waits_for_me" => (&[Part::Asks], Others::None),
         "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
             (&[Part::Brain], Others::None)
@@ -225,9 +234,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
-        "page.new" | "page.version" | "page.change" | "page.check" | "page.wrong"
-        | "page.settle" => (&[Part::Pages], Others::None),
-        "page.trash" | "page.put_back" => (&[Part::Pages, Part::Trash], Others::None),
+        "docs_folder.add" | "docs_folder.change" | "page.new" | "page.version" | "page.change"
+        | "page.move" | "page.check" | "page.wrong" | "page.settle" => {
+            (&[Part::Pages], Others::None)
+        }
+        "docs_folder.trash" | "docs_folder.put_back" | "page.trash" | "page.put_back" => {
+            (&[Part::Pages, Part::Trash], Others::None)
+        }
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
@@ -242,11 +255,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // What a comment says isn't told while it is in the trash.
         "comment.put_back" | "comment.trash" => (&[Part::Trash, Part::Inbox], Others::None),
-        "link.put_back"
-        | "link.trash"
-        | "attachment.put_back"
-        | "attachment.trash"
-        | "trash.finished" => (&[Part::Trash], Others::None),
+        "link.put_back" | "link.trash" | "trash.finished" => (&[Part::Trash], Others::None),
+        "attachment.put_back" | "attachment.trash" => (&[Part::Trash, Part::Pages], Others::None),
         "import.batch" | "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],

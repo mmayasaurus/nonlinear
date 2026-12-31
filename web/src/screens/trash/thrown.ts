@@ -66,6 +66,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `Agent${inside}`
     case 'own_field': return 'Custom field'
     case 'view': return 'Saved view'
+    case 'docs_folder':
+      return 'Folder in Docs. Files on your Mac stay where they are.'
     case 'page':
       return `Page${inside}`
     case 'canvas':
@@ -86,6 +88,7 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return author === null ? 'Room message' : `Room message by ${who(author) ?? ''}`
     case 'comment':
       return `Comment${there}${author === null ? '' : `, by ${who(author) ?? ''}`}`
+    case 'automation': return 'Automation'
     case 'template':
       return 'Issue template'
     case 'label': {

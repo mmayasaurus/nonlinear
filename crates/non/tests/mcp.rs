@@ -34,11 +34,12 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 49] = [
+const TOOLS: [&str; 52] = [
     "areas",
     "ask",
     "ask_answered",
     "ask_list",
+    "automations",
     "brief",
     "canvas",
     "canvas_draw",
@@ -56,6 +57,8 @@ const TOOLS: [&str; 49] = [
     "done",
     "edit",
     "fields",
+    "folder",
+    "folders",
     "handoff",
     "learn",
     "list",
@@ -121,10 +124,13 @@ fn it_offers_exactly_these_tools() {
         "notes",
         "wait",
         "next",
+        "automations",
         "templates",
         "list",
         "areas",
         "projects",
+        "folders",
+        "folder",
         "pages",
         "page",
         "mine",
@@ -161,7 +167,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             _ => size += length,
         }
     }
-    assert!(size <= 13_000, "{size}");
+    assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
     assert!(extra <= 1_000, "{extra}");
 }
@@ -519,6 +525,11 @@ fn claiming_a_taken_issue_says_to_stand_down() {
     assert!(said.contains("TST-2 is yours"), "{said}");
     assert!(said.contains("STAND DOWN.txt"), "{said}");
     assert_eq!(who_has(&team, &free), "agent-a");
+    let next = team.issue("Three");
+    team.owner(json!({"owner":{"pause":{"what":{"team":"TST"},"until":null}}}));
+    let said = mcp.fails("claim", json!({ "ids": [next], "folder": here(&a) }));
+    assert_eq!(said.lines().count(), 1, "{said}");
+    assert!(said.contains("STAND DOWN") && said.contains("owner paused"));
 }
 
 /// Whoever asks, and also if nobody knows who that is. In a test copy the key is in a file

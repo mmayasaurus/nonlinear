@@ -57,7 +57,7 @@ export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, on
         <Menu label="Room options" width={250} button={<IconButton label="More" icon="more" />}>
           <MenuItem icon="search" onAction={() => { type('') }}>Search this room</MenuItem>
           <MenuItem icon="check" isDisabled={!onMark} off={off} onAction={() => { onMark?.() }}>Mark all as read</MenuItem>
-          <MenuItem icon="away" isDisabled={!onSettled} onAction={() => { onSettled?.() }}>{hidesSettled ? 'Show settled' : 'Hide settled'}</MenuItem>
+          <MenuItem icon="away" isDisabled={!onSettled} onAction={() => { onSettled?.() }}>{hidesSettled ? 'Show resolved' : 'Hide resolved'}</MenuItem>
           <MenuRule />
           <MenuItem icon="link" onAction={() => { copyLater('The room link', Promise.resolve(href(room))) }}>Copy link to this room</MenuItem>
           {onHide && <MenuItem icon="close" off={off} onAction={onHide}>Hide from Rooms list</MenuItem>}

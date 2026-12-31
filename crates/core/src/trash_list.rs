@@ -194,6 +194,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
+        TrashKind::Automation => "SELECT NULL, name FROM automations WHERE id = ?1",
         TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
@@ -202,6 +203,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
         TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
         TrashKind::Message => "SELECT NULL, body FROM messages WHERE id = ?1",
+        TrashKind::DocsFolder => "SELECT NULL, name FROM docs_folders WHERE id=?1",
         TrashKind::Page => "SELECT NULL, name FROM pages WHERE id = ?1",
         TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
         TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
@@ -230,7 +232,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
              'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'message.trash',
-             'note.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
+             'note.trash', 'docs_folder.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'automation.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -327,8 +329,9 @@ fn of_kind(
             "",
         ),
         TrashKind::File => (
+            // A file of a page has no issue, and nothing would be neither.
             "it.issue_id, (SELECT author FROM attachment_versions WHERE attachment_id=it.id AND version=1), NULL, NULL, it.outside OR
-                 (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
+                 EXISTS(SELECT 1 FROM issues WHERE issues.id = it.issue_id AND outside)",
             "",
         ),
         TrashKind::Canvas | TrashKind::Note => (
@@ -435,8 +438,13 @@ fn holds(
                 SELECT id FROM pages WHERE parent_id=?1 AND trashed_at IS NULL
                 UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id WHERE p.trashed_at IS NULL)
                 SELECT count(*) FROM children";
+            let files = "WITH RECURSIVE those(id) AS (
+                SELECT ?1 UNION SELECT p.id FROM pages p JOIN those t ON p.parent_id=t.id WHERE p.trashed_at IS NULL)
+                SELECT count(DISTINCT a.id) FROM those JOIN page_files ON page_id=those.id
+                JOIN attachments a ON a.id=attachment_id WHERE a.trashed_at IS NULL";
             return Ok(Holds {
                 pages: conn.query_row(sql, [id], |r| r.get(0))?,
+                files: conn.query_row(files, [id], |r| r.get(0))?,
                 ..Holds::default()
             });
         }
@@ -606,7 +614,9 @@ fn count_contents(
          drawings AS (SELECT id FROM canvases WHERE {drawings}),
          pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
          SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
-            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins)),
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))
+              + (SELECT count(DISTINCT a.id) FROM page_files f JOIN attachments a ON a.id=f.attachment_id
+                 WHERE f.page_id IN inside AND a.trashed_at IS NULL),
             (SELECT count(*) FROM inside),
             (SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.trashed_at IS NULL AND {projects})"
     );

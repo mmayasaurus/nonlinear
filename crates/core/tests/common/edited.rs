@@ -17,6 +17,23 @@ pub type Said<'a> = (&'a str, &'a str, &'a str, &'a str);
 /// Lets one thing happen, and holds that it left these lines in the history.
 pub type Says<'a> = &'a mut dyn FnMut(&dyn Fn(), &[Said]);
 
+pub fn automation(name: &str) -> nonlinear_wire::Automation {
+    nonlinear_wire::Automation {
+        id: 0,
+        name: name.into(),
+        team: "TST".into(),
+        when: nonlinear_wire::When::Filed,
+        only_if: vec![],
+        then: vec![nonlinear_wire::Effect::Tell(name.into())],
+        on: false,
+        minute: Some(1),
+        hour: None,
+        next_at: None,
+        why: None,
+        stopped_at: None,
+    }
+}
+
 /// Everything about issues. `one` and `other` work there, as `agent-a` and `agent-b`, and
 /// there is a project with the number 1.
 pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {

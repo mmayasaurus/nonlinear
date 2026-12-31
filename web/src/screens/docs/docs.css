@@ -21,6 +21,7 @@
     outline: none;
   }
   .docs-line {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -44,6 +45,32 @@
     &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: -2px;
+    }
+    &[data-dragging] {
+      outline: 1px dashed var(--acc);
+      outline-offset: -1px;
+      opacity: 0.6;
+    }
+    &[data-drop-target] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    .docs-line-grip {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 24px;
+      height: 24px;
+      margin-inline-start: -4px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: none;
+      color: var(--mut);
+      cursor: grab;
+    }
+    .docs-line-grip[data-focus-visible] {
+      outline: 2px solid var(--acc);
     }
   }
   .docs-line-name {
@@ -120,6 +147,263 @@
     align-items: flex-start;
     gap: 8px;
     padding: 12px 20px 14px;
+  }
+
+  .docs-list-hint {
+    margin: 0;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .docs-line-count {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  /* Each line is drawn in a box of its own, and the next one would lie over the words. */
+  :has(> .docs-line[data-drop-target]) {
+    z-index: 1 !important;
+  }
+  .docs-into {
+    position: absolute;
+    inset-inline-start: 24px;
+    top: calc(100% + 3px);
+    z-index: 2;
+    max-width: 90%;
+    overflow: hidden;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--acc);
+    color: var(--onacc);
+    font-size: 13px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .docs-held {
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 15px;
+  }
+  .docs-between[data-drop-target] {
+    position: relative;
+    height: 2px;
+    background: var(--acc);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-inline-start: -3px;
+      top: -3px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--acc);
+    }
+  }
+
+  .docs-patterns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 24px;
+    color: var(--mut);
+    font-size: 14px;
+  }
+  /* The pages of a project, or the map of them. */
+  .docs-ways {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .docs-ways-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 9px 18px;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 14px;
+
+    > .segments {
+      margin-inline-end: auto;
+    }
+  }
+  .docs-map {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    font-family: var(--font-list);
+
+    table {
+      width: 100%;
+      max-width: 1000px;
+      margin-inline: auto;
+      border: 1px solid var(--line);
+      border-spacing: 0;
+      border-radius: 9px;
+      font-size: 15px;
+      table-layout: fixed;
+    }
+    th {
+      padding: 9px 16px;
+      background: var(--well);
+      font-size: 14px;
+      text-align: start;
+
+      &:first-child {
+        width: 56%;
+        border-start-start-radius: 8px;
+      }
+      &:last-child {
+        border-start-end-radius: 8px;
+      }
+    }
+    td {
+      padding: 9px 16px;
+      border-top: 1px solid var(--line);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    :is(th, td):last-child {
+      width: 130px;
+      font-weight: 500;
+      text-align: end;
+    }
+    td:last-child {
+      color: var(--mut);
+    }
+  }
+  .docs-map-scroll {
+    flex: 1;
+    min-height: 0;
+    padding: 20px 24px 32px;
+    overflow: auto;
+  }
+  .docs-map-page {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-weight: 400;
+
+    > svg {
+      flex: none;
+      margin-top: 4px;
+    }
+    /* What it shows is below it, and is no menu that is open. */
+    .icon-button[aria-expanded='true'] {
+      background: none;
+
+      svg {
+        transform: rotate(90deg);
+      }
+    }
+  }
+  .docs-map-top,
+  .docs-map-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .docs-map-state svg {
+    flex: none;
+  }
+  .docs-map-room {
+    flex: none;
+    width: 26px;
+  }
+  .docs-map-words {
+    flex: 1;
+    min-width: 0;
+
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 14px;
+    }
+  }
+  .docs-map-name {
+    color: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .docs-map-more {
+    flex: none;
+    padding: 1px 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--acc);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .docs-map-none {
+    color: var(--mut);
+    text-align: center;
+  }
+
+  /* A live list of issues in the text. */
+  .page-issues {
+    margin-block: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font-family: var(--font-list);
+    font-size: 15px;
+    line-height: 1.4;
+    white-space: normal;
+
+    .issue-filters {
+      padding-top: 11px;
+    }
+    .issue-row {
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+
+      &:last-child {
+        border-bottom: 0;
+        border-radius: 0 0 8px 8px;
+      }
+    }
+  }
+  .page-issues-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 9px;
+    min-height: 44px;
+    padding: 5px 10px 5px 18px;
+    border-bottom: 1px solid var(--line);
+
+    > [role='status'] {
+      color: var(--mut);
+    }
+  }
+  .page-issues-does {
+    display: flex;
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+  }
+  .page-issues-says {
+    margin: 0 !important;
+    padding: 10px 18px;
+    color: var(--mut);
+    font-size: 14px;
+  }
+  .page-issues-who {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mut);
+    font-size: 13px;
   }
 
   /* ---------- The page ---------- */
@@ -540,6 +824,17 @@
     min-width: 0;
     padding: 24px;
     overflow: auto;
+  }
+  /* The whole of Docs while there is nothing in it: folders come below, not beside. */
+  .docs-home-none {
+    width: 480px;
+    max-width: 100%;
+
+    > section {
+      margin-top: 30px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
   }
   .docs-none {
     flex: 1;

@@ -1,9 +1,8 @@
 import type { OpenPage } from '../docs/made-of.ts'
 import type { Writing } from '../panes/store.ts'
 
-// What the folders of the Mac are made of, in Docs. The core and the server have none of this yet:
-// these are the forms that the plan of stage 7 names (Tasks 14 to 17). Whoever connects the folders
-// takes the types from `web/src/wire/` here, and changes nothing else.
+import type { DocsEntry } from '../../wire/DocsEntry.ts'
+import type { DocsKind } from '../../wire/DocsKind.ts'
 
 /** What agents may do with a folder that the owner added. */
 export type Agents = 'no' | 'read' | 'write'
@@ -32,20 +31,8 @@ export interface Away {
 }
 
 /** What a file is. `keys`: it may hold passwords, so it is only a name until somebody says so. */
-export type EntryKind = 'folder' | 'note' | 'table' | 'text' | 'picture' | 'other' | 'keys'
-
-/** Something in a folder. */
-export interface FolderEntry {
-  /** From the folder that was added: "Work/costs.csv". It is also what tells it from all others. */
-  path: string
-  /** A note is called by its name without its ending. */
-  name: string
-  kind: EntryKind
-  /** When it was changed last, by whom ever. */
-  at: number
-  /** How many things a folder has in it, or how many rows a table has. */
-  count: number | null
-}
+export type EntryKind = DocsKind
+export type FolderEntry = DocsEntry
 
 /** One of Nonlinear's own changes to a file outside, as `outside_changes` has it. The file as it was
     before is kept, so each of them can be put back. */
@@ -73,7 +60,7 @@ export interface OutsideChange {
 export interface FolderChoice {
   name: string
   path: string
-  notes: number
+  notes?: number
 }
 
 /** The answers with which a folder is added. "No" is chosen for everything at first. */

@@ -15,6 +15,7 @@ export const tellings = [
   { id: 'triage', name: 'New issue in Triage', usual: false },
   { id: 'woke', name: 'Snoozed issue returned', usual: false },
   { id: 'reaction', name: 'Agent reaction', usual: false },
+  { id: 'automation', name: 'Automation alerts', usual: false },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']
@@ -59,6 +60,8 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
     case 'went_in_circles':
       return 'Two agents need your help in Rooms'
     case 'reported':
-      return `${who} passed on your answer`
+      return `${who} relayed your answer`
+    case 'automation':
+      return 'An automation sent you an alert'
   }
 }

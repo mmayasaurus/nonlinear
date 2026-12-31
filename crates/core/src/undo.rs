@@ -101,7 +101,7 @@ impl Event {
 
 const AS_BEFORE: &str = "The previous value is already in place. Nothing changed.";
 
-fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
+pub(crate) fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
     let mut verdict = for_event(event)?;
@@ -121,6 +121,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     // The check can have been taken back or put back by another line already.
     if let Some(first) = taking_back
         && verdict.ways.iter().any(|(_, way)| *way == Way::Verdict)
+        && verdict
+            .ways
+            .iter()
+            .all(|(_, way)| matches!(way, Way::Verdict | Way::None))
         && held_after(tx.conn, first, first - 1)? == held_after(tx.conn, first, at)?
     {
         return Ok(Undone {
@@ -132,13 +136,30 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             moved: Vec::new(),
         });
     }
+    reverse(tx, &verdict.ways, taking_back, joining_again, anyway)
+}
+
+pub(crate) fn reverse(
+    tx: &Tx,
+    ways: &[(i64, Way)],
+    taking_back: Option<i64>,
+    joining_again: bool,
+    anyway: Option<&str>,
+) -> Result<Undone, CoreError> {
+    let at = newest_event(tx.conn)?;
     let call = tx.call.map(|call| Call {
         undoes: taking_back,
         ..call
     });
     let tx = &Tx { call, ..*tx };
-    let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
-    let checks_before = inbox::to_check(tx.conn, false)?;
+    let step: Vec<i64> = ways.iter().map(|(id, _)| *id).collect();
+    // The batch counts the inbox and finds its events once, after the whole step.
+    let batch = tx.call.is_some_and(|call| call.op == "undo_since");
+    let checks_before = if batch {
+        Vec::new()
+    } else {
+        inbox::to_check(tx.conn, false)?
+    };
     let marks = Marks::of(tx.conn, &step)?;
     // All of what would go, where only a part of it can be shown.
     let mut exact = Vec::new();
@@ -148,12 +169,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
     let mut dates = Vec::new();
-    for (id, way) in &verdict.ways {
+    for (id, way) in ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
         }
     }
-    for (id, way) in verdict.ways.iter().rev() {
+    for (id, way) in ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
         if matches!(event.kind.as_str(), "issue.title" | "issue.description")
             && let Some(issue) = event.issue
@@ -210,6 +231,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     }
                 }
             }
+            Way::Automation => said
+                .also
+                .push((None, crate::automations::take_back(tx, &event)?)),
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),
@@ -276,6 +300,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 exact.extend(mark);
             }
+            Way::Pause => said.also.push((None, crate::pause::take_back(tx, &event)?)),
             Way::Called | Way::WaitsForMe => {
                 let (so, more) = if *way == Way::Called {
                     called_again(tx, &event, at)?
@@ -291,6 +316,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 } else {
                     crate::looks::named_again(tx, &event, at)?
                 };
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
+            Way::MovedPage => {
+                let (so, more) = crate::pages::moved_back(tx, &event.before, &event.after)?;
                 said.also.push((None, so));
                 went_too.extend(more);
             }
@@ -346,7 +376,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 .push((None, crate::own_fields::take_back(tx, &event)?)),
             Way::Fill => said
                 .also
-                .push((None, crate::own_fields::unfill(tx, &event)?)),
+                .push((None, crate::own_fields::unfill(tx, &event, &mut went_too)?)),
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash | Way::Reason => {
                 let back =
@@ -384,7 +414,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             // Whoever had it doesn't have it again. For who was retired that is said already.
             Way::None => {
                 let issue = event.issue.map(|issue| issue_name(tx.conn, issue));
-                if !verdict.is_of_the_trash() || said.turned(issue.transpose()?.as_deref()) {
+                if !crate::undo_rules::is_of_the_trash(ways)
+                    || said.turned(issue.transpose()?.as_deref())
+                {
                     said.ended(&event);
                 }
             }
@@ -430,7 +462,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
-        over.push(changed_since(tx.conn, one, at, &mut exact)?);
+        // An earlier undo in this batch isn't the person who changed the field.
+        let last = tx.call.filter(|_| batch).map_or(at, |call| call.step - 1);
+        over.push(changed_since(tx.conn, one, last, &mut exact)?);
     }
     without_places(&mut over);
     let called = |issue| said.called(tx.conn, issue);
@@ -452,9 +486,13 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         });
     }
     let had = said.had_it(tx.conn)?;
-    let events = events_of_step(tx.conn, at)?;
+    let events = if batch {
+        (at + 1..=newest_event(tx.conn)?).collect()
+    } else {
+        events_of_step(tx.conn, at)?
+    };
     // What the owner was told about it isn't so any more, or is so again.
-    if let Some(call) = tx.call {
+    if !batch && let Some(call) = tx.call {
         inbox::count_anew(tx, call.step, &checks_before)?;
     }
     let message = match events.as_slice() {
@@ -1069,7 +1107,11 @@ impl Told {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        if let Some((actor, issue, again)) = check {
+        if let Some((actor, issue, again)) = check
+            && self.edited.is_empty()
+            && self.moved.is_empty()
+            && self.also.is_empty()
+        {
             let who = shown(conn, actor)?;
             let id = issue_name(conn, issue)?;
             let action = if again { "Put back" } else { "Took back" };

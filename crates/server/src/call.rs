@@ -103,6 +103,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
+        Op::Automations { .. } => ("automations", Looks),
+        Op::Window(WindowOp::AutomationRuns { .. }) => ("automation runs", Shows),
+        Op::Window(WindowOp::TryAutomation(_)) => ("try automation", Shows),
+        Op::Owner(OwnerOp::SaveAutomation { .. }) => ("save automation", Owner),
+        Op::Owner(OwnerOp::SkipAutomation { .. }) => ("skip automation", Owner),
+        Op::Owner(OwnerOp::UndoAutomation { .. }) => ("undo automation", Owner),
         Op::Templates { .. } => ("templates", Looks),
         Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
         Op::Triage { .. } => ("triage", Looks),
@@ -113,14 +119,24 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
+        Op::Folders => ("folders", Looks),
+        Op::Folder { .. } => ("folder", Looks),
+        Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
+        Op::Window(WindowOp::PickDocsFolder { .. }) => ("pick docs folder", Shows),
+        Op::Window(WindowOp::AddDocsFolder { .. }) => ("add docs folder", Sets),
+        Op::Window(WindowOp::ChangeDocsFolder { .. }) => ("change docs folder", Sets),
+        Op::Window(WindowOp::ReadDocsFolder { .. }) => ("read docs folder", Shows),
         Op::Pages { .. } => ("pages", Looks),
         Op::Page { .. } => ("page", Looks),
         Op::PageVersions { .. } => ("page versions", Looks),
+        Op::IssuesBlock { .. } => ("issues block", Looks),
         Op::WritePage(_) => ("write page", Works),
         Op::NewPage(_) => ("new page", Works),
         Op::CheckPage { .. } => ("check page", Works),
         Op::PageWrong { .. } => ("page wrong", Works),
         Op::Owner(OwnerOp::ChangePage { .. }) => ("change page", Owner),
+        Op::Owner(OwnerOp::DuplicatePage { .. }) => ("duplicate page", Owner),
+        Op::Owner(OwnerOp::MovePage { .. }) => ("move page", Owner),
         Op::View { .. } => ("view", Looks),
         Op::Links { .. } => ("links", Looks),
         Op::Comments { .. } => ("comments", Looks),
@@ -151,6 +167,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Comment { .. } => ("comment", Works),
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
+        Op::AttachToPage { .. } => ("attach to page", Works),
         Op::Prove { .. } => ("prove", Works),
         Op::Check { .. } => ("check", Works),
         Op::Ask(_) => ("ask", Works),
@@ -184,6 +201,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::MarkRead(_)) => ("mark read", Owner),
         Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
+        Op::AskPause { .. } => ("ask to pause", Owner),
+        Op::Owner(OwnerOp::Pause { .. }) => ("pause", Owner),
+        Op::Owner(OwnerOp::GoOn { .. }) => ("go on", Owner),
+        Op::Owner(OwnerOp::UndoSince { .. }) => ("undo since", Owner),
+        Op::Window(WindowOp::Pauses) => ("pauses", Shows),
+        Op::Window(WindowOp::PreviewUndo { .. }) => ("preview undo", Sets),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
@@ -290,6 +313,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::TextPageLinks { .. }) => ("text page links", Shows),
         Op::Window(WindowOp::IssuePageLinks { .. }) => ("issue page links", Shows),
         Op::Window(WindowOp::PageNamedIn { .. }) => ("page named in", Shows),
+        Op::Window(WindowOp::IssuesLines { .. }) => ("issues lines", Shows),
+        Op::Window(WindowOp::PagesMap { .. }) => ("pages map", Shows),
+        Op::Window(WindowOp::PageFile { .. }) => ("page file", Shows),
+        Op::Window(WindowOp::FarPicture { .. }) => ("far picture", Shows),
         Op::Window(WindowOp::ProjectFiles { .. }) => ("project files", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
@@ -532,6 +559,26 @@ pub(crate) async fn answer(
         }
     }
     let call = match (caller, &app.settings.window, call) {
+        // A terminal has no owner key on the everyday data. Only the Mac's
+        // confirmation authorizes this one request, never a crew key or a tool.
+        (
+            Caller::ReadOnly,
+            Some(window),
+            Arrived {
+                op:
+                    Ok(Op::AskPause {
+                        what,
+                        until,
+                        resume,
+                    }),
+                request_id,
+                ..
+            },
+        ) if !app.is_practice() => {
+            let answer =
+                window::ask_pause(app, window, link, request_id, what, until, resume).await?;
+            return Ok((answer, false, None, None));
+        }
         (
             Caller::Window,
             Some(window),
@@ -1089,7 +1136,7 @@ impl Asked<'_> {
             Op::CanvasPicture(new) => {
                 // Whoever names a picture has sent it, or may read it where it is.
                 if self.caller != Caller::Window && !store.is_on_a_canvas(ctx.actor, &new.sha)? {
-                    store.outside_chats(&new.sha, ctx.actor, true)?;
+                    store.outside_chats(ctx, &new.sha, true)?;
                 }
                 value(store.put_picture(ctx, new))
             }
@@ -1172,6 +1219,7 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
+            Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
@@ -1183,7 +1231,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.file_with_template(
@@ -1198,6 +1246,10 @@ impl Asked<'_> {
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
+            Op::Folders => crate::docs_folders::list(self.app, ctx, self.caller == Caller::Window),
+            Op::Folder { name, path, offset } => {
+                crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)
+            }
             Op::Pages { project, words } => value(store.pages(ctx, project, &words)),
             Op::Page {
                 page,
@@ -1205,6 +1257,7 @@ impl Asked<'_> {
                 section,
             } => value(store.page_section(ctx, page, version, section.as_deref())),
             Op::PageVersions { page } => value(store.page_versions(ctx, page)),
+            Op::IssuesBlock { text } => value(store.issues_block(ctx, &text)),
             Op::NewPage(new) => value(store.new_page(ctx, &new)),
             Op::WritePage(w) => {
                 if w.start.is_some() && !matches!(self.caller, Caller::Window) {
@@ -1231,8 +1284,19 @@ impl Asked<'_> {
             Op::View { id } => value(store.view_issue_for(ctx, &id)),
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
-            Op::File { id, version } => value(store.attached_file(id, version)),
-            Op::Search { words, limit } => value(store.search_for(ctx, &words, limit)),
+            Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
+            Op::Search { words, limit } => {
+                let mut hits = store.search_for(ctx, &words, limit)?;
+                crate::docs_folders::search(
+                    self.app,
+                    ctx,
+                    self.caller == Caller::Window,
+                    &words,
+                    limit,
+                    &mut hits,
+                )?;
+                value(Ok(hits))
+            }
             // In a backup nothing is noted, not even who read a line of the shared brain.
             Op::Brief { id, part }
                 if self.app.is_only_looked_at()
@@ -1262,12 +1326,24 @@ impl Asked<'_> {
                 from,
             } => {
                 if self.caller != Caller::Window {
-                    store.outside_chats(&sha, ctx.actor, true)?;
+                    store.outside_chats(ctx, &sha, true)?;
                 }
                 value(match file {
                     Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
                     None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
                 })
+            }
+            Op::AttachToPage {
+                page,
+                name,
+                sha,
+                file,
+                from,
+            } => {
+                if self.caller != Caller::Window {
+                    store.outside_chats(ctx, &sha, true)?;
+                }
+                value(store.attach_to_page(ctx, page, &name, &sha, file, from.as_deref()))
             }
             Op::Prove {
                 id,
@@ -1294,7 +1370,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.file_issue(ctx, *issue, anyway, &blocked_by))
@@ -1306,7 +1382,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in issues.iter().flat_map(|issue| &issue.files) {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.create_many(ctx, issues, under, anyway))
@@ -1393,6 +1469,9 @@ impl Asked<'_> {
                 let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
                 value(store.told_in(who.crew, Some(&who.spot), &notice))
             }
+            Op::AskPause { .. } => Err(Refusal::forbidden(
+                "Confirm this change in the Mac app instead.",
+            )),
             Op::Owner(op) => self.carry_out_for_owner(op),
             // Whatever the window itself asks for never comes this far.
             Op::Window(_) => Err(only_the_window()),
@@ -1403,6 +1482,15 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::SaveAutomation { from, to, before } => {
+                value(store.save_automation(ctx, from.as_ref(), &to, before))
+            }
+            OwnerOp::SkipAutomation { rule, at } => value(store.skip_automation(ctx, rule, at)),
+            OwnerOp::UndoAutomation {
+                rule,
+                events,
+                anyway,
+            } => value(store.undo_automation(ctx, rule, &events, anyway.as_deref())),
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }
@@ -1459,6 +1547,21 @@ impl Asked<'_> {
             OwnerOp::MarkDone { id, text, had } => {
                 value(store.mark_done(ctx, &id, &text, had.as_ref()))
             }
+            OwnerOp::Pause { what, until } => value(store.pause(ctx, &what, until)),
+            OwnerOp::GoOn { what } => value(store.go_on(ctx, &what)),
+            OwnerOp::UndoSince {
+                crew,
+                since,
+                before,
+                shown,
+                also,
+            } => {
+                let done = store.undo_since(ctx, crew, since, before, Some((&shown, &also)))?;
+                if !done.events.is_empty() {
+                    self.app.talks.after_undo(self.app);
+                }
+                value(Ok(done))
+            }
             OwnerOp::Undo { event, anyway } => {
                 let undone = keys.undo(store, ctx, event, anyway.as_deref())?;
                 self.app.talks.after_undo(self.app);
@@ -1509,7 +1612,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
@@ -1521,7 +1624,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.note_to_issue(ctx, note, issue, anyway))
@@ -1534,7 +1637,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                        store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
                 value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))
@@ -1542,6 +1645,12 @@ impl Asked<'_> {
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
             OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),
+            OwnerOp::DuplicatePage { page } => value(store.duplicate_page(ctx, page)),
+            OwnerOp::MovePage {
+                page,
+                parent,
+                above,
+            } => value(store.move_page(ctx, page, parent, above)),
             OwnerOp::RenameLook { id, name } => value(store.rename_look(ctx, id, &name)),
             OwnerOp::AddFont { sha, file_name } => value(store.add_font(ctx, &sha, &file_name)),
             OwnerOp::RenameFont { id, name } => value(store.rename_font(ctx, id, &name)),

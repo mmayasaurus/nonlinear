@@ -573,7 +573,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 31] = [
+    const MAY: [(&str, &str); 32] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
@@ -612,6 +612,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
             "clear_chat_folders finish_with forget_folders note",
         ),
         ("files.rs", "attach_as"),
+        ("pages/files.rs", "attach_to_page"),
         ("fonts.rs", "add_font"),
         ("go_back.rs", "end_claims_in"),
         ("inbox.rs", "note_told_on_the_mac"),
@@ -724,6 +725,91 @@ fn crates_linear_knows_no_keychain() {
             ] {
                 assert!(!has(&code, word), "{name} uses {word}");
             }
+        }
+    }
+}
+
+#[test]
+fn docs_folders_only_read_the_disk() {
+    let all = code();
+    // The Mac also handles unrelated commands that do write, such as Save As.
+    for (name, start, end) in [
+        ("crates/core/src/code.rs", "", ""),
+        ("crates/core/src/docs_folders.rs", "", ""),
+        ("crates/server/src/docs_folders.rs", "", ""),
+        (
+            "crates/server/src/window.rs",
+            "WindowOp::ShowDocsItem",
+            "WindowOp::ExportPages",
+        ),
+        ("crates/app/src/desk.rs", "fn open_with(", "fn is_its_own("),
+        (
+            "crates/app/src/desk.rs",
+            "fn show_docs_item(",
+            "fn open_file(",
+        ),
+        (
+            "crates/app/src/outside.rs",
+            "impl Outside for TheMac {",
+            "fn show_in_finder(",
+        ),
+    ] {
+        let mut source = all[name].as_str();
+        if !start.is_empty() {
+            source = source
+                .split_once(start)
+                .unwrap()
+                .1
+                .split_once(end)
+                .unwrap()
+                .0;
+        }
+        assert!(!source.trim().is_empty());
+        for word in [
+            "Command",
+            "Write",
+            "OpenOptions",
+            "WRONLY",
+            "RDWR",
+            "CREAT",
+            "TRUNC",
+            "APPEND",
+            "write_all",
+            "set_len",
+            "set_permissions",
+            "set_times",
+            "pwrite",
+            "ftruncate",
+            "unlinkat",
+            "renameat",
+            "renameat_with",
+            "linkat",
+            "symlinkat",
+            "mkdirat",
+            "remove_dir",
+            "remove_file",
+            "remove_dir_all",
+            "create_dir",
+            "create_dir_all",
+            "symlink",
+            "hard_link",
+        ] {
+            assert!(!has(source, word), "{name} uses {word}");
+        }
+        for function in [
+            "write",
+            "create",
+            "create_new",
+            "rename",
+            "copy",
+            "truncate",
+            "unlink",
+            "mkdir",
+        ] {
+            assert!(
+                calls(source, function).is_empty(),
+                "{name} calls {function}"
+            );
         }
     }
 }

@@ -93,11 +93,11 @@ Everything on a page has a form in Markdown that other programs can live with:
 |---|---|
 | Headings, lists, boxes to tick, quotes, code, tables, footnotes | GitHub's Markdown |
 | A callout | `> [!note] Title`, as in Obsidian and close to GitHub's |
-| A link to a page or note; a picture | `[[How claims work]]`; `![[picture.png]]` for a note, `![](files/…)` for a page |
+| A link to a page or note; a picture | `[[How claims work]]`; `![[picture.png]]` for a note, `![caption](/file/12)` for a page, and `[brief.pdf](/file/13)` for any other file. The number is that of the file, as for an attachment of an issue. A size stands behind it, where other programs pass over it: `/file/12#width=50`. An export writes `files/…` |
 | A link to an issue | its ID. It shows with title and status, as in 1b |
 | Issues from the board, live | a code block named `issues` with lines such as `label: claims` |
 | A canvas (stage 8), a diagram | a code block named `canvas`, `mermaid` |
-| A part that folds | `<details>` |
+| A part that folds | `> [!fold]- Title`, and `+` instead of `-` if it is open at first; the lines below it begin with `>`. That is a callout of Obsidian that folds, so `[!tip]-` folds too. Not `<details>`: its end stands on a line of its own, which two writers at once can tear off, and then the rest of the page is folded away |
 
 What the editor doesn't know stays as it is and is shown as text. HTML is shown as text and never runs (tried: a `<script>` in a page made no script).
 
@@ -170,12 +170,12 @@ Those of 1b, 8 and 11, and:
 - **A file that may hold passwords is the owner's own file (changed on 2026-12-29).** Before, it was a name and nothing else. Now:
   - *Reading:* Nonlinear hides it only at first. Its name stands there, and "Show it anyway" opens it to be read, until it is closed. Nothing of it goes into the search, into the history or to an agent.
   - *Changing:* "Change it" says first: "Nonlinear keeps the old version in the history, and so in your backups. What is in it stays there." The answers are "Keep the old version", "Keep none" and "Back", and none is filled. "Keep none" says: "Then nobody can put it back." With it no version, no draft and no backup of ours has anything of that file.
-  - *Agents:* for them it isn't there. Letting them see such files is a switch of its own at the folder, off at first. "They can read it" doesn't turn it on, and says that such files stay hidden.
+  - *Agents:* Files that may hold passwords stay private even when you share the folder.
   - *In a pull request* the owner is asked, and an agent is refused (Task 19).
-- **Folders that are asked about once more** ("Add it anyway"): the whole disk, the home folder itself, `~/Library`, the folder of another program's settings, one inside a repository (7c is the better way for it). **Folders that can't be added,** because a file would then have two truths: our own data folder, and one inside another added one. A link inside a folder is shown and never followed.
+- **Folders that can’t be added** include a whole disk, the home folder itself, system and hidden folders, Nonlinear’s own data, and folders that overlap another folder in Docs. Check the destination of a link the Mac picked. Skip links inside the folder.
 - **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
 - **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
-- **A folder gets more rights only by a yes in a window of the Mac** (`Desk::ask`), not by the page alone: a script on our page could otherwise open private notes to agents.
+- **A folder gets more rights only by a yes in a window of the Mac** (`Desk::yes`), not by the page alone: a script on our page could otherwise open private notes to agents.
 - **The window joins nothing.** It sends its text and where it started, and shows what comes back. (Only while several people are in a page at the same moment does the live text of 9g, Task 3, join in the window.)
 - **Up to here it is quick, as far as the trial shows:** a page or note of 250 KB and 5,000 pieces in the editor (2026-12-29. It was 1 MB and 20,000 pieces: that takes 2 seconds to open and 40 to 80 ms for a key. The core still joins texts of 1 MB), a table of 20,000 rows to edit, a folder of 50,000 files. **A page or note above that opens as plain text, all of it,** with the button "Open in the page editor" and the words "It can get slow." **A table or a folder above that is shown in part,** says so, and has "Open all of it. This can get slow". The number for pages is measured (Task 1). Those for tables and folders aren't yet: Tasks 15 to 17 do that.
 - **Oldest git:** 2.36, as in stages 3 and 11, called only through `worktrees/git.rs`.
@@ -424,7 +424,7 @@ Checked until 2027-01-23.
 
 ### Task 7: Web: the page editor
 
-**Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Not built: pictures and files, a part that folds.
+**Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Files of a page are attachments without an issue, and `page_files` says which pages show them (`crates/core/src/pages/files.rs`, `uploads.ts`, `pictures.ts`). A part that folds is in `folds.ts`, and the grips of a table are in `table-grips.tsx`.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*
 
@@ -542,7 +542,7 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 
-**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” names the issues that link here and the issue each reader is working on. The editor can suggest all issues while you type. Reordering by drag and keyboard remains planned. Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
+**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” names the issues that link here and the issue each reader is working on. The editor can suggest all issues while you type. A page is moved by dragging it, with `⌥↑` and `⌥↓`, or with “Put inside…” in its menu (`pages/place.rs`, `moving.ts`). It never becomes readable to more people by that. An empty page offers four patterns, and “Duplicate” copies a page with those inside it. A project’s pages also show as a map (`map.tsx`). Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
 
 *(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
 
@@ -579,6 +579,8 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 12: Web: issues from the board, and diagrams
 
+**Live implementation (2026-12-30), first half.** A code block named `issues` is a list of open issues that updates by itself. Each line is one part of the filter: `priority: urgent, high`, `status not: Done`, `label: claims`, `view: My view`. The core reads and writes these lines (`crates/core/src/pages/issues.rs`), so there is no `readIssuesBlock` in the page. `live-blocks.ts` and `screens/docs/issues-block.tsx` show it, and `non page … --live` prints the rows. An issue that is snoozed counts as open. Own fields are only reached through a saved view. “Show it” loads one picture from the internet through the server (`far_picture.rs`), until the page is closed. Not built: diagrams, and cards for links to other apps.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds a live block of pages, and its Task 23 lets status and owner change in the live list.*
 
 **Files:** Create: `web/src/parts/page/blocks/{issues,diagram,card}.tsx`, `web/diagram/` (a page of its own), `crates/server/src/diagram.rs`. Test: `blocks/issues.test.ts`, `web/tests/page-blocks.spec.ts`
@@ -594,8 +596,14 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 # 7b: your folders
 
+The first part of Tasks 14–16 only reads. The owner deferred all writes. Agents never get access to files that may hold passwords. The steps below about changing files, drafts, versions and recovery belong to the later part. The existing gallery demonstrates that part with made-up data only.
+
 ### Task 14: Server and core: folders, and the way back
-**Files:** Create: `crates/core/src/{folders,outside_log}.rs`, `crates/wire/src/folders.rs`, `crates/server/src/outside.rs`, `NNNN_folders.sql`. Modify: `code/{fence,save}.rs`, `files.rs`, `backup_files.rs`, `trash.rs`, `desk.rs`. Test: `crates/server/tests/outside.rs`, `crates/core/tests/folders.rs`
+
+**First part (#0).** `docs_folders.rs` in core and server uses the fence in `core/src/code.rs`. Migration `0021_docs_folders.sql` keeps folder choices, identity and access, with writing off. `WindowOp::PickDocsFolder` gives the window a temporary token to use with `AddDocsFolder`. `ChangeDocsFolder` changes access. The Mac confirms wider access. Removing the connection uses `TrashKind::DocsFolder`. Undo and restore leave agent access off. The table has no file contents.
+
+**Later, for writing.**
+**Files:** Extend the existing `docs_folders` table in a new migration. Reuse `crates/wire/src/folders.rs`, `crates/core/src/docs_folders.rs` and the fence in `code.rs`. Add the log and recovery before enabling writes. Test: `crates/server/tests/outside.rs`, `crates/core/tests/folders.rs`
 **Interfaces — Consumes:** `Store::fence`, `Fenced`, the swap of stage 11's Task 9 and what it does with a file that a program still has open. **Produces:**
 ```rust
 pub enum Agents { No, Read, Write }   pub struct Folder { pub id: i64, pub name: String, pub path: PathBuf, pub write: bool, pub agents: Agents, pub agents_see_passwords: bool, pub project: Option<i64>, pub away: bool }
@@ -629,9 +637,9 @@ a_new_name_never_lands_on_a_file()                 // also with other capitals, 
 delete_goes_to_the_macs_trash_and_our_copy_stays()
 putting_back_a_file_that_moved_on_shows_both()
 a_backup_holds_the_way_back()   the_sweep_never_takes_it()
-folders_that_cant_be_added_say_why()               // table of the constraint above; through a link too; those that are asked about go in after the second press, and never by an agent
+folders_that_cant_be_added_say_why()               // check the destination of a link too
 a_folder_only_looked_at_keeps_nothing_and_writes_nothing()
-more_rights_for_a_folder_need_the_macs_yes()       // writing, agents, password files for agents, the phone: `Desk::ask`; fewer rights don't
+more_rights_for_a_folder_need_the_macs_yes()       // use `Desk::yes` for wider access only
 an_agent_gets_only_what_the_switch_says()          // No: the same answer as for a folder that doesn't exist; a password file the same, until its own switch is on
 one_place_writes_outside()                         // reads the source of crates/
 removing_a_folder_from_nonlinear_touches_no_file() // and it can still be put back
@@ -639,6 +647,10 @@ removing_a_folder_from_nonlinear_touches_no_file() // and it can still be put ba
 - [ ] **Step 3: Implement, run, commit.** Expected: 18 passed. `git commit -m "server: write files outside only with a way back"`
 
 ### Task 15: Server: notes that work both ways
+
+**First part (#0).** The window uses `ReadDocsFolder` and `ShowDocsItem`. Agents use `Op::Folders` and `Op::Folder` through `non folders`, `non folder NAME [PATH]` and MCP. Search reads Markdown on demand and returns `folder_note` hits. No page rows or index are created. Visible folders and the open file are checked about once a second. The stored disk and directory numbers must still match.
+
+**Later, for writing.**
 **Files:** Create: `crates/server/src/folders/{look,follow}.rs`. Modify: `pages/write.rs`, `jobs.rs`. Test: `crates/server/tests/notes_folder.rs`, in throwaway folders, with real files
 **Interfaces — Consumes:** `Outside`, `join`, `keep_spelling`, notify as in `watch.rs`. **Produces:** `pages.folder_id` and `path`: a note is a page whose text is the file's; `write_page` for it ends in `Outside::put`; `Op::Folder { id, path }` lists one folder; `follow(folder: i64) -> Following`.
 
@@ -661,8 +673,10 @@ a_note_in_another_encoding_is_only_shown()
 - [ ] **Step 2: Implement, run, commit.** Expected: 15 passed. `git commit -m "server: read and write a folder of notes both ways"`
 
 ### Task 16: Web: looking through folders, and files as text
-**Files:** Create: `web/src/screens/folders/{Folder,File}.tsx`. Modify: `web/src/parts/text/`, `screens/docs/Tree.tsx`, `keys.ts`. Test: `web/tests/folders.spec.ts`
-- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen (the same choice as in "Share…", which stands at each folder and file); the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…" (the one menu of 9h's Task 19); a file that may hold passwords is only a name at first, and "Show it anyway" opens it to be read (changed on 2026-12-29, before: "a name and nothing else, with 'Show it once'"); while it is only read, no reply, no index and no table has a word of it, and it is closed again after a restart; "Change it" asks before the first letter can be typed, and says that the old version is kept; after "Keep the old version" it saves like any other text file; after "Keep none" there is no version, no draft and no backup of it, "What Nonlinear changed here" has its name and the time without "Look", and closing it unsaved asks first; the switch for agents stands at the folder as soon as they see it, off, and says what goes to their company; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
+**First part (#0).** `web/src/screens/folders/live.tsx` connects the existing tree, listing and settings to Docs. `preview.tsx` shows read-only previews. Test in `web/tests/folders.spec.ts` and `web/tests/real-folders.spec.ts`. Only the Mac chooses a folder. Ask about agent access (No at first), an optional project and hidden files. No permission to write or share password files is offered.
+
+**Later, for writing.**
+- [ ] **Step 1: Write the failing tests:** the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…" (the one menu of 9h's Task 19); a file that may hold passwords is only a name at first, and "Show it anyway" opens it to be read (changed on 2026-12-29, before: "a name and nothing else, with 'Show it once'"); while it is only read, no reply, no index and no table has a word of it, and it is closed again after a restart; "Change it" asks before the first letter can be typed, and says that the old version is kept; after "Keep the old version" it saves like any other text file; after "Keep none" there is no version, no draft and no backup of it, "What Nonlinear changed here" has its name and the time without "Look", and closing it unsaved asks first; the switch for agents stands at the folder as soon as they see it, off, and says what goes to their company; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
 - [ ] **Step 2: Implement** as drawn. What "Change it" asks, and the switch for agents, aren't drawn yet: draw them first (Task 2), and wait for the owner's yes. `DocsFolderKeys` stays true as it is, because it is about reading. While the switch for agents is on, its last line leaves the agent out. A file in a worktree of an issue opens stage 11b's screen. **Commit.** `git commit -m "web: look through folders and edit files"`
 
 **The walks `folder` and `notes`,** in the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `Projects`. If that part isn't there yet, the page shows the same steps as one plain list. `Connection` gets `Folder`; `notes` is the same connection with one step more. For a folder of notes Task 15 comes first.
@@ -671,9 +685,9 @@ a_note_in_another_encoding_is_only_shown()
 |---|---|---|
 | 1. Choose the folder, in the Mac's own window | It can be read | The Mac asks whether Nonlinear may look in there, and somebody said no. The button opens the right page of System Settings |
 | 2. Which project it belongs to, or none | The choice | |
-| 3. May Nonlinear write there? "Only look" is set | One file of ours there and back, after a yes | The disk can only be read, or it is a folder in a cloud whose files aren't here. It stays at "only look", and says why |
+| 3. Later only. May Nonlinear write there? "Only look" is set | One file of ours there and back, after a yes | The disk can only be read, or it is a folder in a cloud whose files aren't here. It stays at "only look", and says why |
 | 4. May agents see it? "No" is set | The choice, in the Mac's window | |
-| 5. *Notes:* one note is opened, changed by one letter and put back | It is byte for byte as before | Obsidian has it open and saves in between. It is tried again when that program is quiet |
+| 5. Later only. *Notes:* one note is opened, changed by one letter and put back | It is byte for byte as before | Obsidian has it open and saves in between. It is tried again when that program is quiet |
 
 **Taking it away** ends the looking. No file there is touched, and what Nonlinear changed can still be put back.
 

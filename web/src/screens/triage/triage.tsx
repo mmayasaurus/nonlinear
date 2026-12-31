@@ -168,7 +168,7 @@ export function Triage(props: TriageProps) {
     })
     onOpen(next)
     const now = whatHappened(issue.id, answer, today)
-    setSaid(next === null ? `${now} Nothing else waits.` : `${now} ${next} is open now.`)
+    setSaid(next === null ? `${now} Nothing else is waiting.` : `${now} Opened ${next}.`)
   }
 
   /** What was missing goes first. Without a yes to it there is no answer. */
@@ -192,7 +192,9 @@ export function Triage(props: TriageProps) {
   const head = {
     title: 'Triage',
     ...(count > 0 && { sub: count === 1 ? '1 issue needs your approval before an agent can start.' : `${String(count)} issues need your approval before agents can start.` }),
-    ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{several ? `Rules of ${its.team.name}` : 'Rules'}</Button> }),
+    ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{its.rulesHref.endsWith('/automations')
+      ? several ? `Automations for ${its.team.name}` : 'Automations'
+      : several ? `Triage rules for ${its.team.name}` : 'Rules'}</Button> }),
   }
   if (here.length === 0) {
     return (
@@ -210,7 +212,7 @@ export function Triage(props: TriageProps) {
   const groups = parts.flatMap(({ its: { team }, found, outside }) => {
     const all = [...group(`${team.prefix} found`, 'Found by your agents', found), ...group(`${team.prefix} outside`, 'Sent from outside', outside)]
     if (!several) return all
-    const [first = { key: `${team.prefix} none`, title: 'Nothing waits', items: [] }, ...others] = all
+    const [first = { key: `${team.prefix} none`, title: 'Nothing waiting', items: [] }, ...others] = all
     return [{ ...first, part: <TeamHead team={team} count={found.length + outside.length} /> }, ...others]
   })
   /** Where the focus goes when what is open goes away with the focus in it: to the line that
@@ -391,7 +393,7 @@ function Nothing({ teams, onWait, off }: TriageProps) {
     return (
       <FirstQuestion
         key={team.prefix}
-        words={named(`While they work, your agents often find something else that needs doing. Right now that goes straight to ${todoOf(team)}, and the next agent may begin on it. Do you want to say yes to each one first?`, team)}
+        words={named(`Issues your agents find while working go straight to ${todoOf(team)}. Another agent can start right away. Do you want to approve each issue first?`, team)}
         onWait={(waits) => onWait(team.prefix, waits)}
         off={off}
       />
@@ -420,7 +422,7 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
   const box = useGoesAway<HTMLDivElement>(undefined, () => asked !== null)
   const say = (waits: boolean) => {
     setAsked(waits)
-    send('waits', { no: 'What your agents find goes on as before.' }, () => onWait(waits))
+    send('waits', { no: 'Your Triage settings haven’t changed.' }, () => onWait(waits))
   }
   return (
     <div ref={box}>
@@ -433,14 +435,14 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
               Require approval
             </Button>
             <Button look="quiet" size="large" off={off} isPending={isSending && asked === false} isDisabled={isSending && asked === true} onPress={() => { say(false) }}>
-              Leave it as it is
+              Keep current settings
             </Button>
           </>
         }
         note={
           <div className="triage-first-note">
             <Refused what="Not changed.">{problem}</Refused>
-            The agent that found it is never held up: it goes on with its own work. You can change this at any time in the settings of the team.
+            The agent who found the issue never has to wait and continues its own work. You can change this anytime in team settings.
           </div>
         }
       >
@@ -453,7 +455,7 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
 // ---------- The lists at the left ----------
 
 function lineSaid(issue: InTriage, today: string) {
-  const more = issue.away ? comesBack(issue.away.until_ms ?? issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
+  const more = issue.away ? comesBack(issue.away.until_ms ?? issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while working on ${issue.found_at}`
   return [filedBy(issue), issue.id, issue.title, more].filter(Boolean).join(', ')
 }
 
@@ -474,7 +476,7 @@ function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView
         ) : issue.outside ? (
           <span className="triage-outside triage-wide"><FromOutside /></span>
         ) : (
-          issue.found_at !== null && <span className="waits-ended triage-wide"><Words>{`Found while at ${issue.found_at}`}</Words></span>
+          issue.found_at !== null && <span className="waits-ended triage-wide"><Words>{`Found while working on ${issue.found_at}`}</Words></span>
         )}
       </span>
     </>

@@ -18,16 +18,16 @@ test('a time stands inside a sentence, and says the day once it is another one',
 
 test('what is between the phone and the Mac, with nothing, one thing and several that wait', () => {
   expect(betweenWords(mac('here'), 2, now)).toBeNull()
-  expect(betweenWords(mac('asleep'), 0, now)).toMatchObject({ title: 'Your Mac was last here at 6:52 PM', more: 'Nothing waits for it', foot: '' })
-  expect(betweenWords(mac('asleep'), 1, now)).toMatchObject({ more: '1 thing waits for it', foot: 'It takes it by itself when it is back. You can close the app.' })
+  expect(betweenWords(mac('asleep'), 0, now)).toMatchObject({ title: 'Last connected to your Mac at 6:52 PM', more: 'Nothing waiting for your Mac', foot: '' })
+  expect(betweenWords(mac('asleep'), 1, now)).toMatchObject({ more: '1 thing is waiting for your Mac', foot: 'Your Mac picks it up automatically when it reconnects. You can close the app.' })
   expect(betweenWords(mac('offline'), 2, now)).toMatchObject({ title: 'No internet', more: 'As of 6:52 PM. 2 things wait to be sent' })
   expect(betweenWords(mac('used_up', { until: at(19) }), 1, now)).toMatchObject({ title: 'Nothing new until 7 PM', foot: 'It goes out after 7 PM, as soon as Nonlinear is open.' })
 })
 
 test('what waits says so at its own place, and a no as well', () => {
   expect(waitsSaid(comment, mac('here'))).toBe('Your comment waits for your Mac')
-  expect(waitsSaid(comment, mac('offline'))).toBe('Your comment waits to be sent')
-  expect(waitsSaid({ ...comment, refused: 'No.' }, mac('here'))).toBe('Your comment wasn’t taken')
+  expect(waitsSaid(comment, mac('offline'))).toBe('Your comment is queued to send')
+  expect(waitsSaid({ ...comment, refused: 'No.' }, mac('here'))).toBe('Your comment wasn’t accepted')
   expect(waitsSaid({ ...comment, is: 'answer', to: 'agent-a' }, mac('asleep'))).toBe('Waiting for your Mac')
   expect(nameOfWaits({ ...comment, is: 'answer', to: 'agent-a' })).toBe('Your answer to agent-a')
 })

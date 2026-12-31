@@ -92,6 +92,8 @@ pub(crate) async fn answer(
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
                 | WindowOp::ListRoom { .. }
+                | WindowOp::AutomationRuns {..}
+                | WindowOp::TryAutomation(_)
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -100,10 +102,15 @@ pub(crate) async fn answer(
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }
+                | WindowOp::PageFile { .. }
+                | WindowOp::PagesMap { .. }
+                | WindowOp::IssuesLines { .. }
                 | WindowOp::IssuePageLinks { .. }
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
+                | WindowOp::Pauses
+                | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::HasEvent(_)
@@ -299,6 +306,12 @@ pub(crate) async fn answer(
             .await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::AutomationRuns { team } => {
+            at_the_store(app, move |app| value(app.store.automation_runs(&team))).await
+        }
+        WindowOp::TryAutomation(rule) => {
+            at_the_store(app, move |app| value(app.store.try_automation(&rule))).await
+        }
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,
         WindowOp::Snoozed => at_the_store(app, move |app| value(app.store.snoozed())).await,
@@ -324,6 +337,17 @@ pub(crate) async fn answer(
             .await?;
             *newest = Some(at);
             value(Ok(lines))
+        }
+        WindowOp::Pauses => at_the_store(app, move |app| value(app.store.pauses())).await,
+        WindowOp::PreviewUndo {
+            crew,
+            since,
+            before,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.undo_since(&ctx, crew, since, before, None))
+            })
+            .await
         }
         WindowOp::CanGoBack { limit } => {
             let (found, at) =
@@ -643,6 +667,151 @@ pub(crate) async fn answer(
             .await
         }
 
+        WindowOp::ShowDocsItem { id, path, open_in } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("show docs item")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| crate::docs_folders::item(app, &ctx, id, path, open_in),
+                move |desk, (root, path, file)| {
+                    desk.show_docs_item(&root, &path, &file, open_in)
+                        .map(|()| Value::Null)
+                },
+            )
+            .await
+        }
+        WindowOp::PickDocsFolder { replace } => {
+            if app.is_only_looked_at() {
+                return Err(crate::docs_folders::missing());
+            }
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("pick docs folder")?;
+            let picked = ask(&app, window, turn, nothing_first, |desk, ()| {
+                Ok(json!(desk.pick_folder("Choose a folder to add to Docs")))
+            })
+            .await?;
+            let Some(path) = picked.as_str().map(PathBuf::from) else {
+                return Ok(Value::Null);
+            };
+            blocking(move || crate::docs_folders::picked(&app, &path, replace)).await?
+        }
+        WindowOp::AddDocsFolder {
+            project,
+            agents,
+            hidden,
+            ..
+        }
+        | WindowOp::ChangeDocsFolder {
+            project,
+            agents,
+            hidden,
+            ..
+        } => {
+            let by = ctx.clone();
+            let input = op.clone();
+            let previous = at_the_store(app.clone(), move |app| {
+                if !app.store.has_answered(&by)? {
+                    return Ok(None);
+                }
+                let call = if matches!(input, WindowOp::AddDocsFolder { .. }) {
+                    "add_docs_folder"
+                } else {
+                    "change_docs_folder"
+                };
+                let reply: Value = app.store.write(&by, call, &input, |_| {
+                    Err(nonlinear_core::CoreError::Invalid(
+                        "No saved answer. Try again.".into(),
+                    ))
+                })?;
+                Ok(Some(reply))
+            })
+            .await?;
+            if let Some(reply) = previous {
+                return Ok(reply);
+            }
+            let by = ctx.clone();
+            let input = op.clone();
+            let folder = at_the_store(app.clone(), move |app| {
+                crate::docs_folders::choice(app, &by, &input)
+            })
+            .await?;
+            let replacing = matches!(&op, WindowOp::ChangeDocsFolder { pick: Some(_), .. });
+            if (replacing && agents) || folder.increases_access(project, agents, hidden) {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("share docs folder")?;
+                let scope = if let Some(id) = project {
+                    let by = ctx.clone();
+                    let name = at_the_store(app.clone(), move |app| {
+                        app.store
+                            .projects(&by)?
+                            .into_iter()
+                            .find(|p| p.id == id)
+                            .map(|p| p.name)
+                            .ok_or_else(crate::docs_folders::missing)
+                    })
+                    .await?;
+                    format!("Agents with access to “{name}”")
+                } else {
+                    "All agents".into()
+                };
+                let extra = if hidden {
+                    " This includes hidden files."
+                } else {
+                    ""
+                };
+                let words = format!(
+                    "Allow access to this folder? {scope} will be able to read it.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
+                    folder.path
+                );
+                if ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&words, "Allow access")))
+                })
+                .await?
+                    != json!(true)
+                {
+                    return Err(Refusal::invalid(
+                        "Access wasn’t granted. Choose No or confirm access on your Mac.",
+                    ));
+                }
+            }
+            blocking(move || {
+                app.in_place()?;
+                let id = app.store.save_docs_folder(
+                    &ctx,
+                    &folder,
+                    (project, agents, hidden),
+                    replacing,
+                    &op,
+                )?;
+                if folder.id == 0 || replacing {
+                    let mut picked = app
+                        .docs_pick
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let token = match &op {
+                        WindowOp::AddDocsFolder { pick, .. }
+                        | WindowOp::ChangeDocsFolder {
+                            pick: Some(pick), ..
+                        } => Some(pick),
+                        _ => None,
+                    };
+                    if picked.as_ref().map(|(key, _)| key) == token {
+                        *picked = None
+                    }
+                }
+                Ok(json!(id))
+            })
+            .await?
+        }
+        WindowOp::ReadDocsFolder { .. } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::docs_folders::for_window(&app, &ctx, op)
+            })
+            .await?
+        }
         WindowOp::ExportPages { page } => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("export pages")?;
@@ -650,7 +819,10 @@ pub(crate) async fn answer(
                 &app,
                 window,
                 turn,
-                move |app| Ok(app.store.pages_for_export(&ctx, page)?),
+                move |app| {
+                    let pages = app.store.pages_for_export(&ctx, page)?;
+                    Ok(crate::page_export::find(&app.store, pages))
+                },
                 crate::page_export::save,
             )
             .await
@@ -672,6 +844,41 @@ pub(crate) async fn answer(
         }
         WindowOp::PageNamedIn { page } => {
             at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await
+        }
+        WindowOp::FarPicture { url } => {
+            // Only the everyday copy asks anything of the internet.
+            if window.copy != CopyKind::Everyday {
+                return Err(Refusal::invalid(
+                    "This copy of Nonlinear loads no pictures from the internet. Open the link \
+                     instead.",
+                ));
+            }
+            let url = may_leave(&url)?;
+            takes_its_time(link);
+            tokio::task::spawn_blocking(move || crate::far_picture::fetch(&url))
+                .await
+                .map_err(|_| Refusal::crashed())?
+                .map_err(Refusal::invalid)
+        }
+        WindowOp::IssuesLines {
+            text,
+            team,
+            view,
+            filter,
+        } => {
+            at_the_store(app, move |app| {
+                value(
+                    app.store
+                        .issues_lines(&text, team.as_deref(), view, &filter),
+                )
+            })
+            .await
+        }
+        WindowOp::PagesMap { project } => {
+            at_the_store(app, move |app| value(app.store.pages_map(&ctx, project))).await
+        }
+        WindowOp::PageFile { id } => {
+            at_the_store(app, move |app| value(app.store.page_file(&ctx, id))).await
         }
         WindowOp::ProjectFiles { project } => {
             at_the_store(app, move |app| {
@@ -754,9 +961,13 @@ pub(crate) async fn answer(
             canvas,
             thing,
             change,
+            picture,
         } => {
             at_the_store(app, move |app| {
-                value(app.store.canvas_was_sent(chat, canvas, thing, change))
+                value(
+                    app.store
+                        .canvas_was_sent(chat, canvas, thing, change, picture.as_ref()),
+                )
             })
             .await
         }
@@ -1065,6 +1276,71 @@ fn takes_its_time(link: Option<&Link>) {
     }
 }
 
+pub(crate) async fn ask_pause(
+    app: &Arc<App>,
+    window: &Window,
+    link: Option<&Link>,
+    request_id: uuid::Uuid,
+    what: nonlinear_wire::PauseWhat,
+    until: Option<i64>,
+    resume: bool,
+) -> Result<Value, Refusal> {
+    takes_its_time(link);
+    let ctx = Ctx {
+        actor: Actor::Owner,
+        session: None,
+        request_id: Some(request_id),
+    };
+    // Keep the turn until the reply is saved, so a retry cannot open a second dialog.
+    let turn = Arc::new(app.busy.with_dialog("change new claims")?);
+    let (by, asked) = (ctx.clone(), what.clone());
+    let target = at_the_store(Arc::clone(app), move |app| {
+        if app.store.has_answered(&by)? {
+            return Ok(None);
+        }
+        Ok(Some(app.store.pause_target(&asked, until)?))
+    })
+    .await?;
+    let mut confirmed = None;
+    if let Some((key, name)) = target {
+        if !is_readable_line(&name) {
+            return Err(Refusal::invalid("Choose the name in Crew and accounts."));
+        }
+        let button = if resume { "Resume" } else { "Pause" };
+        let end = if resume {
+            String::new()
+        } else {
+            until.map_or_else(
+                || " until you resume".into(),
+                |at| format!(" until {}", nonlinear_wire::Times::here().at(at)),
+            )
+        };
+        let words =
+            format!("A command asked to change new claims. {button} new claims for {name}{end}?");
+        let yes = ask(
+            app,
+            window,
+            Arc::clone(&turn),
+            nothing_first,
+            move |desk, ()| Ok(json!(desk.yes(&words, button))),
+        )
+        .await?;
+        if yes == json!(true) {
+            confirmed = Some((key, name));
+        }
+    }
+    at_the_store(Arc::clone(app), move |app| {
+        let answer = app
+            .store
+            .answer_pause(&ctx, &what, until, resume, confirmed)?;
+        drop(turn);
+        answer
+            .map(|events| json!(events))
+            .ok_or_else(|| Refusal::forbidden("The change wasn’t confirmed. Nothing changed."))
+    })
+    .await
+}
+
 fn nothing_first(_: &App) -> Result<(), Refusal> {
     Ok(())
 }
@@ -1075,7 +1351,7 @@ fn nothing_first(_: &App) -> Result<(), Refusal> {
 async fn ask<T: Send + 'static>(
     app: &Arc<App>,
     window: &Window,
-    turn: AtIt,
+    turn: impl Into<Arc<AtIt>>,
     first: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
     then: impl FnOnce(&dyn Desk, T) -> Result<Value, String> + Send + 'static,
 ) -> Result<Value, Refusal> {
@@ -1087,6 +1363,7 @@ async fn ask<T: Send + 'static>(
         })
         .await??
     };
+    let turn = turn.into();
     let desk = Arc::clone(&window.desk);
     let asked = task::spawn_blocking(move || {
         let answer = then(&*desk, known);

@@ -14,7 +14,7 @@ Use a custom field for information you want to track on issues, such as a size o
 1. Open your team’s settings and select `button:Custom fields`.
 2. Choose `button:Add a field`. Give it a name and pick the type of value. For a choice field, enter the choices.
 3. Choose whether all teams use it and whether agents can fill it in.
-4. Choose `button:Add the field`. Fill it in on an issue or add its column in the table.
+4. Choose `button:Add field`. Fill it in on an issue or add its column in the table.
 
 ## Good to know
 

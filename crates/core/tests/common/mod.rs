@@ -183,14 +183,23 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                     .notes(nonlinear_core::Actor::Owner, nonlinear_wire::NotesOf::All)
                     .unwrap()
             ),
-            Part::Teams => format!("{:?}", basics.teams),
+            Part::Teams => format!(
+                "{:?} {}",
+                basics.teams,
+                rows("SELECT * FROM automations ORDER BY id")
+            ),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
             Part::Crew => {
                 // A session runs out by the clock, and no event tells that.
                 let mut crew = basics.crew.clone();
                 crew.iter_mut().for_each(|one| one.on_shift = false);
-                format!("{crew:?} {:?} {:?}", basics.retired, basics.owner_name)
+                format!(
+                    "{crew:?} {:?} {:?} {:?}",
+                    basics.retired,
+                    basics.owner_name,
+                    b.store.pauses().unwrap()
+                )
             }
             Part::Names => rows("SELECT id, name FROM crew ORDER BY id"),
             Part::Prefs => format!("{:?} {}", basics.prefs, b.store.name_folders().unwrap().ask),
@@ -228,7 +237,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
             // A version or a settled conflict can change without changing the title or the time.
             Part::Pages => format!(
-                "{:?} {} {}",
+                "{:?} {:?} {} {}",
+                b.store.docs_folders(&owner_ctx()).unwrap(),
                 b.store.pages(&owner_ctx(), None, "").unwrap(),
                 rows("SELECT page_id,version FROM page_versions ORDER BY page_id,version"),
                 rows("SELECT id,settled FROM page_beside ORDER BY id")

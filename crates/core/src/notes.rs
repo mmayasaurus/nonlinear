@@ -369,7 +369,7 @@ impl Store {
     pub fn settle_note(&self, ctx: &Ctx, note: i64, settled: bool) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can settle or reopen a note. Reply to the note instead.".into(),
+                "Only the owner can resolve or reopen a note. Reply to the note instead.".into(),
             ));
         }
         self.write(ctx, "settle_note", &(note, settled), |tx| {

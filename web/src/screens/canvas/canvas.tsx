@@ -196,7 +196,7 @@ export function Canvas(props: CanvasProps) {
   }
   return (
     <div className={isGone ? 'screen docs-gone' : 'screen'}>
-      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk') ? 'on this canvas' : null)} />
+      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk' || name.startsWith('part ')) ? 'on this canvas' : null)} />
       {isGone ? (
         <Quiet>
           <h1 className="unseen">Canvas</h1>
@@ -460,7 +460,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const drawings = files.filter(({ name }) => name.toLowerCase().endsWith(DRAWING))
     const others = await Promise.all(files.filter((file) => !drawings.includes(file)).map(async (file) => ({ name: file.name, picture: await asPicture(file) })))
     const fine = others.filter(({ picture: { type } }) => type !== '')
-    if (fine.length + drawings.length < files.length) toast({ text: 'Only pictures and Excalidraw files can go on a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
+    if (fine.length + drawings.length < files.length) toast({ text: 'You can only add pictures and Excalidraw files to a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
     for (const file of drawings) await addDrawing(file, where)
     for (const [i, { name, picture: file }] of fine.entries()) {
       try {
@@ -480,7 +480,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     try {
       const read = its.drawingIn(await file.text())
       if (!read || read.shapes.length === 0) {
-        no(read ? 'There’s nothing drawn in it.' : 'This isn’t an Excalidraw file, or it’s damaged.')
+        no(read ? 'This drawing is empty.' : 'This isn’t an Excalidraw file, or it’s damaged.')
         return
       }
       const used = new Set(read.shapes.map((shape) => shape['fileId']))
@@ -702,7 +702,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     await sync.saved()
     // As it lies there now: somebody can have moved it meanwhile.
     const there = (api.getSceneElements() as unknown as readonly Shape[]).find(({ id }) => id === shape.id)
-    if (!there && !asCopy) throw new Error('This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.')
+    if (!there && !asCopy) throw new Error('This picture was removed from the canvas. Choose “Save as a copy” to keep your changes.')
     if (there && there['fileId'] !== shape['fileId'] && !asCopy) throw new Error('This picture was changed in another window or by an agent. Choose “Save as a copy” to keep both.')
     const old = there ?? shape
     const at = placeOf(old)
@@ -941,7 +941,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     return () => { window.removeEventListener('paste', hear, true) }
   }, [])
   const paste = useRef(pasteNow)
-  const clearNow = () => { send('pick', { no: 'The pick wasn’t cleared.', isSeen: () => false, isKept: true }, () => onPick(null)) }
+  const clearNow = () => { send('pick', { no: 'Couldn’t clear the design choice.', isSeen: () => false, isKept: true }, () => onPick(null)) }
   const notePartNow = (part: Chosen) => {
     const its = partNow(part)
     if (its) placeNote({ box: its.area }, part)
@@ -1008,6 +1008,16 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
 
   return (
     <div ref={page} className="canvas-screen" onKeyDown={onPageKey}>
+      <div className="pane-lost">
+        <YouWereWriting {...drafting} gone={(name) => {
+          const part = name.startsWith('part ') && chosenOf(name.slice(5))
+          if (!part) return null
+          const html = thingsById.get(part.id)?.screen?.html
+          if (!html) return 'on a screen that was removed'
+          const shown = shownScreens.get(part.id)
+          return shown?.html === html && !shown.parts.has(part.path) ? 'in a part of the screen that was removed' : null
+        }} />
+      </div>
       <PageHead title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
         {paused && canDraw && draftPlace && <Button size="small" onPress={resumeNote}>Resume note</Button>}
         <span className="canvas-saved" role="status" data-waits={unsaved > 0 || undefined}>
@@ -1429,6 +1439,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           draw={draw}
           keep={(picture) => keepPicture(picture, 'canvas.png')}
           seen={sync.seen}
+          look={props.look}
           places={[...agents, ...props.places]}
           onFind={(typed) => { setFindPlace(typed); props.onFindPlace(typed) }}
           drafting={drafting}
@@ -1502,7 +1513,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
 function tips(side: Side, isMarking: boolean): string | undefined {
   if (side === 'talk') return 'Your message includes your selection. You can also dictate your message.'
   if (side === 'notes' && isMarking) return 'Click a spot, drag a box or a loop, select a part of a screen, or draw on it. The note moves with that part.'
-  if (side === 'notes') return 'Agents can mark their work as done. Only you can settle a note.'
+  if (side === 'notes') return 'Agents can mark their work as done. Only you can resolve a note.'
   if (side === 'changes') return 'You can undo any change here. ⌘Z on the canvas undoes only what you drew.'
   return undefined
 }
@@ -1564,7 +1575,7 @@ function BeforeNow({ sha, getPicture, drawNow }: { sha: string; getPicture: (sha
   const before = usePicture(sha, getPicture)
   const now = usePicture('now', async () => {
     const blob = await drawNow()
-    if (!blob) throw new Error('There is no picture.')
+    if (!blob) throw new Error('No picture available.')
     return blob
   })
   if (before === undefined || now === undefined) return null
@@ -1790,7 +1801,7 @@ function Marker({ marking, at, view, onMark, onStroke, partUnder, onPart, onStop
       className="canvas-marker"
       tabIndex={-1}
       role="application"
-      aria-label={isDraw ? 'Draw over what you mean. Press Esc to stop.' : marking === 'part' ? 'Click the part you mean. Press Esc to stop.' : 'Click a spot, or drag around what you mean. Press Esc to stop.'}
+      aria-label={isDraw ? 'Draw on the part you want to mark. Press Esc to stop.' : marking === 'part' ? 'Click the part you want to mark. Press Esc to stop.' : 'Click a spot or drag around an area. Press Esc to stop.'}
       data-takes-press
       onWheel={onWheel}
       onKeyDown={(event) => {

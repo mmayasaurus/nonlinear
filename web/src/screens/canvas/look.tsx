@@ -69,7 +69,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
         {isBehind && (
           <div role="alert" className="canvas-look-behind">
             <p>These styles were changed in another window.</p>
-            <Button size="small" onPress={() => { drafting.throwAway('look') }}>Use those</Button>
+            <Button size="small" onPress={() => { drafting.throwAway('look') }}>Use new styles</Button>
             <Button size="small" onPress={() => { drafting.throwAway('look'); write(now) }}>Keep mine</Button>
           </div>
         )}

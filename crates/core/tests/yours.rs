@@ -250,6 +250,31 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
         .set_field(&agent.ctx(), &id, "Size", Some("small"))
         .unwrap();
     assert_eq!(b.store.search("small", 10).unwrap()[0].authors, ["agent-a"]);
+    let preview = || {
+        b.store
+            .undo_since(&owner_ctx(), agent.id, 0, None, None)
+            .unwrap()
+    };
+    let follow = serde_json::from_value(json!({
+        "id":0, "name":"Check", "team":"TST", "when":{"changed":"own"},
+        "only_if":[{"by":{"own":key},"is":false,"any":["unmistakable"]}],
+        "then":[{"set":{"field":"own","to":{(key.to_string()):"unmistakable"}}}], "on":true
+    }))
+    .unwrap();
+    let rule = b
+        .store
+        .save_automation(&owner_ctx(), None, &follow, None)
+        .unwrap();
+    let shown = preview();
+    assert!(shown.back.iter().any(|one| one.what == "issue.own"));
+    let taken = b
+        .store
+        .undo_since(&owner_ctx(), agent.id, 0, None, Some((&shown.shown, &[])))
+        .unwrap();
+    assert!(b.store.automation_runs("TST").unwrap().is_empty());
+    assert_eq!(b.store.try_automation(&follow).unwrap().looked_at, 1);
+    trash(&b, TrashKind::Automation, rule.id);
+    b.store.undo(&owner_ctx(), taken.events[0], None).unwrap();
     let edit = |from: &str, to: &str| {
         serde_json::from_value(json!({"what":{"issue":id},"changes":[{"field":"own","from":{(key.to_string()):from},"to":{(key.to_string()):to}}]})).unwrap()
     };
@@ -270,6 +295,29 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
             .contains("unmistakable")
     );
     assert_eq!(b.store.search("unmistakable", 10).unwrap().len(), 1);
+    b.store
+        .edit(&owner_ctx(), &[edit("unmistakable", "small")])
+        .unwrap();
+    let again = preview();
+    let choice = again.moved_on[0].event;
+    let taken = b
+        .store
+        .undo_since(
+            &owner_ctx(),
+            agent.id,
+            0,
+            None,
+            Some((&again.shown, &[choice])),
+        )
+        .unwrap();
+    b.store.undo(&owner_ctx(), taken.events[0], None).unwrap();
+    assert_eq!(
+        b.store.view_issue(&id).unwrap().fields.unwrap()[&key.to_string()].by,
+        "owner"
+    );
+    b.store
+        .edit(&owner_ctx(), &[edit("small", "unmistakable")])
+        .unwrap();
     let key = key.to_string();
     let kind = TrashKind::OwnField;
     trash(&b, kind, &key);
@@ -290,7 +338,14 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
     assert!(b.store.edit(&owner_ctx(), &[retry.clone()]).is_err());
     retry.changes[0].from = json!({});
     b.store.edit(&owner_ctx(), &[retry]).unwrap();
+    common::bin::put_back(&b, TrashKind::Automation, rule.id);
     trash(&b, kind, &key);
     empty(&b, &[(kind, &key)]);
+    assert!(!b.store.automations("TST").unwrap()[0].on);
+    let remains = b.store.read(|c| Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM automations WHERE body LIKE '%unmistakable%')
+          OR EXISTS(SELECT 1 FROM events WHERE kind='automation.save' AND (before LIKE '%unmistakable%' OR after LIKE '%unmistakable%'))",
+        [], |r| r.get::<_,bool>(0))?)).unwrap();
+    assert!(!remains);
     assert!(b.store.put_back(&owner_ctx(), kind, &key).is_err());
 }

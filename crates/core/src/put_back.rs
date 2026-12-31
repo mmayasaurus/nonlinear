@@ -52,7 +52,8 @@ const PUT_BACK: About = About {
 /// Shared with `go_back.rs` so both restore notices say the same about AI accounts.
 pub(crate) const ACCOUNTS_NOTICE: &str = " The backup brought back the list of AI accounts and who \
     uses them. It didn't bring back sign-ins or account folders. Check each agent's account before \
-    starting a program.";
+    starting a program. Restoring a backup turns off agent access to Mac folders. To allow it \
+    again, open the folder settings in Docs.";
 
 /// Numbers from here on aren't carried over. Nobody ever gives out so many, so the database
 /// that has them is damaged, and after such a number there may be none left.
@@ -153,6 +154,8 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    // Revoke before agents can sign on. A later retry must leave new grants alone.
+    tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
     tx.execute(
@@ -415,6 +418,7 @@ pub(crate) struct Settled {
 ///   `op = "after_going_back"`, the owner's notice is raised, a `"note"` line is written into
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
+    crate::automations::after_restore(tx, None)?;
     // The backup may predate a removal or a lower spending limit.
     tx.conn.execute(
         "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",
@@ -490,6 +494,9 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     }
     chat_says::end_coming_through(&step_tx, chat_through)?;
     if clear_global {
+        step_tx
+            .conn
+            .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
         // The program's conversation can go further than the backup. Keep the list of copies,
         // but never resume one of them. (In `ByHand` with a recorded `Pending`, `note` already
         // cleared these before any post-start work could begin.)
@@ -641,13 +648,15 @@ pub(crate) struct Again {
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
-const REMOVABLE: [TrashKind; 17] = [
+const REMOVABLE: [TrashKind; 19] = [
     TrashKind::Page,
+    TrashKind::DocsFolder,
     TrashKind::Issue,
     TrashKind::Comment,
     TrashKind::File,
     TrashKind::Project,
     TrashKind::Template,
+    TrashKind::Automation,
     TrashKind::Label,
     TrashKind::Fact,
     TrashKind::Team,

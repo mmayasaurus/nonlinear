@@ -6,6 +6,9 @@ import type { ProjectFile } from '../../wire/ProjectFile.ts'
 import type { StretchPlace } from '../../wire/StretchPlace.ts'
 import type { ChangedPlace } from '../../parts/changed.ts'
 import type { Drafting } from '../../parts/drafts.ts'
+import type { ComponentType } from 'react'
+import type { IssuesBlockProps } from '../../parts/page/blocks.ts'
+import type { FilesHere } from '../../parts/page/files.tsx'
 import type { Writing } from '../panes/store.ts'
 
 // The gallery and the live screen share the same view of a page.
@@ -133,6 +136,9 @@ export interface AboutPage {
 export interface OpenPage {
   /** A title can point to a page that has since been renamed. */
   linked?: ((name: string) => string | undefined) | undefined
+  pageFiles?: FilesHere | undefined
+  /** What draws a live list in the text. */
+  blocks?: { issues: ComponentType<IssuesBlockProps> } | undefined
   /** `undefined`: it isn't here yet. `null`: there is no such page any more. */
   page: PageView | null | undefined
   /** Why the page, or what stands about it, couldn't be loaded. It is asked for again meanwhile. */
@@ -173,6 +179,8 @@ export interface OldVersions {
     server if that says no. */
 export interface PageChanges {
   onExport?: (page: number | null) => void
+  /** Makes a copy of the page and of those in it, and opens it. */
+  onDuplicate?: (page: number) => void
   /** Takes back what somebody changed in this version, and leaves whatever came later. */
   onTakeBack: (page: number, version: number) => Promise<TakenBack>
   /** Puts what this version took out back where it was. */

@@ -150,6 +150,61 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
         Err(CoreError::ChangedSince { .. })
     ));
     assert_eq!(view(None).things.len(), 2);
+
+    // Restoring one shape must not invalidate the choice for another.
+    b.pass(1000);
+    let since = s.now();
+    let mut choices = Vec::new();
+    for (i, name) in ["Box", "Caption"].into_iter().enumerate() {
+        let at = 4 + i as i64 * 2;
+        let edit = |x| json!([{"change":{"thing":name,"to":{"x":x}}}]);
+        choices.push(s.draw(&a.ctx(), drawing(id, at, edit(50))).unwrap().event);
+        s.draw(&owner_ctx(), drawing(id, at + 1, edit(60))).unwrap();
+    }
+    let preview = s.undo_since(&owner_ctx(), a.id, since, None, None).unwrap();
+    let done = s
+        .undo_since(
+            &owner_ctx(),
+            a.id,
+            since,
+            None,
+            Some((&preview.shown, &choices)),
+        )
+        .unwrap();
+    assert_eq!(view(None).things[0].body["x"], 10);
+    s.undo(&owner_ctx(), done.events[0], None).unwrap();
+    assert!(view(None).things.iter().all(|one| one.body["x"] == 60));
+
+    // Two changes to the same shape can reveal an earlier owner edit.
+    b.pass(1000);
+    let since = s.now();
+    let older = s.draw(&a.ctx(), drawing(id, 12, moved(70))).unwrap();
+    s.draw(&owner_ctx(), drawing(id, 13, moved(80))).unwrap();
+    let newer = s.draw(&a.ctx(), drawing(id, 14, moved(90))).unwrap();
+    s.draw(&owner_ctx(), drawing(id, 15, moved(100))).unwrap();
+    let choices = [newer.event, older.event];
+    let apply = |shown: &str| {
+        s.undo_since(&owner_ctx(), a.id, since, None, Some((shown, &choices)))
+            .unwrap()
+    };
+    let first = s.undo_since(&owner_ctx(), a.id, since, None, None).unwrap();
+    let revised = apply(&first.shown);
+    assert!(revised.events.is_empty());
+    b.pass(1000);
+    let back = apply(&revised.shown);
+    assert_eq!(view(None).things[0].body["x"], 60);
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(view(None).things[0].body["x"], 100);
+
+    b.pass(1000);
+    let since = s.now();
+    s.draw(&a.ctx(), drawing(id, view(None).canvas.change, moved(110)))
+        .unwrap();
+    s.canvas_undo(&a.ctx(), id, None, None).unwrap();
+    let preview = s.undo_since(&owner_ctx(), a.id, since, None, None).unwrap();
+    s.undo_since(&owner_ctx(), a.id, since, None, Some((&preview.shown, &[])))
+        .unwrap();
+    assert_eq!(view(None).things[0].body["x"], 100);
 }
 
 #[test]
@@ -575,9 +630,11 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     );
     // Whatever a window says there, no screen is lost by it, and none is taken from elsewhere.
     held["customData"]["screen"]["id"] = json!(2);
-    s.draw(&owner_ctx(), drawing(id, 2, json!([{"whole":held}])))
+    let drawn = s
+        .draw(&owner_ctx(), drawing(id, 2, json!([{"whole":held}])))
         .unwrap();
     let now = &view().things[0];
+    assert_eq!(drawn.corrected.as_deref(), Some(std::slice::from_ref(now)));
     let screen = now.screen.clone().unwrap();
     assert_eq!(
         (now.body["x"].clone(), screen.version, screen.by),
@@ -759,7 +816,7 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     let mut first = drawing(id, 0, frame);
     first.say = "Added a screen".into();
     s.draw(&a.ctx(), first).unwrap();
-    let chat = nonlinear_core::testing::chat_with_file(s, b"photo").0;
+    let (chat, sha) = nonlinear_core::testing::chat_with_file(s, b"photo");
     let edit = |id, to| {
         let (field, from) = (Field::Links, json!(null));
         let (what, changes) = (What::Canvas(id), vec![Change { field, from, to }]);
@@ -798,26 +855,25 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
 
     let new = || s.canvases_of_chat(chat).unwrap().remove(0);
     assert_eq!((new().sent, new().says), (0, vec!["Added a screen".into()]));
-    s.canvas_was_sent(chat, id, None, 1).unwrap();
+    s.canvas_was_sent(chat, id, None, 1, None).unwrap();
     assert_eq!((new().sent, new().says.len()), (1, 0));
     // One screen of it that is linked there too has still to go along.
     let one = edit(id, json!({"add":[to_chat(Some(1))]}));
-    s.canvas_was_sent(chat, id, None, 1).unwrap();
+    s.canvas_was_sent(chat, id, None, 1, None).unwrap();
     let sent = s.canvases_of_chat(chat).unwrap();
     assert_eq!(sent.iter().map(|one| one.sent).collect::<Vec<_>>(), [1, 0]);
-    // What is drawn on that screen is in its picture too. What is drawn beside it isn't.
+    // The window checks the picture even for a shape without a frameId.
     let screen = s.canvas(Actor::Owner, id, None).unwrap().things[0]
         .id
         .clone();
     let mut now = 1;
-    for (on, gone, is_new) in [
-        (json!(null), false, false),
-        (json!(screen), false, true),
-        (json!(null), false, true),
-        (json!(screen), false, true),
-        (json!(screen), true, true),
+    for (on, gone) in [
+        (json!(null), false),
+        (json!(screen), false),
+        (json!(null), false),
+        (json!(null), true),
     ] {
-        s.canvas_was_sent(chat, id, Some(1), now).unwrap();
+        s.canvas_was_sent(chat, id, Some(1), now, None).unwrap();
         let waits = || s.canvases_of_chat(chat).unwrap()[1].pending;
         assert_eq!(waits(), None);
         let step = if gone {
@@ -827,7 +883,7 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
                 "frameId":on}}])
         };
         now = s.draw(&owner_ctx(), drawing(id, now, step)).unwrap().change;
-        assert_eq!(waits(), is_new.then_some(now), "{on} {gone}");
+        assert_eq!(waits(), Some(now), "{on} {gone}");
     }
     s.undo(&owner_ctx(), one[0], None).unwrap();
 
@@ -842,4 +898,32 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     s.undo(&owner_ctx(), made[0], None).unwrap();
     s.put_back(&owner_ctx(), TrashKind::Issue, &there).unwrap();
     assert!(links().is_empty() && s.canvases_of_chat(chat).unwrap().is_empty());
+
+    // A look and its undo can change the picture without a single drawing step.
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Cards"))
+        .unwrap();
+    let id = canvas(&CanvasOf::Project(project), "Card".into());
+    let page = json!({"canvas":id,"name":"Card","html":"<p>Yes</p>"});
+    s.put_screen(&a.ctx(), serde_json::from_value(page).unwrap())
+        .unwrap();
+    edit(id, json!({"add":[to_chat(Some(1))]}));
+    let send = |words: &str| {
+        let drawing = json!({"canvas":id,"thing":1,"change":1,"look":new().look,
+            "caption":"Card","file":{"name":"card.png","sha":sha},"words":words});
+        let drawing = serde_json::from_value(drawing).unwrap();
+        s.chat_send(&owner_ctx(), chat, "See", &[], &[drawing])
+            .unwrap();
+        assert_eq!(new().pending, None);
+        s.chat(chat, None).unwrap().said.last().unwrap().files.len()
+    };
+    assert_eq!(send("Yes"), 1);
+    let look = json!({"sizes":[{"name":"text","value":"18px"}]});
+    let change = common::edits::edit(What::Project(project), Field::Look, Value::Null, look);
+    let events = s.edit(&owner_ctx(), &[change]).unwrap();
+    assert_eq!(new().pending, Some(1));
+    assert_eq!(send("Yes"), 0);
+    s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(new().pending, Some(1));
+    assert_eq!(send("No"), 1);
 }

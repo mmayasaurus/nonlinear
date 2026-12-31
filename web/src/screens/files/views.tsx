@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type KeyboardEvent } from 'react'
+import { useCallback, useMemo, type ReactNode, type KeyboardEvent } from 'react'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -82,11 +82,11 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
 }
 
 /** A text as it is, with the number of each line. Nothing in it is ever run or followed. */
-export function TextView({ text, name }: { text: string; name: string }) {
+export function TextView({ text, name, render }: { text: string; name: string; render?: (text: string) => ReactNode }) {
   const { parts, isCut } = useMemo(() => textParts(text), [text])
   return (
     <div className="text-view" data-place="file-text" role="group" aria-label={name} tabIndex={0}>
-      {isCut && <p className="text-cut">Lines longer than 1,000 characters are truncated here. Save the file to see them in full.</p>}
+      {isCut && <p className="text-cut">Lines longer than 1,000 characters are truncated here. Open the original file to see them in full.</p>}
       <code>
         {parts.map(({ from, lines }) => (
           // No element for each line: a file can have half a million of them. The new line at the
@@ -97,7 +97,7 @@ export function TextView({ text, name }: { text: string; name: string }) {
             data-numbers={lines.map((_, i) => from + i).join('\n')}
             style={{ containIntrinsicBlockSize: `${String(lines.length * 21)}px` }}
           >
-            <span>{pieces(lines).map((piece, i) => <span key={i}>{`${piece}\n`}</span>)}</span>
+            <span>{pieces(lines).map((piece, i) => <span key={i}>{render ? render(piece) : piece}{'\n'}</span>)}</span>
           </span>
         ))}
       </code>

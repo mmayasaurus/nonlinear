@@ -478,7 +478,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LeadYesChanged` | Changed-plan yes frame with two repositories and durations | `not built` | yes.tsx | Changed-plan approval mode, per-repository cards, "Quiet hours", and "Other…" duration option |
 | `LeadStates` | Extra orchestrator states: options, changes, replies, empty/loading | `begun` | goal-new.tsx, plan-changed.tsx, offer.tsx | Unfolded goal options, goal usage card, `Left out`/`Checked by` changes, unfolded unchanged pieces, reply-marked choices, board/chat notes offer card, empty/loading plan states |
 | `LeadFailedButtonsSmall` | Small-window three-tries screen with Pause and Stop | `page ready` | several.tsx, plan-runs.tsx | |
-| `PageMove` | Moving and folding pages inside a nested tree | `not built` | page-tree.tsx | Tree folding chevrons, drag drop-indicator, "Put inside" menu, and `⌥↑`/`⌥↓` move hint |
+| `PageMove` | Moving and folding pages inside a nested tree | `built` | `/docs`, page-tree.tsx, moving.ts | |
 | `PageShare` | Sharing a page with agents and other people | `not built` | article.tsx | "Share…" button and four-level agent/people sharing dialog |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
@@ -552,11 +552,11 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CanvasNoAnswer`, `CanvasNoAnswerDark` | Offline canvas editing and unsaved state | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | New note field and "Add note" are disabled offline instead of queueing locally; missing on-canvas "Not saved yet" pill, header "Nothing new since…", and Changes-tab "This still works / This waits" block plus local unsaved rows. |
 | `CanvasNoAnswerClose` | Window close warning listing unsaved canvas work | `begun` | leaving.rs, quit.rs, live.tsx | Generic app quit/close check instead of in-window sheet listing the specific unsaved strokes and notes with "Close it anyway" / "Keep it open". |
 | `PageWrite`, `PageWriteDark`, `PageWriteSmall` | Project page tree and rich block editor | `built` | `/project/:project/pages`, pages.tsx, article.tsx, page-text.tsx | Body is read-only Markdown requiring an extra "Edit page" button to edit raw text; missing `+`/`⋮⋮` block handles, interactive checkboxes, callouts, inline issue embeds, tree "Wiki home", collapsible sections, Mockups/Files in tree, and "New mockup". |
-| `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `not built` | page-text.tsx | Entire `/` slash command menu (Write/Put in groups, More 7, keyboard footer). |
-| `PageChosen` | Floating formatting bar over selected page text | `not built` | page-text.tsx | Entire floating text selection toolbar (Text style, B, I, S, color, code, Link). |
+| `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagrams and mockups are missing. |
+| `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
 | `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `page ready` | change-strip.tsx, changed-text.tsx, docs.tsx | Hardcoded `changed: null` in live live.tsx; only shown with gallery data. |
-| `PageTable` | Table row/column handles and two-column menu | `not built` | page-text.tsx | Entire interactive table handle and row/column action menu. |
+| `PageTable` | Table row/column handles and two-column menu | `built` | `/docs`, table-grips.tsx | |
 | `PageAbout`, `PageAboutSmall` | "About this page" panel with live reader | `built` | `/project/:project/pages`, about-page.tsx, live.tsx | Uses old "Only I write here" switch instead of "Your agents: Can write · Share…"; "Here now" omits what the agent is reading for; "Pages that link here" omits issues and rooms. |
 | `PageBoth`, `PageBothDark`, `PageBothSmall` | Inline side-by-side conflict card for paragraph | `built` | `/project/:project/pages`, both.tsx, live.tsx | |
 | `PageLeftOut` | Banner and dashed box for removed paragraphs | `page ready` | left-out.tsx, docs.tsx | Hardcoded `left_out: null` and omits `onLeaveOut` in live live.tsx; only shown with gallery data. |
@@ -576,7 +576,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `FindHits`, `FindHitsDark`, `FindHitsSmall` | Split-pane search by words and meaning | `not built` | — | Missing split preview pane with highlighted passage, "Means nearly the same" / "Same words" tags, "By words and by meaning" indicator, and collapsed author hits ("Show them"). |
 | `FindNothing`, `FindNothingDark` | No meaning hit, showing closest word match | `not built` | — | Missing "Nothing fits" view with "Closest by words" card ("Only 1 word matched"). |
 | `FindWordsOnly`, `FindWordsOnlyDark` | Words-only search while Mac indexes pages | `not built` | — | Missing indexing progress bar ("96 of 412 pages are read"), "Finding settings" link, split preview, and semantic-pending note. |
-| `DocsMap`, `DocsMapDark` | Project Docs Map view with link counts | `not built` | — | Missing `Pages | Map` switch, `(i)` info, filter field, collapsible page tree with first-sentence previews, and incoming link counts. |
+| `DocsMap`, `DocsMapDark` | Project Docs Map view with link counts | `built` | `/project/:project/pages?shows=map`, map.tsx | No `(i)`: the names of the columns say it. |
 | `BriefWithPages`, `BriefWithPagesDark` | Agent briefing showing matched pages and map | `not built` | — | Entire Briefing screen ("Pages that fit", "Change in Finding", "The rest of the briefing" with Shared brain and Map of named files). |
 | `FindingBefore`, `FindingBeforeDark` | Preferences > Finding before model setup | `not built` | — | Entire Preferences > Finding tab and model setup card ("Get it ready" / "Use an engine on this Mac…"). |
 | `FindingReady`, `FindingReadyDark`, `FindingReadySmall` | Preferences > Finding ready with 13 options | `not built` | — | Entire Preferences > Finding ready banner, "Make it all anew", and all 13 Finding options. |

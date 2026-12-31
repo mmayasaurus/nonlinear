@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Segments } from '../../parts/segments.tsx'
 import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
@@ -9,19 +10,25 @@ import { useNewIssues } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
-import { useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/leads.ts'
 import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { IssuesBlock } from './issues-block.tsx'
+import { PagesMap } from './map.tsx'
+import { usePageFiles } from './page-files.tsx'
 import { usePageNames } from './page-links.tsx'
 import { ALL_DOCS } from './docs-table.tsx'
+import { DocsFolders } from '../folders/live.tsx'
 import { Docs } from './home.tsx'
 import type { DocsView, OldVersions, OpenPage, ProjectFile } from './made-of.ts'
 import { Pages, type PagesProps } from './pages.tsx'
 
 const asks = (page: number, version: number | null = null) => ({ page: { page, version, section: null } })
 const follows = { parts: ['pages'] } as const
+const blocks = { issues: IssuesBlock }
+const noFiles: PageView['files'] = []
 /** In the address, in the place of the number of a page. */
 const HOME = 'home'
 const pageNumber = /^[1-9]\d{0,15}$/
@@ -36,12 +43,15 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const issues = named?.flatMap((one) => ('status_kind' in one ? [one] : []))
   const rows = useRows()
   const go = useGo()
+  const files = usePageFiles({ id: page, project: answer?.line.project ?? null }, answer?.files ?? noFiles)
   const targets = new Map(answer?.targets)
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
     text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
+    pageFiles: files,
+    blocks,
     linked: all && ((name) => href(name, targets.get(name))),
     problem: answer ? noVersions : problem,
     page: answer ? {
@@ -102,16 +112,18 @@ export function LiveDocs() {
   const newFromHome = fresh === undefined ? undefined : { id: fresh, seen: () => { setFresh(undefined) } }
   if (pageNumber.test(chosen)) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
   if (!docs.pages) return <Screen title="Docs">{docs.waiting}</Screen>
-  return <Docs {...docs} pages={docs.pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
+  const pages = docs.pages
+  return <DocsFolders>{(folders, empty) => <Docs {...docs} folders={folders} noFolders={empty} pages={pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
     setFresh(id)
     go.to(hrefOf({ id, project: null }))
-  })} />
+  })} />}</DocsFolders>
 }
 
 export function ProjectPages({ project, newFromHome }: { project: number | null } & Pick<PagesProps, 'newFromHome'>) {
   const docs = useDocs(project)
   const store = useStore()
   const data = useWhichData()
+  const { entry } = useAddress()
   const [chosen, select] = useWords('doc')
   const [isAboutOpen, onAbout] = useState(false)
   const [isVersionsOpen, onVersions] = useState(false)
@@ -120,13 +132,17 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const newIssues = useNewIssues()
   const go = useGo()
   const [folded, onFold] = useKept<string[]>('docs.folded', [])
+  // In the address: a page that is opened from the map is left again with Back.
+  const [shows, onShows] = useChoice('shows', 'pages', ['pages', 'map'])
+  const isMap = project !== null && shows === 'map' && !isVersionsOpen
+  const { answer: more, problem: unknown } = useAnswer(isMap ? { window: { pages_map: { project } } } : { pages: { project, words: '' } }, { ...follows, anyIssue: isMap })
   if (!docs.pages) return docs.waiting
   const its = docs.projects.find(({ id }) => id === project)
   const pages = docs.pages.filter((line) => line.project === project)
   const change = (page: number, action: PageAction) => send({ owner: { change_page: { page, change: action } } }).then(() => undefined)
   const from = (page: number) => (store.answered(asks(page)).answer as PageView | undefined)?.sha ?? ''
   const takeBack = (page: number, version: number) => change(page, { take_back: { version } })
-  return (
+  const list = (
     <Pages
       {...docs}
       key={data}
@@ -160,6 +176,26 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       onPutPiecesBack={takeBack}
       onSettle={(page, id, how) => change(page, { settle: { id, how, from: from(page) } })}
       onPutBack={(page, version) => change(page, { put_back: { version, from: from(page) } })}
+      onMove={(page, to, isShown) => {
+        const name = pages.find(({ id }) => id === page)?.name ?? 'The page'
+        const inside = pages.find(({ id }) => id === to.parent)?.name ?? 'another page'
+        const where = to.parent === null ? 'at the top level' : `inside “${inside}”`
+        const tell = (events: readonly number[]) => {
+          if (isShown) undoing.noted(events, [], `Moved “${name}”.`)
+          else undoing.changed(`“${name}” is ${where}.`, events, [])
+        }
+        const answer = send({ owner: { move_page: { page, ...to } } }, (events) => { tell(events ?? []) })
+        undoing.sent(answer)
+        return answer.then(() => undefined)
+      }}
+      onDuplicate={(page) => {
+        send({ owner: { duplicate_page: { page } } }).then((id) => {
+          if (entryNow() !== entry) return
+          select(String(id))
+          toast({ text: 'This is the duplicate.', icon: 'docs' })
+          // The window says what was refused.
+        }, () => undefined)
+      }}
       onTrash={(page) => {
         const answer = send({ owner: { trash: [{ kind: 'page', id: String(page) }] } }, (events) => {
           undoing.changed('Moved the page to Trash.', events ?? [], [])
@@ -168,5 +204,23 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
         return answer.then(() => undefined)
       }}
     />
+  )
+  if (project === null || pages.length === 0 || isVersionsOpen) return list
+  const ways = <Segments label="Page layout" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
+  return (
+    <div className="docs-ways">
+      {isMap ? (
+        <PagesMap
+          key={data}
+          ways={ways}
+          name={its?.name ?? 'the project'}
+          pages={pages}
+          problem={unknown}
+          more={more?.flatMap((one) => ('begins' in one ? [one] : []))}
+          hrefOf={(page) => hrefOf(page)}
+          {...{ folded, onFold }}
+        />
+      ) : <><div className="docs-ways-bar">{ways}</div>{list}</>}
+    </div>
   )
 }

@@ -3,11 +3,13 @@ import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
-import { useClock, when } from '../../parts/ago.tsx'
+import { Ago, useClock, when, When } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { useDragList } from '../../parts/drag.ts'
 import { Field } from '../../parts/field.tsx'
+import type { TrashItem } from '../../wire/TrashItem.ts'
 import type { Draft } from '../../parts/drafts.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
@@ -19,24 +21,40 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useSendingTold } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
+import { addressOf } from '../shell/screen.ts'
 import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
 import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveHandOnsInTurn, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
 import type { RuleKnown } from './kinds.tsx'
-import type { RuleDraft, RuleView, Tried } from './made-of.ts'
+import type { RuleDraft, RuleView, RuleWords, Tried } from './made-of.ts'
 import { RuleForm } from './rule-form.tsx'
-import { circleSaid, plainly, ruleSaid } from './words.ts'
+import { sentence, circleSaid, plainly, ruleSaid } from './words.ts'
 import './rules.css'
 
 /** In the store all drafts of the rules of a team are about `rules-1`, with its number: one for each
     rule by its number, `new` for a new one, and `hand on`. A filter that is on the screen can
     become a rule by a draft called `new`, too: `textOfDraft` writes it. */
 export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'write'> {
+  live?: {
+    editFirst?: RuleView | undefined
+    historyState?: string | undefined
+    returnFrom?: number | undefined
+    endTrial: () => void
+    runs: readonly import('../../wire/AutomationRun.ts').AutomationRun[]
+    scheduleDrafts?: Readonly<Record<string, Draft>>
+    onSchedule: (id: number) => void
+    onSkip: (rule: number, at: number) => Promise<unknown>
+    onRuns: (id: number) => void
+    trash: readonly TrashItem[] | undefined
+    restore: (item: TrashItem) => Promise<unknown>
+    onTrash: (id: number) => Promise<unknown>
+    extra?: ReactNode
+  }
   /** In their order. */
   rules: readonly RuleView[]
   /** Where the issues are that a rule has changed. */
-  timesHref: (rule: RuleView) => string
+  timesHref?: (rule: RuleView) => string
   /** Each of these gives a promise. It is kept once the server has it, and breaks with the
       server's sentence if that says no. The draft says in its `from` what stood there when the
       change began, so that nothing is written over that came meanwhile. A rule that is saved is
@@ -49,8 +67,8 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick
   tried: Tried | null
   onTry: (draft: RuleDraft) => void
   /** How many teams may hand an issue on to each other by their rules. */
-  handOns: number
-  onHandOns: (count: number, from: number) => Promise<unknown>
+  handOns?: number
+  onHandOns?: (count: number, from: number) => Promise<unknown>
   /** Why nothing can be changed now. */
   off?: string | undefined
 }
@@ -66,7 +84,12 @@ function another(name: string, isTaken: (its: string) => boolean): string {
   return `${OTHER}${name} ${String(next)}`
 }
 const emptyRule: RuleDraft = { id: null, name: '', only_if: [], then: [], before: null, from: null }
-const GONE = 'a change of a rule that isn’t there any more'
+// Status names can change without changing the action. Only the ID is saved.
+export function sameAutomation(from: RuleWords, rule: RuleView) {
+  const version = (words: RuleWords) => textOf({ ...words, before: null, then: words.then.map((effect) =>
+    'leave_triage' in effect && effect.leave_triage.id !== undefined ? { leave_triage: { ...effect.leave_triage, to: '' } } : effect) })
+  return version(from) === version(wordsOf(rule))
+}
 
 /** What is begun of the rules of this team. */
 function useBegun({ team, rules, useDrafts, write }: RulesProps) {
@@ -119,17 +142,31 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
 
 /** The rules of a team for what comes into Triage. */
 export function Rules(props: RulesProps) {
-  const { team, tabs, rules: given, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
+  const { live, team, tabs, rules: given, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
   const { send, stateOf } = useSendingTold()
   const { about, writing, madeId, begunOf } = useBegun(props)
-  const [isOpen, setOpen] = useState(false)
+  const [isOpen, setOpen] = useState(!!live?.editFirst)
   /** The rule whose dialog is open, and how it was then. The dialog still shows it while it
       fades away. */
-  const [{ key, from }, setBegun] = useState<{ key: string; from: RuleView | null }>({ key: NEW, from: null })
+  const [{ key, from }, setBegun] = useState<{ key: string; from: RuleView | null }>({ key: live?.editFirst ? String(live.editFirst.id) : NEW, from: live?.editFirst ?? null })
   const [turned, setTurned] = useState<Readonly<Record<number, boolean>>>({})
   /** The order that somebody just gave them, until the server has it. */
   const [order, setOrder] = useState<readonly number[] | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const add = useRef<HTMLButtonElement>(null)
+  const [returnFrom] = useState(live?.returnFrom)
+  // The list draws its lines only in the next picture. And if it gets the focus from outside, its
+  // first line takes it, unless another line has it already.
+  useEffect(() => {
+    if (returnFrom === undefined) return
+    const picture = requestAnimationFrame(() => {
+      const line = box.current?.querySelector<HTMLElement>(`[data-rule="${String(returnFrom)}"]`)
+      const row = line?.closest<HTMLElement>('[role="row"]')
+      row?.focus()
+      ;(line?.querySelector<HTMLElement>('[data-runs]') ?? row ?? add.current)?.focus()
+    })
+    return () => { cancelAnimationFrame(picture) }
+  }, [returnFrom])
   const rules = order === null ? given : given.toSorted((a, b) => place(order, a.id) - place(order, b.id))
   const named = rules.map(({ id }) => String(id)).join('\n')
   const shownLines = useMemo(() => [{ id: 'rules', keys: named === '' ? [] : named.split('\n') }], [named])
@@ -146,10 +183,13 @@ export function Rules(props: RulesProps) {
   const ruleOf = (its: string) => given.find(({ id }) => String(id) === its)
   const rule = ruleOf(key)
   const isGone = key !== NEW && rule === undefined
-  const { said, setSaid } = useSaid(isOpen ? rule : undefined, 'The rule ', (id) => given.some((one) => one.id === id))
+  const subject = live ? 'The automation' : 'The rule'
+  const gone = live ? 'edits to an automation that’s no longer available' : 'edits to a rule that’s no longer available'
+  const { said, setSaid } = useSaid(isOpen ? rule : undefined, `${subject} `, (id) => given.some((one) => one.id === id))
   const begun = begunOf(key)
   const shown = isOpen ? from : (rule ?? from)
   const draft = begun?.draft ?? (shown ? draftOf(key, { words: wordsOf(shown), from: wordsOf(shown) }) : emptyRule)
+  const hasConflict = !!(isOpen && live && rule && draft.from && !sameAutomation(draft.from, rule))
   if (isOpen && key === NEW && madeId !== undefined) setBegun({ key: String(madeId), from: ruleOf(String(madeId)) ?? null })
   /** The draft that the open dialog had. If it goes, the server has just that. */
   const [had, setHad] = useState<RuleDraft | null>(null)
@@ -158,7 +198,7 @@ export function Rules(props: RulesProps) {
     setHad(has)
     if (isOpen && !has && had && !isGone) {
       setOpen(false)
-      setSaid(`The rule “${had.name.trim()}” is on.`)
+      setSaid(`${subject} “${had.name.trim()}” is on.`)
     }
   }
   /** Which dialog is open (and still showing the form) when an answer comes. */
@@ -177,13 +217,13 @@ export function Rules(props: RulesProps) {
       if (name === HAND_ON) return [[name, { from: JSON.stringify(one), text: one.text }]]
       if (!isOfRule(name)) return []
       const { words } = read(one.text)
-      return words ? [[name, { from: JSON.stringify(one), text: `${words.name}\n${plainly(ruleSaid(words, known))}`.trim() }]] : []
+      return words ? [[name, { from: JSON.stringify(one), text: `${words.name}\n${live ? sentence(words, known) : plainly(ruleSaid(words, known))}`.trim() }]] : []
     })),
     write: (name, _, was) => {
       if (writing.drafts[name]) {
         toast({
-          text: 'Your earlier words didn’t come back.',
-          note: 'You began to change this number again since, and that stays.',
+          text: 'Couldn’t restore your earlier draft.',
+          note: 'You edited this number again. Your newer edit is still here.',
           wrong: true,
         })
       } else {
@@ -198,7 +238,7 @@ export function Rules(props: RulesProps) {
       return name === HAND_ON || !isTaken(name) ? name : another(name, isTaken)
     },
     // The dialog says it by itself.
-    gone: (name) => (name.startsWith(OTHER) ? 'a change of a rule, set aside' : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : GONE),
+    gone: (name) => (name.startsWith(OTHER) ? (live ? 'a saved automation draft' : 'a saved draft of a rule change') : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : gone),
   })
 
   const begin = (its: string) => {
@@ -233,7 +273,7 @@ export function Rules(props: RulesProps) {
     // Until the server has it, also if nothing in it was changed.
     writing.writeOver(name, text, what.from ? textOf(what.from) : '')
     send(`save ${its}`, {
-      no: ruleOf(its)?.on ? `Your change of “${now.name}” wasn’t saved.` : `“${now.name}” wasn’t turned on.`,
+      no: ruleOf(its)?.on ? `Your changes to “${now.name}” weren’t saved.` : `“${now.name}” wasn’t turned on.`,
       // In a dialog that is closed nobody reads it.
       isSeen: () => openNow.current === its,
     }, async () => {
@@ -244,7 +284,7 @@ export function Rules(props: RulesProps) {
         throw why
       }
     }, () => {
-      setSaid(`The rule “${now.name}” is on.`)
+      setSaid(`${subject} “${now.name}” is on.`)
       if (name === NEW && saved !== undefined) {
         // A new rule that was written on is a change of that rule by now.
         if (noteMadeRule(about, text, saved)) writing.putAway(name, text)
@@ -263,7 +303,9 @@ export function Rules(props: RulesProps) {
   }
   const again = (its: string) => {
     const one = begunOf(its)
-    if (one) save(its, one.draft, one.name, one.text)
+    const latest = ruleOf(its)
+    if (live && latest && one?.draft.from && !sameAutomation(one.draft.from, latest)) begin(its)
+    else if (one) save(its, one.draft, one.name, one.text)
   }
   const fresh = begunOf(NEW)
   const freshLine = lineOf(NEW)
@@ -307,7 +349,7 @@ export function Rules(props: RulesProps) {
     const still = current.some((one) => one.id === stopped.id)
     const targetId = still ? stopped.id : (stopped.next.find((id) => current.some((one) => one.id === id)) ?? current[0]?.id)
     const row = targetId === undefined ? null : box.current?.querySelector<HTMLElement>(`[data-rule="${String(targetId)}"]`)?.closest<HTMLElement>('[role="row"]')
-    ;(row ?? box.current?.querySelector<HTMLElement>('.rules-add'))?.focus()
+    ;(row ?? add.current ?? box.current?.querySelector<HTMLElement>('.rules-add'))?.focus()
   }, [stopped])
   const { dragAndDropHooks } = useDragList({
     // The hooks stay, or the list would forget where it is.
@@ -335,21 +377,39 @@ export function Rules(props: RulesProps) {
       if (!was || !wasCutShort) return
       const { rules: current, off: whyOff } = dragNow.current
       const still = current.some((one) => one.id === was.id)
-      if (!still) setSaid(`The rule “${was.name}” is gone. Nothing moved.`)
+      if (!still) setSaid(`${subject} “${was.name}” is gone. Nothing moved.`)
       else if (whyOff !== undefined) setSaid(`${whyOff}, so nothing was moved.`)
       setStopped(was)
     },
   })
   const { problem } = stateOf('move')
+  const newButton = live && <Button ref={add} look="primary" off={off} icon="plus" onPress={() => { begin(NEW) }}>
+    {fresh?.isChanged ? 'Resume editing automation' : 'New automation'}
+  </Button>
   return (
-    <TeamStep team={team} tabs={tabs} name="Triage rules" width={820} said={said} kept={kept}>
-      <p className="rules-intro">Rules run from top to bottom on new arrivals in Triage. If two rules set the same field, the first one wins.</p>
-      <div ref={box} className="rules-box">
+    <TeamStep team={team} tabs={tabs} page={live ? 'automations' : undefined} name={live ? 'Automations' : 'Triage rules'} width={live ? 860 : 820} said={said} kept={kept}>
+      {live ? <>
+        <p className="rules-intro">Automations run from top to bottom. The first one to set a field wins.</p>
+        <div className="automation-actions"><strong><Words>{team.name}</Words></strong>{live.extra}{newButton}</div>
+        {rules.length === 0 && !fresh && <div className="automation-empty">
+          <h2>No automations yet</h2>
+          <p>Choose a suggestion to review it. Nothing runs until you switch it on.</p>
+          {([['sent_back', 'An issue was sent back for the second time'], ['got_stuck', 'An issue got stuck'], ['parts_ended', 'The last sub-issue closed']] as const).map(([when, name]) =>
+            <div key={when} className="automation-actions"><span>{name}</span>
+              <Button onPress={() => {
+                writing.writeOver(NEW, textOfDraft({ ...emptyRule, name, options: { when, minute: 200, hour: 10, why: null, stopped_at: null }, then: [{ tell: name }] }), '')
+                begin(NEW)
+              }}>Test on the last 30 days</Button>
+            </div>)}
+        </div>}
+      </> : <p className="rules-intro">Rules run from top to bottom on new arrivals in Triage. If two rules set the same field, the first one wins.</p>}
+      <div ref={box} className={live && !rules.length ? undefined : 'rules-box'}>
         {rules.length > 0 && (
+          <WhileHere returnTo={() => add.current ?? box.current?.querySelector<HTMLElement>('.rules-add')}>
           <GridList
             {...lettersAreShortcuts}
             dragAndDropHooks={dragAndDropHooks}
-            aria-label="Triage rules"
+            aria-label={live ? 'Automations' : 'Triage rules'}
             className="rules-list"
             keyboardNavigationBehavior="tab"
             items={rules}
@@ -364,7 +424,7 @@ export function Rules(props: RulesProps) {
                     rule={rule}
                     isOn={isSending ? (turned[rule.id] ?? rule.on) : rule.on}
                     problem={no}
-                    begun={lineOf(String(rule.id))}
+                    begun={live?.scheduleDrafts?.[String(rule.id)] ? { isChanged: true, problem: undefined } : lineOf(String(rule.id))}
                     onAgain={() => {
                       again(String(rule.id))
                     }}
@@ -372,47 +432,54 @@ export function Rules(props: RulesProps) {
                       turn(rule, on)
                     }}
                     onChange={() => {
-                      begin(String(rule.id))
+                      if (live && typeof rule.options?.when === 'object' && 'clock' in rule.options.when) live.onSchedule(rule.id)
+                      else begin(String(rule.id))
                     }}
                   />
                 </GridListItem>
               )
             }}
           </GridList>
+          </WhileHere>
         )}
-        <MayBeOff className="rules-add" off={off} onPress={() => { begin(NEW) }}>
+        {!live && <MayBeOff className="rules-add" off={off} onPress={() => { begin(NEW) }}>
           <Icon name="plus" size={16} />
           {fresh?.isChanged && !stateOf(`save ${NEW}`).isSending ? <Words>{fresh.draft.name.trim() === '' ? 'Resume new rule' : `Resume editing “${fresh.draft.name.trim()}”`}</Words> : 'Add triage rule'}
-        </MayBeOff>
+        </MayBeOff>}
         {freshLine?.problem !== undefined && !isOpen && (
-          <NotIn returnTo={() => box.current?.querySelector<HTMLElement>('.rules-add')}>
+          <NotIn returnTo={() => add.current ?? box.current?.querySelector<HTMLElement>('.rules-add')}>
             <Refused what="Not turned on.">{freshLine.problem}</Refused>
             <Button look="text" off={off} onPress={() => { again(NEW) }}>Try again</Button>
           </NotIn>
         )}
       </div>
       <Refused what="The order wasn’t changed.">{problem}</Refused>
+      {live ? <p className="rules-foot">Issue history shows what ran. Outside reports stay in Triage. Edit an automation to change its limits in More options.</p> : <>
       <p className="rules-foot">Issue history shows which rule made a change and lets you undo it. Submissions from people you don’t know always need your approval.</p>
-      <MoreOptions count={1} about="How often an issue may be handed from team to team. You don’t need this." isBegun={writing.drafts[HAND_ON] !== undefined}>
-        <HandOns {...props} about={about} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />
-      </MoreOptions>
+      <MoreOptions count={1} about="Limit how often rules can move an issue between teams. This setting is optional." isBegun={writing.drafts[HAND_ON] !== undefined}>
+        {props.onHandOns && <HandOns {...props} handOns={props.handOns ?? 0} onHandOns={props.onHandOns} about={about} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />}
+      </MoreOptions></>}
       <RuleForm
-        {...{ known, team, types, areas, draft, rules, tried, onTry, off }}
+        live={!!live}
+        endTrial={live?.endTrial}
+        hasConflict={hasConflict}
+        {...{ known, team, types, areas, rows: props.rows, draft, rules, tried, onTry, off }}
         isOpen={isOpen}
         onChange={(now) => {
-          writing.writeOver(begun?.name ?? key, textOfDraft(now), from ? textOf(wordsOf(from)) : '')
+          const original = draft.from ?? (from && wordsOf(from))
+          writing.writeOver(begun?.name ?? key, textOfDraft(now), original ? textOf(original) : '')
         }}
         onClose={close}
         onCancel={cancel}
-        returnTo={() => box.current?.querySelector<HTMLElement>(`[data-rule="${key}"] .rule-name`) ?? box.current?.querySelector<HTMLElement>('.rules-add')}
+        returnTo={() => box.current?.querySelector<HTMLElement>(`[data-rule="${key}"] .rule-name`) ?? add.current ?? box.current?.querySelector<HTMLElement>('.rules-add')}
         gone={isGone && (
           begun
-            ? <YouWereWriting {...kept} write={() => undefined} gone={(name) => (name === key ? GONE : null)} />
-            : <p>This rule was removed while you were viewing it. Your changes are safe.</p>
+            ? <YouWereWriting {...kept} write={() => undefined} gone={(name) => (name === key ? gone : null)} />
+            : <p>{live ? 'This automation is in Trash.' : 'This rule was removed while you were viewing it. Your changes are safe.'}</p>
         )}
         said={said}
         onSave={() => {
-          save(key, draft, begun?.name, begun?.text)
+          save(key, hasConflict ? { ...draft, from: wordsOf(rule) } : draft, begun?.name, begun?.text)
         }}
         isSaving={isSaving}
         refused={stateOf(`save ${key}`).problem}
@@ -449,7 +516,7 @@ function StillChanging({ begun: { problem, isChanged }, isOn, off, returnTo, onC
   const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
     <div ref={box}>
-      {isChanged && <p className="rule-begun">You were changing this. <Button look="text" off={off} onPress={onChange}>Resume editing</Button></p>}
+      {isChanged && <p className="rule-begun">You have unsaved edits. <Button look="text" off={off} onPress={onChange}>Resume editing</Button></p>}
       {problem !== undefined && (
         <div className="rule-begun">
           <Refused what={isOn ? 'Not saved.' : 'Not turned on.'}>{problem}</Refused>
@@ -460,7 +527,7 @@ function StillChanging({ begun: { problem, isChanged }, isOn, off, returnTo, onC
   )
 }
 
-interface RuleProps extends Pick<RulesProps, 'known' | 'timesHref' | 'off'> {
+interface RuleProps extends Pick<RulesProps, 'known' | 'timesHref' | 'off' | 'live'> {
   rule: RuleView
   isOn: boolean
   problem: string | undefined
@@ -471,8 +538,23 @@ interface RuleProps extends Pick<RulesProps, 'known' | 'timesHref' | 'off'> {
   onChange: () => void
 }
 
-function Rule({ rule, known, timesHref, off, isOn, problem, begun, onAgain, onTurn, onChange }: RuleProps) {
+function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain, onTurn, onChange }: RuleProps) {
   const { name, times, switched_off: why } = rule
+  const last = live?.runs.find((run) => run.automation === rule.id)
+  const { send, stateOf } = useSendingTold()
+  const trigger = rule.options?.when
+  const missing = why && live?.trash?.find(({ kind, id }) => {
+    if (kind === 'template' && typeof trigger === 'object' && 'clock' in trigger) return String(trigger.clock.template) === id
+    return rule.then.some((effect) => {
+      if (!('set' in effect)) return false
+      const { field, to } = effect.set
+      if (field === 'project' && kind === 'project') return to === Number(id)
+      return field === 'labels' && kind === 'label' && to && typeof to === 'object' && 'add' in to && Array.isArray(to.add) && to.add.includes(Number(id))
+    })
+  })
+  const trash = live && <Button look="text" isPending={stateOf('trash').isSending} off={off} onPress={() => {
+    send('trash', { no: 'Couldn’t move the automation to Trash.' }, () => live.onTrash(rule.id))
+  }}>Move to Trash</Button>
   const right = useRef<HTMLDivElement>(null)
   return (
     <>
@@ -482,23 +564,43 @@ function Rule({ rule, known, timesHref, off, isOn, problem, begun, onAgain, onTu
         <MayBeOff off={off} aria-label={`Move “${name}”`} className="rule-grip"><Grip /></MayBeOff>
       )}
       <div className="rule-words" data-rule={rule.id}>
-        <h3>
+        {live ? <>
+          <MayBeOff className="rule-name" aria-description="Edit automation" onPress={onChange}><Words>{sentence(rule, known)}</Words></MayBeOff>
+          <div className="automation-meta"><Words>{name}</Words>
+            {isOn && rule.nextAt != null && <><span>Next <When at={rule.nextAt} form="line" /></span>
+              <Button look="text" isPending={stateOf('skip').isSending} off={off} onPress={() => {
+                const at = rule.nextAt
+                if (at != null) send('skip', { no: 'Couldn’t skip this issue.' }, () => live.onSkip(rule.id, at))
+              }}>Skip next issue</Button></>}
+            {live.historyState ?? (last ? <Button look="text" data-runs label={`View runs for ${name}`} onPress={() => { live.onRuns(rule.id) }}>
+              {last.failed ? 'Couldn’t run' : 'Last ran'} <Ago at={last.at} />{times > 0 && <> · {times} in 30 days</>}
+            </Button> : <span>No runs in 30 days</span>)}
+            {!why && trash}
+            <Refused what="Couldn’t update the automation.">{stateOf('skip').problem ?? stateOf('trash').problem}</Refused>
+          </div>
+        </> : <><h3>
           <MayBeOff off={off} className="rule-name" aria-description="Edit rule" onPress={onChange}><Words>{name}</Words></MayBeOff>
         </h3>
         <p>
           {ruleSaid(rule, known).map(({ text, isChosen }, i) => (isChosen ? <strong key={i}><Words>{text}</Words></strong> : text))}
-        </p>
+        </p></>}
         {!isOn && why && (
           <WhyItIsOff why={why} returnTo={() => right.current?.querySelector<HTMLElement>('input')}>
-            <Button off={off} onPress={onChange}>Edit triage rule…</Button>
-            <Button off={off} onPress={() => { onTurn(true) }}>Re-enable rule</Button>
+            {live && missing && <p>“<Words>{missing.title}</Words>” is in Trash.</p>}
+            {live && last?.failed && last.issue && <p>The automation left <TextLink href={addressOf('/issue/:issue', { issue: last.issue })}>{last.issue}</TextLink> unchanged.</p>}
+            <Button off={off} onPress={onChange}>{live ? 'Edit automation…' : 'Edit triage rule…'}</Button>
+            {live && missing ? <Button off={off} isPending={stateOf('restore').isSending} onPress={() => {
+              send('restore', { no: 'Couldn’t restore this item.' }, () => live.restore(missing))
+            }}>Restore from Trash</Button> : <Button off={off} onPress={() => { onTurn(true) }}>{live ? 'Save and switch on' : 'Re-enable rule'}</Button>}
+            <Refused what="Couldn’t restore this item.">{stateOf('restore').problem}</Refused>
+            {trash}
           </WhyItIsOff>
         )}
         <Refused what="Not changed.">{problem}</Refused>
         {begun && <StillChanging {...{ begun, off, onChange, onAgain }} isOn={rule.on} returnTo={() => right.current?.querySelector<HTMLElement>('input')} />}
       </div>
       <div ref={right} className="rule-right">
-        {times > 0 && <TextLink href={timesHref(rule)}>{times === 1 ? 'Once' : `${String(times)} times`}</TextLink>}
+        {!live && timesHref && times > 0 && <TextLink href={timesHref(rule)}>{times === 1 ? 'Once' : `${String(times)} times`}</TextLink>}
         <Switch label={name} off={off} isSelected={isOn} onChange={onTurn}>{''}</Switch>
       </div>
     </>
@@ -514,7 +616,7 @@ function WhyItIsOff({ why: { at, why }, returnTo, children }: { why: NonNullable
     <div ref={box} className="rule-why-off" role="status">
       <p>
         <StatusMark kind="stuck" size={18} silent />
-        <strong>{`Turned off ${day === 'today' || day === 'yesterday' ? day : `on ${day}`}${isCircle ? ', because it went in a circle' : ''}`}</strong>
+        <strong>{`Turned off ${day === 'today' || day === 'yesterday' ? day : `on ${day}`}${isCircle ? ' because it triggered a loop' : ''}`}</strong>
       </p>
       <p><Words>{isCircle ? circleSaid(why.circle) : why.said}</Words></p>
       <div>{children}</div>
@@ -524,7 +626,7 @@ function WhyItIsOff({ why: { at, why }, returnTo, children }: { why: NonNullable
 
 const isCount = (text: string) => Number.isSafeInteger(Number(text)) && Number(text) >= 1
 
-function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Pick<RulesProps, 'handOns' | 'onHandOns' | 'off'> & { about: string; writing: StepWriting; onDrop: () => void }) {
+function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Required<Pick<RulesProps, 'handOns' | 'onHandOns'>> & Pick<RulesProps, 'off'> & { about: string; writing: StepWriting; onDrop: () => void }) {
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf(HAND_ON)
   const box = useRef<HTMLDivElement>(null)
@@ -534,7 +636,7 @@ function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Pick<Rules
     clean: (text) => text.trim(),
     onSave: (from, to, then) => {
       send(HAND_ON, {
-        no: 'How often an issue may be handed on wasn’t changed.',
+        no: 'The team transfer limit hasn’t changed.',
         isSeen: () => hasDraft.current,
       }, () => saveHandOnsInTurn(`${about} ${HAND_ON}`, Number(to), Number(from), onHandOns), then, true)
     },
@@ -561,7 +663,7 @@ function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Pick<Rules
         off={off}
         value={shown}
         onChange={write}
-        error={draft !== undefined && !isCount(draft.text) && 'Enter a whole number of 1 or more.'}
+        error={draft !== undefined && !isCount(draft.text) && 'Enter a whole number greater than zero.'}
         hint="The default is 3. A higher limit lets a routing loop continue longer."
       />
       <Refused what="Not changed." isKept>{draft && problem}</Refused>

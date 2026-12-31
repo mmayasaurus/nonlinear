@@ -68,7 +68,7 @@ test('a link leads to its page, and the pencil beside it changes it', async ({ p
   const input = page.getByRole('textbox', { name: 'An address' })
   await input.fill('example.com')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Write a whole address. It begins with https://')).toBeVisible()
+  await expect(page.getByText('Enter the full address, starting with https://')).toBeVisible()
   await input.fill('https://example.com/other')
   await page.keyboard.press('Enter')
   await expectSent(page, ['fill', 4, 'https://example.com/how-claims-work', 'https://example.com/other'])
@@ -79,10 +79,10 @@ test('a link leads to its page, and the pencil beside it changes it', async ({ p
 test('what is typed stays a draft, also when somebody else fills the field in meanwhile', async ({ page }) => {
   await openYours(page, 'issue')
   await value(page, 5).click()
-  const input = page.getByRole('textbox', { name: 'What stands there' })
+  const input = page.getByRole('textbox', { name: 'Current value' })
   await input.fill('The front desk')
   await others(page, 'fill', 5, 'Somebody on the phone', 'agent-b')
-  await expect(page.getByText('Somebody changed it while you were writing. Now it says “Somebody on the phone”.')).toBeVisible()
+  await expect(page.getByText('This value changed while you were editing. It’s now “Somebody on the phone”.')).toBeVisible()
   await expect(input).toHaveValue('The front desk')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   // It is still there, and the page says that it isn't saved.
@@ -97,7 +97,7 @@ test('what is typed stays a draft, also when somebody else fills the field in me
 test('while a change is on its way there is no second one, and a no leaves the words', async ({ page }) => {
   await openYours(page, 'issue', { save: 'saving' })
   await value(page, 5).click()
-  await page.getByRole('textbox', { name: 'What stands there' }).fill('The front desk')
+  await page.getByRole('textbox', { name: 'Current value' }).fill('The front desk')
   await page.keyboard.press('Enter')
   await expect(field(page, 5)).toContainText('Saving…')
   await page.keyboard.press('Enter')
@@ -108,7 +108,7 @@ test('while a change is on its way there is no second one, and a no leaves the w
   await expect(value(page, 5)).toHaveText('Who asked for it: Empty')
   await page.mouse.move(5, 5)
   await value(page, 5).click()
-  await expect(page.getByRole('textbox', { name: 'What stands there' })).toHaveValue('The front desk')
+  await expect(page.getByRole('textbox', { name: 'Current value' })).toHaveValue('The front desk')
 })
 
 test('a day, and several choices in one change', async ({ page }) => {
@@ -130,7 +130,7 @@ test('a day, and several choices in one change', async ({ page }) => {
 test('a field that goes while its window is open leaves the focus on the page', async ({ page }) => {
   await openYours(page, 'issue')
   await value(page, 5).click()
-  await expect(page.getByRole('textbox', { name: 'What stands there' })).toBeFocused()
+  await expect(page.getByRole('textbox', { name: 'Current value' })).toBeFocused()
   await others(page, 'dropField', 5)
   await expect(field(page, 5)).toHaveCount(0)
   await expectFocusKept(page)
@@ -244,7 +244,7 @@ test('a choice says what somebody saw when they chose it', async ({ page }) => {
   await expectSent(page, ['fill', 1, null, 12])
 })
 
-const text = (page: Page) => page.getByRole('textbox', { name: 'What stands there' })
+const text = (page: Page) => page.getByRole('textbox', { name: 'Current value' })
 
 test('what was typed for a field that somebody takes away can still be read, and copied', async ({ page }) => {
   await openYours(page, 'issue')
@@ -253,7 +253,7 @@ test('what was typed for a field that somebody takes away can still be read, and
   await others(page, 'dropField', 5)
   await expect(field(page, 5)).toHaveCount(0)
   const kept = page.getByRole('region', { name: 'Unsent draft' })
-  await expect(kept).toContainText('in a field that this issue doesn’t have any more')
+  await expect(kept).toContainText('in a field no longer available on this issue')
   await expect(kept).toContainText('The front desk')
   await expect(kept.getByRole('button', { name: 'Copy draft' })).toBeVisible()
   await expectNoBarriers(page)
@@ -317,7 +317,7 @@ test('nor are choices that nobody has closed yet, and that is said', async ({ pa
   await serverIsAway(page, true)
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expectSent(page)
-  await expect(page.getByRole('status').filter({ hasText: '“Good for” stays as it was' })).toContainText('Unavailable while Nonlinear isn’t responding')
+  await expect(page.getByRole('status').filter({ hasText: '“Good for” is unchanged' })).toContainText('Unavailable while Nonlinear isn’t responding')
 })
 
 test('a very small number comes back as it was typed, and shows all of itself', async ({ page }) => {

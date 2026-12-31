@@ -2872,3 +2872,67 @@ fn a_pause_after_sign_off_keeps_the_folder_name_for_the_next_round() {
     assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
     assert!(store.finish_emptying().unwrap());
 }
+
+#[test]
+fn emptying_an_automation_removes_its_draft_notices_and_runs() {
+    let b = Bench::quick();
+    let mut rule = common::edited::automation(WORD);
+    rule.on = true;
+    let id = b
+        .store
+        .save_automation(&owner_ctx(), None, &rule, None)
+        .unwrap()
+        .id;
+    let team: i64 = b
+        .store
+        .read(|c| Ok(c.query_row("SELECT id FROM teams WHERE prefix='TST'", [], |r| r.get(0))?))
+        .unwrap();
+    for field in [id.to_string(), format!("other {id} 1")] {
+        common::keep(
+            &b,
+            &format!("draft.rules-{team}.{field}"),
+            json!({"from":"","text":WORD}),
+        )
+        .unwrap();
+    }
+    b.issue("First");
+    b.issue("Second");
+    let unread = || {
+        b.store
+            .inbox(nonlinear_wire::InboxFilter::Happened, None, 20)
+            .unwrap()
+            .numbers
+            .unread
+    };
+    assert_eq!(unread(), 2);
+    trash(&b, TrashKind::Automation, id);
+    assert_eq!(unread(), 0);
+    let seen = shown(&b.store, &these(&[(TrashKind::Automation, &id)]));
+    let CoreError::Unsent { shown, .. } = b.store.empty_trash(&owner_ctx(), &seen).unwrap_err()
+    else {
+        panic!("missing draft warning")
+    };
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed {
+                these: seen,
+                anyway: shown,
+            },
+        )
+        .unwrap();
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    assert!(b.store.drafts().unwrap().is_empty());
+    let count: i64 = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT (SELECT count(*) FROM automation_runs)
+                      + (SELECT count(*) FROM inbox WHERE kind='automation')",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}

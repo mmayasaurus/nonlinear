@@ -51,3 +51,72 @@ pub struct NameFolders {
     /// The one that was asked about last is first.
     pub folders: Vec<NameFolder>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DocsChoice {
+    pub pick: String,
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DocsPlace {
+    pub revision: i64,
+    pub id: i64,
+    pub name: String,
+    pub project: Option<i64>,
+    pub agents: bool,
+    pub hidden: bool,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum DocsKind {
+    Folder,
+    Note,
+    Text,
+    Keys,
+    Picture,
+    Table,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DocsEntry {
+    pub name: String,
+    pub path: String,
+    pub kind: DocsKind,
+    pub at: Ms,
+    pub count: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum DocsRead {
+    Listing {
+        stamp: String,
+        entries: Vec<DocsEntry>,
+        next: Option<u32>,
+    },
+    File {
+        kind: DocsKind,
+        size: u64,
+        // When text and media are absent the window can still open the file on the Mac.
+        text: Option<String>,
+        media: Option<String>,
+        stamp: String,
+        links: Vec<(String, String)>,
+    },
+    /// Name, date for the listing and stamp for the open file.
+    Times(Vec<(String, Ms, String)>),
+    Unchanged,
+    Different,
+    Away,
+    Protected,
+}

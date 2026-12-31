@@ -165,7 +165,7 @@ impl Store {
             find(tx.conn, ctx, page, tx.now, true)?;
             let owner = ctx.actor == Actor::Owner;
             if w.start.is_some() && (!owner || w.from.is_some()) {
-                return Err(CoreError::Invalid("Only the owner's window can send a starting text, without a hash. Read the page and try again.".into()));
+                return Err(CoreError::Invalid("Only the owner’s window can send the original text without a hash. Read the page and try again.".into()));
             }
             let old = version(tx.conn, page, None)?;
             let source = if w.start.is_none() { starting(tx, w)? } else { None };
@@ -405,6 +405,11 @@ pub(super) fn save(
     if how != "not_taken" {
         c.execute("UPDATE pages SET current_version=?2,changed_by=CASE WHEN checked_by<>?3 THEN ?3 ELSE changed_by END WHERE id=?1", params![page, n, author])?;
         links(c, page, text)?;
+        // What somebody wrote just now. An older text that comes back opens nothing new.
+        if how != "put_back" {
+            let before = old.map_or("", |v| v.text.as_str());
+            super::files::keep_named(tx, page, before, text)?;
+        }
     }
     tx.event(
         if old.is_none() {
@@ -420,7 +425,7 @@ pub(super) fn save(
 }
 
 /// The titles that a text links to.
-pub(super) fn linked_names(text: &str) -> Vec<&str> {
+pub fn linked_names(text: &str) -> Vec<&str> {
     let mut names = Vec::new();
     for rest in text.split("[[").skip(1) {
         let Some((name, _)) = rest.split_once("]]") else {

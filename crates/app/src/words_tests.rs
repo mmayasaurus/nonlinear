@@ -53,6 +53,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "agent-a sent you a message in Rooms",
             "Two agents need your help in Rooms",
             "New in Triage",
+            "Automation",
         ]
     );
 }

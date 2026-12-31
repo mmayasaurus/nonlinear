@@ -3,4 +3,4 @@
 /**
  * What a line is about.
  */
-export type InboxKind = "asked" | "reported" | "stuck" | "needs_your_check" | "needs_somebody" | "from_nonlinear" | "new_folder" | "sent_back" | "finished" | "woke" | "reaction" | "pull_merged" | "named_you" | "went_in_circles" | "triage" | "other";
+export type InboxKind = "asked" | "reported" | "stuck" | "needs_your_check" | "needs_somebody" | "from_nonlinear" | "new_folder" | "sent_back" | "finished" | "woke" | "reaction" | "pull_merged" | "named_you" | "went_in_circles" | "triage" | "automation" | "other";

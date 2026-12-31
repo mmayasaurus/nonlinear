@@ -56,6 +56,9 @@ export interface CrewPageProps {
   onAdd: () => void
   onChange: (crew: CrewView) => void
   onShowSignOn: (crew: CrewView) => void
+  paused?: ReactNode
+  onPause?: (crew?: CrewView) => void
+  onTakeBack?: (crew: CrewView) => void
   onRetire: (crew: CrewView) => void
   onBringBack: (gone: RetiredView) => void
   /** How far that has come, for each agent by its number. `isSaving` is set in the same moment
@@ -90,7 +93,10 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
     does.onMoveChanged?.()
   }
   return (
-    <CrewScreen page="crew" action={<AddAgent writing={writing} onAdd={onAdd} off={off} />}>
+    <CrewScreen page="crew" action={<>
+      {does.onPause && <Button icon="pause" off={off} onPress={() => { does.onPause?.() }}>Pause new work…</Button>}
+      <AddAgent writing={writing} onAdd={onAdd} off={off} />
+    </>}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew" data-plain-list
@@ -102,6 +108,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
           }}
         >
           <div className="crew-inside">
+          {does.paused}
           <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
           {countsProblem && <p role="alert">{countsProblem}</p>}
           {members.length === 0 ? (
@@ -143,6 +150,8 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                         off={off}
                         isWriting={isWritingAbout(writing.drafts, member.crew.id)}
                         returnTo={() => list.current}
+                        onPause={does.onPause && (() => { does.onPause?.(member.crew) })}
+                        onTakeBack={does.onTakeBack && (() => { does.onTakeBack?.(member.crew) })}
                         onChange={() => { does.onChange(member.crew) }}
                         onShowSignOn={() => { does.onShowSignOn(member.crew) }}
                         onRetire={() => { does.onRetire(member.crew) }}

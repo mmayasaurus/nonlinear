@@ -1,3 +1,6 @@
+import type { DocsPlace } from '../wire/DocsPlace.ts'
+import type { DocsChoice } from '../wire/DocsChoice.ts'
+import type { DocsRead } from '../wire/DocsRead.ts'
 import type { FavoriteItem } from '../wire/FavoriteItem.ts'
 import type { OwnField } from '../wire/OwnField.ts'
 import type { SavedView } from '../wire/SavedView.ts'
@@ -80,6 +83,9 @@ import type { PracticeLook } from '../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../wire/PracticeProgress.ts'
 import type { PracticeReport } from '../wire/PracticeReport.ts'
 import type { PracticeTeam } from '../wire/PracticeTeam.ts'
+import type { IssuesBlock } from '../wire/IssuesBlock.ts'
+import type { PageOnMap } from '../wire/PageOnMap.ts'
+import type { PageFile } from '../wire/PageFile.ts'
 import type { PageLine } from '../wire/PageLine.ts'
 import type { PageView } from '../wire/PageView.ts'
 import type { PageVersion } from '../wire/PageVersion.ts'
@@ -106,6 +112,8 @@ import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
+import type { UndoAll } from '../wire/UndoAll.ts'
+import type { PauseView } from '../wire/PauseView.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { Waiting } from '../wire/Waiting.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
@@ -120,6 +128,7 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 // TypeScript learns it. A new call doesn't compile until it has a line here.
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
+  ask_pause: number[]
   wait: CanvasNews
   canvas: CanvasView
   canvas_list: CanvasRow[]
@@ -147,6 +156,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   runs: boolean
   sign_off: null
   next: NextItem[]
+  automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   triage: import('../wire/Triage.ts').Triage
   judge: number[]
@@ -155,9 +165,12 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  folders: DocsPlace[]
+  folder: DocsRead
   pages: PageLine[]
   page: PageView
   page_versions: PageVersion[]
+  issues_block: IssuesBlock
   new_page: number
   write_page: Wrote
   check_page: null
@@ -181,6 +194,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   comment: number
   handoff: null
   attach: Attached
+  attach_to_page: Attached
   prove: null
   check: Outcome
   ask: number
@@ -211,6 +225,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team: number
   add_team_like: MadeLike
   change_page: null
+  duplicate_page: number
+  move_page: number[]
   add_project: number
   add_status: number
   save_view: [number, number[]]
@@ -228,6 +244,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   mark_read: number
   end_claim: null
   mark_done: Outcome
+  pause: number[]
+  go_on: number[]
+  undo_since: UndoAll
   undo: Undone
   trash: number[]
   put_back: CameBack
@@ -237,6 +256,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  save_automation: import('../wire/SavedAutomation.ts').SavedAutomation
+  skip_automation: null
+  undo_automation: number[]
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
   triage_rule: number[]
   set_waits_for_me: number[]
@@ -294,12 +316,16 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   list_room: null
   rows: RowsPage
   basics: Basics
+  automation_runs: import('../wire/AutomationRun.ts').AutomationRun[]
+  try_automation: import('../wire/AutomationTrial.ts').AutomationTrial
   saved_views: SavedView[]
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
   named_in: NamedIn[]
   history: HistoryLine[]
+  pauses: PauseView[]
+  preview_undo: UndoAll
   can_go_back: CanGoBack
   history_texts: HistoryLine
   has_event: boolean
@@ -342,9 +368,18 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
+  show_docs_item: null
+  pick_docs_folder: DocsChoice | null
+  add_docs_folder: number
+  change_docs_folder: number
+  read_docs_folder: DocsRead
   export_pages: string | null
   page_compare: PageCompare
   page_named_in: PageNamedIn[]
+  page_file: PageFile
+  pages_map: PageOnMap[]
+  issues_lines: string
+  far_picture: string
   text_page_links: [string, number][]
   issue_page_links: [number | null, string, number][]
   project_files: ProjectFile[]
@@ -429,6 +464,7 @@ export type AnswerTo<O> = O extends { owner: infer Own }
 export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
+  ask_pause: 'once',
   wait: 'looks',
   canvas: 'looks',
   canvas_list: 'looks',
@@ -454,6 +490,7 @@ const kinds = {
   runs: 'once',
   sign_off: 'changes',
   next: 'looks',
+  automations: 'looks',
   templates: 'looks',
   triage: 'looks',
   judge: 'changes',
@@ -461,9 +498,12 @@ const kinds = {
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
+  folders: 'looks',
+  folder: 'looks',
   pages: 'looks',
   page: 'looks',
   page_versions: 'looks',
+  issues_block: 'looks',
   new_page: 'changes',
   write_page: 'changes',
   check_page: 'changes',
@@ -487,6 +527,7 @@ const kinds = {
   comment: 'changes',
   handoff: 'changes',
   attach: 'changes',
+  attach_to_page: 'changes',
   prove: 'changes',
   check: 'changes',
   ask: 'changes',
@@ -516,6 +557,8 @@ const ownerKinds = {
   add_team: 'changes',
   add_team_like: 'changes',
   change_page: 'changes',
+  duplicate_page: 'changes',
+  move_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   save_view: 'changes',
@@ -533,6 +576,9 @@ const ownerKinds = {
   mark_read: 'changes',
   end_claim: 'changes',
   mark_done: 'changes',
+  pause: 'changes',
+  go_on: 'changes',
+  undo_since: 'changes',
   undo: 'changes',
   trash: 'changes',
   put_back: 'changes',
@@ -542,6 +588,9 @@ const ownerKinds = {
   note_to_issue: 'changes',
   pick_to_issue: 'changes',
   call_owner: 'changes',
+  save_automation: 'changes',
+  skip_automation: 'changes',
+  undo_automation: 'changes',
   save_template: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
@@ -599,12 +648,16 @@ const windowKinds = {
   list_room: 'changes',
   rows: 'looks',
   basics: 'looks',
+  automation_runs: 'looks',
+  try_automation: 'looks',
   saved_views: 'looks',
   favorites: 'looks',
   snoozed: 'looks',
   waiting_on_you: 'looks',
   named_in: 'looks',
   history: 'looks',
+  pauses: 'looks',
+  preview_undo: 'looks',
   can_go_back: 'looks',
   history_texts: 'looks',
   has_event: 'looks',
@@ -648,9 +701,18 @@ const windowKinds = {
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.
   change_hooks: 'changes',
+  show_docs_item: 'once',
+  pick_docs_folder: 'once',
+  add_docs_folder: 'changes',
+  change_docs_folder: 'changes',
+  read_docs_folder: 'once',
   export_pages: 'once',
   page_compare: 'looks',
   page_named_in: 'looks',
+  page_file: 'looks',
+  pages_map: 'looks',
+  issues_lines: 'looks',
+  far_picture: 'once',
   text_page_links: 'looks',
   issue_page_links: 'looks',
   project_files: 'looks',
@@ -731,6 +793,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'show_docs_item', 'pick_docs_folder',
   'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
@@ -741,11 +804,12 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
-  'cut_out', 'ask_linear_key', 'linear_key', 'forget_linear_key',
+  'far_picture', 'cut_out', 'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder',
   'code_look', 'code_file', 'code_tree', 'open_tool',
   'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
@@ -796,7 +860,7 @@ export function kindOf(op: Op): Kind {
 
 /** Nothing else that a window loads may wait for this one. */
 export function asksOthers(op: Op): boolean {
-  return askOthers.has(chatName(op) ?? callName(op))
+  return callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
 }
 
 /** Its answer can take minutes, and the server is at work on it all that time. */
@@ -806,7 +870,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (dialogs.has(name)) return 'always'
-  if (name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
+  if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open
   // that wasn't already allowed. Give it longer, but a lost reply must still time out.

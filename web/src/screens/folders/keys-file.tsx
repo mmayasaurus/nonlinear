@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -126,23 +126,13 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
           {wasWriting}
           {isGone && <Gone what="file" />}
           {step === 'asks' && !isGone && (
-            <Panel label="Show this file?">
-              <div className="docs-panel-inside">
-                <h3><Words>{`${name} may hold passwords. Show it?`}</Words></h3>
-                <ul className="keys-does">
-                  <li><Icon name="check" size={17} />The file stays open here until you close it.</li>
-                  <li><Icon name="close" size={17} />{agentsSee ? 'Its contents won’t appear in search or history.' : 'Its contents won’t appear in search or history or be sent to agents.'}</li>
-                  {agentsSee && <li><Icon name="crew" size={17} />Agents can see this file because you’ve allowed access in the folder settings.</li>}
-                </ul>
-                <Answers
-                  answers={[
-                    { id: 'show', name: 'Show file anyway', off, onPress: () => { go('shown') } },
-                    { id: 'finder', name: 'Show in Finder', off, onPress: onShowInFinder },
-                    { id: 'closed', name: 'Keep closed', onPress: onClose },
-                  ]}
-                />
-              </div>
-            </Panel>
+            <AskToShow {...{ name, agentsSee }}>
+              <Answers answers={[
+                { id: 'show', name: 'Show file anyway', off, onPress: () => { go('shown') } },
+                { id: 'finder', name: 'Show in Finder', off, onPress: onShowInFinder },
+                { id: 'closed', name: 'Keep closed', onPress: onClose },
+              ]} />
+            </AskToShow>
           )}
           {step === 'asks to change' && !isGone && (
             <Panel label="Change this file?">
@@ -156,7 +146,7 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
                   answers={[
                     { id: 'keep', name: 'Save a copy and edit', off: textOff, onPress: () => { setKeepsOld(true); go('changing') } },
                     { id: 'none', name: 'Edit without a copy', off: textOff, onPress: () => { setKeepsOld(false); go('changing') } },
-                    { id: 'back', name: 'Leave it as it is', onPress: () => { go('shown') } },
+                    { id: 'back', name: 'Cancel', onPress: () => { go('shown') } },
                   ]}
                 />
               </div>
@@ -165,7 +155,7 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
           {step === 'shown' && !isGone && (
             <>
               <div className="keys-acts">
-                <span>It is open until you close it. {agentsSee ? 'Agents can see it.' : 'Agents don’t see it.'}</span>
+                <span>This file stays open until you close it. {agentsSee ? 'Agents can see this file.' : 'Agents can’t see this file.'}</span>
                 {!written && <Button size="snug" off={textOff} onPress={() => { go('asks to change') }}>Edit file…</Button>}
                 <Button size="snug" onPress={onClose}>Close</Button>
               </div>
@@ -181,5 +171,21 @@ export function KeysFile({ folder, path, name, isGone = false, useKeys, onShowIn
         </section>
       </Scroller>
     </div>
+  )
+}
+
+export function AskToShow({ name, agentsSee = false, children }: { name: string; agentsSee?: boolean; children: ReactNode }) {
+  return (
+    <Panel label="Show this file?">
+      <div className="docs-panel-inside">
+        <h3><Words>{`${name} may hold passwords. Show it?`}</Words></h3>
+        <ul className="keys-does">
+          <li><Icon name="check" size={17} />The file stays open here until you close it.</li>
+          <li><Icon name="close" size={17} />{agentsSee ? 'Its contents won’t appear in search or history.' : 'Its contents won’t appear in search or history or be sent to agents.'}</li>
+          {agentsSee && <li><Icon name="crew" size={17} />Agents can see this file because you’ve allowed access in the folder settings.</li>}
+        </ul>
+        {children}
+      </div>
+    </Panel>
   )
 }

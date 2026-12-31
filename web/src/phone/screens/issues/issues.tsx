@@ -50,7 +50,7 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
         tab="issues"
         around={around}
         isWide
-        extra={<Round icon="filter" label={isOn ? 'Filter, some issues don’t show' : 'Filter'} onPress={() => { setFiltering(true) }} />}
+        extra={<Round icon="filter" label={isOn ? 'Filter, some issues hidden' : 'Filter'} onPress={() => { setFiltering(true) }} />}
         low={
           <div className="find-or-new">
             <Leads href={to.search} className="find">
@@ -65,7 +65,7 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
         {isOn && (
           <Goes>
             <div className="filtered">
-              <p className="small" role="status">{found} of {rows.length} issues show</p>
+              <p className="small" role="status">Showing {found} of {rows.length} {rows.length === 1 ? 'issue' : 'issues'}</p>
               <Say onPress={() => { onView({ ...view, filter: [] }) }}>Show all</Say>
             </div>
           </Goes>
@@ -85,8 +85,8 @@ export function Issues({ around, rows, known, members, view, onView }: IssuesPro
         )}
         {found === 0 && (
           <div className="nothing-here">
-            <Empty icon="mine" title={isOn ? 'No issue is like that' : 'There is no issue yet'}>
-              {isOn ? 'Take something off the filter, or show all.' : 'Make the first one with the plus below.'}
+            <Empty icon="mine" title={isOn ? 'No matching issues' : 'No issues yet'}>
+              {isOn ? 'Remove a filter or show all issues.' : 'Tap the plus button below to create one.'}
             </Empty>
           </div>
         )}

@@ -6,7 +6,7 @@ import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
 import { LiveDocs } from './docs/live.tsx'
-import { FileScreen } from './files/live-file.tsx'
+import { FileScreen, PageFileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { AllHistory, IssueHistory } from './history/live.tsx'
 import { useHowManyUnread, WhatHappened } from './inbox/live.tsx'
@@ -75,6 +75,7 @@ export const screens: readonly Line[] = [
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
   { address: '/issue/:issue/history', name: ({ issue }) => issue ? `History for ${issue}` : 'History of an issue', screen: IssueHistory },
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `Attachment on ${issue ?? 'this issue'}`, screen: FileScreen },
+  { address: '/file/:file', name: 'File on a page', screen: PageFileScreen },
 
   // A page to sketch on, of a project or an issue.
   { address: '/canvas/:canvas', name: 'Canvas', screen: CanvasScreen },

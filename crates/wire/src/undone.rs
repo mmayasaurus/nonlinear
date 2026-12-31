@@ -62,3 +62,29 @@ pub struct HadIt {
     /// The name of the crew member who had it.
     pub crew: String,
 }
+
+/// A later change. A call with several conflicts goes back as a whole.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MovedOn {
+    pub event: i64,
+    pub issue: Option<String>,
+    pub set: Option<String>,
+    pub changed: ChangedSince,
+    /// Other lines in the same call. Shown once, with its first question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub together: Option<Vec<crate::HistoryLine>>,
+}
+
+/// A preview, or the same list with the events made by accepting it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UndoAll {
+    pub back: Vec<crate::HistoryLine>,
+    pub moved_on: Vec<MovedOn>,
+    pub cant: Vec<(crate::HistoryLine, String)>,
+    pub left: usize,
+    pub before: Option<i64>,
+    pub shown: String,
+    pub events: Vec<i64>,
+}

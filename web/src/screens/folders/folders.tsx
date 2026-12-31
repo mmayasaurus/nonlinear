@@ -15,7 +15,7 @@ import { Refused } from '../said/refused.tsx'
 import { Gone } from './gone.tsx'
 import { FolderHead } from './head.tsx'
 import { KeysFile } from './keys-file.tsx'
-import { IsAway, Listing } from './listing.tsx'
+import { IsAway, Listing, More } from './listing.tsx'
 import type { Folder, FolderEntry, OpenKeys, OpenNote, OpenTable, OpenText, OutsideChange } from './made-of.ts'
 import { Note } from './note.tsx'
 import { isNowhere, toList, toOpen } from './places.ts'
@@ -38,7 +38,7 @@ export interface FileHooks {
   useKeys: (path: string, isShown: boolean) => OpenKeys
   /** What has these words in its name, wherever it lies. `undefined` while it is looked for. Without
       words it asks for nothing. */
-  useFound: (words: string) => readonly FolderEntry[] | undefined
+  useFound: (words: string) => readonly FolderEntry[] | string | undefined
   usePageVersions: (page: number, version: number | null) => OldVersions
 }
 
@@ -84,8 +84,19 @@ export interface FoldersProps extends FileHooks, PageChanges {
 const NEW = 'New note'
 
 /** A folder of the Mac in Docs: what lies in it at the left, and at the right what is open. */
-export function Folders(props: FoldersProps) {
-  const { folder: given, open, entry: its, isAtChanges, onOpen, seen: all, changes, docsHref, settingsHref, changesHref, hrefOf, onNewNote, onAddFolder, onShowInFinder, useFound, off } = props
+type ReadProps = Pick<FoldersProps, 'folder' | 'open' | 'entry' | 'onOpen' | 'seen' | 'onLook' | 'docsHref' | 'settingsHref' | 'hrefOf' | 'onAddFolder' | 'onLookAgain' | 'off' | 'useFound'> & {
+  read: ReactNode
+  different?: boolean
+  onMore?: (() => void) | undefined
+  onUnfold: (paths: ReadonlySet<string>) => void
+  onShowInFinder?: (path: string) => Promise<void>
+  onOpenIn?: (() => void) | undefined
+}
+
+export function Folders(props: FoldersProps | ReadProps) {
+  const live = 'read' in props
+  const isAtChanges = !live && props.isAtChanges
+  const { folder: given, open, entry: its, onOpen, seen: all, docsHref, settingsHref, hrefOf, onAddFolder, onShowInFinder, useFound, off } = props
   const folder = useMemo(() => plainEntry(given), [given])
   const seen = useMemo(() => Object.fromEntries(Object.entries(all).map(([path, some]) => [path, some.map(plainEntry)])), [all])
   const entry = useMemo(() => (its ? plainEntry(its) : its), [its])
@@ -93,7 +104,7 @@ export function Folders(props: FoldersProps) {
   const box = useGoesAway<HTMLDivElement>()
   const [words, setWords] = useState('')
   const hits = useFound(words.trim())
-  const found = useMemo(() => hits?.map(plainEntry), [hits])
+  const found = useMemo(() => typeof hits === 'string' ? undefined : hits?.map(plainEntry), [hits])
   /** The note that was made here last. */
   const [fresh, setFresh] = useState<string | null>(null)
   /** Those that were put in the trash here. */
@@ -104,7 +115,7 @@ export function Folders(props: FoldersProps) {
   useLayoutEffect(() => {
     now.current = open
   })
-  const textOff = off ?? (folder.away ? `Not while the disk “${folder.away.disk}” isn’t here` : folder.write ? undefined : 'Allow Nonlinear to write to this folder in its settings first')
+  const textOff = off ?? (folder.away ? `Reconnect “${folder.away.disk}” first` : folder.write ? undefined : 'Allow Nonlinear to write to this folder in its settings first')
   const isFolder = open === '' || entry?.kind === 'folder'
   /** The folder that somebody unfolded last. What is wrong with one that is open stands at the right. */
   const [unfolded, setUnfolded] = useState<string | null>(null)
@@ -130,9 +141,9 @@ export function Folders(props: FoldersProps) {
       })
     })
   }
-  const notUnfolded = unfolded === null || unfolded === open ? undefined : refused[unfolded]
+  const notUnfolded = unfolded === null || unfolded === open || !Object.hasOwn(refused, unfolded) ? undefined : refused[unfolded]
   // What is open, and all around it: the list is unfolded down to there.
-  const needed = JSON.stringify(['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => all[path] === undefined))
+  const needed = JSON.stringify(['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => !Object.hasOwn(all, path)))
   const lookInto = useEffectEvent(look)
   useEffect(() => {
     if (off === undefined) for (const path of JSON.parse(needed) as string[]) lookInto(path)
@@ -170,18 +181,19 @@ export function Folders(props: FoldersProps) {
         ? []
         : [...waysTo(open).map((path) => ({ name: plainName(path.slice(path.lastIndexOf('/') + 1)), href: hrefOf(path) })), { name: entry?.name ?? plainName(open.slice(open.lastIndexOf('/') + 1)) }]),
   ]
-  const isAtRoot = open === '' && !isAtChanges
+  const isAtRoot = open === '' && !isAtChanges && !(live && props.different)
   const showInFinder = () => {
-    onShowInFinder(isAtChanges ? '' : open).catch((why: unknown) => {
-      toast({ text: 'The Finder didn’t show it', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
+    onShowInFinder?.(isAtChanges ? '' : open).catch((why: unknown) => {
+      toast({ text: 'Couldn’t show the item in Finder', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
     })
   }
   return (
     <div ref={box} className="screen">
       <div className="screen-inside">
         <FolderHead steps={steps}>
-          {isFolder && !isAtChanges && <Button size="snug" href={changesHref}>{CHANGED}</Button>}
-          {!folder.away && <ShowInFinder onPress={showInFinder} />}
+          {!live && isFolder && !isAtChanges && <Button size="snug" href={props.changesHref}>{CHANGED}</Button>}
+          {live && props.onOpenIn && <Button size="snug" off={off} onPress={props.onOpenIn}>Open in…</Button>}
+          {!folder.away && onShowInFinder && <ShowInFinder off={off} onPress={showInFinder} />}
           <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
             <MenuItem icon="display" href={settingsHref}>Folder settings</MenuItem>
           </Menu>
@@ -194,9 +206,10 @@ export function Folders(props: FoldersProps) {
             </div>
             {/* With little room there is only this, and it has to say that the disk isn't here. */}
             {folder.away && <div className="folder-list-away"><IsAway away={folder.away} onLookAgain={props.onLookAgain} /></div>}
-            <FolderTree
+            {typeof hits === 'string' ? <Refused what="Couldn’t search the folder.">{hits}</Refused> : <FolderTree
               name={folder.name}
               seen={seen}
+              onUnfold={live ? props.onUnfold : undefined}
               onLook={(path) => {
                 setUnfolded(path)
                 look(path)
@@ -208,18 +221,21 @@ export function Folders(props: FoldersProps) {
               isSearching={words.trim() !== ''}
               found={found}
               isOwn={(path) => own.current.has(path)}
-            />
+            />}
             <div className="docs-list-foot">
-              {notUnfolded !== undefined && <Refused what={`“${plainName(unfolded?.split('/').at(-1) ?? '')}” wasn’t looked into.`}>{notUnfolded}</Refused>}
-              {making.problem !== undefined && <Refused what="There is no new note.">{making.problem}</Refused>}
-              <Button
+              {live && isAtRoot && !words.trim() && props.onMore && (
+                <div className="folder-list-away"><More onPress={props.onMore} returnTo={toList} /></div>
+              )}
+              {notUnfolded !== undefined && <Refused what={`Couldn’t load “${plainName(unfolded?.split('/').at(-1) ?? '')}”.`}>{notUnfolded}</Refused>}
+              {making.problem !== undefined && <Refused what="Couldn’t create the note.">{making.problem}</Refused>}
+              {!live && <Button
                 icon="plus"
                 off={textOff}
                 isPending={making.isSending}
                 onPress={() => {
                   const from = open
                   send('new', async () => {
-                    const made = await onNewNote(isFolder ? open : folderOf(open), NEW)
+                    const made = await props.onNewNote(isFolder ? open : folderOf(open), NEW)
                     // Whoever went somewhere else meanwhile stays there.
                     if (now.current !== from) return
                     setFresh(made)
@@ -228,14 +244,14 @@ export function Folders(props: FoldersProps) {
                 }}
               >
                 {NEW}
-              </Button>
+              </Button>}
               {adding.problem !== undefined && <Refused what="No folder was added.">{adding.problem}</Refused>}
               <Button icon="folder" off={off} isPending={adding.isSending} onPress={() => { send('add', onAddFolder) }}>Add a folder…</Button>
             </div>
           </section>
           <div className="docs-open folder-open" tabIndex={-1} data-behind={isAtRoot || undefined}>
-            {isAtChanges ? (
-              <WayBack changes={changes} onPutBack={props.onPutFilesBack} onLookAt={props.onLookAt} off={textOff} />
+            {live ? props.read : isAtChanges ? (
+              <WayBack changes={props.changes} onPutBack={props.onPutFilesBack} onLookAt={props.onLookAt} off={textOff} />
             ) : (
               <Opened
                 key={isFolder ? 'folder' : (entry?.path ?? open)}
@@ -267,9 +283,9 @@ export function Folders(props: FoldersProps) {
 }
 
 /** It goes when the disk does. */
-function ShowInFinder({ onPress }: { onPress: () => void }) {
+function ShowInFinder({ onPress, off }: { onPress: () => void; off: string | undefined }) {
   const box = useGoesAway<HTMLSpanElement>(toOpen)
-  return <span ref={box} className="folder-goes"><Button size="snug" onPress={onPress}>Show in Finder</Button></span>
+  return <span ref={box} className="folder-goes"><Button size="snug" off={off} onPress={onPress}>Show in Finder</Button></span>
 }
 
 interface OpenedProps extends FoldersProps {
@@ -294,7 +310,7 @@ function Opened(props: OpenedProps) {
   const entry = now === null ? (was ?? null) : now
   const openIn = () => {
     onOpenIn(open).catch((why: unknown) => {
-      toast({ text: 'It wasn’t opened', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
+      toast({ text: 'Couldn’t open the file.', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
     })
   }
   if (open === '' || entry?.kind === 'folder') {
@@ -312,7 +328,7 @@ function Opened(props: OpenedProps) {
         useKeys={useKeys}
         onShowInFinder={() => {
           onShowInFinder(open).catch((why: unknown) => {
-            toast({ text: 'The Finder didn’t show it', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
+            toast({ text: 'Couldn’t show the item in Finder', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
           })
         }}
         onOpenIn={openIn}

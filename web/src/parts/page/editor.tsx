@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, statusKinds, StatusMark } from '../../icons/marks.tsx'
@@ -10,10 +11,18 @@ import { localLink, type PageHref, type Slot } from '../markdown.tsx'
 import { issueId } from '../pieces.ts'
 import { BlockMenu } from './block-menu.tsx'
 import { addBelow, insertLine, insertTable, isInTable, turnInto, type Kind } from './commands.ts'
+import { fileIn, FilesAround } from './files.tsx'
 import { FormatBar } from './format-bar.tsx'
 import { fitting, InsertMenu, insertLines, moreLines, type InsertLine } from './insert-menu.tsx'
+import { BlocksAround } from './blocks.ts'
+import { insertIssues, type LiveBlock } from './live-blocks.ts'
 import { openPage, type Block, type OpenedPage } from './milkdown.ts'
+import { PictureBar } from './picture-bar.tsx'
+import type { PictureAttrs } from './pictures.ts'
 import type { Named } from './signs.ts'
+import { useGrip } from './grip.ts'
+import { cellWithCursor, TableGrips } from './table-grips.tsx'
+import { besides } from './uploads.ts'
 import type { Writes } from './page-text.tsx'
 
 interface PageEditorProps extends Writes {
@@ -38,7 +47,7 @@ interface Asking {
   typed: string
 }
 const MOST_FOUND = 8
-const icons = ['check', 'flag', 'pin'] as const
+const icons = ['chevron', 'check', 'flag', 'pin', 'proof', 'film', 'docs', 'text', 'file', 'play', 'table'] as const
 
 /** The text of a page, written where it is read. */
 export default function PageEditor(props: PageEditorProps) {
@@ -48,6 +57,14 @@ export default function PageEditor(props: PageEditorProps) {
   const drawn = useRef<HTMLDivElement>(null)
   const [hosts] = useState(() => new Map<string, HTMLElement>())
   const links = useLinks()
+  const files = use(FilesAround)
+  const Issues = use(BlocksAround)?.issues
+  const [blocks, setBlocks] = useState<readonly LiveBlock[]>([])
+  const [waiting] = useState(() => new Map<string, HTMLElement>())
+  /** Where the files go that have just been given. */
+  const goTo = useRef<number>(undefined)
+  const chooser = useRef<HTMLInputElement>(null)
+  const caption = useRef<HTMLInputElement>(null)
   const [page, setPage] = useState<OpenedPage>()
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const listId = useId()
@@ -58,7 +75,8 @@ export default function PageEditor(props: PageEditorProps) {
   const linked = useMemo(() => [...new Set([...text.matchAll(/\[\[([^[\]|#\n]{1,300})/g)].map(([, one = '']) => one.trim()))], [text])
   const issueOf = (id: string): Named | undefined => links?.issue(id)
   /** Written out, so that the text is only looked through again when something in it changed. */
-  const known = JSON.stringify([named.map(issueOf), linked.map((one) => pages?.(one))])
+  const filed = useMemo(() => [...new Set([...text.matchAll(/\/file\/(\d{1,16})/g)].map(([, id]) => Number(id)))], [text])
+  const known = JSON.stringify([named.map(issueOf), linked.map((one) => pages?.(one)), filed.map((id) => files?.one(id))])
 
   // ---- What the editor asks and tells ----
 
@@ -70,6 +88,9 @@ export default function PageEditor(props: PageEditorProps) {
   const [isPointing, setPointing] = useState(false)
   const [isBarShut, shutBar] = useState(false)
   const [hovered, hover] = useState<Block>()
+  /** The cell of a table that the pointer is in, or the one whose grip is in use. */
+  const [cell, setCell] = useState<HTMLElement>()
+  const [isAtGrip, setAtGrip] = useState(false)
   /** The block whose menu is open. The focus is in the menu then, and the pointer may be anywhere. */
   const [changing, change] = useState<Block>()
   /** The menu of the bar is open, in the same way. */
@@ -78,15 +99,23 @@ export default function PageEditor(props: PageEditorProps) {
   const [freed, free] = useReducer((n: number) => n + 1, 0)
 
   /** The text or one of its buttons has the focus. */
-  const isHere = page !== undefined && (page.view.hasFocus() || [...(box?.querySelectorAll('.page-format, .page-tools') ?? [])].some((one) => one.contains(document.activeElement)))
-  const isBusy = isHere || isTurning || changing !== undefined
+  const isHere = page !== undefined && (page.view.hasFocus() || [...(box?.querySelectorAll('.page-format, .page-tools, .page-table-grip') ?? [])].some((one) => one.contains(document.activeElement)))
+  const isBusy = isHere || isTurning || isAtGrip || changing !== undefined
   const asking = page && isHere ? askingIn(page, issueFrom) : undefined
   const lines = asking === undefined ? [] : linesFor(asking, { isMore, pageNames, issues, inTable: page !== undefined && isInTable(page.view.state) })
   const isAsking = asking !== undefined && asking.from !== shut && lines.length > 0
   const at = Math.min(marked, lines.length - 1)
   const chosen = page?.view.state.selection
   const withBar = page !== undefined && (isHere || isTurning) && !isPointing && !isBarShut && !isAsking && chosen instanceof TextSelection && !chosen.empty && !chosen.$from.parent.type.spec.code
+  const picture = page && (isHere || isTurning) && !isBarShut && chosen instanceof NodeSelection && chosen.node.type.name === 'image' ? (chosen.node.attrs as PictureAttrs) : undefined
 
+  const choose = (isPicture: boolean) => {
+    if (!chooser.current) return
+    // Else the same file again would be no change, and nothing would happen.
+    chooser.current.value = ''
+    chooser.current.accept = isPicture ? 'image/*' : ''
+    chooser.current.click()
+  }
   const pick = (line: InsertLine) => {
     if (!page || !asking) return
     if (line.id === moreLines.id) {
@@ -104,26 +133,41 @@ export default function PageEditor(props: PageEditorProps) {
     } else {
       view.dispatch(line.id === 'page' ? tr.insertText('[[', asking.from, end) : tr.delete(asking.from, end))
       if (line.id === 'issue') askIssue(asking.from)
+      else if (line.id === 'picture' || line.id === 'file') choose(line.id === 'picture')
       else if (line.id === 'table') page.run(insertTable)
+      else if (line.id === 'issues') page.run(insertIssues)
       else if (line.id === 'line') page.run(insertLine)
       else if (line.id !== 'page') page.run(turnInto(line.id as Kind))
     }
     view.focus()
   }
 
+  const filesNow = useEffectEvent(() => files)
+  const attach = (from: DataTransfer | readonly File[], at: number, isPasted: boolean) => {
+    goTo.current = at
+    return files?.attach?.(from, isPasted) !== undefined
+  }
+  const onFiles = useEffectEvent(attach)
   const onIssue = useEffectEvent(issueOf)
   const onPage = useEffectEvent((one: string) => pages?.(one))
   const onText = useEffectEvent(props.onText)
   const onHold = useEffectEvent(props.onHold)
   const onFail = useEffectEvent(props.onFail)
-  const onLink = useEffectEvent((to: string, isOurs: boolean) => {
+  const follow = (to: string, isOurs: boolean) => {
     // Of what somebody wrote, only an issue and its files open in the window.
     if (isOurs || localLink(to, false)) props.onGo(to)
     else {
       const address = webAddress(to)
       if (address) links?.openLink(address.href)
     }
-  })
+  }
+  const onLink = useEffectEvent(follow)
+  const onPictureKey = (event: KeyboardEvent): boolean => {
+    if (event.key !== 'Enter' || !picture || !caption.current) return false
+    event.preventDefault()
+    caption.current.focus()
+    return true
+  }
   const onMove = useEffectEvent((isOwn: boolean) => {
     const now = page?.view.state.selection.from ?? 0
     // What others write brings no bar back that somebody has closed.
@@ -135,13 +179,13 @@ export default function PageEditor(props: PageEditorProps) {
   })
   const onKey = useEffectEvent((event: KeyboardEvent): boolean => {
     if (event.metaKey || event.ctrlKey || event.altKey) return false
-    if (event.key === 'Escape' && withBar) {
+    if (event.key === 'Escape' && (withBar || picture)) {
       // Only the bar goes, and not the page.
       shutBar(true)
       event.stopPropagation()
       return true
     }
-    if (!isAsking) return false
+    if (!isAsking) return onPictureKey(event)
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     const line = lines[at]
     if (by !== 0) mark((at + by + lines.length) % lines.length)
@@ -172,12 +216,16 @@ export default function PageEditor(props: PageEditorProps) {
     }
     openPage(into, first.current.text, {
       label: `${first.current.name}, the text`,
-      hint: 'Write, or press / for a heading, a list, or a table',
+      hint: 'Start writing or press / for headings, lists, or pictures',
       known: {
         issue: (id) => onIssue(id),
         page: (one) => onPage(one),
+        file: (id) => filesNow()?.one(id),
         icon: (one) => drawn.current?.querySelector(`[data-icon="${one}"] > svg`)?.cloneNode(true),
       },
+      files: () => filesNow(),
+      onFiles: (data, at, isPasted) => onFiles(data, at, isPasted),
+      onBlocks: (all) => { if (!isGone) setBlocks(all) },
       onText: (now) => { onText(now) },
       onMove: (isOwn) => { onMove(isOwn) },
       onFree: free,
@@ -219,6 +267,20 @@ export default function PageEditor(props: PageEditorProps) {
     }), areLinesOurs ? text : null)
   }, [page, places, areLinesOurs, text, hosts])
 
+  // ---- Files on their way ----
+
+  const going = JSON.stringify(files?.going ?? [])
+  useLayoutEffect(() => {
+    if (!page) return
+    page.wait((JSON.parse(going) as string[]).flatMap((key) => {
+      const dom = waiting.get(key)
+      return dom ? [{ key, dom }] : []
+    }), goTo.current)
+    goTo.current = undefined
+  }, [page, going, waiting])
+  const onLanded = files?.onLanded
+  useEffect(() => (page ? onLanded?.((key, file) => page.land(key, file)) : undefined), [page, onLanded])
+
   // ---- The menu below the cursor ----
 
   const markedId = isAsking ? `${listId}-${String(at)}` : undefined
@@ -241,11 +303,14 @@ export default function PageEditor(props: PageEditorProps) {
     if (!isOurs(target) || isOurs(relatedTarget)) return
     askIssue(undefined)
     // A menu of ours has the focus now, and it is for what is chosen in the text.
-    if (!isTurning && !changing) props.onLeave()
+    if (!isTurning && !isAtGrip && !changing) props.onLeave()
     redraw()
   }
-  const onPointerMove = ({ clientY, pointerType, buttons }: PointerEvent) => {
+  const onPointerMove = ({ clientY, pointerType, buttons, target }: PointerEvent) => {
     if (pointerType === 'touch' || buttons !== 0) return
+    // On the way to a grip the pointer leaves the cell.
+    const inCell = target instanceof Element && !target.closest('.page-table-grip') ? (target.closest<HTMLElement>('.page-write :is(td, th)') ?? undefined) : cell
+    if (!isAtGrip && inCell !== cell) setCell(inCell)
     const now = page?.blockAt(clientY)
     if (now && (now.pos !== hovered?.pos || now.dom !== hovered.dom)) hover(now)
   }
@@ -260,10 +325,21 @@ export default function PageEditor(props: PageEditorProps) {
   // anew each time. One that has gone has no buttons any more.
   const own = (one: Block | undefined) => (one?.dom.isConnected ? page?.blockIn(one.dom) : undefined)
   const block = own(changing) ?? own(hovered) ?? (isHere ? page.blockWithCursor() : undefined)
+  const inTable = (cell?.isConnected ? cell : undefined) ?? (isHere ? cellWithCursor(page) : undefined)
   const back = () => {
     shutBar(true)
     page?.view.focus()
   }
+  const grip = useGrip((isOpen) => {
+    change(isOpen ? block : undefined)
+    if (!isOpen || !block || !page) return
+    page.run(({ doc, tr, selection }, dispatch) => {
+      const { pos } = block
+      const end = pos + (doc.nodeAt(pos)?.nodeSize ?? 0)
+      if (selection.from < pos || selection.to > end) dispatch?.(tr.setSelection(doc.nodeAt(pos)?.isAtom ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1))))
+      return true
+    })
+  })
   return (
     <>
       {!page && children}
@@ -274,7 +350,10 @@ export default function PageEditor(props: PageEditorProps) {
         onFocus={onFocus}
         onBlur={onBlur}
         onPointerMove={onPointerMove}
-        onPointerLeave={() => { hover(undefined) }}
+        onPointerLeave={() => {
+          hover(undefined)
+          if (!isAtGrip) setCell(undefined)
+        }}
         onPointerDown={({ target }) => { if (page && target instanceof globalThis.Node && page.view.dom.contains(target)) setPointing(true) }}
       >
         <div ref={root} />
@@ -315,25 +394,12 @@ export default function PageEditor(props: PageEditorProps) {
               }}
             />
             {/* The button itself stays one for the keys: what is dragged is what stands around it. */}
-            <span draggable onDragStart={(event) => {
-              // A menu opens as soon as the button is pressed, and would lie over the page.
-              change(undefined)
-              page.drag(block, event.nativeEvent)
-            }}>
+            <span draggable onPointerDownCapture={grip.onPointerDownCapture} onDragStart={(event) => { page.drag(block, event.nativeEvent) }}>
               <BlockMenu
                 page={page}
                 pos={block.pos}
                 isOpen={changing !== undefined && block.dom === changing.dom}
-                onOpenChange={(isOpen) => {
-                  change(isOpen ? block : undefined)
-                  if (!isOpen) return
-                  page.run(({ doc, tr, selection }, dispatch) => {
-                    const { pos } = block
-                    const end = pos + (doc.nodeAt(pos)?.nodeSize ?? 0)
-                    if (selection.from < pos || selection.to > end) dispatch?.(tr.setSelection(doc.nodeAt(pos)?.isAtom ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1))))
-                    return true
-                  })
-                }}
+                onOpenChange={grip.onOpenChange}
                 onDone={() => {
                   hover(undefined)
                   page.view.focus()
@@ -343,7 +409,29 @@ export default function PageEditor(props: PageEditorProps) {
             </span>
           </div>
         )}
+        {page && box && inTable && <TableGrips page={page} cell={inTable} box={box} onBusy={setAtGrip} onDone={() => { page.view.focus() }} />}
         {withBar && <FormatBar page={page} at={aboveOf(page, box)} onTurning={setTurning} onDone={back} />}
+        {picture && page && (
+          <PictureBar
+            // Another size is the same picture.
+            key={picture.src.split('#')[0]}
+            page={page}
+            picture={picture}
+            isShown={fileIn(picture.src) !== undefined || page.far.has(picture.src)}
+            at={aboveOf(page, box)}
+            caption={caption}
+            onOpen={(to) => { follow(to, false) }}
+            onFar={async (url) => {
+              if (!files) return
+              page.far.set(picture.src, await files.loadFar(url))
+              page.lookAgain()
+              redraw()
+            }}
+            onTurning={setTurning}
+            onDone={() => { page.view.focus() }}
+          />
+        )}
+        <FileTrigger ref={chooser} allowsMultiple onSelect={(those) => { if (page && those && those.length > 0) attach([...those], besides(page.view.state.selection.$from), false) }} />
         {isAsking && page && (
           <InsertMenu
             id={listId}
@@ -357,9 +445,11 @@ export default function PageEditor(props: PageEditorProps) {
       </div>
       {/* The editor draws copies of these: it is no part of React. */}
       <div ref={drawn} hidden>
-        {icons.map((one) => <span key={one} data-icon={one}><Icon name={one} size={one === 'check' ? 14 : 18} /></span>)}
+        {icons.map((one) => <span key={one} data-icon={one}><Icon name={one} size={one === 'check' || one === 'chevron' ? 14 : 18} /></span>)}
         {statusKinds.map((kind) => <span key={kind} data-icon={`status-${kind}`}><StatusMark kind={kind} size={16} silent /></span>)}
       </div>
+      {page && blocks.map(({ key, dom, text: lines, onText: set }) => createPortal(Issues ? <Issues text={lines} onText={set} /> : <pre><code>{lines}</code></pre>, dom, key))}
+      {page && files?.going?.map((key) => <Hosted key={key} name={key} hosts={waiting}>{files.show?.(key)}</Hosted>)}
       {page && slots.map(({ key, show }) => <Hosted key={key} name={key} hosts={hosts}>{show}</Hosted>)}
     </>
   )
@@ -395,7 +485,7 @@ function askingIn({ view }: OpenedPage, issueFrom: number | undefined): Asking |
 function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, inTable }: { isMore: boolean; pageNames: readonly string[]; issues: readonly { id: string; title: string }[]; inTable: boolean }): readonly InsertLine[] {
   if (what === 'block') {
     // In a cell there is only room for words.
-    const all = inTable ? insertLines.filter(({ group }) => group === 'Insert') : insertLines
+    const all = inTable ? insertLines.filter(({ id, group }) => group === 'Insert' && id !== 'issues') : insertLines
     if (typed !== '' || isMore || inTable) return fitting(typed, all)
     return [...all.filter(({ group }) => group !== 'More'), moreLines]
   }

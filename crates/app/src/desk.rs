@@ -59,6 +59,83 @@ pub struct Mac {
 }
 
 impl Mac {
+    fn open_with(
+        &self,
+        folder: &nonlinear_core::code::Fenced,
+        item: Option<(&str, &File)>,
+    ) -> Result<(), String> {
+        let what = if item.is_some() {
+            "file"
+        } else {
+            "work folder"
+        };
+        let Some(app) = self
+            .outside
+            .choose_file(&format!("Choose an app to open the {what}"))
+        else {
+            return Ok(());
+        };
+        let path = folder.path();
+        let invalid = if item.is_some() {
+            "Choose an app from Applications, outside the folder."
+        } else {
+            "Choose an app from Applications, outside the work folder."
+        };
+        if !app.is_absolute() || app.starts_with(path) {
+            return Err(invalid.into());
+        }
+        // Confirm and open the same bundle even if a link changes after the question.
+        let app = app
+            .canonicalize()
+            .map_err(|_| "Can’t find this app. Choose it again.")?;
+        let Some(program) = app.to_str().filter(|s| is_readable_line(s)) else {
+            return Err("Choose an app with a readable name.".into());
+        };
+        if !app.is_dir() || app.extension().is_none_or(|ext| ext != "app") || app.starts_with(path)
+        {
+            return Err(invalid.into());
+        }
+        let shown = item.map_or_else(|| path.to_owned(), |(relative, _)| path.join(relative));
+        let Some(name) = shown.to_str().filter(|s| is_readable_line(s)) else {
+            return Err(if item.is_some() {
+                "Check the folder name and try again."
+            } else {
+                "Check the name of the work folder and try again."
+            }
+            .into());
+        };
+        if !self.yes(
+            &format!("Open this {what} in {program}?\n\n{name}"),
+            if item.is_some() {
+                "Open file"
+            } else {
+                "Open folder"
+            },
+        ) {
+            return Ok(());
+        }
+        folder
+            .check()
+            .map_err(|_| "The folder changed. Choose it again.")?;
+        if app.canonicalize().ok().as_ref() != Some(&app) {
+            return Err("The app changed. Choose it again.".into());
+        }
+        if let Some((relative, file)) = item {
+            let same = folder.file(relative).and_then(|f| f.metadata()).ok();
+            use std::os::unix::fs::MetadataExt;
+            if !same
+                .zip(file.metadata().ok())
+                .is_some_and(|(a, b)| (a.dev(), a.ino()) == (b.dev(), b.ino()))
+            {
+                return Err("The file changed. Open it again.".into());
+            }
+            return self
+                .outside
+                .docs_item(file, folder, relative, Some(program));
+        }
+        self.outside.open_in(path, program)
+    }
+
     /// Whether a place is in Nonlinear's own folder, whatever way it is written.
     fn is_its_own(&self, place: &Path) -> bool {
         let Ok(data) = self.data.canonicalize() else {
@@ -215,44 +292,21 @@ impl Desk for Mac {
     }
 
     fn open_tool(&self, folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
-        let Some(app) = self
-            .outside
-            .choose_file("Choose an app to open the work folder")
-        else {
-            return Ok(());
-        };
-        let path = folder.path();
-        let invalid = "Choose an app from Applications, outside the work folder.";
-        if !app.is_absolute() || app.starts_with(path) {
-            return Err(invalid.into());
+        self.open_with(folder, None)
+    }
+
+    fn show_docs_item(
+        &self,
+        root: &nonlinear_core::code::Fenced,
+        path: &str,
+        file: &File,
+        open_in: bool,
+    ) -> Result<(), String> {
+        if open_in {
+            self.open_with(root, Some((path, file)))
+        } else {
+            self.outside.docs_item(file, root, path, None)
         }
-        // Confirm and open the same bundle even if a link changes after the question.
-        let app = app
-            .canonicalize()
-            .map_err(|_| "Can’t find this app. Choose it again.")?;
-        let Some(program) = app.to_str().filter(|s| is_readable_line(s)) else {
-            return Err("Choose an app with a readable name.".into());
-        };
-        if !app.is_dir() || app.extension().is_none_or(|ext| ext != "app") || app.starts_with(path)
-        {
-            return Err(invalid.into());
-        }
-        let Some(name) = path.to_str().filter(|s| is_readable_line(s)) else {
-            return Err("Check the name of the work folder and try again.".into());
-        };
-        if !self.yes(
-            &format!("Open this work folder in {program}?\n\n{name}"),
-            "Open folder",
-        ) {
-            return Ok(());
-        }
-        folder
-            .check()
-            .map_err(|_| "The folder changed. Choose it again.")?;
-        if app.canonicalize().ok().as_ref() != Some(&app) {
-            return Err("The app changed. Choose it again.".into());
-        }
-        self.outside.open_in(path, program)
     }
 
     fn open_file(&self, path: &Path) -> Result<(), String> {

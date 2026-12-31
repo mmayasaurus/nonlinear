@@ -99,7 +99,7 @@ test('API key forms and lists never render a password input and always state rea
   expect(addWords).toContain('Router Service')
   expect(addWords).toContain('Another service')
   expect(addWords).toContain('cost real money')
-  expect(addWords).toContain('This page never has a field for your API key')
+  expect(addWords).toContain('This page never asks for your API key')
 
   // Section shows spending, limits, company-reported balance, and removed spending history.
   const sectionWords = words(sectionHtml)

@@ -34,11 +34,11 @@ export function changeInWords({ by, did }: OutsideChange): string {
   if (did === 'trashed') return `${who} moved it to your Mac’s Trash`
   if (did === 'put_back') return `${who} restored it`
   if ('lines_added' in did) return `${who} added ${counted(did.lines_added, 'line')}`
-  if ('lines_gone' in did) return `${who} took out ${counted(did.lines_gone, 'line')}`
+  if ('lines_gone' in did) return `${who} removed ${counted(did.lines_gone, 'line')}`
   if ('lines_changed' in did) return `${who} changed ${counted(did.lines_changed, 'line')}`
   if ('rows_changed' in did) return `${who} changed ${counted(did.rows_changed, 'row')}`
   if ('ticked' in did) return `${who} ticked ${counted(did.ticked, 'box', 'boxes')}`
-  return `${who} gave it this name. It was “${plainName(did.named)}”`
+  return `${who} renamed it from “${plainName(did.named)}”`
 }
 
 export const agentsInWords: Record<Folder['agents'], string> = {

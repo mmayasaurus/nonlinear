@@ -1348,11 +1348,22 @@ fn it_says_so_to_the_agent_and_exits_0() {
             .system_notice(&format!("Please look at {n}."))
             .unwrap();
     }
-    team.owner(json!({"owner":{"set_waits_for_me":{"limit":6}}}));
     a.does(&["sign-on"]);
+    a.does(&["claim", "TST-2"]);
+    team.owner(json!({"owner":{"pause":{"what":"all","until":null}}}));
+    assert!(a.does(&["next"]).contains("non brief TST-2"));
+    let why = a.fails(2, &["claim", "TST-4"]);
+    assert_eq!(why.trim().lines().count(), 1, "{why}");
+    assert!(why.contains("owner paused") && a.does(&["next"]).contains("owner paused"));
+    team.owner(json!({"owner":{"go_on":{"what":"all"}}}));
+    team.owner(json!({"owner":{"set_waits_for_me":{"limit":6}}}));
     let said = a.does(&["next"]);
+    // The server can have opened a notice of its own meanwhile.
+    let waiting = team.server.store.open_asks().unwrap().len();
     assert!(
-        said.contains("7 things wait for the owner. Until they have looked: TST-4 needs a check."),
+        said.contains(&format!(
+            "{waiting} things wait for the owner. Until they have looked: TST-4 needs a check."
+        )),
         "{said}"
     );
     assert!(
@@ -1362,7 +1373,7 @@ fn it_says_so_to_the_agent_and_exits_0() {
     let (code, reply) = a.json(&["next"]);
     assert_eq!(code, 0);
     assert_eq!(reply["ok"][0]["issue"]["id"], "TST-4", "{reply}");
-    assert_eq!(reply["held"]["waiting"], 7);
+    assert_eq!(reply["held"]["waiting"], waiting);
     a.does(&["claim", "TST-4"]);
     let said = a.does(&["next"]);
     assert!(

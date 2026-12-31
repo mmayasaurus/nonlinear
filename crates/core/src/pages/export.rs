@@ -7,6 +7,8 @@ pub struct PageForExport {
     pub parent: Option<i64>,
     pub name: String,
     pub text: String,
+    /// Those that the text shows.
+    pub files: Vec<super::FileForExport>,
 }
 
 impl Store {
@@ -34,16 +36,20 @@ impl Store {
                 JOIN page_versions v ON v.page_id=p.id AND v.version=p.current_version
                 JOIN page_texts t USING(sha) ORDER BY b.depth,p.id"
             ))?;
-            let pages = q
+            let mut pages = q
                 .query_map([page], |r| {
                     Ok(PageForExport {
                         id: r.get(0)?,
                         parent: r.get(1)?,
                         name: r.get(2)?,
                         text: r.get(3)?,
+                        files: Vec::new(),
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
+            for page in &mut pages {
+                page.files = super::files::files_to_export(c, page.id, &page.text)?;
+            }
             Ok(pages)
         })
     }

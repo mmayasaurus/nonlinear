@@ -17,7 +17,7 @@ import type { OutsideChange } from './made-of.ts'
 import { toOpen, useTurnsOff } from './places.ts'
 import { changeInWords, iconOf, plainEntry } from './words.ts'
 
-export const CHANGED = 'What Nonlinear changed here'
+export const CHANGED = 'Changes by Nonlinear'
 /** So many show at first, and so many more each time. */
 const FIRST = 100
 
@@ -101,7 +101,7 @@ export function WayBack({ changes, onPutBack, onLookAt, off }: WayBackProps) {
                         <small><Words>{says}</Words></small>
                       </span>
                       <small className="way-back-when"><When at={at} form="time" /></small>
-                      <Button look="text" label={`Look at ${name} as it was`} onPress={() => { onLookAt(id) }}>Look</Button>
+                      <Button look="text" label={`Preview the previous version of ${name}`} onPress={() => { onLookAt(id) }}>Preview</Button>
                     </li>
                   )
                 })}

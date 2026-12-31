@@ -10,8 +10,10 @@ import { useAnswer, useBasics, useIssue, useNotNow, useSend, useStore } from '..
 import type { AnswerTo } from '../../store/calls.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { PageFile } from '../../wire/PageFile.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { pageHref, projectPagesHref } from '../find/leads.ts'
 import { Refused } from '../said/refused.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
@@ -21,7 +23,7 @@ import type { Proves } from '../usage-and-files.ts'
 import { useContent } from './content.ts'
 import type { FilePageProps } from './file-page.tsx'
 import { GoingFiles } from './files.tsx'
-import { useFileVersions } from './live.ts'
+import { useFileVersions, usePageFileVersions, type Sending } from './live.ts'
 import { Since } from './said.tsx'
 
 // The page of a file, with what the server has.
@@ -39,7 +41,7 @@ export function FileScreen({ issue: id, words }: ScreenProps) {
   const file = issue.attachments.find((one) => one.id === number)
   return (
     <div className="file-screen" ref={place} tabIndex={-1}>
-      {file ? <OneFile key={file.id} issue={issue} file={file} to={() => place.current} /> : <Gone key={number} issue={issue} number={number} to={() => place.current} />}
+      {file ? <FileOfIssue key={file.id} issue={issue} file={file} to={() => place.current} /> : <Gone key={number} issue={issue} number={number} to={() => place.current} />}
     </div>
   )
 }
@@ -64,19 +66,76 @@ function useAskMac() {
   }
 }
 
+/** The page of a file that stands on a page of Docs. */
+export function PageFileScreen({ words }: ScreenProps) {
+  const number = /^[1-9]\d{0,15}$/.test(words['file'] ?? '') ? Number(words['file']) : 0
+  const { answer, problem } = useAnswer({ window: { page_file: { id: number } } }, { parts: ['pages', 'trash'] })
+  const place = useRef<HTMLDivElement>(null)
+  if (!answer && problem === undefined) return null
+  return (
+    <div className="file-screen" ref={place} tabIndex={-1}>
+      {answer ? <FileOfPage key={answer.file.id} on={answer} to={() => place.current} /> : (
+        <Empty icon="file" title="Couldn’t load this file" actions={<Button href="/trash">Open Trash</Button>}>{problem}</Empty>
+      )}
+    </div>
+  )
+}
+
+function FileOfPage({ on: { file, page, name, project: number }, to }: { on: PageFile; to: () => HTMLElement | null }) {
+  const project = useBasics().projects.find(({ id }) => id === number)
+  const sending = usePageFileVersions(page, file)
+  return (
+    <OneFile
+      file={file}
+      on={{ id: name, href: pageHref({ id: page, project: number }) }}
+      project={project ? { name: project.name, href: projectPagesHref(project.id) } : null}
+      here={addressOf('/file/:file', { file: file.id })}
+      proves={[]}
+      sending={sending}
+      changes={[]}
+      to={to}
+    />
+  )
+}
+
+function FileOfIssue({ issue, file, to }: { issue: IssueView; file: FileView; to: () => HTMLElement | null }) {
+  const isBuilt = useIsBuilt()
+  const project = useBasics().projects.find((one) => one.id === issue.project)
+  const sending = useFileVersions(issue.id, file.id, issue.attachments)
+  return (
+    <OneFile
+      file={file}
+      on={{ id: issue.id, href: isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: issue.id }) : '' }}
+      project={project ? { name: project.name, href: isBuilt('/project/:project/:page?') ? addressOf('/project/:project/:page?', { project: project.id }) : '' } : null}
+      here={addressOf(ADDRESS, { issue: issue.id, file: file.id })}
+      proves={provesOf(issue, file.id)}
+      sending={sending}
+      changes={[issue.id]}
+      to={to}
+    />
+  )
+}
+
 interface OneFileProps {
-  issue: IssueView
   file: FileView
+  /** The issue or the page that it is on. */
+  on: FilePageProps['issue']
+  project: FilePageProps['project']
+  /** Its own address. */
+  here: string
+  proves: readonly Proves[]
+  sending: Sending
+  /** The issues that it changes to put the file into the trash. */
+  changes: readonly string[]
   /** What has the focus once the file has gone. */
   to: () => HTMLElement | null
 }
 
-function OneFile({ issue, file, to }: OneFileProps) {
+function OneFile({ file, on, project, here, proves, sending, changes, to }: OneFileProps) {
   const { id, name, versions } = file
   const store = useStore()
   const basics = useBasics()
   const off = useNotNow()
-  const isBuilt = useIsBuilt()
   const undoing = useUndoing()
   const ask = useAskMac()
   const goes = useGoesAway<HTMLDivElement>(to)
@@ -85,20 +144,17 @@ function OneFile({ issue, file, to }: OneFileProps) {
   const [opened] = useState(versions[0]?.version ?? 1)
   const [chosen] = useChoice('version', '', versions.map(({ version }) => String(version)))
   const shown = versions.find(({ version }) => version === (chosen === '' ? opened : Number(chosen))) ?? versions[0]
-  const here = addressOf(ADDRESS, { issue: issue.id, file: id })
   const versionHref = (version: number) => `${here}?version=${String(version)}`
-  const sending = useFileVersions(issue.id, id, issue.attachments)
   if (!shown) return null
 
   const { version } = shown
-  const project = basics.projects.find((one) => one.id === issue.project)
   const page = {
-    issue: { id: issue.id, href: isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: issue.id }) : '' },
-    project: project ? { name: project.name, href: isBuilt('/project/:project/:page?') ? addressOf('/project/:project/:page?', { project: project.id }) : '' } : null,
+    issue: on,
+    project,
     file,
     version,
     versionHref,
-    proves: provesOf(issue, id),
+    proves,
     owner: basics.owner_name ?? 'You',
     faceOf: (who) => [...basics.crew, ...basics.retired].find((one) => one.name === who)?.portrait,
     onSave: () => {
@@ -121,7 +177,7 @@ function OneFile({ issue, file, to }: OneFileProps) {
         onAction={() => {
           // What was refused is said by the window, with the server's own words.
           undoing.sent(store.send({ owner: { trash: [{ kind: 'file', id: String(id) }] } }, (events) => {
-            undoing.changed(`“${name}” is in the trash.`, events ?? [], [issue.id])
+            undoing.changed(`“${name}” is in Trash.`, events ?? [], [...changes])
           }).answer)
         }}
       >

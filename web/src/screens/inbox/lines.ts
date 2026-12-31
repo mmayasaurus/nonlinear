@@ -11,7 +11,7 @@ export type NewsLine = (InboxLine & { circle?: undefined }) | CircleLine
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. The
     core gives none of those either. `other`: a later version of Nonlinear wrote it, and nobody
     here can say what it is about. */
-const mayNeedALook: readonly NewsLine['kind'][] = ['triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'other']
+const mayNeedALook: readonly NewsLine['kind'][] = ['automation', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'other']
 const wentWell: readonly NewsLine['kind'][] = ['finished', 'pull_merged']
 
 
@@ -35,6 +35,7 @@ export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLi
   const who = by ?? 'Somebody'
   const often = count > 1 ? `, ${String(count)} times` : ''
   switch (kind) {
+    case 'automation': return 'Automation'
     case 'triage': return count === 1 ? 'A new issue arrived in Triage' : `${String(count)} new issues arrived in Triage`
     case 'went_in_circles': return circle ? `Went back and forth ${circle.rounds === 1 ? 'once' : `${String(circle.rounds)} times`}` : happenedInWords({ what: kind, by })
     case 'finished': return checked ? `${who} checked it, and it passed` : happenedInWords({ what: kind, by })

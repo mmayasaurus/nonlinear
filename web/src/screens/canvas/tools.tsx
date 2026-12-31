@@ -53,7 +53,7 @@ export function Tools({ onTouchUp, tool, onTool, marking, onMarking, onPicture, 
       {tool === 'note' && (
         <div className="canvas-marking">
           <Segments
-            label="What the note is on"
+            label="Note target"
             choices={[{ id: 'spot', name: 'A spot' }, { id: 'area', name: 'An area' }, { id: 'part', name: 'A part of a screen' }, { id: 'draw', name: 'Drawing' }]}
             value={marking}
             onChange={onMarking}

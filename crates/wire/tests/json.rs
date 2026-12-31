@@ -703,6 +703,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "project",
             "label",
             "template",
+            "automation",
             "fact",
             "crew",
             "team",
@@ -711,6 +712,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "chat",
             "message",
             "page",
+            "docs_folder",
             "look",
             "font"
         ])

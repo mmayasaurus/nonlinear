@@ -710,6 +710,10 @@ impl Going {
                 "SELECT id FROM own_fields WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::Automation,
+                "SELECT id FROM automations WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
                 TrashKind::Template,
                 "SELECT id FROM templates WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -721,6 +725,10 @@ impl Going {
                 TrashKind::Issue,
                 "SELECT id FROM issues WHERE team_id IN (SELECT value FROM json_each(:teams))
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
+                TrashKind::DocsFolder,
+                "SELECT id FROM docs_folders WHERE project_id IN (SELECT value FROM json_each(:projects))",
             ),
             (
                 TrashKind::Page,
@@ -746,7 +754,13 @@ impl Going {
             (
                 TrashKind::File,
                 "SELECT id FROM attachments
-                 WHERE issue_id IN (SELECT value FROM json_each(:issues))",
+                 WHERE issue_id IN (SELECT value FROM json_each(:issues))
+                 UNION SELECT f.attachment_id FROM page_files f
+                 WHERE f.page_id IN (SELECT value FROM json_each(:pages))
+                   -- Another page can have it too, and keeps it.
+                   AND NOT EXISTS(SELECT 1 FROM page_files other JOIN pages p ON p.id=other.page_id
+                     WHERE other.attachment_id=f.attachment_id AND p.emptied_at IS NULL
+                       AND p.id NOT IN (SELECT value FROM json_each(:pages)))",
             ),
             (
                 TrashKind::Link,
@@ -882,6 +896,7 @@ fn empty(
         projects: going.list(TrashKind::Project),
         labels: going.list(TrashKind::Label),
         templates: going.list(TrashKind::Template),
+        automations: going.list(TrashKind::Automation),
         fields: going.list(TrashKind::OwnField),
         views: going.list(TrashKind::View),
     };
@@ -1157,6 +1172,25 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::Automation,
+        "DELETE FROM inbox WHERE kind='automation' AND event_id IN
+          (SELECT id FROM events WHERE kind IN ('automation.stop','automation.tell')
+           AND after ->> 'automation' IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Automation,
+        "DELETE FROM automation_runs WHERE automation IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM automation_runs WHERE issue IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Automation,
+        "UPDATE automations SET name = '', body = '{}', next_day = NULL, next_at = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Template,
         "UPDATE templates SET name = '', body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
@@ -1212,6 +1246,11 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Issue, "DELETE FROM canvas_links WHERE to_kind='issue' AND to_ref IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Chat, "DELETE FROM canvas_links WHERE to_kind='chat' AND to_ref IN (SELECT value FROM json_each(:these))"),
     (
+        TrashKind::DocsFolder,
+        "UPDATE docs_folders SET path='',name='',device=0,inode=0,volume=NULL,agents=0,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Page,
         "UPDATE pages SET name='',checked_until=NULL,checked_how=NULL,wrong_words=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
@@ -1220,6 +1259,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Comment,"DELETE FROM text_page_links WHERE comment_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"UPDATE text_page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"UPDATE page_links SET to_page=NULL WHERE to_page IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_files WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::File,"DELETE FROM page_files WHERE attachment_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
@@ -2214,7 +2255,9 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for issue in going.of(TrashKind::Issue) {
         blank(conn, of_an_issue, issue)?;
     }
-    let of_issue = |table: &str| format!("issue_id = (SELECT issue_id FROM {table} WHERE id = ?2)");
+    // A file of a page is on no issue.
+    let of_issue =
+        |table: &str| format!("issue_id IS (SELECT issue_id FROM {table} WHERE id = ?2)");
     // Only what is about the thing itself. What else names it by its number belongs to
     // something that is still there.
     let either = |name: &str| format!("coalesce(after ->> '{name}', before ->> '{name}') = ?2");
@@ -2244,6 +2287,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for kind in [
         TrashKind::Project,
         TrashKind::Template,
+        TrashKind::Automation,
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
@@ -2251,6 +2295,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::OwnField,
         TrashKind::Message,
         TrashKind::Page,
+        TrashKind::DocsFolder,
         TrashKind::Canvas,
         TrashKind::Note,
         // Those of a chat have its number and no word. They go like the others, so that

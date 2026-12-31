@@ -160,10 +160,13 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Mcp
         | Command::Next { .. }
         | Command::Fields { .. }
+        | Command::Automations { .. }
         | Command::Templates { .. }
         | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Folders
+        | Command::Folder { .. }
         | Command::Pages { .. }
         | Command::Page {
             what: None | Some(crate::args::PageCommand::Versions { .. }),
@@ -181,7 +184,9 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: Some(Asks::List),
             ..
         } => false,
-        Command::Page { .. }
+        Command::Pause { .. }
+        | Command::Resume { .. }
+        | Command::Page { .. }
         | Command::Canvas { .. }
         | Command::Note { .. }
         | Command::SignOn { .. }
@@ -232,6 +237,11 @@ pub(crate) fn who(
     nobody: fn() -> Failed,
 ) -> Result<Option<Named>, Failed> {
     let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
+    if named.is_some() && matches!(command, Command::Pause { .. } | Command::Resume { .. }) {
+        return Err(Failed::new(
+            "Only the owner can do this. Use Crew and accounts in the app.",
+        ));
+    }
     if needs_somebody(command) && named.is_none() {
         return Err(nobody());
     }
@@ -267,7 +277,8 @@ fn only_reads_here(
 }
 
 pub(crate) fn needs_somebody(command: &Command) -> bool {
-    changes(command) || is_about_me(command)
+    (changes(command) || is_about_me(command))
+        && !matches!(command, Command::Pause { .. } | Command::Resume { .. })
 }
 
 /// What came of a command, for whoever hands it on instead of printing it.
@@ -707,6 +718,26 @@ impl Ready {
             Command::Wait { canvas, duration } => {
                 self.wait_for_canvas(command, *canvas, duration.as_deref())
             }
+            Command::Pause { scope, until } => self.change(
+                command,
+                Op::AskPause {
+                    what: scope.what(),
+                    until: *until,
+                    resume: false,
+                },
+                |_, _: Vec<i64>| "New claims are paused.".into(),
+            ),
+            Command::Resume { scope } => self.change(
+                command,
+                Op::AskPause {
+                    what: scope.what(),
+                    until: None,
+                    resume: true,
+                },
+                |_, _: Vec<i64>| {
+                    "Resumed new claims for this selection. Other pauses still apply.".into()
+                },
+            ),
             Command::Next { area, limit } => {
                 let mut all = String::from("non next --limit 0");
                 with_option(&mut all, "--area", area.as_deref());
@@ -737,6 +768,19 @@ impl Ready {
                     },
                 )
             }
+            Command::Automations { team } => self.look(
+                command,
+                Op::Automations { team: team.clone() },
+                |_, all: Vec<nonlinear_wire::Automation>| {
+                    if all.is_empty() {
+                        return "This team has no automations.".into();
+                    }
+                    all.into_iter()
+                        .map(automation_line)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
             Command::Templates { team } => self.look(
                 command,
                 Op::Templates { team: team.clone() },
@@ -777,7 +821,7 @@ impl Ready {
                             let mut line = show.list(&[item.issue]);
                             if let Some(away) = item.away {
                                 line.push_str(&format!(
-                                    "\nDeferred until {}.",
+                                    "\nSnoozed until {}.",
                                     away.until_ms
                                         .map(|ms| nonlinear_wire::Times::here().at(ms))
                                         .or(away.until)
@@ -889,7 +933,10 @@ impl Ready {
                     )
                 })
             }
-            Command::Pages { .. } | Command::Page { .. } => self.pages(command),
+            Command::Folders
+            | Command::Folder { .. }
+            | Command::Pages { .. }
+            | Command::Page { .. } => self.pages(command),
             Command::Projects => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {
@@ -1444,18 +1491,19 @@ impl Ready {
         Ok((worktree.unwrap_or(folder), on_shift))
     }
 
-    /// Sends the file first, and then puts it on the issue.
-    fn attach(
+    /// Sends a file, and gives back what it is called, its hash, and where it was if that has to
+    /// go into the history. `line` is the same command with more options.
+    pub(crate) fn send_file(
         &mut self,
         command: &Command,
-        id: &str,
         (path, anyway): (&Path, bool),
         name: Option<&str>,
-    ) -> Result<Done, Failed> {
+        line: impl Fn(&str) -> String,
+    ) -> Result<(String, String, Option<String>), Failed> {
         let all_the_same = || {
             let mut options = String::new();
             with_option(&mut options, "--name", name);
-            crate::words::attach_line(id, path, &(options + " --anyway"))
+            line(&(options + " --anyway"))
         };
         let (works, on_shift) = self.works_in()?;
         let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
@@ -1473,12 +1521,25 @@ impl Ready {
         let sent = self.client.send_file(&self.place, &file, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
         let Saved { sha, .. } = found(&sent.ok, None)?;
+        Ok((name, sha, file.from))
+    }
+
+    /// Sends the file first, and then puts it on the issue.
+    fn attach(
+        &mut self,
+        command: &Command,
+        id: &str,
+        path: (&Path, bool),
+        name: Option<&str>,
+    ) -> Result<Done, Failed> {
+        let line = |options: &str| crate::words::attach_line(id, path.0, options);
+        let (name, sha, from) = self.send_file(command, path, name, line)?;
         let op = Op::Attach {
             issue: id.into(),
             name,
             sha,
             file: None,
-            from: file.from,
+            from,
         };
         self.change(command, op, |_, attached: Attached| {
             let Attached { id: number, .. } = attached;
@@ -1517,11 +1578,13 @@ impl Ready {
             String::new()
         };
         let path = to.to_string_lossy();
+        let on = file
+            .page
+            .map_or_else(|| file.issue.clone(), |page| format!("page {page}"));
         let text = format!(
-            "File number {id} of {}, version {}, {}, is saved here:\n{}\nIt was only copied, \
+            "File number {id} of {on}, version {}, {}, is saved here:\n{}\nIt was only copied, \
              never opened. Somebody else may have made it, so look before you run anything in it.\
              {newer}",
-            file.issue,
             file.version,
             size(file.size),
             quoted("", &path)
@@ -1635,6 +1698,57 @@ impl Ready {
 }
 
 /// What an answer to a look holds.
+fn automation_line(rule: nonlinear_wire::Automation) -> String {
+    use nonlinear_wire::{Effect, Frequency, When};
+    let state = if rule.on { "on" } else { "off" };
+    let when = match rule.when {
+        When::Clock(clock) => {
+            let every = match clock.every {
+                Frequency::Day => "Daily",
+                Frequency::Week(_) => "Weekly",
+                Frequency::MonthDay(_) => "Monthly",
+            };
+            return quoted(
+                "",
+                &format!(
+                    "{} ({state}) — {every} at {}, file an issue",
+                    rule.name, clock.at
+                ),
+            );
+        }
+        When::Filed => "When an issue is filed".into(),
+        When::EntersTriage => "When an issue enters Triage".into(),
+        When::Becomes(_) => "When an issue reaches a selected status".into(),
+        When::Changed(field) => format!("When the {} changes", field.called()),
+        When::GotStuck => "When work gets stuck".into(),
+        When::SentBack => "When work is sent back a second time".into(),
+        When::PartsEnded => "When the last sub-issue closes".into(),
+    };
+    let conditions = if rule.only_if.is_empty() {
+        ""
+    } else {
+        " and the conditions match"
+    };
+    let actions = rule
+        .then
+        .into_iter()
+        .map(|effect| match effect {
+            Effect::Set { field, .. } => format!("set the {}", field.called()),
+            Effect::ToTeam(team) => format!("move to {team}"),
+            Effect::Comment(_) => "add a comment".into(),
+            Effect::Tell(_) => "notify you in Inbox".into(),
+            Effect::Accept(_) => "accept a requirement".into(),
+            Effect::Trash => "move to Trash".into(),
+            Effect::Wake => "unsnooze the issue".into(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    quoted(
+        "",
+        &format!("{} ({state}) — {when}{conditions}, {actions}", rule.name),
+    )
+}
+
 pub(crate) fn found<T: DeserializeOwned>(ok: &Value, notice: Option<&Notice>) -> Result<T, Failed> {
     shaped(ok).ok_or_else(|| Failed {
         notice: notice.cloned().map(Box::new),

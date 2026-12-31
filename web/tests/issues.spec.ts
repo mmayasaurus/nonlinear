@@ -1904,7 +1904,7 @@ for (const layout of ['list', 'board']) {
     await press(page, 'Search in this view')
     await expect(searchFor(page)).toBeFocused()
     await page.keyboard.type('CLAIM')
-    await expect(says(page, 'of 22 issues')).toContainText('5 of 22 issues have “CLAIM” in them.')
+    await expect(says(page, 'of 22 issues')).toContainText('Matches for “CLAIM” in 5 of 22 issues.')
     await expect(row(page, 'TST-14').locator('mark')).toHaveText('claim')
     await expect(row(page, 'TST-9')).toHaveCount(0)
     // What went out of sight isn't chosen any more, also when it is back.
@@ -1927,7 +1927,7 @@ test('⌘F opens the search, and the arrow down leads to the first hit', async (
   await expect(searchFor(page)).toBeFocused()
   await page.keyboard.type('tst-14')
   await expect.poll(() => ids(page)).toEqual(['TST-14'])
-  await expect(says(page, '1 of 22 issues has “tst-14” in it.')).toBeVisible()
+  await expect(says(page, 'Matches for “tst-14” in 1 of 22 issues.')).toBeVisible()
   await expect(row(page, 'TST-14').locator('.issue-number mark').first()).toBeVisible()
   await page.keyboard.press('ArrowDown')
   await expect(row(page, 'TST-14')).toBeFocused()
@@ -1979,11 +1979,11 @@ test('a hit in a folded column: the page says where it is, and Enter opens that 
   await page.keyboard.press('Meta+f')
   await page.keyboard.type('tst-40')
   // Without this it says "1 of 22", and shows only empty columns.
-  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it. It is in Done.')
+  await expect(says(page, 'of 22 issues')).toHaveText('Matches for “tst-40” in 1 of 22 issues. It is in Done.')
   await expect(page.locator('[data-issue]')).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(column(page, 'Done').locator('[data-issue="TST-40"]')).toBeFocused()
-  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it.')
+  await expect(says(page, 'of 22 issues')).toHaveText('Matches for “tst-40” in 1 of 22 issues.')
 
   // The arrow down does the same. With hits in sight as well, it leads to the first of those.
   await open(page, { layout: 'board' })
@@ -1991,7 +1991,7 @@ test('a hit in a folded column: the page says where it is, and Enter opens that 
   await page.keyboard.type('claim')
   const inSight = await page.locator('[data-issue]').count()
   expect(inSight).toBeGreaterThan(0)
-  await expect(says(page, 'of 22 issues')).toHaveText(`5 of 22 issues have “claim” in them. ${String(5 - inSight)} of them are in Done.`)
+  await expect(says(page, 'of 22 issues')).toHaveText(`Matches for “claim” in 5 of 22 issues. ${String(5 - inSight)} of them are in Done.`)
   // The board begins with To do, and TST-17 is the hit there.
   await page.keyboard.press('ArrowDown')
   await expect(row(page, 'TST-17')).toBeFocused()
@@ -2005,7 +2005,7 @@ test('a hit in a folded column: the page says where it is, and Enter opens that 
   await open(page)
   await page.keyboard.press('Meta+f')
   await page.keyboard.type('tst-40')
-  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it.')
+  await expect(says(page, 'of 22 issues')).toHaveText('Matches for “tst-40” in 1 of 22 issues.')
 })
 
 test('a search without a hit doesn’t look like a place without issues, and leads to the big search', async ({ page }) => {
@@ -2014,7 +2014,7 @@ test('a search without a hit doesn’t look like a place without issues, and lea
     await press(page, 'Search in this view')
     await expect(page.getByRole('button', { name: 'Search in this view' })).toHaveCount(0)
     await page.keyboard.type('zebra (')
-    await expect(page.getByRole('heading', { name: 'No issue here has “zebra (” in it' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'No matches for “zebra (” in this view' })).toBeVisible()
     await expect(page.getByText('There is nothing here yet')).toHaveCount(0)
     await page.locator('.empty').getByRole('button', { name: 'Search everything' }).click()
     expect(await page.evaluate(() => window.gallery.searched)).toEqual(['zebra ('])
@@ -2640,7 +2640,7 @@ test('the only match is in a hidden column, both when filtering and when searchi
   await expect(page.getByText('No issue fits these filters')).toHaveCount(0)
   await press(page, 'Search in this view')
   await searchFor(page).fill('TST-19')
-  await expect(says(page, '1 of 1 issue has “TST-19” in it.')).toBeVisible()
+  await expect(says(page, 'Matches for “TST-19” in 1 of 1 issue.')).toBeVisible()
   await enter(page, 'Show it')
   await expect(row(page, 'TST-19')).toBeFocused()
 })

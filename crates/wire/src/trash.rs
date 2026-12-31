@@ -22,6 +22,7 @@ pub enum TrashKind {
     Project,
     Label,
     Template,
+    Automation,
     /// An entry of the shared brain.
     Fact,
     /// It is retired then. It never stands in the list of the trash and can't be removed for
@@ -36,6 +37,7 @@ pub enum TrashKind {
     /// A message outside an issue. Issue rooms use Comment.
     Message,
     Page,
+    DocsFolder,
     /// A look that was saved under a name.
     Look,
     /// A font of the owner's own, with its files.
@@ -43,7 +45,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 19] = [
+    pub const ALL: [TrashKind; 21] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -53,6 +55,7 @@ impl TrashKind {
         TrashKind::Project,
         TrashKind::Label,
         TrashKind::Template,
+        TrashKind::Automation,
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
@@ -61,6 +64,7 @@ impl TrashKind {
         TrashKind::Chat,
         TrashKind::Message,
         TrashKind::Page,
+        TrashKind::DocsFolder,
         TrashKind::Look,
         TrashKind::Font,
     ];

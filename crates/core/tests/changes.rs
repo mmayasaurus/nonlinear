@@ -409,6 +409,7 @@ fn changes_name_each_issue_once() {
     });
     let (names, _) = only(&[&theirs, &nobodys]);
     let parts = vec![
+        Part::Teams,
         Part::Projects,
         Part::Crew,
         Part::Names,
@@ -1717,6 +1718,18 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "page.new", "", "Notes")],
     );
     let page = page.get();
+    let other = nonlinear_wire::NewPage {
+        name: "Below".into(),
+        ..Default::default()
+    };
+    says(
+        &|| assert!(b.store.new_page(&owner(), &other).is_ok()),
+        &[("owner", "page.new", "", "Below")],
+    );
+    says(
+        &|| drop(b.store.move_page(&owner(), page, None, None).unwrap()),
+        &[("owner", "page.move", "", "Notes")],
+    );
     let change_page = |change| b.store.change_page(&owner(), page, &change).unwrap();
     says(
         &|| {
@@ -1810,7 +1823,35 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
+    let (_dir, picked) = common::bin::pick_docs_folder(b);
+    let name = picked.name.as_str();
+    says(
+        &|| {
+            done(
+                b.store
+                    .add_docs_folder(&owner(), &picked, None, false, false)
+                    .unwrap(),
+            )
+        },
+        &[("owner", "docs_folder.add", "", name)],
+    );
+    let folder = b.store.docs_folders(&owner()).unwrap().remove(0);
+    says(
+        &|| {
+            done(
+                b.store
+                    .add_docs_folder(&owner(), &folder, None, false, true)
+                    .unwrap(),
+            )
+        },
+        &[("owner", "docs_folder.change", "", name)],
+    );
     for (kind, name, called) in [
+        (
+            TrashKind::DocsFolder,
+            ["docs_folder.trash", "docs_folder.put_back"],
+            name,
+        ),
         (TrashKind::Look, ["look.trash", "look.put_back"], "Ours"),
         (TrashKind::Font, ["font.trash", "font.put_back"], "Round"),
     ] {
@@ -1823,6 +1864,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             &[("owner", name[1], "", called)],
         );
     }
+
+    let all = nonlinear_wire::PauseWhat::All;
+    says(
+        &|| done(b.store.pause(&owner(), &all, None).unwrap()),
+        &[(
+            "owner",
+            "owner.pause",
+            "Resumed for Everybody",
+            "Paused for Everybody",
+        )],
+    );
+    says(
+        &|| done(b.store.go_on(&owner(), &all).unwrap()),
+        &[(
+            "owner",
+            "owner.pause",
+            "Paused for Everybody",
+            "Resumed for Everybody",
+        )],
+    );
 
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
@@ -1941,6 +2002,50 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .unwrap()
     });
     seen.insert(lines[0].1.clone());
+    let mut rule = common::edited::automation("Notify me");
+    rule.on = true;
+    let mut record = |change: &dyn Fn()| seen.extend(each(change).into_iter().map(|line| line.1));
+    record(&|| {
+        done(
+            b.store
+                .save_automation(&owner(), None, &rule, None)
+                .unwrap(),
+        )
+    });
+    record(&|| drop(b.issue("First filing")));
+    let run = b.store.automation_runs("TST").unwrap().remove(0);
+    record(&|| {
+        drop(
+            b.store
+                .undo_automation(&owner(), run.automation, &[run.event], None)
+                .unwrap(),
+        )
+    });
+    // The second filing in a minute stops this automation.
+    record(&|| drop(b.issue("Second filing")));
+    let off = b.store.automations("TST").unwrap().remove(0);
+    rule.id = off.id;
+    rule.then.clear();
+    rule.when = nonlinear_wire::When::Clock(nonlinear_wire::Schedule {
+        template: id.parse().unwrap(),
+        every: nonlinear_wire::Frequency::Day,
+        first_on: None,
+        due_after_days: None,
+        turns: Vec::new(),
+        wait: false,
+        at: "10:00".into(),
+    });
+    record(&|| {
+        done(
+            b.store
+                .save_automation(&owner(), Some(&off), &rule, None)
+                .unwrap(),
+        )
+    });
+    let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    record(&|| trash(b, TrashKind::Automation, rule.id));
+    record(&|| put_back(b, TrashKind::Automation, rule.id));
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

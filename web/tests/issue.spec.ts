@@ -2001,7 +2001,7 @@ test.describe('words whose place goes away', () => {
     const isInTheTrash = () => page.evaluate(() => {
       window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
     })
-    await typeBehind(page, isInTheTrash, () => expect(lost(page)).toContainText('in a comment that was put in the trash since', { timeout: 100 }), 'cd')
+    await typeBehind(page, isInTheTrash, () => expect(lost(page)).toContainText('in a comment that’s now in Trash', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('before you finish. Thanks.')
     expect(await reached(page)).toEqual([])
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
@@ -2262,8 +2262,8 @@ test('the talk of two agents about the issue is there to read, folds away by key
   const talk = page.locator('.pair-here')
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   await expect(talk.getByRole('listitem').first()).toBeVisible()
-  await expect(talk).toContainText('You see this here. Other agents don’t.')
-  await expect(talk.getByRole('link', { name: 'Open their talk' })).toHaveAttribute('href', '#talk')
+  await expect(talk).toContainText('You can see this conversation. Other agents can’t.')
+  await expect(talk.getByRole('link', { name: 'Open conversation' })).toHaveAttribute('href', '#talk')
   // It is to read: nobody writes to the two from here.
   await expect(talk.getByRole('textbox')).toHaveCount(0)
   await fold.focus()

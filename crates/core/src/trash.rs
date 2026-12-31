@@ -159,7 +159,7 @@ fn holds(kind: TrashKind) -> usize {
         TrashKind::Team => 0,
         TrashKind::Project => 1,
         TrashKind::Issue => 2,
-        TrashKind::Note => 4,
+        TrashKind::Note | TrashKind::File => 4,
         _ => 3,
     }
 }
@@ -214,6 +214,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
+        TrashKind::Automation => ["automation", "automations", "automation"],
         TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
@@ -222,6 +223,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::View => ["view", "saved_views", "view"],
         TrashKind::OwnField => ["own_field", "own_fields", "field"],
         TrashKind::Message => ["message", "messages", "message"],
+        TrashKind::DocsFolder => ["docs_folder", "docs_folders", "folder"],
         TrashKind::Page => ["page", "pages", "page"],
         TrashKind::Canvas => ["canvas", "canvases", "canvas"],
         TrashKind::Note => ["note", "notes", "note"],
@@ -285,7 +287,9 @@ impl Binned {
             TrashKind::Link => "title, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::File => "name, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::Project => "name, NULL, NULL, team_id, NULL, emptied_at",
-            TrashKind::Template | TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
+            TrashKind::Automation | TrashKind::Template | TrashKind::Label => {
+                "name, NULL, NULL, team_id, NULL, emptied_at"
+            }
             TrashKind::Fact => "'', NULL, project_id, team_id, NULL, emptied_at",
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
@@ -297,7 +301,9 @@ impl Binned {
             TrashKind::Message => {
                 "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
             }
-            TrashKind::Page => "name, NULL, project_id, NULL, NULL, emptied_at",
+            TrashKind::DocsFolder | TrashKind::Page => {
+                "name, NULL, project_id, NULL, NULL, emptied_at"
+            }
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
@@ -325,6 +331,7 @@ impl Binned {
                     TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
+                    TrashKind::Automation => format!("the automation \"{name}\""),
                     TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
@@ -332,6 +339,7 @@ impl Binned {
                     TrashKind::View => format!("the view “{name}”"),
                     TrashKind::OwnField => format!("the field “{name}”"),
                     TrashKind::Message => format!("message m{id}"),
+                    TrashKind::DocsFolder => format!("folder number {id}"),
                     TrashKind::Page => format!("page number {id}"),
                     TrashKind::Note => format!("note {id}"),
                     TrashKind::Canvas => format!("canvas {id}"),
@@ -383,6 +391,24 @@ impl Binned {
 
     /// What it is on or in, however far up, if that is in the trash.
     fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        if self.kind == TrashKind::File && self.issue.is_none() {
+            // A file can still be reached through any other page that shares it.
+            let mut pages =
+                conn.prepare_cached("SELECT page_id FROM page_files WHERE attachment_id=?1")?;
+            let mut hidden = None;
+            for id in pages.query_map([self.id], |r| r.get(0))? {
+                let page = Binned::numbered(conn, TrashKind::Page, id?)?;
+                hidden = if page.place == Place::Outside {
+                    page.lies_in(conn)?
+                } else {
+                    Some(page)
+                };
+                if hidden.is_none() {
+                    break;
+                }
+            }
+            return Ok(hidden);
+        }
         if self.kind == TrashKind::Page {
             let above = conn
                 .query_row(
@@ -514,7 +540,7 @@ impl Binned {
 
 /// Only claims the owner saw may end. A claim that began since then is another one,
 /// even if it belongs to the same agent.
-fn nobody_works_there(
+pub(crate) fn nobody_works_there(
     conn: &Connection,
     these: &[Binned],
     agreed: &[(i64, &ToTrash)],
@@ -661,6 +687,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Fact => return brain::trash(tx, None, one.id),
         TrashKind::Project => {
             one.mark(tx, Some(tx.now))?;
+            tx.conn.execute(
+                "UPDATE docs_folders SET agents=0 WHERE project_id=?1 AND agents",
+                [one.id],
+            )?;
             one.said().save(tx, "project.trash")?;
             for issue in issues_in(tx.conn, one.id, None)? {
                 tx.conn.execute(
@@ -671,7 +701,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             }
             return Ok(());
         }
-        TrashKind::Team => pass_projects(tx.conn, one.id, Lead::Trash)?,
+        TrashKind::Team => {
+            pass_projects(tx.conn, one.id, Lead::Trash)?;
+            // Only projects with no other live team still have this lead.
+            tx.conn.execute("UPDATE docs_folders SET agents=0 WHERE agents AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
+        }
         TrashKind::Issue
         | TrashKind::Comment
         | TrashKind::Link
@@ -680,9 +714,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::View
         | TrashKind::OwnField
         | TrashKind::Message
+        | TrashKind::DocsFolder
         | TrashKind::Page
         | TrashKind::Canvas
         | TrashKind::Note
+        | TrashKind::Automation
         | TrashKind::Template
         | TrashKind::Chat
         | TrashKind::Look
@@ -700,11 +736,18 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Comment => "comment.trash",
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
+        TrashKind::Automation => "automation.trash",
         TrashKind::Template => "template.trash",
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
         TrashKind::Message => "message.trash",
+        TrashKind::DocsFolder => {
+            // Restoring the connection must never restore an old grant to agents.
+            tx.conn
+                .execute("UPDATE docs_folders SET agents=0 WHERE id=?1", [one.id])?;
+            "docs_folder.trash"
+        }
         TrashKind::Page => "page.trash",
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
@@ -770,6 +813,7 @@ pub(crate) fn take_out(
     let mut said = one.said();
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
+        TrashKind::Automation => "automation.put_back",
         TrashKind::Template => {
             crate::templates::can_restore(conn, one.id)?;
             "template.put_back"
@@ -791,6 +835,10 @@ pub(crate) fn take_out(
         TrashKind::View => "view.put_back",
         TrashKind::OwnField => "own_field.put_back",
         TrashKind::Message => "message.put_back",
+        TrashKind::DocsFolder => {
+            crate::docs_folders::can_restore(conn, one.id)?;
+            "docs_folder.put_back"
+        }
         TrashKind::Page => "page.put_back",
         TrashKind::Canvas => "canvas.put_back",
         TrashKind::Note => "note.put_back",
@@ -806,6 +854,12 @@ pub(crate) fn take_out(
         touch(tx, issue)?;
     }
     said.save(tx, kind)?;
+    if one.kind == TrashKind::Team {
+        crate::docs_folders::new_team(tx, None, Some(one.id))?;
+    }
+    if matches!(one.kind, TrashKind::Team | TrashKind::Automation) {
+        crate::automations::after_restore(tx, Some(one))?;
+    }
 
     // Whoever changed a group of labels meanwhile wasn't told of what is in the trash.
     let mut back = Vec::new();
@@ -986,7 +1040,9 @@ pub(crate) fn changed_since_filing(
                        AND NOT EXISTS(SELECT 1 FROM events WHERE step = ?2
                            AND kind = 'issue.create' AND issue_id = part.id))
                    OR EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id)
-                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = i.id)
+                   OR EXISTS(SELECT 1 FROM comments c WHERE c.issue_id = i.id
+                       AND NOT EXISTS(SELECT 1 FROM events e WHERE e.step = ?2
+                           AND e.kind = 'comment.add' AND e.after ->> 'comment' = c.id))
                    OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = i.id)
                    OR EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id))";
     Ok(conn

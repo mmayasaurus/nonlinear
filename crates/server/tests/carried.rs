@@ -41,7 +41,9 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
-        Op::React(_) | Op::SetField { .. } | Op::Fields { .. } => what_the_owner_is_told,
+        Op::Automations { .. } | Op::React(_) | Op::SetField { .. } | Op::Fields { .. } => {
+            what_the_owner_is_told
+        }
         Op::Wait { .. }
         | Op::Canvas { .. }
         | Op::CanvasList(_)
@@ -65,15 +67,18 @@ fn seen_by(op: &Op) -> fn() {
         | Op::Heard { .. }
         | Op::LeftOut { .. } => who_and_where,
         Op::RunsOn => which_account_and_which_hooks,
-        Op::Next { .. } => what_is_next,
+        Op::AskPause { .. } | Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Folders | Op::Folder { .. } => what_the_window_asks_of_the_mac,
         Op::Pages { .. }
         | Op::Page { .. }
         | Op::PageVersions { .. }
         | Op::NewPage(_)
         | Op::WritePage(_)
         | Op::CheckPage { .. }
-        | Op::PageWrong { .. } => what_is_read,
+        | Op::PageWrong { .. }
+        | Op::IssuesBlock { .. }
+        | Op::AttachToPage { .. } => what_is_read,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Templates { .. }
@@ -106,8 +111,13 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::SaveView(_)
             | OwnerOp::SetFavorites(_)
             | OwnerOp::Snooze(_)
+            | OwnerOp::SaveAutomation { .. }
+            | OwnerOp::SkipAutomation { .. }
+            | OwnerOp::UndoAutomation { .. }
             | OwnerOp::SaveField(_) => what_the_owner_is_told,
-            OwnerOp::ChangePage { .. } => what_is_read,
+            OwnerOp::ChangePage { .. }
+            | OwnerOp::MovePage { .. }
+            | OwnerOp::DuplicatePage { .. } => what_is_read,
             OwnerOp::SettleNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
@@ -117,7 +127,9 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
-            OwnerOp::SetWaitsForMe { .. } => what_is_next,
+            OwnerOp::Pause { .. } | OwnerOp::GoOn { .. } | OwnerOp::SetWaitsForMe { .. } => {
+                what_is_next
+            }
             OwnerOp::AddTeam { .. }
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
@@ -135,7 +147,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
-            OwnerOp::Undo { .. } => what_is_taken_back,
+            OwnerOp::UndoSince { .. } | OwnerOp::Undo { .. } => what_is_taken_back,
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
             OwnerOp::SetLook(_)
             | OwnerOp::SaveLook { .. }
@@ -148,10 +160,17 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PageNamedIn { .. }
             | WindowOp::IssuePageLinks { .. }
             | WindowOp::TextPageLinks { .. }
-            | WindowOp::ProjectFiles { .. } => what_is_read,
-            WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
-                what_the_owner_is_told
-            }
+            | WindowOp::ProjectFiles { .. }
+            | WindowOp::PageFile { .. }
+            | WindowOp::PagesMap { .. }
+            | WindowOp::IssuesLines { .. }
+            // It gives back a text, and only the everyday copy asks for one.
+            | WindowOp::FarPicture { .. } => what_is_read,
+            WindowOp::AutomationRuns { .. }
+            | WindowOp::TryAutomation(_)
+            | WindowOp::SavedViews
+            | WindowOp::Favorites
+            | WindowOp::Snoozed => what_the_owner_is_told,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::FinishShapes { .. }
@@ -168,7 +187,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
             | WindowOp::StopRunning { .. } => a_task_is_private_and_a_late_start_cant_bring_it_back,
-            WindowOp::WaitingOnYou => what_is_next,
+            WindowOp::Pauses | WindowOp::WaitingOnYou => what_is_next,
+            WindowOp::PreviewUndo { .. } => what_is_taken_back,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::AddLink { .. }
             | WindowOp::Rows(_)
@@ -246,6 +266,11 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
+            | WindowOp::AddDocsFolder { .. }
+            | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::PickDocsFolder { .. }
+            | WindowOp::ShowDocsItem { .. }
+            | WindowOp::ReadDocsFolder { .. }
             | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
@@ -729,7 +754,47 @@ async fn what_is_next() {
     assert_eq!(reply["held"]["still_open"][0]["id"], "TST-1");
     assert_eq!(refused(&s, &a, claim("TST-2")).await, "waits_for_me");
 
-    let (other, window, _) = with_a_window(CopyKind::Test);
+    let (other, window, desk) = with_a_window(CopyKind::Test);
+    let ask = json!({"ask_pause":{"what":"all","until":null,"resume":false}});
+    other
+        .call(&other.agent("agent-a").await, ask.clone())
+        .await
+        .refused(403);
+    assert!(desk.asked().is_empty());
+    other
+        .call(
+            &other.reader(),
+            json!({"ask_pause":{"what":{"account":"missing"},"until":null,"resume":false}}),
+        )
+        .await
+        .refused(404);
+    assert!(desk.asked().is_empty());
+    let no = Uuid::new_v4();
+    let id: i64 = other.one("SELECT id FROM crew WHERE name='agent-a'");
+    let one = json!({"ask_pause":{"what":{"crew":id},"until":null,"resume":false}});
+    other
+        .repeat(&other.reader(), no, one.clone())
+        .await
+        .refused(403);
+    other.repeat(&other.reader(), no, one).await.refused(403);
+    assert!(
+        matches!(desk.asked().as_slice(), [AskedOfMac::Yes { words, .. }] if words.contains("agent-a"))
+    );
+    assert!(other.store.pauses().unwrap().is_empty());
+    desk.prepare(Answers {
+        yes: true,
+        ..Default::default()
+    });
+    let yes = Uuid::new_v4();
+    let saved = other.repeat(&other.reader(), yes, ask.clone()).await.ok();
+    assert_eq!(other.repeat(&other.reader(), yes, ask).await.ok(), saved);
+    assert_eq!(desk.asked().len(), 2);
+    let paused = other.call(&window, json!({"window":"pauses"})).await.ok();
+    assert_eq!(paused[0]["what"], "all");
+    other
+        .call(&window, json!({"owner":{"go_on":{"what":"all"}}}))
+        .await
+        .ok();
     let top = other
         .call(&window, json!({"window":"waiting_on_you"}))
         .await
@@ -887,6 +952,37 @@ async fn what_is_read() {
     assert!(named.is_empty());
     let files = WindowOp::ProjectFiles { project: None };
     let _: Vec<nonlinear_wire::ProjectFile> = ask(&s, &window, Op::Window(files)).await;
+    let map = WindowOp::PagesMap { project: None };
+    let map: Vec<nonlinear_wire::PageOnMap> = ask(&s, &window, Op::Window(map)).await;
+    assert_eq!(map[0].begins, "Second");
+    let sha = send_file(&s, &s.owner(), "one").await.sha;
+    let attach = Op::AttachToPage {
+        page,
+        name: "a.txt".into(),
+        sha,
+        file: None,
+        from: None,
+    };
+    let attached: Attached = ask(&s, &s.owner(), attach).await;
+    let file = WindowOp::PageFile { id: attached.id };
+    let file: nonlinear_wire::PageFile = ask(&s, &window, Op::Window(file)).await;
+    assert_eq!(file.page, page);
+    let lines = WindowOp::IssuesLines {
+        text: "mood: good".into(),
+        team: None,
+        view: None,
+        filter: vec![],
+    };
+    let text: String = ask(&s, &window, Op::Window(lines)).await;
+    let list: nonlinear_wire::IssuesBlock = ask(&s, &window, Op::IssuesBlock { text }).await;
+    assert_eq!(list.unknown, ["mood: good"]);
+    let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
+    let put = OwnerOp::MovePage {
+        page: copy,
+        parent: Some(page),
+        above: None,
+    };
+    let _: Vec<i64> = owner(&s, put).await;
     let _: () = ask(
         &s,
         &s.owner(),
@@ -2226,7 +2322,7 @@ async fn who_works_here() {
 
 #[tokio::test]
 async fn what_is_taken_back() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
     let id = create(&s, plain("As it was")).await;
     let change = async |from: &str, to: &str| -> i64 {
         let what = What::Issue(id.clone());
@@ -2275,6 +2371,28 @@ async fn what_is_taken_back() {
     let undone: Undone = owner(&s, undo(first, Some(shown.into()))).await;
     let words_of = |over: &[ChangedSince]| over.iter().map(words).collect::<Vec<_>>();
     assert_eq!(words_of(&undone.over), words_of(&changed));
+    assert_eq!(title().await, "As it was");
+
+    let agent = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &agent, claim(&id)).await;
+    let edit = one_change(
+        What::Issue(id.clone()),
+        Field::Title,
+        json!("As it was"),
+        json!("Later"),
+    );
+    let _: Vec<i64> = ask(&s, &agent, edit).await;
+    let list = s
+        .call(
+            &window,
+            json!({"window":{"preview_undo":{"crew":1,"since":0,"before":null}}}),
+        )
+        .await
+        .ok();
+    assert_eq!(list["back"][0]["after"], "Later");
+    assert_eq!(title().await, "Later");
+    let apply = json!({"owner":{"undo_since":{"crew":1,"since":0,"before":null,"shown":list["shown"],"also":[]}}});
+    s.call(&window, apply).await.ok();
     assert_eq!(title().await, "As it was");
 }
 
@@ -2755,6 +2873,12 @@ async fn what_the_window_shows() {
         since: 1234,
         filled: nonlinear_wire::PracticeFrom::Linear,
     });
+    s.call(
+        &window,
+        json!({"window":{"preview_undo":{"crew":1,"since":0,"before":null}}}),
+    )
+    .await
+    .ok();
     let (everyday, real, _) = with_a_window(CopyKind::Test);
     let fit = WindowOp::Fit {
         folder: everyday.folder("no repository"),
@@ -3187,6 +3311,76 @@ async fn what_the_owner_is_told() {
             InboxKind::Finished
         ]
     );
+
+    let rule = common::window_ops::automation("Welcome");
+    let team = rule.team.clone();
+    let trial: nonlinear_wire::AutomationTrial = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::TryAutomation(rule.clone())),
+    )
+    .await;
+    assert_eq!(trial.changed.len(), ids.len());
+    let save = |from, to| {
+        Op::Owner(OwnerOp::SaveAutomation {
+            from,
+            to,
+            before: None,
+        })
+    };
+    let saved: nonlinear_wire::SavedAutomation = ask(&s, &window, save(None, rule.clone())).await;
+    let list = async || -> Vec<nonlinear_wire::Automation> {
+        ask(&s, &a, Op::Automations { team: team.clone() }).await
+    };
+    let found = list().await.remove(0);
+    assert_eq!(
+        found,
+        nonlinear_wire::Automation {
+            id: saved.id,
+            ..rule
+        }
+    );
+    let mut another = plain("Another");
+    another.team = Some(team.clone());
+    let id = create(&s, another).await;
+    let runs: Vec<nonlinear_wire::AutomationRun> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::AutomationRuns { team: team.clone() }),
+    )
+    .await;
+    assert_eq!(runs[0].issue.as_ref(), Some(&id));
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::UndoAutomation {
+            anyway: None,
+            rule: saved.id,
+            events: vec![runs[0].event],
+        }),
+    )
+    .await;
+    assert!(s.store.view_issue(&id).unwrap().comments.is_empty());
+    let mut daily = found.clone();
+    daily.then.clear();
+    daily.when = nonlinear_wire::When::Clock(nonlinear_wire::Schedule {
+        template: 1,
+        every: nonlinear_wire::Frequency::Day,
+        first_on: None,
+        due_after_days: None,
+        turns: Vec::new(),
+        wait: false,
+        at: "09:00".into(),
+    });
+    let _: nonlinear_wire::SavedAutomation = ask(&s, &window, save(Some(found), daily)).await;
+    let at = list().await[0].next_at.unwrap();
+    let _: () = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SkipAutomation { rule: saved.id, at }),
+    )
+    .await;
+    assert!(list().await[0].next_at.unwrap() > at);
 }
 
 #[tokio::test]
@@ -3223,6 +3417,74 @@ async fn what_the_window_asks_of_the_mac() {
         let answer: Value = ask(&s, &window, Op::Window(op)).await;
         (answer, desk.asked().pop().unwrap())
     };
+
+    let notes = tempfile::Builder::new()
+        .prefix("test-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    chooses(notes.path());
+    let (answer, _) = asks(WindowOp::PickDocsFolder { replace: None }).await;
+    let choice: nonlinear_wire::DocsChoice = serde_json::from_value(answer).unwrap();
+    let id: i64 = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::AddDocsFolder {
+            pick: choice.pick,
+            project: None,
+            agents: false,
+            hidden: false,
+        }),
+    )
+    .await;
+    desk.prepare(Answers {
+        yes: true,
+        ..Default::default()
+    });
+    let _: i64 = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ChangeDocsFolder {
+            from: 0,
+            pick: None,
+            id,
+            project: None,
+            agents: true,
+            hidden: true,
+        }),
+    )
+    .await;
+    let (_, asked) = asks(WindowOp::ShowDocsItem {
+        id,
+        path: String::new(),
+        open_in: false,
+    })
+    .await;
+    assert!(matches!(asked, AskedOfMac::ShowInFinder { .. }));
+    let _: Vec<nonlinear_wire::DocsPlace> = ask(&s, &window, Op::Folders).await;
+    let _: nonlinear_wire::DocsRead = ask(
+        &s,
+        &window,
+        Op::Folder {
+            name: choice.name,
+            path: String::new(),
+            offset: 0,
+        },
+    )
+    .await;
+    let _: nonlinear_wire::DocsRead = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ReadDocsFolder {
+            visible: vec![],
+            id,
+            path: String::new(),
+            words: String::new(),
+            offset: 0,
+            known: None,
+            reveal: false,
+        }),
+    )
+    .await;
 
     let folder = s.folder("chosen");
     chooses(&folder);

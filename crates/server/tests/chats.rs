@@ -696,6 +696,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
+            | Op::AskPause { .. }
             | Op::Whoami
             | Op::Say(_)
             | Op::Rooms
@@ -714,6 +715,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::SetField { .. }
             | Op::Fields { .. }
             | Op::Areas { .. }
+            | Op::Folders
+            | Op::Folder { .. }
             | Op::Pages { .. }
             | Op::Page { .. }
             | Op::PageVersions { .. }
@@ -721,6 +724,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::WritePage(_)
             | Op::CheckPage { .. }
             | Op::PageWrong { .. }
+            | Op::IssuesBlock { .. }
+            | Op::AttachToPage { .. }
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
@@ -741,6 +746,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
             | Op::Submit { .. }
+            | Op::Automations { .. }
             | Op::Templates { .. }
             | Op::Triage { .. }
             | Op::Judge { .. }
@@ -774,6 +780,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
                 | OwnerOp::ChangePage { .. }
+                | OwnerOp::MovePage { .. }
+                | OwnerOp::DuplicatePage { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -785,6 +793,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::RejectReport { .. }
                 | OwnerOp::EndClaim { .. }
                 | OwnerOp::MarkDone { .. }
+                | OwnerOp::Pause { .. }
+                | OwnerOp::GoOn { .. }
+                | OwnerOp::UndoSince { .. }
                 | OwnerOp::Undo { .. }
                 | OwnerOp::Trash(_)
                 | OwnerOp::PutBack(_)
@@ -792,6 +803,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::SaveAutomation { .. }
+                | OwnerOp::SkipAutomation { .. }
+                | OwnerOp::UndoAutomation { .. }
                 | OwnerOp::SaveTemplate { .. }
                 | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
@@ -816,6 +830,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AddLink { .. }
                 | WindowOp::Favorites
                 | WindowOp::SavedViews
+                | WindowOp::AutomationRuns { .. }
+                | WindowOp::TryAutomation(_)
                 | WindowOp::Snoozed
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }
@@ -830,7 +846,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::IssuePageLinks { .. }
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
+                | WindowOp::PageFile { .. }
+                | WindowOp::PagesMap { .. }
+                | WindowOp::IssuesLines { .. }
+                | WindowOp::FarPicture { .. }
                 | WindowOp::History { .. }
+                | WindowOp::Pauses
+                | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::ChangesSince { .. }
@@ -854,6 +876,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AnswerNameFolder { .. }
                 | WindowOp::Hooks
                 | WindowOp::HookChange { .. }
+                | WindowOp::AddDocsFolder { .. }
+                | WindowOp::ChangeDocsFolder { .. }
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::CompanyKeys
                 | WindowOp::SaveCompanyKey { .. }
@@ -878,6 +902,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::PracticeReport
                 | WindowOp::PracticeProgress
+                | WindowOp::PickDocsFolder { .. }
+                | WindowOp::ShowDocsItem { .. }
+                | WindowOp::ReadDocsFolder { .. }
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }

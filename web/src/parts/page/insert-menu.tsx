@@ -26,14 +26,18 @@ export const kinds: readonly { kind: Kind; words: string; also: string; icon: Ic
   { kind: 'numbers', words: 'Numbered list', also: 'ordered', icon: 'number' },
   { kind: 'boxes', words: 'Checklist', also: 'todo tasks boxes', icon: 'todo' },
   { kind: 'callout', words: 'Callout', also: 'note box warning tip', icon: 'pin', note: 'A box that stands out' },
+  { kind: 'toggle', words: 'Toggle', also: 'fold collapse details hide', icon: 'chevron', note: 'A part that folds' },
   { kind: 'quote', words: 'Quote', also: 'blockquote', icon: 'comment' },
   { kind: 'code', words: 'Code block', also: 'pre snippet', icon: 'window' },
 ]
-const first: readonly Kind[] = ['title-2', 'list', 'boxes', 'callout']
+const first: readonly Kind[] = ['title-2', 'list', 'boxes', 'callout', 'toggle']
 
 export const insertLines: readonly InsertLine[] = [
   ...kinds.filter(({ kind }) => first.includes(kind)).map((one): InsertLine => ({ ...one, id: one.kind, group: 'Write' })),
   { id: 'table', words: 'Table', also: 'grid rows columns', icon: 'table', group: 'Write' },
+  { id: 'picture', words: 'Picture…', also: 'image photo screenshot', icon: 'proof', group: 'Insert' },
+  { id: 'file', words: 'File…', also: 'attachment pdf upload', icon: 'clip', group: 'Insert' },
+  { id: 'issues', words: 'Issues', also: 'list tasks tickets live board', note: 'A live list', icon: 'todo', group: 'Insert' },
   { id: 'page', words: 'Link to a page…', also: 'wiki doc', icon: 'docs', group: 'Insert' },
   { id: 'issue', words: 'Link to an issue…', also: 'task ticket', icon: 'link', group: 'Insert' },
   ...kinds.filter(({ kind }) => !first.includes(kind)).map((one): InsertLine => ({ ...one, id: one.kind, group: 'More' })),

@@ -258,11 +258,34 @@ pub(crate) fn undo_event(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Dr
     let mut back = current.clone();
     rewind(tx.conn, id, n - 1, &mut back)?;
     let mut over = Vec::new();
+    let mut exact = Vec::new();
     for item in current.values().filter(|t| t.change != n) {
+        // An earlier undo in this call wrote a fresh version. Compare against the
+        // version it restored, so the preview never depends on the time we ran it.
+        let restored: Option<(i64, String)> = tx
+            .conn
+            .prepare_cached(
+                "SELECT shape.value->>'change', shape.value->>'by'
+             FROM canvas_changes applied JOIN canvas_changes original
+               ON original.canvas_id=applied.canvas_id AND original.n=applied.undoes
+             JOIN json_each(original.touched) shape
+             WHERE applied.canvas_id=?1 AND applied.n=?2 AND applied.event>=?3
+               AND shape.value->>'n'=?4",
+            )?
+            .query_row(
+                params![id, item.change, tx.call.map(|call| call.step), item.n],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (change, by) = restored.unwrap_or_else(|| (item.change, item.by.clone()));
+        if change == n {
+            continue;
+        }
+        exact.push(format!("{}:{change}", item.n));
         let old = &back[&item.n];
         let at = tx
             .conn
-            .query_row("SELECT e.at FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n=?2", params![id, item.change], |r| {
+            .query_row("SELECT e.at FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n=?2", params![id, change], |r| {
                 r.get(0)
             })?;
         over.push(ChangedSince {
@@ -271,13 +294,13 @@ pub(crate) fn undo_event(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Dr
             called: "drawing".into(),
             now: summary(item),
             back: summary(old),
-            by: Some(shown(tx.conn, item.by.clone())?),
+            by: Some(shown(tx.conn, by)?),
             at: Some(at),
             also: None,
         });
     }
     if !over.is_empty() {
-        let shown = mark_of(&over, Some(event), vec![canvas.row.change.to_string()]);
+        let shown = mark_of(&over, Some(event), exact);
         if tx.ctx.actor != Actor::Owner || anyway != Some(&shown) {
             return Err(CoreError::ChangedSince {
                 changed: over,

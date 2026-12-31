@@ -81,7 +81,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
     return [...offered, ...[...fonts, ...codeFonts].filter(({ id }) => id === chosenFor(one)).map(({ id, name }) => ({ id, name, family: `var(--stack-${id})`, isAfter: true }))]
   }
   const offeredFor = (one: Job): Choice[] => [
-    ...(one === 'app' || one === 'code' ? [] : [{ id: SAME, name: 'Same as the whole app' }]),
+    ...(one === 'app' || one === 'code' ? [] : [{ id: SAME, name: 'Use app font' }]),
     ...(one === 'code' ? codeFonts : fonts.filter(({ id }) => id !== 'mac')).map(({ id, name }) => ({ id, name, family: `var(--stack-${id})` })),
     ...(one === 'app' ? fonts.filter(({ id }) => id === 'mac').map(({ id, name }) => ({ id, name, family: 'var(--stack-mac)', isAfter: true })) : []),
     ...own.map((font) => ({ id: idOf({ own: font.id }), name: font.name, family: stackOf({ own: font.id }, own, 'var(--font-app)') ?? '', isMine: true, isAfter: true })),
@@ -135,13 +135,13 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
           <span className="looks-aa" aria-hidden="true">Aa</span>
           <span>
             <strong>Whole app</strong>
-            <span className="looks-quiet">{chosenFor('app') === fonts[0].id ? 'Made to be easy to read: 0 and O, 1 and l look different.' : 'All that has no font of its own below.'}</span>
+            <span className="looks-quiet">{chosenFor('app') === fonts[0].id ? 'Designed for readability. Compare 0 and O, or 1 and l.' : 'Applies wherever you haven’t chosen a different font below.'}</span>
           </span>
           {opener('app')}
         </div>
-        <h2>Different in some parts</h2>
-        <p className="looks-quiet">Leave a part alone, and it goes with the whole app.</p>
-        <ul className="looks-parts" aria-label="Different in some parts">
+        <h2>Fonts by area</h2>
+        <p className="looks-quiet">Each area uses the app font unless you choose another.</p>
+        <ul className="looks-parts" aria-label="Fonts by area">
           {parts.map(({ job: one, name, words }) => (
             <li key={one}>
               <strong>{name}</strong>
@@ -162,7 +162,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
               onOneFont()
             }}
           >
-            One font everywhere
+            Use one font everywhere
           </Button>
           {isSmall && add('Add a font file…', 'plus', true)}
         </div>
@@ -190,7 +190,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
           )}
         </div>
       )}
-      <p role="status" className="unseen">{isAdding ? 'The font is being added' : ''}</p>
+      <p role="status" className="unseen">{isAdding ? 'Adding font…' : ''}</p>
     </div>
   )
 }
@@ -234,7 +234,7 @@ function useAdding(onAddFont: FontsProps['onAddFont'], refused: FontsProps['refu
       say(looked.flatMap((one) => (one instanceof File ? [] : [one])), good.length)
       if (good.length > 0) onAddFont(good)
     }).catch(() => {
-      say([{ file: 'What you chose', why: UNREAD }], 0)
+      say([{ file: 'Selected files', why: UNREAD }], 0)
     })
   }
   const no = refused === over ? [] : refused
@@ -368,7 +368,7 @@ function Drop({ isDisabled, onFiles, children }: { isDisabled: boolean; onFiles:
       getDropOperation={(types) => (types.has('text/plain') ? 'cancel' : 'copy')}
       onDrop={({ items }) => {
         onFiles(items.flatMap((one): Given[] => {
-          if (one.kind === 'directory') return [{ file: one.name, why: 'It is a folder. Drop the files that are in it.' }]
+          if (one.kind === 'directory') return [{ file: one.name, why: 'This is a folder. Drop the font files inside it instead.' }]
           return one.kind === 'file' ? [one.getFile().catch(() => ({ file: one.name, why: UNREAD }))] : []
         }))
       }}
@@ -454,7 +454,7 @@ const code = ['fn claim(issue, agent) {', '  if issue.free {', '    issue.owner 
 function CodeSample() {
   return (
     <>
-      <p className="looks-quiet looks-why">In these two every letter is equally wide, so lines of code stand straight below each other.</p>
+      <p className="looks-quiet looks-why">Both fonts use equal spacing so code lines up.</p>
       <div className="looks-sample">
         <p className="looks-quiet looks-small">Code looks like this</p>
         <pre>
@@ -471,9 +471,9 @@ const likeButton: CSSProperties = { alignSelf: 'flex-start' }
 function Together() {
   return (
     <div className="looks-sample">
-      <p className="looks-quiet looks-small">Together it looks like this</p>
+      <p className="looks-quiet looks-small">Font preview</p>
       <h3>How claims work</h3>
-      <p className="looks-sample-docs">An agent that goes quiet for 30 minutes gives its issue back, so nothing stays stuck with someone who has left.</p>
+      <p className="looks-sample-docs">An inactive agent’s claim ends after 30 minutes if it uses hooks or started with non run. Otherwise, it ends after 2 hours.</p>
       <span className="button button-primary button-medium" style={likeButton}>Start with a brief</span>
     </div>
   )

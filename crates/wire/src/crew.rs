@@ -302,3 +302,26 @@ pub struct HookChange {
     /// Ask for `WindowOp::Hooks` again after each change that worked: see there.
     pub seen: String,
 }
+
+/// Teams use their prefix and accounts their current label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum PauseWhat {
+    All,
+    Team(String),
+    Project(i64),
+    Account(String),
+    Crew(i64),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PauseView {
+    pub id: i64,
+    pub what: PauseWhat,
+    pub name: String,
+    pub by: String,
+    pub at: Ms,
+    pub until: Option<Ms>,
+}

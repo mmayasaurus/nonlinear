@@ -212,8 +212,7 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
     },
   })
   const [first] = anywhere(act, last, off, none)
-  // "Pause new work…" isn't among them: the window can't do that yet.
-  const always = first?.commands.filter(({ id, words }) => id === 'guide' || words === UNDO) ?? []
+  const always = first?.commands.filter(({ id, words }) => id === 'guide' || id === 'pause' || words === UNDO) ?? []
   return [
     { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always] },
     { title: 'Go to', commands: places.map((one) => to(one)) },

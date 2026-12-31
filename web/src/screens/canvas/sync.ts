@@ -458,15 +458,18 @@ export class Sync {
     this.#server.draw({ canvas: this.#canvas, seen, say, note: null, steps })
       .then(
         (drawn) => {
+          if (drawn.corrected) this.take(drawn.corrected, this.#seen)
           this.#going = null
           // The next save can be refused before the live update arrives. Discard
           // must go back to what was just saved, even for a brand new shape.
           let index = 0
           for (const [id, step] of going) {
             const n = drawn.things[index++]
+            if (!this.#next.has(id)) this.#names.delete(id)
+            // A corrected screen counts as seen only when #apply puts its mark on the drawing.
+            if (drawn.corrected?.some((thing) => thing.id === id)) continue
             const known = this.#known.get(id)
             if (known) known.change = drawn.change
-            if (!this.#next.has(id)) this.#names.delete(id)
             this.#list = undefined
             const old = this.#things.get(id)
             if (n === undefined || (old && old.change >= drawn.change)) continue

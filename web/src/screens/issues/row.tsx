@@ -89,7 +89,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
       </span>
       {snoozed && snoozing && <SnoozedUntil id={row.id} snoozed={snoozed} snoozing={snoozing} off={off} />}
       {!snoozed && showsProject && (
-        <span className="issue-row-project">
+        <span className="issue-row-project" title={project?.name}>
           {project && <><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></>}
         </span>
       )}

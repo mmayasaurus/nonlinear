@@ -19,6 +19,7 @@ pub(crate) struct Gone {
     pub projects: String,
     pub labels: String,
     pub templates: String,
+    pub automations: String,
     pub fields: String,
     pub views: String,
 }
@@ -70,10 +71,70 @@ impl Gone {
     pub(crate) fn note_what_stays_without_it(&self, tx: &Tx) -> Result<(), CoreError> {
         self.templates(tx)?;
         self.saved_views(tx)?;
+        self.automations(tx)?;
         self.projects(tx)?;
         self.parents(tx)?;
         self.relations(tx)?;
         self.labels(tx)
+    }
+
+    fn automations(&self, tx: &Tx) -> Result<(), CoreError> {
+        if self.fields == "[]" {
+            return Ok(());
+        }
+        let fields: HashSet<i64> = serde_json::from_str(&self.fields)?;
+        let remove = |_: Option<i64>, rule: &mut Value| {
+            let mut changed = false;
+            if let Some(conditions) = rule["only_if"].as_array_mut() {
+                conditions.retain(|c| {
+                    let gone = c["by"]["own"]
+                        .as_i64()
+                        .is_some_and(|id| fields.contains(&id));
+                    changed |= gone;
+                    !gone
+                });
+            }
+            if let Some(actions) = rule["then"].as_array_mut() {
+                actions.retain(|action| {
+                    let set = &action["set"];
+                    let gone = set["field"] == "own"
+                        && set["to"].as_object().is_some_and(|map| {
+                            map.keys()
+                                .any(|key| key.parse::<i64>().is_ok_and(|id| fields.contains(&id)))
+                        });
+                    changed |= gone;
+                    !gone
+                });
+            }
+            Ok(changed)
+        };
+        let rules = all(
+            tx,
+            "SELECT id,body FROM automations WHERE emptied_at IS NULL AND id NOT IN (SELECT value FROM json_each(?1))",
+            [&self.automations],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        for (id, body) in rules {
+            let mut rule: Value = serde_json::from_str(&body)?;
+            if remove(None, &mut rule)? {
+                // Losing a condition could make the rule apply to more issues.
+                rule["on"] = json!(false);
+                rule["why"] = json!(
+                    "A custom field was removed. Review the automation before turning it back on."
+                );
+                rule["stopped_at"] = json!(tx.now);
+                tx.conn.execute(
+                    "UPDATE automations SET body=?1, switched_on=0 WHERE id=?2",
+                    (serde_json::to_string(&rule)?, id),
+                )?;
+            }
+        }
+        clear_saves(
+            tx,
+            "SELECT id,NULL,before -> '$.value',after -> '$.value'
+                         FROM events WHERE kind='automation.save'",
+            remove,
+        )
     }
 
     // A filter can keep the value of a field. A label filter keeps numbers,

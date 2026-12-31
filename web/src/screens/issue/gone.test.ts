@@ -22,7 +22,7 @@ test('a draft whose place has gone says where it was written', () => {
   expect(goneFrom(issue, 900, 'line 9')).toBe('in a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 9')).toBe('what you saw, for a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 2')).toBe('what you saw, for a line of Done means that was shown since')
-  expect(goneFrom(issue, 900, 'comment 8')).toBe('in a comment that was put in the trash since')
+  expect(goneFrom(issue, 900, 'comment 8')).toBe('in a comment that’s now in Trash')
   expect(goneFrom(issue, 900, 'answer 4')).toBe('an answer to a question that is answered now')
   expect(goneFrom(issue, 900, 'answer 5')).toBe('an answer to a question that is answered now')
 })
@@ -35,7 +35,7 @@ test('words about one check never stand at the next, and not when nothing is che
 
 test('the place of a field that somebody added is gone once the issue has no such field', () => {
   expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }, { id: 5 }] })).toBeNull()
-  expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }] })).toBe('in a field that this issue doesn’t have any more')
+  expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }] })).toBe('in a field no longer available on this issue')
   // Nobody knows yet which fields there are.
   expect(goneFrom(issue, 900, 'own 5')).toBeNull()
 })
