@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -21,6 +22,7 @@ import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { playerFor } from '../files/player.tsx'
+import { pageHref } from '../find/leads.ts'
 import { useHistoryUndo } from '../history/history.tsx'
 import { useTakingBack } from '../history/live.tsx'
 import { useKeptHistory } from '../history/reader.ts'
@@ -207,6 +209,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   // While more of them come, those that are there stay.
   const data = useWhichData()
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
+  // Its texts can link to a page by its title.
+  const { answer: pages } = useAnswer({ pages: { project: null, words: '' } }, { parts: ['pages'] })
+  const pageOf = useCallback((title: string) => {
+    const [its, another] = pages?.filter(({ name }) => name === title) ?? []
+    return its && !another ? pageHref(its) : undefined
+  }, [pages])
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -301,6 +309,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
 
   return (
     <div className="issue-screen" onClickCapture={openFile}>
+      <PagesAround value={pageOf}>
       <IssuePage
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
         statusTimes={{
@@ -387,6 +396,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           }).answer)
         }}
       />
+      </PagesAround>
       <HistoryTexts texts={texts} onUndo={undo} isUndoing={!!texts.line && takingBack.undoing.includes(texts.line.event)} off={off} />
       {question}
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}

@@ -180,6 +180,8 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
     .unwrap();
     assert!(s.page(&agent.ctx(), child, None).is_err());
     assert!(s.page_versions(&agent.ctx(), child).is_err());
+    // Only the owner compares versions, whatever an agent may read.
+    assert!(s.page_compare(&agent.ctx(), child, 1).is_err());
     let share = PageAction::Access {
         private: false,
         only_owner_writes: false,
@@ -241,6 +243,11 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
     );
     s.change_page(&owner_ctx(), parent, &share).unwrap();
     assert!(s.page(&agent.ctx(), inside, None).is_ok());
+    let issue = b.issue("Follows the plan");
+    s.comment(&owner_ctx(), &issue, "See [[Plan#Dates|the dates]].")
+        .unwrap();
+    assert_eq!(s.page_named_in(&owner_ctx(), parent).unwrap().len(), 1);
+    assert!(s.page_named_in(&owner_ctx(), child).unwrap().is_empty());
     let linked = s.page(&owner_ctx(), child, None).unwrap();
     assert_eq!(linked.text, "See [[Plans]]");
     assert_eq!(linked.targets, vec![("Plans".to_string(), parent)]);

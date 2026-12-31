@@ -258,6 +258,19 @@ pub enum WindowOp {
     ExportPages {
         page: Option<i64>,
     },
+    /// Answers a `PageCompare`: this version beside the page as it is now.
+    PageCompare {
+        page: i64,
+        version: u32,
+    },
+    /// Answers a list of `PageNamedIn`: the issues that link to this page.
+    PageNamedIn {
+        page: i64,
+    },
+    /// Answers a list of `ProjectFile`, newest first: those on the issues of one project or of all.
+    ProjectFiles {
+        project: Option<i64>,
+    },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
     PickFolder {

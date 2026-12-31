@@ -62,6 +62,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ word: word }),
         },
         WindowOp::ExportPages { page: None },
+        WindowOp::PageCompare {
+            page: 1,
+            version: 1,
+        },
+        WindowOp::PageNamedIn { page: 1 },
+        WindowOp::ProjectFiles { project: None },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,

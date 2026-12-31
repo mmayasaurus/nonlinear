@@ -22,6 +22,9 @@ export function stateOf(checked: Checked, today: string): State {
 /** What stands there instead for a page that only the owner sees. */
 export const onlyMe: State = { says: 'Only me', icon: 'person', color: 'ink' }
 
+/** The same under its name. */
+export const unseen: State = { ...onlyMe, says: 'Agents can’t see it' }
+
 /** The same in a table whose column is called "Checked". */
 export function stateInTable(checked: Checked, today: string): State {
   if (checked === 'no') return { says: 'Not yet', color: 'mut' }

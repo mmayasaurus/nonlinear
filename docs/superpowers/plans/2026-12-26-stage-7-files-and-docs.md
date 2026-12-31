@@ -542,7 +542,7 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 
-**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. Reordering by drag and keyboard and comparing versions by individual pieces remain planned.
+**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” says which issue a reader works on, and names the issues that link to the page as `[[Title]]`. Reordering by drag and keyboard remains planned. Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
 
 *(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
 
@@ -555,6 +555,8 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 ### Task 9b: One window "Share…", with the part "Your agents"
 
 **Files:** Create: `web/src/parts/share/{Share,YourAgents,OtherPeople}.tsx`. Modify: `crates/core/src/{search,next,claims,brief_parts,chats}.rs`, the heads of a page, a project and a chat. Test: `crates/core/tests/agents_may.rs`, `web/tests/share.spec.ts`
+
+**Begun for pages (2026-12-30).** `web/src/screens/docs/share.tsx` has “Your agents” in the window “Share…”, and in the page itself while only the owner sees it. It writes the page’s own `access`, and asks before every change. Missing: the table `agents_may`, projects, chats, “Can suggest” (9i, Task 22) and “Other people” (9f, Task 11b), which the page doesn’t show before they work. The part moves to `web/src/parts/share/` with the second thing that has it.
 
 **Waits for:** Tasks 5 and 9; for a chat 12a. Task 16 puts it at folders and files, stage 8's Task 7 at canvases, and 9f's Task 11b fills the second part.
 

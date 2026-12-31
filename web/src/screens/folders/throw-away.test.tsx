@@ -379,8 +379,7 @@ test('OpenedNote: throwing away text or name twice before Undo that restores bot
     onKeepWords: asyncNothing,
     onIssue: () => Promise.resolve(true),
     onOwner: asyncNothing,
-    onOnlyOwnerWrites: asyncNothing,
-    onShowToAgents: asyncNothing,
+    onAccess: asyncNothing,
     onPutBack: asyncNothing,
     onTrash: asyncNothing,
   }

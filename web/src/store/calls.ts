@@ -64,6 +64,9 @@ import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { PageLine } from '../wire/PageLine.ts'
 import type { PageView } from '../wire/PageView.ts'
 import type { PageVersion } from '../wire/PageVersion.ts'
+import type { PageCompare } from '../wire/PageCompare.ts'
+import type { PageNamedIn } from '../wire/PageNamedIn.ts'
+import type { ProjectFile } from '../wire/ProjectFile.ts'
 import type { Wrote } from '../wire/Wrote.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
@@ -246,6 +249,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   hook_change: HookChange
   change_hooks: null
   export_pages: string | null
+  page_compare: PageCompare
+  page_named_in: PageNamedIn[]
+  project_files: ProjectFile[]
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -472,6 +478,9 @@ const windowKinds = {
   // A second one finds the lines as they should be, and that counts as done.
   change_hooks: 'changes',
   export_pages: 'once',
+  page_compare: 'looks',
+  page_named_in: 'looks',
+  project_files: 'looks',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',

@@ -11,12 +11,12 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
-import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { untilOf, type GoodFor } from './check.tsx'
 import type { AboutPage, PageChanges, PageView } from './made-of.ts'
+import { accessInWords, accessOf } from './share.tsx'
 import { versionInWords, whoIs } from './words.ts'
 
 /** So many of the versions stand here. "See all" has the others. */
@@ -24,7 +24,7 @@ const MOST = 2
 /** The choice that isn't the name of an agent. */
 const NOBODY = ' nobody'
 
-export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWrites' | 'onCheck'> {
+export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onCheck'> {
   page: PageView
   about: AboutPage | undefined
   /** Who can look after a page, besides the owner: the names of the crew. */
@@ -34,6 +34,8 @@ export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWr
   /** What it is: a page, or a note in a folder. */
   what: 'page' | 'note'
   onVersions: () => void
+  /** Opens "Share…". */
+  onShare: () => void
   /** The button in the column itself. It is only there where the column covers its other one. */
   onClose: () => void
   closeRef: Ref<HTMLButtonElement>
@@ -45,13 +47,12 @@ export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWr
 /** What else there is to know about a page: who has it open, whose it is and until when it is
     good, what has a link to it, and what became of it. It stands beside the page until its button
     is pressed again. */
-export function About({ page, about, crew, ownerName, faceOf, what, onVersions, onClose, closeRef, returnTo, onOwner, onOnlyOwnerWrites, onCheck, off }: AboutProps) {
+export function About({ page, about, crew, ownerName, faceOf, what, onVersions, onShare, onClose, closeRef, returnTo, onOwner, onCheck, off }: AboutProps) {
   const face = (name: string, size: number) => <Portrait name={name === 'owner' ? ownerName : name} face={faceOf(name)} owner={name === 'owner'} size={size} silent />
   const owner = usePicked(page.owner, (to) => onOwner(page.id, to))
-  const onlyOwner = usePicked(page.only_owner_writes, (to) => onOnlyOwnerWrites(page.id, to))
   const until = usePicked<string | null | undefined>(typeof page.checked === 'object' && 'until' in page.checked ? page.checked.until : undefined, (to) => onCheck(page.id, to ?? null, ''))
   const box = useGoesAway<HTMLElement>(returnTo)
-  const problem = owner.problem ?? onlyOwner.problem ?? until.problem
+  const problem = owner.problem ?? until.problem
   return (
     <aside ref={box} className="docs-about" aria-label={`About this ${what}`} aria-busy={about === undefined}>
       <Scroller label={`About this ${what}`} className="docs-about-scroll">
@@ -100,10 +101,9 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
           <Fact name="Good until">
             <GoodUntil value={until.value} onPick={until.pick} off={off} />
           </Fact>
-          <li className="docs-about-switch">
-            <Switch label="Only I write here" isSelected={onlyOwner.value} onChange={onlyOwner.pick} off={page.private ? 'This page is private.' : off} />
-            <small>Agents can then only read it.</small>
-          </li>
+          <Fact name="Your agents">
+            <Button look="text" label={`Your agents: ${accessInWords(accessOf(page))}. Share…`} onPress={onShare}>{`${accessInWords(accessOf(page))} · Share…`}</Button>
+          </Fact>
           {problem !== undefined && <li><Refused what="Nothing was changed.">{problem}</Refused></li>}
         </Section>
         {about === undefined ? (

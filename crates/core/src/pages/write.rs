@@ -407,8 +407,8 @@ pub(super) fn save(
     Ok(n)
 }
 
-fn links(c: &Connection, page: i64, text: &str) -> Result<(), CoreError> {
-    // Keep a resolved number when a target is renamed.
+/// The titles that a text links to.
+pub(super) fn linked_names(text: &str) -> Vec<&str> {
     let mut names = Vec::new();
     for rest in text.split("[[").skip(1) {
         let Some((name, _)) = rest.split_once("]]") else {
@@ -416,10 +416,17 @@ fn links(c: &Connection, page: i64, text: &str) -> Result<(), CoreError> {
         };
         // The preview also accepts [[Title#Heading|label]].
         let name = name.split(['#', '|']).next().unwrap_or_default().trim();
-        if name.is_empty() || name.contains('\n') {
-            continue;
+        if !name.is_empty() && !name.contains('\n') {
+            names.push(name);
         }
-        names.push(name);
+    }
+    names
+}
+
+fn links(c: &Connection, page: i64, text: &str) -> Result<(), CoreError> {
+    // Keep a resolved number when a target is renamed.
+    let names = linked_names(text);
+    for name in &names {
         c.execute(
             "INSERT OR IGNORE INTO page_links(page_id,name) VALUES(?1,?2)",
             params![page, name],

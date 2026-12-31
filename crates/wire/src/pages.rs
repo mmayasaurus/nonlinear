@@ -113,7 +113,68 @@ pub struct PageView {
     // The original titles keep pointing at the same pages after a rename.
     pub targets: Vec<(String, i64)>,
     pub checked_at: Option<i64>,
-    pub readers: Vec<String>,
+    pub readers: Vec<PageReader>,
+}
+
+/// An agent that has read the page a moment ago, and the issue that it is working on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageReader {
+    pub name: String,
+    pub issue: Option<String>,
+}
+
+/// An issue whose words link to a page, as `[[Title]]`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageNamedIn {
+    pub issue: String,
+    pub title: String,
+    pub status_kind: String,
+}
+
+/// An older version beside the page as it is now.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageCompare {
+    pub version: u32,
+    pub stretches: Vec<PageStretch>,
+}
+
+/// Whole lines of both texts that belong together. A table or a list is never cut.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageStretch {
+    pub was: Option<String>,
+    pub now: Option<String>,
+    pub places: Vec<StretchPlace>,
+}
+
+/// A piece that differs. Lines count from 0 in the text of the stretch, and are 0 on a side
+/// that has nothing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct StretchPlace {
+    pub was: Option<String>,
+    pub was_line: u32,
+    pub now: Option<String>,
+    pub now_line: u32,
+    /// Who wrote what stands there now. Nobody knows who took something out.
+    pub by: Option<String>,
+}
+
+/// A file on an issue of a project, for Docs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ProjectFile {
+    pub id: i64,
+    pub name: String,
+    pub issue: String,
+    pub project: i64,
+    pub author: String,
+    pub author_is_person: bool,
+    pub at: i64,
+    pub versions: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

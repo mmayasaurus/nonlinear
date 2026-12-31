@@ -4,6 +4,7 @@ import { Button } from '../parts/button.tsx'
 import { later } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
+import { ALL_DOCS } from '../screens/docs/docs-table.tsx'
 import { Docs } from '../screens/docs/home.tsx'
 import type { OldVersions, OpenPage, PageLine, PageView } from '../screens/docs/made-of.ts'
 import { Pages } from '../screens/docs/pages.tsx'
@@ -12,7 +13,7 @@ import { ProjectScreen } from '../screens/project/top.tsx'
 import { stillThere } from '../parts/changed.ts'
 import { useLook } from '../theme/look.ts'
 import { asked, howMany } from './asked.ts'
-import { about, before, bothView, changedView, claims, compared, crew, doubts, lines, many, outView, projects, today, viewOf, whole } from './docs-data.ts'
+import { about, before, bothView, changedView, claims, compared, crew, doubts, files, lines, many, outView, projects, today, viewOf, whole } from './docs-data.ts'
 import { madeUp, type MadeUp } from './made-up-store.ts'
 import './screens-waiting.css'
 
@@ -21,7 +22,7 @@ import './screens-waiting.css'
 // - `page=both`: the owner and an agent changed the same paragraph. `page=out`: an agent took out two
 //   of the owner's. `page=4` needs a fresh look. `page=private`: only the owner sees it
 // - `versions`: all versions of the page
-// - `empty`, `rows=5000`, `about`, `off`, and `home` for the pages of all projects together
+// - `empty`, `rows=5000`, `about`, `off`, `wiki` for the wiki home, and `home` for the pages of all projects together
 // - `later`: a page isn't there until an agent does `arrives`
 // - `slow` and `fails`, as in made-up-store.ts
 // A test says what an agent does meanwhile with the event `gallery-do`. What was sent stands at
@@ -54,6 +55,9 @@ export function DocsScreens() {
   const [open, setOpen] = useState<number | null>(asksFor === null ? null : (named?.id ?? Number(asksFor)))
   const [isVersionsOpen, setVersions] = useState(from.has('versions'))
   const [isHome, setHome] = useState(from.has('home'))
+  const [isWikiHome, setWikiHome] = useState(from.has('wiki'))
+  const [view, onView] = useState(ALL_DOCS)
+  const [folded, onFold] = useState<string[]>([])
   const [isAboutOpen, setAbout] = useState(from.has('about'))
   const [off, setOff] = useState(from.has('off') ? AWAY : undefined)
   const [isLate, setLate] = useState(from.has('later'))
@@ -163,6 +167,7 @@ export function DocsScreens() {
     const [, id] = /^#page-(\d+)$/.exec(window.location.hash) ?? []
     if (id === undefined) return
     setHome(false)
+    setWikiHome(false)
     setOpen(Number(id))
   })
   useEffect(() => {
@@ -209,6 +214,10 @@ export function DocsScreens() {
     setHome(!isHome)
   }
   const rest = { ownerName: 'Owner', faceOf, off }
+  const hrefOf = ({ id }: PageLine) => `#page-${String(id)}`
+  const table = { projects, view, onView, hrefOf, fileHref: ({ id }: { id: number }) => `#file-${String(id)}`, ownerName: 'Owner', faceOf }
+  const shownFiles = from.has('empty') || count > 0 ? [] : files
+  const ownFiles = shownFiles.filter((file) => file.project === project?.id)
   return (
     <LinksProvider openLink={() => undefined} issue={(id) => (issues[id] === undefined ? undefined : { title: issues[id], href: `#${id}` })}>
       <div className="one-screen">
@@ -216,12 +225,12 @@ export function DocsScreens() {
           <h2 className="unseen">Gallery: pages</h2>
           <TextLink href="/gallery.html">Back to the gallery</TextLink>
           <Button size="small" again onPress={toDocs}>{isHome ? 'One project' : 'Docs'}</Button>
-          <Button size="small" again onPress={() => { setOpen(null) }}>No page in the address</Button>
+          <Button size="small" again onPress={() => { setOpen(null); setWikiHome(false) }}>No page in the address</Button>
           <Said store={store} />
         </nav>
         <main tabIndex={-1}>
           {isHome || !project ? (
-            <Docs {...rest} pages={all} projects={projects} hrefOf={({ id }) => `#page-${String(id)}`} projectHref={(id) => `#project-${String(id)}`} onNew={(name) => make(name, null)} />
+            <Docs {...table} off={off} pages={all} files={shownFiles} projectHref={(id) => `#project-${String(id)}`} onNew={(name) => make(name, null)} />
           ) : (
             <ProjectScreen
               project={project}
@@ -239,19 +248,26 @@ export function DocsScreens() {
               <Pages
                 {...rest}
                 pages={own}
+                project={project.name}
+                homeName="Wiki home"
+                isHome={isWikiHome}
+                onHome={() => { setOpen(null); setWikiHome(true) }}
+                home={{ ...table, pages: own, files: ownFiles, name: project.name, goal: project.goal }}
+                files={ownFiles}
+                onFile={({ id }) => { toast({ text: `This would open file ${String(id)}` }) }}
+                {...{ folded, onFold }}
                 open={open}
-                onOpen={setOpen}
+                onOpen={(id) => { setWikiHome(false); setOpen(id) }}
                 usePage={usePage}
                 isAboutOpen={isAboutOpen}
                 onAbout={setAbout}
                 isVersionsOpen={isVersionsOpen}
                 onVersions={setVersions}
                 usePageVersions={usePageVersions}
-                hrefOf={({ id }) => `#page-${String(id)}`}
+                hrefOf={hrefOf}
                 crew={crew.map((one) => one.name)}
                 onOwner={(id, owner) => does(id, { page_owner: { page: id, owner } }, () => ({ owner }))}
-                onOnlyOwnerWrites={(id, isOn) => does(id, { only_owner_writes: { page: id, isOn } }, () => ({ only_owner_writes: isOn }))}
-                onShowToAgents={(id) => does(id, { private: { page: id, isOn: false } }, () => ({ private: false }))}
+                onAccess={(id, access) => does(id, { access: { page: id, access } }, () => ({ private: access === 'none', only_owner_writes: access !== 'write' }))}
                 onCheck={(id, until, how) => does(id, { check_page: { page: id, until, how } }, () => ({ checked: { until }, checked_at: Date.now(), needs_work: null }))}
                 onKeepWords={(id, words) => does(id, { needs_work: { page: id, words } }, () => ({ needs_work: { text: words, at: Date.now() } }))}
                 onIssue={async (id, words) => {

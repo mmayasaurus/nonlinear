@@ -1,11 +1,28 @@
 import type { Checked } from '../../wire/Checked.ts'
 import type { PageLine } from '../../wire/PageLine.ts'
+import type { PageCompare } from '../../wire/PageCompare.ts'
+import type { PageStretch } from '../../wire/PageStretch.ts'
+import type { ProjectFile } from '../../wire/ProjectFile.ts'
+import type { StretchPlace } from '../../wire/StretchPlace.ts'
 import type { ChangedPlace } from '../../parts/changed.ts'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { Writing } from '../panes/store.ts'
 
 // The gallery and the live screen share the same view of a page.
-export type { Checked, PageLine }
+export type { Checked, PageCompare, PageLine, PageStretch, ProjectFile, StretchPlace }
+
+/** What the owner's agents can do with a page. */
+export type Access = 'none' | 'read' | 'write'
+
+/** What a table of pages and files shows. */
+export interface DocsView {
+  which: 'all' | 'pages' | 'files' | 'yours' | 'check'
+  /** The numbers of projects, and 0 for what belongs to none. Nothing ticked: all of them. */
+  projects: readonly number[]
+  owners: readonly string[]
+  checks: readonly ('good' | 'due' | 'no')[]
+}
+
 /** What somebody has just changed in a page, and nobody has looked at yet. */
 export interface PageChange {
   by: string
@@ -105,33 +122,6 @@ export interface PageVersion {
   checked_by: string | null
 }
 
-/** An older version beside the page as it is now. The core puts the two side by side, because the
-    window joins nothing: pieces that belong together are one stretch. Those that are the same in
-    both and stand together are one, too, so there are about as many stretches as changes. */
-export interface PageCompare {
-  version: number
-  stretches: readonly Stretch[]
-}
-
-/** Whole lines of both texts, always between two pieces: a table is never cut. */
-export interface Stretch {
-  /** `null`: the older one has nothing here. */
-  was: string | null
-  /** `null`: there is nothing here now. */
-  now: string | null
-  places: readonly StretchPlace[]
-}
-
-/** A piece that differs. The lines are counted from 0 in the text of the stretch. */
-export interface StretchPlace {
-  was: string | null
-  was_line: number
-  now: string | null
-  now_line: number
-  /** Who wrote what stands there now, or took it out. */
-  by: string
-}
-
 /** What stands behind "About this page". */
 export interface AboutPage {
   links: readonly PageLink[]
@@ -184,10 +174,8 @@ export interface PageChanges {
   /** Opens "New issue" with these words. It ends once that is closed: `true` if there is an issue. */
   onIssue: (page: number, words: string) => Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
-  onOnlyOwnerWrites: (page: number, isOn: boolean) => Promise<void>
-  onMakePrivate?: (page: number) => Promise<void>
-  /** Lets the agents of the project see a page that only the owner saw. */
-  onShowToAgents: (page: number) => Promise<void>
+  /** What the agents of the project can do with the page from now on. */
+  onAccess: (page: number, access: Access) => Promise<void>
   /** Makes a new version that is like this old one. */
   onPutBack: (page: number, version: number) => Promise<void>
   /** With all pages inside it. */

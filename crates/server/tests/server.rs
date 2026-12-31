@@ -3456,6 +3456,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Basics
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
+        | WindowOp::PageCompare { .. }
+        | WindowOp::PageNamedIn { .. }
+        | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }

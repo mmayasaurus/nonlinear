@@ -49,6 +49,10 @@ interface SlotAt {
   now: string | null
 }
 
+/** Where the pages are, for every text below it that isn't told by itself. An issue has many texts, and
+    each can link to a page. */
+export const PagesAround = createContext<PageHref | undefined>(undefined)
+
 const nobody: readonly string[] = []
 
 /** The same words that agents read before such a text. */
@@ -60,7 +64,8 @@ export function Markdown({ text: written, outside = false, names = nobody, place
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
   const issues = useKnown(text)
-  const linked = pagesIn(text, pages)
+  const around = use(PagesAround)
+  const linked = pagesIn(text, pages ?? around)
   const known = useMemo(() => withPlaces(issues, places, slots, linked, names), [issues, places, slots, linked, names])
   /** What is read: the text, with the titles of its issues, who is named in it and what is marked in it. */
   const asked = `${known}\n${text}`

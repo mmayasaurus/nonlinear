@@ -221,13 +221,7 @@ impl Store {
                         .query_map([page], |r| Ok((r.get(0)?, r.get(1)?)))?
                         .collect::<Result<_, _>>()?;
                 }
-                let mut q = c.prepare(
-                    "SELECT DISTINCT crew.name FROM page_reads r JOIN sessions s ON s.id=r.session_id
-                    JOIN crew ON crew.id=s.crew_id WHERE r.page_id=?1 AND r.at>=?2 AND s.ended_at IS NULL",
-                )?;
-                readers = q
-                    .query_map(params![page, now - 600_000], |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
+                readers = super::around::readers(c, page, now)?;
             }
             let checked_at =
                 c.query_row("SELECT checked_at FROM pages WHERE id=?1", [page], |r| {

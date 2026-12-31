@@ -26,10 +26,11 @@ import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
-import type { OpenPage, PageBeside, PageChanges, PageView } from './made-of.ts'
+import type { Access, OpenPage, PageBeside, PageChanges, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
-import { onlyMe, piecesInWords, placesInWords, stateOf, whoIs, whosePage, type State } from './words.ts'
+import { Share } from './share.tsx'
+import { piecesInWords, placesInWords, stateOf, unseen, whoIs, whosePage, type State } from './words.ts'
 
 /** What a note in a folder has that a page hasn't: it is a file. */
 export interface AsNote {
@@ -43,6 +44,8 @@ export interface AsNote {
 
 export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   page: PageView
+  /** The name of the project that it is in. */
+  project?: string | undefined
   /** How many pages lie in it. They go along with it. */
   inside: number
   /** It was made here a moment ago. */
@@ -86,7 +89,7 @@ export function Article(props: ArticleProps) {
     return page.changed && places.length > 0 ? { ...page.changed, places } : null
   }, [page.changed, page.text])
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
-  const { says, icon, color } = note?.state ?? (page.private ? onlyMe : (JSON.parse(state) as State))
+  const { says, icon, color } = note?.state ?? (page.private ? unseen : (JSON.parse(state) as State))
   /** As text, and behind how many letters somebody goes on writing. */
   const [isAsText, showText] = useState(() => !!text.enter && (isNew || page.text === '' || page.text.length > 250_000))
   const [startsAt, focusAt] = useState<number>()
@@ -98,6 +101,7 @@ export function Article(props: ArticleProps) {
   const [isHidden, setHidden] = useState(false)
   /** "Not now", until somebody comes back to the page. */
   const [isLater, setLater] = useState(false)
+  const [isSharing, setSharing] = useState(false)
   const box = useGoesAway<HTMLElement>(returnTo)
   const nameWords = useRef<HTMLButtonElement>(null)
   const toName = () => nameWords.current
@@ -157,6 +161,7 @@ export function Article(props: ArticleProps) {
       the field shows: the owner's words, if there are some that aren't saved, and never anything else. */
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
+  const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const
   return (
     <>
       <article ref={box} className="docs-page" aria-label={page.name} data-about={isAboutOpen || undefined}>
@@ -178,6 +183,10 @@ export function Article(props: ArticleProps) {
                 {says}
               </span>
               <span className="docs-page-acts">
+                {/* A page that nobody else sees has this button below, beside what it says about that. */}
+                {!page.private && (
+                  <Button look="quiet" size="snug" icon="person" onPress={() => { setSharing(true) }}>Share…</Button>
+                )}
                 <span className="docs-about-button">
                   <Button
                     ref={aboutOpens}
@@ -235,7 +244,7 @@ export function Article(props: ArticleProps) {
               {leftOut && <span key={`out ${String(leftOut.version)}`}><Words>{` ${whoIs(leftOut.by)} took out ${piecesInWords(leftOut.pieces.map((piece) => piece.text))} that you wrote.`}</Words></span>}
               {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{one.author === 'owner' ? ' You changed the same passage in two windows.' : ` You and ${whoIs(one.author)} changed the same passage.`}</Words></span>)}
             </p>
-            {page.private && <OnlyMe onShow={() => props.onShowToAgents(id)} returnTo={toName} off={off} />}
+            {page.private && <OnlyMe {...sharing} />}
             {needsReview && !isLater && (
               <Check
                 page={id}
@@ -337,16 +346,19 @@ export function Article(props: ArticleProps) {
       {isAboutOpen && (
         <About
           {...{ page, about, crew, ownerName, faceOf, what, onVersions, off }}
+          onShare={() => {
+            setSharing(true)
+          }}
           onClose={() => {
             onAbout(false)
           }}
           closeRef={aboutCloses}
           returnTo={() => (aboutOpens.current?.isConnected ? aboutOpens.current : returnTo())}
           onOwner={props.onOwner}
-          onOnlyOwnerWrites={props.onOnlyOwnerWrites}
           onCheck={props.onCheck}
         />
       )}
+      <Share {...sharing} project={props.project} isOpen={isSharing} onClose={() => { setSharing(false) }} />
     </>
   )
 }
@@ -392,7 +404,7 @@ function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: O
   )
 }
 
-interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'onMakePrivate' | 'onExport' | 'onInside' | 'returnTo' | 'note' | 'off'> {
+interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'onExport' | 'onInside' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
   /** "Show as text" was pressed, and the menu closes. */
   onBegin: () => void
@@ -402,7 +414,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | '
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, onInside, onMakePrivate, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -416,7 +428,6 @@ function More({ page, inside, onInside, onMakePrivate, onExport, onTrash, return
   )
   const { send, stateOf: how } = useSending()
   const { isSending, problem } = how('trash')
-  const accessProblem = how('private').problem
   const what = note ? 'note' : 'page'
   const trash = note ? 'the Mac’s trash' : 'the trash'
   const it = inside === 0 ? 'it' : 'them'
@@ -437,9 +448,6 @@ function More({ page, inside, onInside, onMakePrivate, onExport, onTrash, return
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
-        {onMakePrivate && !page.private && (
-          <MenuItem off={off} onAction={() => { send('private', () => onMakePrivate(page.id)) }}>Make this page private</MenuItem>
-        )}
         {onExport && <MenuItem onAction={() => { onExport(page.id) }}>Export as Markdown…</MenuItem>}
         <MenuRule />
         <MenuItem
@@ -452,7 +460,6 @@ function More({ page, inside, onInside, onMakePrivate, onExport, onTrash, return
           {`Put it in ${trash}…`}
         </MenuItem>
       </Menu>
-      {accessProblem !== undefined && <Refused what="This page is still shared.">{accessProblem}</Refused>}
       <Ask
         title={`Put this ${what} in ${trash}?`}
         about={page.name}

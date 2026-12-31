@@ -5,6 +5,7 @@ pub use export::PageForExport;
 mod tree;
 mod write;
 
+mod around;
 mod aside;
 mod check;
 mod compare;
@@ -14,6 +15,7 @@ mod law;
 mod numbers;
 mod pieces;
 mod places;
+mod side_by_side;
 mod spelling;
 mod words;
 

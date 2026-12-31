@@ -104,6 +104,9 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::PageCompare { .. }
+            | WindowOp::PageNamedIn { .. }
+            | WindowOp::ProjectFiles { .. } => what_is_read,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -690,7 +693,7 @@ async fn what_is_looked_for() {
 
 #[tokio::test]
 async fn what_is_read() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
     let page: i64 = ask(
         &s,
         &s.owner(),
@@ -734,6 +737,14 @@ async fn what_is_read() {
     let versions: Vec<nonlinear_wire::PageVersion> =
         ask(&s, &s.owner(), Op::PageVersions { page }).await;
     assert_eq!(versions.len(), 2);
+    let compare = WindowOp::PageCompare { page, version: 1 };
+    let compare: nonlinear_wire::PageCompare = ask(&s, &window, Op::Window(compare)).await;
+    assert_eq!(compare.stretches.len(), 1);
+    let named = WindowOp::PageNamedIn { page };
+    let named: Vec<nonlinear_wire::PageNamedIn> = ask(&s, &window, Op::Window(named)).await;
+    assert!(named.is_empty());
+    let files = WindowOp::ProjectFiles { project: None };
+    let _: Vec<nonlinear_wire::ProjectFile> = ask(&s, &window, Op::Window(files)).await;
     let _: () = ask(
         &s,
         &s.owner(),

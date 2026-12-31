@@ -81,6 +81,9 @@ pub(crate) async fn answer(
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
                 | WindowOp::NamedIn { .. }
+                | WindowOp::PageCompare { .. }
+                | WindowOp::PageNamedIn { .. }
+                | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -492,6 +495,21 @@ pub(crate) async fn answer(
                 move |app| Ok(app.store.pages_for_export(&ctx, page)?),
                 crate::page_export::save,
             )
+            .await
+        }
+        WindowOp::PageCompare { page, version } => {
+            at_the_store(app, move |app| {
+                value(app.store.page_compare(&ctx, page, version))
+            })
+            .await
+        }
+        WindowOp::PageNamedIn { page } => {
+            at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await
+        }
+        WindowOp::ProjectFiles { project } => {
+            at_the_store(app, move |app| {
+                value(app.store.project_files(&ctx, project))
+            })
             .await
         }
         WindowOp::PickFolder { why } => {

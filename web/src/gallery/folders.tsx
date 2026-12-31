@@ -291,8 +291,7 @@ export function FolderScreens() {
       onKeepWords={nothing}
       onIssue={async () => { await nothing(); return true }}
       onOwner={(page, owner) => does({ page_owner: { page, owner } }, () => { change(open, { owner }) })}
-      onOnlyOwnerWrites={(page, isOn) => does({ only_owner_writes: { page, isOn } }, () => { change(open, { only_owner_writes: isOn }) })}
-      onShowToAgents={nothing}
+      onAccess={(page, access) => does({ access: { page, access } }, () => { change(open, { only_owner_writes: access !== 'write' }) })}
       onPutBack={(page, version) => does({ put_back: { page, version } }, () => undefined)}
       onTrash={() => does({ to_trash: open }, () => { goes(open) })}
     />
