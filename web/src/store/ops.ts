@@ -285,6 +285,7 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
+    if ('pause' in op.owner || 'go_on' in op.owner) return 'crew'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }

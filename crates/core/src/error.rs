@@ -25,6 +25,7 @@ pub enum StandDownCode {
     NameInUse,
     LikelyDuplicate,
     CantCheckOwnWork,
+    Paused,
     WaitsForMe,
     /// The owner has retired whoever asks.
     Retired,
@@ -42,6 +43,7 @@ impl StandDownCode {
             StandDownCode::NameInUse => "name_in_use",
             StandDownCode::LikelyDuplicate => "likely_duplicate",
             StandDownCode::CantCheckOwnWork => "cant_check_own_work",
+            StandDownCode::Paused => "paused",
             StandDownCode::WaitsForMe => "waits_for_me",
             StandDownCode::Retired => nonlinear_wire::RETIRED,
         }

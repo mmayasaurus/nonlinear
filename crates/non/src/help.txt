@@ -9,6 +9,7 @@ Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
   5. non done ABC-12 "What you did, and how you know that it works"
      If unfinished, run non handoff ABC-12 --tried "…" --works "…" --next "…" then non unclaim ABC-12
   6. non sign-off
+Owner: non pause --all or non resume --all. Confirm in the Mac app. See non pause --help for scopes.
 Exit codes: 0 success. 1 error. 2 stand down. Pick other work without retrying. Stop if retired.
 Name lookup order is --agent NAME, NONLINEAR_AGENT, FLEET_AGENT, then .fleet-agent here or in a parent folder.
 A run keeps its number only for its original name and data folder. No name means read-only access.

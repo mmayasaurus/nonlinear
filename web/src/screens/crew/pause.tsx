@@ -263,7 +263,7 @@ export function PausedBar({ pause, goingOn: { isSaving, refused }, onAnother, on
       <div role="status">
         {isOn && (
           <p>
-            <strong>{`Paused until ${untilSaid(pause.until, now)}.`}</strong> New claims are paused here.
+            <strong>{`Paused until ${untilSaid(pause.until, now)}.`}</strong> New claims are paused {pause.what === 'all' ? 'for everyone' : 'team' in pause.what ? `for team ${pause.what.team}` : 'here'}.
             <span className="paused-more"> Work on claimed issues continues.</span>
           </p>
         )}

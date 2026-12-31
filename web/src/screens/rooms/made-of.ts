@@ -1,8 +1,7 @@
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
-import type { ChangedSince } from '../../wire/ChangedSince.ts'
+import type { UndoAll as Preview } from '../../wire/UndoAll.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
-import type { HistoryLine } from '../../wire/HistoryLine.ts'
 
 import type { Name } from '../../wire/Name.ts'
 import type { RoomId } from '../../wire/RoomId.ts'
@@ -131,17 +130,8 @@ export interface AgentNow {
   used_up: string | null
 }
 
-export type PauseWhat = 'all' | { team: string } | { project: number } | { account: string } | { crew: number }
-export interface PauseView {
-  id: number
-  what: PauseWhat
-  /** Its name of today. */
-  name: string
-  by: string
-  at: Ms
-  /** `null`: until the owner says "Go on". */
-  until: Ms | null
-}
+export type { PauseWhat } from '../../wire/PauseWhat.ts'
+export type { PauseView } from '../../wire/PauseView.ts'
 
 export type Talk = 'off' | 'little' | 'more' | 'free'
 /** `null`: there is no limit. The last two are not among the plan's `TalkNumbers`, only in its table. */
@@ -181,15 +171,8 @@ export interface NearlyUsed {
   could: { crew: number; account: string; used: number } | null
 }
 
-/** `Store::undo_since`. With `really: false` nothing is changed. */
-export interface UndoAll {
-  back: HistoryLine[]
-  /** Somebody has changed it since. `event`: which change of the agent it is about. The plan has no number. */
-  moved_on: { event: number; issue: string | null; set: string | null; changed: ChangedSince }[]
-  cant: [HistoryLine, string][]
-  /** So many are older than these and don't fit. */
-  left: number
-}
+/** The part of the preview shown in the dialog. */
+export type UndoAll = Pick<Preview, 'back' | 'moved_on' | 'cant' | 'left'>
 
 /** After "Stop everything". Not in the plan of stage 5. */
 export interface StoppedView {

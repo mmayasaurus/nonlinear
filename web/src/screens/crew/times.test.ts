@@ -98,6 +98,6 @@ it('says the day of a time that somebody chose as it is seen from now', () => {
 
 it('since when: by the clock, with the words for it beside', () => {
   expect(sinceChoices(at(14, 55)).map(({ name, note }) => `${name}: ${note}`)).toEqual([
-    'Today, 1:55 PM: An hour ago', 'Today, 11:55 AM: 3 hours ago', 'Today, 12:00 AM: All of today', 'Yesterday, 12:00 AM: Yesterday and today',
+    'Today, 1:55 PM: An hour ago', 'Today, 11:55 AM: 3 hours ago', 'Today, 9:00 AM: Since this morning', 'Today, 12:00 AM: All of today', 'Yesterday, 12:00 AM: Yesterday and today',
   ])
 })

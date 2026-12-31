@@ -1342,8 +1342,13 @@ fn it_says_so_to_the_agent_and_exits_0() {
             .system_notice(&format!("Please look at {n}."))
             .unwrap();
     }
-    team.owner(json!({"owner":{"set_waits_for_me":{"limit":6}}}));
     a.does(&["sign-on"]);
+    team.owner(json!({"owner":{"pause":{"what":"all","until":null}}}));
+    let why = a.fails(2, &["claim", "TST-4"]);
+    assert_eq!(why.trim().lines().count(), 1, "{why}");
+    assert!(why.contains("owner paused") && a.does(&["next"]).contains("owner paused"));
+    team.owner(json!({"owner":{"go_on":{"what":"all"}}}));
+    team.owner(json!({"owner":{"set_waits_for_me":{"limit":6}}}));
     let said = a.does(&["next"]);
     assert!(
         said.contains("7 things wait for the owner. Until they have looked: TST-4 needs a check."),

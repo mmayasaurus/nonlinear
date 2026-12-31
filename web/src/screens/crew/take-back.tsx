@@ -15,6 +15,7 @@ import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Ms, UndoAll } from '../rooms/made-of.ts'
 import { useNow } from '../rooms/use-now.ts'
+import { pastInWords } from '../history/past.ts'
 import { Goes } from '../goes.tsx'
 import { counted } from '../said/said.ts'
 import { No } from './no.tsx'
@@ -35,6 +36,7 @@ export interface TakeBackProps {
   trouble?: string | undefined
   /** Looks again. */
   onAgain: () => void
+  onOlder?: () => void
   saving: Sending
   /** The numbers of the changes that go back: only those that were shown. */
   onTakeBack: (events: number[]) => void
@@ -45,18 +47,23 @@ export interface TakeBackProps {
 
 const OWN = 'own'
 
-/** "Take back what agent-a did", since a time. First it shows everything, and a press does it. */
-export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: { isSaving, refused }, onTakeBack, onClose, returnTo, off }: TakeBackProps) {
+/** Show the changes first. Only a press on Undo takes them back. */
+export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder, saving: { isSaving, refused }, onTakeBack, onClose, returnTo, off }: TakeBackProps) {
   const now = useNow()
   const [own, setOwn] = useState<OwnTimeValue | null>(null)
   /** Those that somebody has changed since, and that shall go back anyway. */
   const [also, setAlso] = useState<ReadonlySet<number>>(new Set())
+  const [last, setLast] = useState(all)
+  if (last !== all) {
+    setLast(all)
+    setAlso(new Set())
+  }
   const inside = useRef<HTMLDivElement>(null)
   const { name } = crew
   const back = all?.back ?? []
-  const events = [...back.map(({ event }) => event), ...(all?.moved_on ?? []).filter(({ event }) => also.has(event)).map(({ event }) => event)]
+  const events = [...new Set([...back.map(({ event }) => event), ...(all?.moved_on ?? []).filter(({ event }) => also.has(event)).map(({ event }) => event)])]
   // The yes is about what is shown. Agents go on working, and the list changes with that.
-  const { begins, isStill } = useRestsForNewWords(JSON.stringify([since, all]))
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([since, all, events]))
   const close = () => {
     if (!isSaving || off !== undefined) onClose()
   }
@@ -78,7 +85,7 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
             off={off}
             onPressStart={begins}
             isPending={isSaving}
-            isDisabled={events.length === 0}
+            isDisabled={events.length === 0 || own !== null}
             onPress={() => { if (isStill()) onTakeBack(events) }}
           >
             {events.length === 0 ? 'Undo changes' : `Undo ${counted(events.length, 'change')}`}
@@ -101,14 +108,18 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
           <section>
             <h3>{`Changed again since then, ${String(all.moved_on.length)}`} <small>You choose</small></h3>
             <ul className="there-card take-back-moved">
-              {all.moved_on.map((one) => {
+              {all.moved_on.map((one, index) => {
                 const { what, said, keep, back: put } = movedOn(one, name, now)
                 return (
-                  <li key={one.event}>
+                  <li key={`${String(one.event)}-${String(index)}`}>
                     <span className="take-back-issue">{one.issue}</span>
                     <div>
                       <p><Words>{what}</Words></p>
                       <small><Words>{said}</Words></small>
+                      {one.together && <p>These changes go back together.</p>}
+                      {one.together?.map((line) => (
+                        <p key={line.event}><Words>{[line.issue, pastInWords(line)].filter(Boolean).join(' · ')}</Words></p>
+                      ))}
                     </div>
                     <Segments
                       label={`${what}${one.issue === null ? '' : ` of ${one.issue}`}`}
@@ -123,7 +134,9 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
           </section>
         )}
         {all && all.cant.length > 0 && <Stays cant={all.cant} />}
-        {all && all.left > 0 && <p className="take-back-left">{`${counted(all.left, 'older change')} ${all.left === 1 ? 'doesn’t' : 'don’t'} fit in here. Take these back first, and then look again.`}</p>}
+        {all && all.left > 0 && <p className="take-back-left">
+          {counted(all.left, 'older change')} {onOlder && <Button look="text" isDisabled={isSaving} onPress={onOlder}>Show older changes</Button>}
+        </p>}
       </div>
     </Dialog>
   )

@@ -5,4 +5,4 @@ export type HeldForOwner = { waiting: number,
 /**
  * What this session already has and can go on with.
  */
-still_open: Array<IssueRow>, };
+still_open: Array<IssueRow>, paused?: string | null, };

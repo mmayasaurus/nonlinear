@@ -69,6 +69,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
         include_str!("migrations/0015_issue_page_links.sql"),
         crate::pages::index_issue_pages,
     ),
+    TableFile::new(include_str!("migrations/0016_pauses.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -193,7 +194,17 @@ impl<'a> Tx<'a> {
         &self,
         save: impl FnOnce() -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
+        self.record(true, save)
+    }
+
+    pub(crate) fn record<T>(
+        &self,
+        keep: bool,
+        save: impl FnOnce() -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
         let before = self.conn.total_changes();
+        let already = self.call.map_or(0, |call| call.rolled_back.get());
+        let shifts = self.shifts.borrow().len();
         self.conn.execute_batch("SAVEPOINT record")?;
         let result = save();
         // If SQLite rolled back the whole transaction, the next record
@@ -201,11 +212,12 @@ impl<'a> Tx<'a> {
         if self.conn.is_autocommit() {
             return result;
         }
-        if result.is_err() {
+        if !keep || result.is_err() {
             self.conn.execute_batch("ROLLBACK TO record")?;
+            self.shifts.borrow_mut().truncate(shifts);
             if let Some(call) = self.call {
                 call.rolled_back
-                    .set(call.rolled_back.get() + (self.conn.total_changes() - before));
+                    .set(already + (self.conn.total_changes() - before));
             }
         }
         self.conn.execute_batch("RELEASE record")?;

@@ -133,6 +133,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             limit: 10,
             by: HistoryBy::Agents,
         },
+        WindowOp::Pauses,
+        WindowOp::PreviewUndo {
+            crew: 1,
+            since: 0,
+            before: None,
+        },
         WindowOp::CanGoBack { limit: 10 },
         WindowOp::HistoryTexts { event: 0 },
         WindowOp::ChangesSince { at: 0 },

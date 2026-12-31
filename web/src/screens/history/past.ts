@@ -196,6 +196,7 @@ const deeds: Record<string, string> = {
   'crew.bring_back': 'reactivated an agent',
   'inbox.read': 'marked Inbox items as read',
   'owner.name': 'changed what the agents call you',
+  'owner.pause': 'changed the pause on new work',
   'owner.waits_for_me': 'changed the limit on new work',
   'look.wear': 'changed how Nonlinear looks',
   'look.add': 'saved a look',

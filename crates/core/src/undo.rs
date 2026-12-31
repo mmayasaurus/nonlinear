@@ -101,7 +101,7 @@ impl Event {
 
 const AS_BEFORE: &str = "The previous value is already in place. Nothing changed.";
 
-fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
+pub(crate) fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
     let mut verdict = for_event(event)?;
@@ -121,6 +121,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     // The check can have been taken back or put back by another line already.
     if let Some(first) = taking_back
         && verdict.ways.iter().any(|(_, way)| *way == Way::Verdict)
+        && verdict
+            .ways
+            .iter()
+            .all(|(_, way)| matches!(way, Way::Verdict | Way::None))
         && held_after(tx.conn, first, first - 1)? == held_after(tx.conn, first, at)?
     {
         return Ok(Undone {
@@ -138,7 +142,13 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     });
     let tx = &Tx { call, ..*tx };
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
-    let checks_before = inbox::to_check(tx.conn, false)?;
+    // The batch counts the inbox and finds its events once, after the whole step.
+    let batch = tx.call.is_some_and(|call| call.op == "undo_since");
+    let checks_before = if batch {
+        Vec::new()
+    } else {
+        inbox::to_check(tx.conn, false)?
+    };
     let marks = Marks::of(tx.conn, &step)?;
     // All of what would go, where only a part of it can be shown.
     let mut exact = Vec::new();
@@ -276,6 +286,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 exact.extend(mark);
             }
+            Way::Pause => said.also.push((None, crate::pause::take_back(tx, &event)?)),
             Way::Called | Way::WaitsForMe => {
                 let (so, more) = if *way == Way::Called {
                     called_again(tx, &event, at)?
@@ -430,7 +441,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
-        over.push(changed_since(tx.conn, one, at, &mut exact)?);
+        // An earlier undo in this batch isn't the person who changed the field.
+        let last = tx.call.filter(|_| batch).map_or(at, |call| call.step - 1);
+        over.push(changed_since(tx.conn, one, last, &mut exact)?);
     }
     without_places(&mut over);
     let called = |issue| said.called(tx.conn, issue);
@@ -452,9 +465,13 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         });
     }
     let had = said.had_it(tx.conn)?;
-    let events = events_of_step(tx.conn, at)?;
+    let events = if batch {
+        (at + 1..=newest_event(tx.conn)?).collect()
+    } else {
+        events_of_step(tx.conn, at)?
+    };
     // What the owner was told about it isn't so any more, or is so again.
-    if let Some(call) = tx.call {
+    if !batch && let Some(call) = tx.call {
         inbox::count_anew(tx, call.step, &checks_before)?;
     }
     let message = match events.as_slice() {

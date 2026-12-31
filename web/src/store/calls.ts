@@ -101,6 +101,8 @@ import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
+import type { UndoAll } from '../wire/UndoAll.ts'
+import type { PauseView } from '../wire/PauseView.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { Waiting } from '../wire/Waiting.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
@@ -115,6 +117,7 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 // TypeScript learns it. A new call doesn't compile until it has a line here.
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
+  ask_pause: number[]
   wait: CanvasNews
   canvas: CanvasView
   canvas_list: CanvasRow[]
@@ -215,6 +218,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   mark_read: number
   end_claim: null
   mark_done: Outcome
+  pause: number[]
+  go_on: number[]
+  undo_since: UndoAll
   undo: Undone
   trash: number[]
   put_back: CameBack
@@ -284,6 +290,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   waiting_on_you: WaitingOnYou
   named_in: NamedIn[]
   history: HistoryLine[]
+  pauses: PauseView[]
+  preview_undo: UndoAll
   can_go_back: CanGoBack
   history_texts: HistoryLine
   has_event: boolean
@@ -409,6 +417,7 @@ export type AnswerTo<O> = O extends { owner: infer Own }
 export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
+  ask_pause: 'once',
   wait: 'looks',
   canvas: 'looks',
   canvas_list: 'looks',
@@ -505,6 +514,9 @@ const ownerKinds = {
   mark_read: 'changes',
   end_claim: 'changes',
   mark_done: 'changes',
+  pause: 'changes',
+  go_on: 'changes',
+  undo_since: 'changes',
   undo: 'changes',
   trash: 'changes',
   put_back: 'changes',
@@ -574,6 +586,8 @@ const windowKinds = {
   waiting_on_you: 'looks',
   named_in: 'looks',
   history: 'looks',
+  pauses: 'looks',
+  preview_undo: 'looks',
   can_go_back: 'looks',
   history_texts: 'looks',
   has_event: 'looks',
@@ -760,7 +774,7 @@ export function kindOf(op: Op): Kind {
 
 /** Nothing else that a window loads may wait for this one. */
 export function asksOthers(op: Op): boolean {
-  return askOthers.has(chatName(op) ?? callName(op))
+  return callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
 }
 
 /** Its answer can take minutes, and the server is at work on it all that time. */

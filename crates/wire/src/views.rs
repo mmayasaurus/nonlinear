@@ -474,6 +474,8 @@ pub struct HeldForOwner {
     pub waiting: u32,
     /// What this session already has and can go on with.
     pub still_open: Vec<crate::IssueRow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

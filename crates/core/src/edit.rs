@@ -291,6 +291,31 @@ fn compare(
         }
     };
     if as_seen {
+        // An owner can choose an intermediate value after several edits. Skipping
+        // the last edit must not let an earlier one overwrite that choice.
+        // If this batch already undid an edit before that choice, the owner
+        // agreed to replace it and the intermediate value is ours.
+        if let Purpose::TakeBack { event, .. } = purpose
+            && let Some(call) = tx.call
+            && call.op == "undo_since"
+            && thing.kind == Kind::Issue
+            && tx
+                .conn
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM events later JOIN events first ON first.id=?1
+                  WHERE later.issue_id=first.issue_id AND later.id>?1 AND later.id<?2
+                    AND later.kind=first.kind AND later.actor<>first.actor AND later.undoes IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM events taken WHERE taken.id>=?2
+                      AND taken.issue_id=first.issue_id AND taken.kind=first.kind
+                      AND taken.undoes<later.id))",
+                )?
+                .query_row([event, call.step], |r| r.get::<_, bool>(0))?
+        {
+            let there = now_there(tx.conn, thing, change)?;
+            if there == change.from && there != change.to {
+                return changed(thing, field, there, purpose);
+            }
+        }
         return Ok(());
     }
     let now = match (field, purpose) {

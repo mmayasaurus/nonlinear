@@ -172,6 +172,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::MarkRead(_)) => ("mark read", Owner),
         Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
+        Op::AskPause { .. } => ("ask to pause", Owner),
+        Op::Owner(OwnerOp::Pause { .. }) => ("pause", Owner),
+        Op::Owner(OwnerOp::GoOn { .. }) => ("go on", Owner),
+        Op::Owner(OwnerOp::UndoSince { .. }) => ("undo since", Owner),
+        Op::Window(WindowOp::Pauses) => ("pauses", Shows),
+        Op::Window(WindowOp::PreviewUndo { .. }) => ("preview undo", Sets),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
@@ -504,6 +510,25 @@ pub(crate) async fn answer(
         }
     }
     let call = match (caller, &app.settings.window, call) {
+        // A terminal has no owner key on the everyday data. Only the Mac's
+        // confirmation authorizes this one request, never a crew key or a tool.
+        (
+            Caller::ReadOnly,
+            Some(window),
+            Arrived {
+                op:
+                    Ok(Op::AskPause {
+                        what,
+                        until,
+                        resume,
+                    }),
+                request_id,
+                ..
+            },
+        ) if !app.is_practice() => {
+            let answer = window::ask_pause(app, window, request_id, what, until, resume).await?;
+            return Ok((answer, false, None, None));
+        }
         (
             Caller::Window,
             Some(window),
@@ -1344,6 +1369,9 @@ impl Asked<'_> {
                 let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
                 value(store.told_in(who.crew, Some(&who.spot), &notice))
             }
+            Op::AskPause { .. } => Err(Refusal::forbidden(
+                "Confirm this change in the Mac app instead.",
+            )),
             Op::Owner(op) => self.carry_out_for_owner(op),
             // Whatever the window itself asks for never comes this far.
             Op::Window(_) => Err(only_the_window()),
@@ -1401,6 +1429,21 @@ impl Asked<'_> {
             }
             OwnerOp::MarkDone { id, text, had } => {
                 value(store.mark_done(ctx, &id, &text, had.as_ref()))
+            }
+            OwnerOp::Pause { what, until } => value(store.pause(ctx, &what, until)),
+            OwnerOp::GoOn { what } => value(store.go_on(ctx, &what)),
+            OwnerOp::UndoSince {
+                crew,
+                since,
+                before,
+                shown,
+                also,
+            } => {
+                let done = store.undo_since(ctx, crew, since, before, Some((&shown, &also)))?;
+                if !done.events.is_empty() {
+                    self.app.talks.after_undo(self.app);
+                }
+                value(Ok(done))
             }
             OwnerOp::Undo { event, anyway } => {
                 let undone = keys.undo(store, ctx, event, anyway.as_deref())?;

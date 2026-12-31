@@ -282,22 +282,24 @@ fn is_taken_back(conn: &Connection, step: i64) -> Result<bool, CoreError> {
 /// ended is open again while that step is taken back.
 pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<(), CoreError> {
     let (mut events, mut issues) = (BTreeSet::new(), BTreeSet::new());
-    let mut next = Some(step);
+    let mut next = vec![step];
     let mut seen = BTreeSet::new();
-    while let Some(step) = next.filter(|step| seen.insert(*step)) {
+    while let Some(step) = next.pop() {
+        if !seen.insert(step) {
+            continue;
+        }
         // What one call did stands one after the other.
         let mut statement = tx.conn.prepare(
             "SELECT id, step IS ?1, issue_id, undoes FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query([step])?;
-        next = None;
         while let Some(row) = rows.next()? {
             if !row.get::<_, bool>(1)? {
                 break;
             }
             events.insert(row.get::<_, i64>(0)?);
             issues.extend(row.get::<_, Option<i64>>(2)?);
-            next = next.or(row.get(3)?);
+            next.extend(row.get::<_, Option<i64>>(3)?);
         }
     }
     let mut statement = tx.conn.prepare(

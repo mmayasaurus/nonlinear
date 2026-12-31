@@ -61,7 +61,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::Heard { .. }
         | Op::LeftOut { .. } => who_and_where,
         Op::RunsOn => which_account_and_which_hooks,
-        Op::Next { .. } => what_is_next,
+        Op::AskPause { .. } | Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::Pages { .. }
         | Op::Page { .. }
@@ -107,7 +107,9 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::SettleNote { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
-            OwnerOp::SetWaitsForMe { .. } => what_is_next,
+            OwnerOp::Pause { .. } | OwnerOp::GoOn { .. } | OwnerOp::SetWaitsForMe { .. } => {
+                what_is_next
+            }
             OwnerOp::AddTeam { .. }
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
@@ -125,7 +127,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
-            OwnerOp::Undo { .. } => what_is_taken_back,
+            OwnerOp::UndoSince { .. } | OwnerOp::Undo { .. } => what_is_taken_back,
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
             OwnerOp::SetLook(_)
             | OwnerOp::SaveLook { .. }
@@ -154,7 +156,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
             | WindowOp::StopRunning { .. } => a_task_is_private_and_a_late_start_cant_bring_it_back,
-            WindowOp::WaitingOnYou => what_is_next,
+            WindowOp::Pauses | WindowOp::WaitingOnYou => what_is_next,
+            WindowOp::PreviewUndo { .. } => what_is_taken_back,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::AddLink { .. }
             | WindowOp::Rows(_)
@@ -713,7 +716,26 @@ async fn what_is_next() {
     assert_eq!(reply["held"]["still_open"][0]["id"], "TST-1");
     assert_eq!(refused(&s, &a, claim("TST-2")).await, "waits_for_me");
 
-    let (other, window, _) = with_a_window(CopyKind::Test);
+    let (other, window, desk) = with_a_window(CopyKind::Test);
+    let ask = json!({"ask_pause":{"what":"all","until":null,"resume":false}});
+    other
+        .call(&other.agent("agent-a").await, ask.clone())
+        .await
+        .refused(403);
+    assert!(desk.asked().is_empty());
+    other.call(&other.reader(), ask.clone()).await.refused(403);
+    assert!(other.store.pauses().unwrap().is_empty());
+    desk.prepare(Answers {
+        yes: true,
+        ..Default::default()
+    });
+    other.call(&other.reader(), ask).await.ok();
+    let paused = other.call(&window, json!({"window":"pauses"})).await.ok();
+    assert_eq!(paused[0]["what"], "all");
+    other
+        .call(&window, json!({"owner":{"go_on":{"what":"all"}}}))
+        .await
+        .ok();
     let top = other
         .call(&window, json!({"window":"waiting_on_you"}))
         .await
@@ -2210,7 +2232,7 @@ async fn who_works_here() {
 
 #[tokio::test]
 async fn what_is_taken_back() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
     let id = create(&s, plain("As it was")).await;
     let change = async |from: &str, to: &str| -> i64 {
         let what = What::Issue(id.clone());
@@ -2259,6 +2281,28 @@ async fn what_is_taken_back() {
     let undone: Undone = owner(&s, undo(first, Some(shown.into()))).await;
     let words_of = |over: &[ChangedSince]| over.iter().map(words).collect::<Vec<_>>();
     assert_eq!(words_of(&undone.over), words_of(&changed));
+    assert_eq!(title().await, "As it was");
+
+    let agent = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &agent, claim(&id)).await;
+    let edit = one_change(
+        What::Issue(id.clone()),
+        Field::Title,
+        json!("As it was"),
+        json!("Later"),
+    );
+    let _: Vec<i64> = ask(&s, &agent, edit).await;
+    let list = s
+        .call(
+            &window,
+            json!({"window":{"preview_undo":{"crew":1,"since":0,"before":null}}}),
+        )
+        .await
+        .ok();
+    assert_eq!(list["back"][0]["after"], "Later");
+    assert_eq!(title().await, "Later");
+    let apply = json!({"owner":{"undo_since":{"crew":1,"since":0,"before":null,"shown":list["shown"],"also":[]}}});
+    s.call(&window, apply).await.ok();
     assert_eq!(title().await, "As it was");
 }
 

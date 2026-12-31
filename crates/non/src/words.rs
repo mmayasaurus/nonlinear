@@ -262,6 +262,9 @@ pub(crate) fn held_for_owner(
     held: &nonlinear_wire::HeldForOwner,
     in_an_area: bool,
 ) -> String {
+    if let Some(paused) = &held.paused {
+        return paused.clone();
+    }
     let mut text = nonlinear_wire::waiting_for_owner(held.waiting);
     if let Some(first) = items.first() {
         let id = &first.issue.id;
@@ -487,7 +490,7 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", Command::SignOff) if !same_place(failed) => return None,
         // There is nothing else for it to do.
-        (nonlinear_wire::RETIRED | "waits_for_me", _) => return None,
+        (nonlinear_wire::RETIRED | "waits_for_me" | "paused", _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {
@@ -589,6 +592,9 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
             (Some(id), _) => format!("non view {id}"),
             (None, Command::SignOn { .. } | Command::SignOff) => "non whoami".into(),
             (None, Command::Ask { .. }) => "non ask list".into(),
+            (_, Command::Pause { .. } | Command::Resume { .. }) => {
+                "Crew and accounts in the app".into()
+            }
             _ => "non search, with words from it".into(),
         };
         format!("The outcome is unknown. Before retrying, check the result using {look}")

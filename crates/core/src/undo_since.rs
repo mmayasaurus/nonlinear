@@ -1,0 +1,149 @@
+//! Try the real undo newest first, inside a savepoint. In particular the second edit
+//! of a field must be gone before we ask whether the first one would overwrite anything.
+use crate::undo::{mark_of, undo};
+use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
+use nonlinear_wire::{MovedOn, UndoAll};
+use serde_json::json;
+
+impl Store {
+    /// Without a mark, only look. If anything on the list changed, return the new list
+    /// without doing any of it. The owner must choose later edits again.
+    pub fn undo_since(
+        &self,
+        ctx: &Ctx,
+        crew: i64,
+        since: Ms,
+        before: Option<i64>,
+        accept: Option<(&str, &[i64])>,
+    ) -> Result<UndoAll, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can undo an agent’s changes.".into(),
+            ));
+        }
+        let mut ctx = ctx.clone();
+        if accept.is_none() {
+            ctx.request_id = None;
+        }
+        self.write(&ctx, "undo_since", &(crew, since, before, accept), |tx| {
+            let mut steps = Vec::new();
+            let mut all = tx.record(false, || preview(tx, crew, since, before, &mut steps))?;
+            let Some((_, also)) = accept.filter(|(shown, _)| *shown == all.shown) else {
+                return Ok(all);
+            };
+            crate::sizes::at_once(also.len(), "changes")?;
+            let at = crate::store::newest_event(tx.conn)?;
+            let checks = crate::inbox::to_check(tx.conn, false)?;
+            for (event, mark) in steps {
+                if mark.is_some() && !also.contains(&event) {
+                    continue;
+                }
+                // Even a choice above can change what an earlier undo would replace.
+                // Never answer a new question on the owner's behalf.
+                let done = undo(tx, event, mark.as_deref())?;
+                if done.events.is_empty() {
+                    return Err(CoreError::Invalid(
+                        "These choices affect each other. Review the changes and try again.".into(),
+                    ));
+                }
+            }
+            all.events = crate::undo_rules::events_of_step(tx.conn, at)?;
+            if !all.events.is_empty() {
+                crate::inbox::count_anew(tx, at + 1, &checks)?;
+            }
+            Ok(all)
+        })
+    }
+}
+
+fn preview(
+    tx: &Tx,
+    crew: i64,
+    since: Ms,
+    before: Option<i64>,
+    steps: &mut Vec<(i64, Option<String>)>,
+) -> Result<UndoAll, CoreError> {
+    let (lines, left) = crate::history::by_agent(tx.conn, crew, since, before)?;
+    let mut all = UndoAll {
+        left,
+        before: lines.last().map(|line| line.step.unwrap_or(line.event)),
+        ..Default::default()
+    };
+    let mut lines = lines.as_slice();
+    while let Some(first) = lines.first() {
+        let count = lines
+            .iter()
+            .take_while(|line| line.step.unwrap_or(line.event) == first.step.unwrap_or(first.event))
+            .count();
+        let (group, rest) = lines.split_at(count);
+        lines = rest;
+        let Some(line) = group.iter().find(|line| line.can_undo) else {
+            all.cant.extend(
+                group
+                    .iter()
+                    .map(|line| (line.clone(), line.why_not.clone().unwrap_or_default())),
+            );
+            continue;
+        };
+        let event = line.event;
+        let result = tx.try_record(|| undo(tx, event, None));
+        if tx.conn.is_autocommit() {
+            return Err(CoreError::Internal(
+                "The preview stopped. Check the disk and try again.".into(),
+            ));
+        }
+        let reason = match result {
+            Ok(done) if done.events.is_empty() => done.message,
+            Ok(_) => {
+                steps.push((event, None));
+                all.back.extend_from_slice(group);
+                continue;
+            }
+            Err(CoreError::ChangedSince { changed, shown }) => {
+                for (index, change) in changed.into_iter().enumerate() {
+                    let target = group
+                        .iter()
+                        .find(|item| {
+                            item.issue.as_ref() == Some(&change.what)
+                                && change.field.is_some_and(|field| {
+                                    crate::edit_rules::changed_by(&item.what)
+                                        .is_some_and(|(_, kind)| kind == field)
+                                })
+                        })
+                        .unwrap_or(line);
+                    let together = (index == 0 && group.len() > 1).then(|| {
+                        group
+                            .iter()
+                            .filter(|other| other.event != target.event)
+                            .cloned()
+                            .collect()
+                    });
+                    all.moved_on.push(MovedOn {
+                        event,
+                        issue: target.issue.clone(),
+                        set: target.after.clone(),
+                        changed: change,
+                        together,
+                    });
+                }
+                steps.push((event, Some(shown)));
+                continue;
+            }
+            Err(
+                e @ (CoreError::Internal(_)
+                | CoreError::CantUse { .. }
+                | CoreError::GoingBack
+                | CoreError::Stopping),
+            ) => return Err(e),
+            Err(e) => e.to_string(),
+        };
+        all.cant
+            .extend(group.iter().map(|line| (line.clone(), reason.clone())));
+    }
+    all.shown = mark_of(
+        &[],
+        Some(crew),
+        vec![json!([since, before, all, steps]).to_string()],
+    );
+    Ok(all)
+}

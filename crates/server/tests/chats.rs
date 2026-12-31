@@ -679,6 +679,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
+            | Op::AskPause { .. }
             | Op::Whoami
             | Op::Say(_)
             | Op::Rooms
@@ -762,6 +763,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::RejectReport { .. }
                 | OwnerOp::EndClaim { .. }
                 | OwnerOp::MarkDone { .. }
+                | OwnerOp::Pause { .. }
+                | OwnerOp::GoOn { .. }
+                | OwnerOp::UndoSince { .. }
                 | OwnerOp::Undo { .. }
                 | OwnerOp::Trash(_)
                 | OwnerOp::PutBack(_)
@@ -807,6 +811,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
+                | WindowOp::Pauses
+                | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::ChangesSince { .. }

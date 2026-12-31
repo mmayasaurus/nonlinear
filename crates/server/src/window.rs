@@ -99,6 +99,7 @@ pub(crate) async fn answer(
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
+                | WindowOp::Pauses
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::HasEvent(_)
@@ -311,6 +312,17 @@ pub(crate) async fn answer(
             .await?;
             *newest = Some(at);
             value(Ok(lines))
+        }
+        WindowOp::Pauses => at_the_store(app, move |app| value(app.store.pauses())).await,
+        WindowOp::PreviewUndo {
+            crew,
+            since,
+            before,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.undo_since(&ctx, crew, since, before, None))
+            })
+            .await
         }
         WindowOp::CanGoBack { limit } => {
             let (found, at) =
@@ -1001,6 +1013,63 @@ fn takes_its_time(link: Option<&Link>) {
     if let Some(link) = link {
         link.takes_its_time();
     }
+}
+
+pub(crate) async fn ask_pause(
+    app: &Arc<App>,
+    window: &Window,
+    request_id: uuid::Uuid,
+    what: nonlinear_wire::PauseWhat,
+    until: Option<i64>,
+    resume: bool,
+) -> Result<Value, Refusal> {
+    use nonlinear_wire::PauseWhat;
+    let target = match &what {
+        PauseWhat::All => "everyone".into(),
+        PauseWhat::Team(prefix) => format!("team {prefix}"),
+        PauseWhat::Account(label) => format!("account {label}"),
+        PauseWhat::Project(id) => format!("project {id}"),
+        PauseWhat::Crew(id) => format!("agent {id}"),
+    };
+    if target.len() > 500 || !is_readable_line(&target) {
+        return Err(Refusal::invalid(
+            "Check the name or choose it in Crew and accounts.",
+        ));
+    }
+    let button = if resume { "Resume" } else { "Pause" };
+    let end = if resume {
+        String::new()
+    } else {
+        until.map_or_else(
+            || " until you resume".into(),
+            |at| format!(" until {}", nonlinear_wire::Times::here().at(at)),
+        )
+    };
+    let words =
+        format!("A command asked to change new claims. {button} new claims for {target}{end}?");
+    let turn = app.busy.with_dialog("change new claims")?;
+    let yes = ask(app, window, turn, nothing_first, move |desk, ()| {
+        Ok(json!(desk.yes(&words, button)))
+    })
+    .await?;
+    if yes != json!(true) {
+        return Err(Refusal::forbidden(
+            "The change wasn’t confirmed. Nothing changed.",
+        ));
+    }
+    at_the_store(Arc::clone(app), move |app| {
+        let ctx = Ctx {
+            actor: Actor::Owner,
+            session: None,
+            request_id: Some(request_id),
+        };
+        if resume {
+            value(app.store.go_on(&ctx, &what))
+        } else {
+            value(app.store.pause(&ctx, &what, until))
+        }
+    })
+    .await
 }
 
 fn nothing_first(_: &App) -> Result<(), Refusal> {

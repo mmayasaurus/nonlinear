@@ -104,9 +104,11 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. Creating issues and facts, replacing a decision and setting review dates are still open. |
 | 5/6 | begun | #0 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
 | 5/7 | begun | #0 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
+| 5/9 | begun | #0 | Five pause scopes, timed expiry, resume, Undo, claim and next checks, terminal confirmation, Crew, ⌘K and issues bar. The live Mac and browser checks remain. |
+| 5/10 | begun | #0 | Crew previews one agent’s changes, checks the list again, protects later edits and groups the accepted changes for Undo. The browser test remains to run. |
 | 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser tests passed before the wave merge. Files outside issues, settling and full circle controls remain. |
 | 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
-| 5/13 | begun | #172 | The crew states, pausing, take-back and stop-all screens are built in the gallery with made-up data. Core and server support and connecting them to the live Crew page are missing. |
+| 5/13 | begun | #172, #0 | Pausing and taking back changes use the live Crew page. The remaining crew states and stop-all screens still use gallery data. |
 | 6/1 | begun | #39, #125, #171 | The drawings are there, including the missing orchestrator states. The trial with real accounts and the owner's yes to the new drawings aren't done. |
 | 6/4 | begun | #173 | Offered buttons and orchestrator questions (`web/src/screens/plan/offer.tsx`) are built in the gallery with made-up data. `crates/core/src/offers.rs`, server ops and wiring to the live app are missing. |
 | 6/5 | begun | #173 | The Plan page and orchestrator chat panel are built in the gallery with made-up data. Core and server support and their place in the live app are missing. |

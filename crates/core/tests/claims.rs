@@ -2516,3 +2516,67 @@ proptest! {
         check(&steps)?;
     }
 }
+
+#[test]
+fn pauses_overlap_but_never_take_away_a_claim() {
+    use nonlinear_wire::PauseWhat;
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let held = b.issue("Started");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("Work"))
+        .unwrap();
+    let new = common::create(
+        &b,
+        NewIssue {
+            project: Some(project),
+            ..common::new_issue("Next")
+        },
+    );
+    b.store.claim(&a.ctx(), &held, false, &[]).unwrap();
+    let account = b.store.accounts().unwrap().remove(0);
+    b.store
+        .move_crew(&owner_ctx(), &[a.id], account.which())
+        .unwrap();
+    for what in [
+        PauseWhat::Crew(a.id),
+        PauseWhat::Account(account.label),
+        PauseWhat::Project(project),
+    ] {
+        b.store.pause(&owner_ctx(), &what, None).unwrap();
+        let next = b.store.next_with_hold(&a.ctx(), None, 0).unwrap();
+        assert!(
+            next.items.is_empty() && next.held.unwrap().paused.is_some(),
+            "{what:?}"
+        );
+        b.store.go_on(&owner_ctx(), &what).unwrap();
+    }
+    assert!(b.store.pause(&a.ctx(), &PauseWhat::All, None).is_err());
+    let start = b.store.pause(&owner_ctx(), &PauseWhat::All, None).unwrap()[0];
+    b.store
+        .pause(
+            &owner_ctx(),
+            &PauseWhat::Team("TST".into()),
+            Some(b.store.now() + HOUR),
+        )
+        .unwrap();
+    assert!(
+        b.store
+            .claim(&a.ctx(), &held, false, &[])
+            .unwrap()
+            .already_yours
+    );
+    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    assert!(b.store.go_on(&a.ctx(), &PauseWhat::All).is_err());
+    let resume = b.store.go_on(&owner_ctx(), &PauseWhat::All).unwrap()[0];
+    let (code, message, _) = stood_down(b.store.claim(&a.ctx(), &new, true, &[]));
+    assert_eq!(code, StandDownCode::Paused);
+    assert!(message.contains("TST") && message.contains("until"));
+    b.store.undo(&owner_ctx(), resume, None).unwrap();
+    b.sleep(HOUR);
+    assert_eq!(b.store.pauses().unwrap().len(), 1);
+    b.store.undo(&owner_ctx(), start, None).unwrap();
+    assert_eq!(b.store.next(&a.ctx(), None, 0).unwrap()[0].issue.id, new);
+    b.store.claim(&a.ctx(), &new, false, &[]).unwrap();
+}

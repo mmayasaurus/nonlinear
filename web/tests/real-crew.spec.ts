@@ -121,6 +121,38 @@ for (const what of ['agent', 'account'] as const) {
 }
 
 test.describe('the crew', () => {
+  test('a pause leaves current work alone, and one Undo restores the changes shown', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const agent = await nonlinear.asAgent('agent-a')
+    await claim(agent, id)
+    const page = await openWindow({ path: '/crew', mayComplain: true })
+    await menu(page, 'agent-a', 'Pause new work…')
+    await rested(page)
+    await dialog(page).getByRole('button', { name: /^Pause until/ }).click()
+    const resume = button(page, 'Resume new work for agent-a')
+    await expect(resume).toBeVisible()
+    const view = () => nonlinear.call({ view: { id } })
+    expect((await view()).claim).not.toBeNull()
+    const edit = (from: string, to: string) => agent.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from, to }] }] })
+    await edit('Dye the wool', 'Dye it blue')
+    await resume.click()
+    await expect(resume).toHaveCount(0)
+    await menu(page, 'agent-a', 'Undo changes since…')
+    await expect(dialog(page)).toContainText('Dye it blue')
+    await edit('Dye it blue', 'Dye it green')
+    await rested(page)
+    await button(page, 'Undo 1 change').click()
+    await expect(dialog(page)).toContainText('Dye it green')
+    expect((await view()).title).toBe('Dye it green')
+    await rested(page)
+    await button(page, 'Undo 2 changes').click()
+    await expect(dialog(page)).toHaveCount(0)
+    expect((await view()).title).toBe('Dye the wool')
+    await rested(page)
+    await page.keyboard.press('Meta+z')
+    await expect.poll(async () => (await view()).title).toBe('Dye it green')
+  })
+
   test('a portrait opens the work beside the issues, and the sidebar opens it in Crew', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     await claim(await nonlinear.asAgent('agent-a'), id)

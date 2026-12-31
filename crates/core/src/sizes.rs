@@ -29,7 +29,7 @@ pub(crate) const TEAMS: usize = 100;
 pub(crate) const OTHERS: usize = 100;
 
 /// The rows or lines that can be read at once, and the changes that can be made at once.
-const AT_ONCE: usize = 1000;
+pub(crate) const AT_ONCE: usize = 1000;
 
 /// How many characters the name of an area, a type, a model family or an account
 /// can have, as other names.
