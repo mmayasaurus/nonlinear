@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
@@ -9,6 +9,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
+import { Goes } from '../issue/pieces.tsx'
 import type { PlannedProject } from '../planning/made-of.ts'
 import { monthOf, whenIn } from '../planning/words.ts'
 import { monthsIn, type Overlap } from './overlap.ts'
@@ -33,6 +34,7 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
   const [going, setGoing] = useState<'move' | 'free' | 'all' | null>(null)
   const sentIt = useSentIt(going !== null)
   const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
+  const delay = useRef<HTMLButtonElement>(null)
   const send = (how: 'move' | 'free' | 'all', by: () => Promise<unknown>) => () => {
     if (going !== null || (shifting && how !== 'free')) return
     setGoing(how)
@@ -53,12 +55,14 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
         <h2>This project starts {long} before <Words>{other.project.name}</Words> ends</h2>
         <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It starts on {dayInWords(starts, today, 'plain')}, but the other project ends {whenIn(ends, other.due_by, today)}.</p>
         <div className="waits-note-ways">
-          <Button off={off} isDisabled={shifting && going !== 'move'} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
+          <Button ref={delay} off={off} isDisabled={shifting && going !== 'move'} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
           <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>Remove dependency</Button>
           {following.length === 0 && <span className="plan-quiet">No other dates move.</span>}
         </div>
         {following.length > 0 && <div className="waits-note-ways">
-          <Button data-key={following.map(({ id }) => id).join(',')} off={off} isDisabled={shifting && going !== 'all'} isPending={going === 'all'} onPress={send('all', () => onShift(days, following))}>Delay together by {long}</Button>
+          <Goes returnTo={() => delay.current} isOwn={() => false}>
+            <Button data-key={following.map(({ id }) => id).join(',')} off={off} isDisabled={shifting && going !== 'all'} isPending={going === 'all'} onPress={send('all', () => onShift(days, following))}>Delay together by {long}</Button>
+          </Goes>
           <span className="plan-quiet">Moves this project and <Words>{listed(following.map(({ name, team }) => `${name} (${team})`))}</Words>.</span>
         </div>}
       </div>

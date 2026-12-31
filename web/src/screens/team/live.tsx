@@ -221,7 +221,7 @@ function LabelsPage({ team }: { team: TeamView }) {
         onTrash={(one) => { ask('trash', one) }}
       />
       {shared && <IssuesBehind
-        loading={finished.pages.length < finished.begins.length} problem={finished.problem}
+        finished={finished}
         behind={{ title: `Issues with ${shared.name}`, issues: withFinished(rows, finished, () => true).filter((row) => row.labels.includes(shared.id)).map((row) => row.id), isOpen: true }}
         issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setShared(null) }} />}
       {label && asking?.what === 'trash' && <PuttingInTrash what={{ kind: 'label', id: String(label.id) }} name={label.name} onClose={close} returnTo={returnTo} />}

@@ -8,6 +8,7 @@ import { number } from '../../parts/number.ts'
 import { useLast, useWhichData } from '../../store/hooks.tsx'
 import { AT_ONCE, useTheseRows } from '../history/titles.ts'
 import { Goes } from '../issue/pieces.tsx'
+import type { Finished } from '../issues/finished.ts'
 import { many } from './words.ts'
 
 /** The issues behind a number, and what they have in common. */
@@ -19,32 +20,35 @@ export interface Behind {
 
 interface IssuesBehindProps {
   behind: Behind | null
-  loading?: boolean
-  problem?: string | undefined
+  finished?: Finished | undefined
   issueHref: (id: string) => string
   onClose: () => void
 }
 
 /** The issues behind a number that was pressed. */
-export function IssuesBehind({ behind, issueHref, onClose, loading, problem }: IssuesBehindProps) {
+export function IssuesBehind({ behind, issueHref, onClose, finished }: IssuesBehindProps) {
   if (!behind) return null
   return (
     <Dialog title={behind.title} isOpen={behind.isOpen} onClose={onClose} close="Close">
-      {problem || loading ? <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
-        : <Rows ids={behind.issues} issueHref={issueHref} />}
+      <Rows issues={behind.issues} issueHref={issueHref} finished={finished} />
     </Dialog>
   )
 }
 
-function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => string }) {
+function Rows({ issues, issueHref, finished }: Pick<IssuesBehindProps, 'issueHref' | 'finished'> & { issues: string[] }) {
   const [limit, show] = useState(AT_ONCE)
   const list = useRef<HTMLUListElement>(null)
-  const { pages, isLoading, problem } = useTheseRows(ids.slice(0, limit))
+  const data = String(useWhichData())
+  // A new page boundary can leave a gap while the older issues load again.
+  const waiting = finished && (finished.problem || finished.pages.length < finished.begins.length)
+  const ids = useLast(waiting ? undefined : issues, data)
+  const { pages, isLoading, problem: reading } = useTheseRows(ids?.slice(0, limit) ?? [])
+  const problem = finished?.problem ?? reading
   // Keep the button and its focus until the new links are there.
-  const shown = useLast(isLoading ? undefined : pages, String(useWhichData()))
-  if (!shown) return <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
+  const shown = useLast(isLoading || !ids ? undefined : pages, data)
+  if (!ids || !shown || (shown.length === 0 && isLoading)) return <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
   const gone = shown.reduce((sum, page) => sum + page.gone.length, 0)
-  const more = Math.min(AT_ONCE, ids.length - shown.length * AT_ONCE)
+  const more = shown.length === 0 ? 0 : Math.min(AT_ONCE, ids.length - shown.length * AT_ONCE)
   const next = () => list.current?.querySelector<HTMLElement>(`[data-part="${String(shown.length)}"] a`) ?? list.current
   return (
     <>

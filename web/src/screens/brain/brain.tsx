@@ -67,10 +67,17 @@ function Inside(props: BrainProps) {
   const [rules, decisions, learned] = (['rule', 'decision', 'learned'] as const).map((kind) => linesOf(lines, kind))
   // If the project goes while somebody writes here, the page has the focus, and the keys rest.
   const box = useGoesAway<HTMLDivElement>()
+  const reached = useRef<string | undefined>(undefined)
+  const stayHere = () => { reached.current = props.found }
+  useLayoutEffect(() => { reached.current = undefined }, [props.found])
   const hasMatch = props.found !== undefined && lines.some(({ id }) => String(id) === props.found)
   useLayoutEffect(() => {
-    if (!hasMatch) return
+    if (!hasMatch || reached.current === props.found) return
     const frame = requestAnimationFrame(() => {
+      // A late answer must leave somebody who has started working here alone.
+      if (reached.current === props.found) return
+      reached.current = props.found
+      if (document.activeElement !== document.body && document.activeElement !== box.current?.closest('main')) return
       const line = box.current?.querySelector<HTMLElement>('.brain-lines > [data-match]')
       line?.scrollIntoView({ block: 'center' })
       line?.focus({ preventScroll: true })
@@ -78,7 +85,7 @@ function Inside(props: BrainProps) {
     return () => { cancelAnimationFrame(frame) }
   }, [box, props.found, hasMatch])
   return (
-    <div ref={box} className="brain-around">
+    <div ref={box} className="brain-around" onPointerDownCapture={stayHere} onKeyDownCapture={stayHere} onWheelCapture={stayHere}>
       <Scroller label="Shared brain" className="brain" place="brain">
         <Lost {...props} />
         <div className="brain-columns">

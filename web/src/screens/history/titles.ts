@@ -71,7 +71,10 @@ export function useTheseRows(issues: readonly string[]): Rows {
   useEffect(() => {
     const ends = (JSON.parse(asked) as These[]).map((part) => store.watch(part, { issues: part.window.rows.these }))
     return () => {
-      for (const end of ends) end()
+      // Give the next list time to watch the pages it keeps before the store forgets them.
+      queueMicrotask(() => {
+        for (const end of ends) end()
+      })
     }
   }, [store, asked])
   return result

@@ -4,11 +4,11 @@ import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { useWithFinished } from '../issues/finished.ts'
+import { useFinished, withFinished } from '../issues/finished.ts'
 import { showThere } from '../issues/kept-view.ts'
 import { usualView, type Condition, type OwnBy } from '../issues/view.ts'
 import { useGo } from '../shell/router.tsx'
-import { IssuesBehind, type Behind } from '../usage/behind.tsx'
+import { IssuesBehind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -68,10 +68,12 @@ export function openTeamTable(go: ReturnType<typeof useGo>, team: TeamView, cond
 export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
   const store = useStore()
   const { fields, problem, loading } = useFields(team.prefix)
-  const rows = useWithFinished(useRows(), true, () => true)
+  const finished = useFinished(true)
+  const rows = withFinished(useRows(), finished, () => true)
   const go = useGo()
-  const [behind, setBehind] = useState<Behind | null>(null)
+  const [behind, setBehind] = useState<number | null>(null)
   const filled = (field: number) => rows.filter((row) => row.fields?.[String(field)] !== undefined)
+  const shown = fields.find(({ id }) => id === behind)
   const { dialog, onAdd, open, sending, save, undoing, off } = useFieldEditor(team, fields)
   if (loading) return <>
     <PageHead title={`${team.name} settings`} tabs={tabs} page="fields" />
@@ -87,7 +89,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
           if (!field) return
           // A shared field counts issues from other teams too. No one team's table can show them all.
           if (field.team === null) {
-            setBehind({ title: `Issues with ${field.name}`, issues: filled(id).map((row) => row.id), isOpen: true })
+            setBehind(id)
             return
           }
           openTeamTable(go, team, { by: `own ${String(id)}` as OwnBy, is: false, any: [null] }, store.whichData())
@@ -114,7 +116,8 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             undoing.changed('Moved the field to Trash.', events ?? [], [])
           })
         }} />
-      <IssuesBehind behind={behind} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
+      <IssuesBehind finished={finished} behind={shown ? { title: `Issues with ${shown.name}`, issues: filled(shown.id).map((row) => row.id), isOpen: true } : null}
+        issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
       {dialog}
     </>

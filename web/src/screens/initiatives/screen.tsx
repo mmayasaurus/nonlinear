@@ -18,7 +18,7 @@ import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useRows, useSend, 
 import type { Initiative } from '../../wire/Initiative.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Roadmap as Data } from '../../wire/Roadmap.ts'
-import { useWithFinished } from '../issues/finished.ts'
+import { useFinished, useWithFinished, withFinished } from '../issues/finished.ts'
 import { IssuesBehind } from '../usage/behind.tsx'
 import { isCanceled } from '../planning/words.ts'
 import { usualView } from '../issues/view.ts'
@@ -122,10 +122,11 @@ function OneGoal({ id, isOpen, data, close }: { id: string; isOpen: boolean; dat
 
 function GoalIssues({ name, projects, close }: { name: string; projects: readonly PlannedProject[]; close: () => void }) {
   const ids = new Set(projects.filter((one) => !isCanceled(one)).map(({ project }) => project.id))
-  const rows = useWithFinished(useRows(), true, () => true)
+  const finished = useFinished(true)
+  const rows = withFinished(useRows(), finished, () => true)
   const issues = rows.filter((row) => row.project !== null && ids.has(row.project) && !['duplicate', 'canceled'].includes(row.status_kind))
     .map(({ id }) => id)
-  return <IssuesBehind behind={{ title: name, issues, isOpen: true }} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={close} />
+  return <IssuesBehind finished={finished} behind={{ title: name, issues, isOpen: true }} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={close} />
 }
 
 function Dates({ project, today }: { project: ProjectView; today: string }) {

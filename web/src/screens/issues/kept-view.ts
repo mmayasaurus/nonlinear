@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { issueViews } from '../../keys.ts'
-import { useNotNow, usePref, useStore } from '../../store/hooks.tsx'
+import { useNotNow, usePref, useWhichData } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
 import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
@@ -60,7 +60,7 @@ export function viewFrom(kept: JsonValue, usual: View = usualView): View {
 const isAnything = (value: JsonValue): value is JsonValue => value !== null
 
 /** The views of this window, by their place. `data`: as `whichData()` has it. A restored backup has views of its own. */
-const mine = { data: 0, views: new Map<string, unknown>() }
+const mine = { data: 0, loaded: 0, views: new Map<string, unknown>() }
 
 function viewsFor(data: number) {
   if (mine.data !== data) {
@@ -73,24 +73,27 @@ function viewsFor(data: number) {
 export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
   const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
   const notNow = useNotNow()
-  const data = useStore().whichData()
+  const data = useWhichData()
   // After a backup was restored its settings come a little later, and the window is away until then.
-  const isLoaded = mine.data === data || notNow === undefined
+  const isLoaded = mine.loaded === data || notNow === undefined
+  const chosen = mine.data === data && mine.views.has(key)
   const begin = (): { data: number | undefined; value: T } => {
     if (snapshot !== undefined) return { data, value: read(snapshot) }
+    if (chosen) return { data, value: mine.views.get(key) as T }
     if (!isLoaded) return { data: undefined, value: read(kept) }
-    const views = viewsFor(data)
-    if (!views.has(key)) views.set(key, read(kept))
-    return { data, value: views.get(key) as T }
+    const value = read(kept)
+    viewsFor(data).set(key, value)
+    mine.loaded = data
+    return { data, value }
   }
   const [had, setHad] = useState(begin)
-  const now = had.data !== data && isLoaded ? begin() : had
+  const now = had.data !== data && (isLoaded || chosen) ? begin() : had
   if (now !== had) setHad(now)
   const own = now.value
   return [own, (next) => {
     setHad({ data, value: next })
     if (snapshot !== undefined) return
-    mine.views.set(key, next)
+    viewsFor(data).set(key, next)
     const { v } = named(kept)
     if (notNow === undefined && (typeof v !== 'number' || v <= usualView.v)) keep(next as JsonValue)
   }]
