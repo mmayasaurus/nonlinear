@@ -108,7 +108,9 @@ fn seen_by(op: &Op) -> fn() {
         Op::Window(op) => match op {
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
-            | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
+            | WindowOp::FinishShapes { .. }
+            | WindowOp::CanvasesOfChat { .. }
+            | WindowOp::CanvasWasSent { .. } => a_drawing_in_two_places,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -178,6 +180,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeProgress
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
+            | WindowOp::SaveMade { .. }
+            | WindowOp::CutOut { .. }
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
@@ -2727,6 +2731,15 @@ async fn what_the_window_asks_of_the_mac() {
         assert_eq!(answer, Value::Null);
         assert_eq!(fs::read_to_string(path).unwrap(), words);
     }
+
+    // Something that the window made itself hangs on nothing, and is saved in the same way.
+    let sha = s.store.save_blob(&owner_ctx(), &b"drawn"[..]).unwrap().0;
+    let folder = s.folder("made");
+    chooses(&folder);
+    let name = "Sketch.png".to_owned();
+    let (answer, _) = asks(WindowOp::SaveMade { sha, name }).await;
+    assert_eq!(answer, json!(folder.join("Sketch.png")));
+    assert_eq!(fs::read(folder.join("Sketch.png")).unwrap(), b"drawn");
 
     let url = "https://example.com/a?b#c".to_owned();
     let (answer, asked) = asks(WindowOp::OpenLink { url: url.clone() }).await;

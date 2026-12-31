@@ -9,6 +9,7 @@ const saved = (page: Page) => page.locator('.canvas-saved')
 
 test('the owner and an agent draw on one canvas, and a note on a spot reaches the agent', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Answer from the lock screen')
+  const other = await file(nonlinear.call, 'Wake the watch')
   const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
   await page.getByRole('button', { name: 'New canvas' }).click()
   await page.getByRole('textbox', { name: 'Title' }).fill('First sketch')
@@ -55,10 +56,22 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await agent.call({ canvas: { id: canvas, at: null } })).canvas.title).toBe('Lock screen')
 
+  // Linked to another issue, it has a card there that opens it.
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Send to…' }).click()
+  await page.getByRole('button', { name: 'Choose where…' }).click()
+  await page.keyboard.type(other)
+  await page.getByRole('menuitem', { name: new RegExp(`^${other}`) }).click()
+  await page.getByRole('radio', { name: 'Linked' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(async () => (await agent.call({ canvas_list: { issue: other } })).map(({ id: one }) => one)).toEqual([canvas])
+
   await page.reload()
   await expect(drawing(page)).toBeVisible()
   await page.getByRole('radio', { name: 'Things' }).click()
   await expect(page.getByRole('row')).toHaveCount(2)
   await page.goBack()
   await expect(page.getByRole('link', { name: /Lock screen/ })).toBeVisible()
+  const there = await openWindow({ path: `/issue/${other}`, mayComplain: true })
+  await expect(there.getByRole('region', { name: 'Canvases' }).getByText(`Linked from ${id}`)).toBeVisible()
 })

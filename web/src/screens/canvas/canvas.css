@@ -419,6 +419,79 @@
     }
   }
 
+  /* "Save as" and "Send to": a small picture, and a line for each choice. */
+  .canvas-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    p {
+      margin: 7px 0 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .problem {
+      margin: 0;
+      color: var(--stuck);
+    }
+  }
+  .canvas-form-line {
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    align-items: baseline;
+    gap: 10px;
+
+    > span:first-child {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .button {
+      max-width: 100%;
+    }
+  }
+  .canvas-take {
+    display: grid;
+    grid-template-columns: 116px 1fr;
+    align-items: center;
+    gap: 16px;
+  }
+  .canvas-take-picture {
+    display: grid;
+    place-items: center;
+    height: 88px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--well);
+    overflow: hidden;
+
+    img {
+      max-width: 100%;
+      max-height: 86px;
+    }
+  }
+  .canvas-links {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 0;
+
+      + li {
+        border-top: 1px solid var(--line);
+      }
+      > span:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+
   .canvas-into {
     margin: 0;
     padding: 0;

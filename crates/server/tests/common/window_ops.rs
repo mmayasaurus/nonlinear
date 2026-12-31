@@ -77,6 +77,17 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: None,
             as_it_is: false,
         },
+        WindowOp::SaveMade {
+            sha: word.into(),
+            name: word.into(),
+        },
+        WindowOp::CutOut { sha: word.into() },
+        WindowOp::CanvasesOfChat { chat: 0 },
+        WindowOp::CanvasWasSent {
+            chat: 0,
+            canvas: 0,
+            change: 0,
+        },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),
         },

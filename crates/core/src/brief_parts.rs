@@ -319,17 +319,31 @@ impl About<'_> {
     fn canvases(&self) -> Result<Vec<String>, CoreError> {
         let mut statement = self.conn.prepare(
             "SELECT id, title, picked, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
-                 AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled')
-             FROM canvases WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY id DESC LIMIT ?2",
+                 AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled'),
+                 (SELECT group_concat('#' || thing, ', ') FROM canvas_links
+                     WHERE canvas_id = canvases.id AND to_kind = 'issue' AND to_ref = ?1 AND thing > 0)
+             FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
+                 SELECT canvas_id FROM canvas_links WHERE to_kind = 'issue' AND to_ref = ?1))
+             ORDER BY id DESC LIMIT ?2",
         )?;
         let mut rows = statement.query(params![self.issue.id, CANVASES_NAMED])?;
         let mut lines = Vec::new();
         while let Some(row) = rows.next()? {
             let (id, open): (i64, i64) = (row.get(0)?, row.get(3)?);
+            // One that is linked here can be another team's.
+            match crate::canvas::get(self.conn, self.ctx.actor, id) {
+                Err(CoreError::NotFound(_)) => continue,
+                found => drop(found?),
+            }
             let notes =
                 nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
             let label = format!("Canvas {id}, {notes}. To read it: non canvas {id}. Its title");
             lines.push(field(&label, &row.get::<_, String>(1)?, false));
+            if let Some(these) = row.get::<_, Option<String>>(4)? {
+                lines.push(format!(
+                    "The owner linked {these} on canvas {id} to this issue."
+                ));
+            }
             let Some(picked) = row.get::<_, Option<String>>(2)? else {
                 continue;
             };

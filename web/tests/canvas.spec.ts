@@ -141,3 +141,82 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect(page.locator('canvas.interactive')).toBeVisible()
   expect(said).toEqual([])
 })
+
+test('a picture is touched up in its place, its original stays, and a saved drawing comes back beside itself', async ({ page }) => {
+  const said = await open(page, { has: 'empty' })
+  /** Drops a file of the made-up server, or a new picture that is red on the left and blue on the right. */
+  const drop = (name: string | null) => page.evaluate(async (from) => {
+    const { server } = window.canvased
+    let file: Blob | null | undefined
+    if (from === null) {
+      const sheet = Object.assign(document.createElement('canvas'), { width: 200, height: 100 })
+      const on = sheet.getContext('2d')
+      if (!on) throw new Error('There is no picture.')
+      for (const [i, color] of ['red', 'blue'].entries()) {
+        on.fillStyle = color
+        on.fillRect(i * 100, 0, 100, 100)
+      }
+      file = await new Promise<Blob | null>((done) => { sheet.toBlob(done, 'image/png') })
+    } else file = [...server.files.values()].at(-1)
+    if (!file) throw new Error('There is no file.')
+    const data = new DataTransfer()
+    data.items.add(new File([file], from ?? 'photo.png', { type: file.type }))
+    document.querySelector('.excalidraw')?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: 300, clientY: 300, dataTransfer: data }))
+  }, name)
+  interface Kept { fileId: string; width: number; height: number; customData?: { touched?: { from: string; steps: object[]; look: { contrast: number } } } }
+  const kept = () => page.evaluate(() => [...window.canvased.server.things.values()].filter(({ gone }) => !gone).map(({ body }) => body as unknown)) as Promise<Kept[]>
+  await drop(null)
+  await expect.poll(() => things(page)).toEqual(['image by owner'])
+  const [photo] = await kept()
+
+  await page.getByRole('button', { name: 'Touch up…' }).click()
+  const editor = page.getByRole('group', { name: /^Touch up/ })
+  const sheet = editor.locator('.picture-sheet canvas')
+  await expect(sheet).toBeVisible()
+  await expectNoBarriers(page, '.picture-editor')
+  await editor.getByRole('button', { name: 'Turn right' }).click()
+  await editor.getByRole('button', { name: 'Fill', exact: true }).click()
+  await editor.getByRole('radio', { name: 'Green' }).click()
+  // Red is at the top now, and blue stays as it is.
+  const box = await sheet.boundingBox()
+  if (!box) throw new Error('The picture has no place on the page.')
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 4)
+  const colorAt = (share: number) => sheet.evaluate((its: HTMLCanvasElement, at) => [...its.getContext('2d')?.getImageData(its.width / 2, its.height * at, 1, 1).data ?? []], share)
+  await expect.poll(() => colorAt(0.25)).toEqual([47, 158, 68, 255])
+  expect(await colorAt(0.75)).toEqual([0, 0, 255, 255])
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(saved(page)).toHaveText('Saved')
+  const [touched] = await kept()
+  expect(touched).toMatchObject({ width: photo?.height, height: photo?.width, customData: { touched: { from: photo?.fileId, steps: [{ turn: 1 }, { fill: {} }] } } })
+  expect(touched?.fileId).not.toBe(photo?.fileId)
+
+  await page.getByRole('button', { name: 'Touch up…' }).click()
+  await editor.getByRole('button', { name: 'Remove background' }).click()
+  await expect(editor.getByText('only in the Nonlinear app for Mac')).toBeVisible()
+  await editor.getByRole('button', { name: 'Back to the original' }).click()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await kept())[0]?.fileId).toBe(photo?.fileId)
+  expect((await kept())[0]).toMatchObject({ width: photo?.width, height: photo?.height })
+
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Save as…' }).click()
+  await page.getByRole('radio', { name: 'Excalidraw' }).click()
+  await page.getByRole('button', { name: 'Save…' }).click()
+  await expect(page.getByText(/^Saved “.*\.excalidraw”/)).toBeVisible()
+  await drop('again.excalidraw')
+  await expect.poll(() => things(page)).toEqual(['image by owner', 'image by owner'])
+
+  // An SVG brings its letters along. Nobody else finds them at the address of this window.
+  await page.evaluate(() => { const { server } = window.canvased; server.save('agent-a', server.row.change, '', [{ add: { type: 'text', id: 't', x: 100, y: 500, text: 'Keep them' } }]) })
+  await expect.poll(() => things(page)).toHaveLength(3)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Save as…' }).click()
+  await page.getByRole('radio', { name: 'SVG' }).click()
+  await page.getByRole('button', { name: 'Save…' }).click()
+  await expect(page.getByText(/^Saved “.*\.svg”/)).toBeVisible()
+  const svg = await page.evaluate(() => [...window.canvased.server.files.values()].at(-1)?.text())
+  expect(svg).toContain('data:font/woff2;base64,')
+  expect(svg).not.toContain('127.0.0.1')
+  expect(said).toEqual([])
+})

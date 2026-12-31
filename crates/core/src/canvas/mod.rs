@@ -2,6 +2,7 @@
 //! transaction, since an issue can move while an agent is drawing.
 mod draw;
 mod find_again;
+mod links;
 mod pick;
 pub(crate) mod spots;
 mod undo;
@@ -88,6 +89,10 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
             who: Vec::new(),
             things: 0,
             picked: picked.map(|pick| serde_json::from_str(&pick)).transpose()?,
+            links: match actor {
+                Actor::Owner => links::of(conn, id)?,
+                _ => Vec::new(),
+            },
         },
         team,
         issue,
@@ -170,7 +175,8 @@ impl Store {
                 CanvasOf::Project(id) => (None, Some(id)),
             };
             let sql = format!(
-                "SELECT c.id,t.id {PARENT} AND (?1 IS NULL OR c.issue_id=?1)
+                "SELECT c.id,t.id {PARENT} AND (?1 IS NULL OR c.issue_id=?1 OR EXISTS(SELECT 1
+                    FROM canvas_links l WHERE l.canvas_id=c.id AND l.to_kind='issue' AND l.to_ref=?1))
                 AND (?2 IS NULL OR coalesce(c.project_id,i.project_id)=?2) ORDER BY c.id DESC"
             );
             let mut stmt = conn.prepare(&sql)?;

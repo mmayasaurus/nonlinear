@@ -114,7 +114,8 @@ const COMMENTS: May =
     May::Owner("An agent can't change a comment. To put something right, add another one.");
 
 const CANVASES: May = May::Owner(
-    "Only the owner names a canvas or picks a design on it. Write a note if it should change.",
+    "Only the owner names a canvas, picks a design on it or links it. Write a note if it should \
+     change.",
 );
 
 const RULES: &[Rule] = &[
@@ -274,6 +275,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Comment, Field::Body, "comment.body", COMMENTS),
     rule(Kind::Canvas, Field::Title, "canvas.title", CANVASES),
     rule(Kind::Canvas, Field::Picked, "canvas.pick", CANVASES),
+    rule(Kind::Canvas, Field::Links, "canvas.link", CANVASES),
 ];
 
 /// What an event of this kind changed: a field of a kind of thing. Nothing if it changed

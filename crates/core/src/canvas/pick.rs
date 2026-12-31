@@ -1,10 +1,10 @@
-//! The name of a canvas and the design that was picked on it. Both are edits like any
-//! other, so the history, undo and "changed since" are those of an edit.
+//! The name of a canvas, the design that was picked on it, and where it is linked. All are edits like
+//! any other, so the history, undo and "changed since" are those of an edit.
 use nonlinear_wire::{CanvasPick, Field};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use super::thing;
+use super::{links, thing};
 use crate::edit_forms::object;
 use crate::edit_rules::Rule;
 use crate::issues::clean_title;
@@ -15,6 +15,9 @@ use crate::{Change, CoreError, Tx, edit::nobody_knows};
 pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
     if field == Field::Title {
         return Ok(Some(json!(clean_title(to.as_str().unwrap_or_default())?)));
+    }
+    if field == Field::Links {
+        return Ok(links::tidied(to));
     }
     Ok(object::<CanvasPick>(to).map(|pick| {
         json!(CanvasPick {
@@ -32,6 +35,7 @@ pub(crate) fn now(conn: &Connection, canvas: &Thing, field: Field) -> Result<Val
             Some(pick) => Ok(serde_json::from_str(pick)?),
             None => Ok(Value::Null),
         },
+        Field::Links => Ok(json!(links::of(conn, canvas.id)?)),
         _ => Err(nobody_knows(canvas, field)),
     }
 }
@@ -44,6 +48,7 @@ pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Resu
     }
     match field {
         Field::Title => canvas.store(tx, "title", to)?,
+        Field::Links => links::set(tx, canvas.id, to)?,
         _ => {
             if let Some(pick) = object::<CanvasPick>(to) {
                 at_most(NAME, &pick.name, "A name", "Use a shorter name.")?;

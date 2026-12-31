@@ -29,7 +29,7 @@ export class CanvasServer {
   readonly #hear: () => void
 
   constructor(title: string, hear: () => void) {
-    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null }
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, links: [] }
     this.#hear = hear
   }
 

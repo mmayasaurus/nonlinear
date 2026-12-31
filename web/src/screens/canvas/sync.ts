@@ -74,6 +74,7 @@ export const TYPING = 1_000
 export const labelOf = (id: string) => `${id}:label`
 /** The shapes that the server takes. Whatever else is pasted doesn't come in. */
 const types: ReadonlySet<string> = new Set(['rectangle', 'ellipse', 'diamond', 'text', 'line', 'arrow', 'frame', 'freedraw', 'image'])
+export const isKnown = (type: string) => types.has(type)
 
 /** What Excalidraw notes for itself, or what no canvas has. */
 const own: ReadonlySet<string> = new Set(['version', 'versionNonce', 'updated', 'isDeleted', 'label', 'link'])

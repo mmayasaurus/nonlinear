@@ -13,6 +13,9 @@ const FOLDER = 'assets/canvas'
     the Mac's own letters stand in for it. Liberation is only for servers, and is under the GPL. */
 const FONTS = ['Cascadia', 'ComicShanns', 'Excalifont', 'Lilita', 'Nunito', 'Virgil']
 
+/** Stands in for the part that cuts a font: gives all of the file as a `data:` address. */
+export const WHOLE_FONT = '(all=>({Commands:{},subsetToBase64:all,toBase64:all}))(font=>new Promise((done,fail)=>{const reads=new FileReader();reads.onload=()=>done(reads.result);reads.onerror=()=>fail(reads.error);reads.readAsDataURL(new Blob([font],{type:"font/woff2"}))}))'
+
 /** Changes one place in a file. A new version that says it in another way stops the build, so that
     nobody ships an address without a word. */
 function instead(code: string, was: RegExp, now: string, what: string): string {
@@ -28,8 +31,14 @@ export function withoutOthers(file: string, code: string): string {
     // Ask for none of the 200 files of Xiaolai. The family's name stays, and the Mac has its letters.
     now = instead(now, /("Virgil",\.\.\.[\w$]+\),[\w$]+\([\w$]+),\.\.\.[\w$]+\)/, '$1)', 'the list of its Chinese font')
   }
-  // Its glyphs are only cut out of a font for a drawing saved as SVG. Without that the whole font goes in.
-  now = now.replace(/import\("\.\/subset-[\w-]+\.chunk\.js"\)/g, 'Promise.reject(new Error("Not in this page"))')
+  // For a drawing saved as SVG it cuts the glyphs out of its fonts, with 1.8 MB of code in a worker. Here each
+  // file of a font goes in whole: they are small, and have only some of the letters. If the first of these
+  // failed instead, the SVG would name our own address, where its letters are gone once the window is shut.
+  if (code.includes('./subset-shared.chunk.js')) {
+    now = instead(now, /import\("\.\/subset-shared\.chunk\.js"\)/, `Promise.resolve(${WHOLE_FONT})`, 'what cuts its fonts')
+    now = instead(now, /import\("\.\/subset-worker\.chunk\.js"\)/, 'Promise.reject(new Error("Not in this page"))', 'the worker that cuts its fonts')
+    now = instead(now, /typeof Worker<"u"/, 'false', 'whether it takes that worker')
+  }
   // The window speaks English.
   if (file.includes('/dist/')) now = now.replace(/import\("\.\/locales\/(?!en-|percentages-)[^"]+"\)/g, 'Promise.resolve({default:{}})')
   // Another way to load files, which no browser has. Rolldown writes an address into the page for it.

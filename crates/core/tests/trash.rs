@@ -1906,6 +1906,7 @@ fn every_column_with_a_text_is_thought_of() {
         // A guard keeps the changes of a drawing as they are. They go as whole lines, with the canvas.
         ("canvas_changes", "say things touched"),
         ("canvas_files", "sha"),
+        ("canvas_links", "to_kind"),
         ("canvases", "created_by"),
         ("notes", "author for_who picture pin_kind state"),
         ("note_replies", "author change_ref"),

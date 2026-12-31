@@ -80,6 +80,15 @@ export function screensOf(things: readonly CanvasThing[]): Map<string, string> {
   return found
 }
 
+/** One thing by its number, with what lies on it: what a link to a screen shows. */
+export function onlyThis(things: readonly CanvasThing[], n: number): readonly CanvasThing[] {
+  const one = things.find((thing) => thing.n === n)
+  if (!one) return []
+  const on = screensOf(things)
+  const its = new Set([one.id, ...things.flatMap(({ id }) => (on.get(id) === one.id ? [id] : []))])
+  return things.filter((thing) => its.has(thing.id) || its.has(boxOf(thing) ?? ''))
+}
+
 /** One sentence for one save. */
 export function saidOf(steps: readonly CanvasStep[], thing: (id: string) => CanvasThing | undefined): string {
   const [first] = steps
@@ -94,6 +103,9 @@ export function saidOf(steps: readonly CanvasStep[], thing: (id: string) => Canv
   const [one] = alone
   if (one && alone.length === 1) return one.type === 'text' && one.text ? `Wrote “${cut(one.text)}”` : (drew[one.type] ?? 'Drew something')
   if (alone.length > 1) return `Added ${counted(alone.length, 'thing')}`
+  const [only] = whole
+  const its = only?.type === 'image' && whole.length === 1 ? thing(only.id) : undefined
+  if (its && bodyOf(its)['fileId'] !== (only as { fileId?: string } | undefined)?.fileId) return 'Touched up a picture'
   const words = whole.find(({ type }) => type === 'text')
   const before = words && thing(words.id)
   if (words?.text && before && wordsOf(before) !== words.text) return `Changed text to “${cut(words.text)}”`

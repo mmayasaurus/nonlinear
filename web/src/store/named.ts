@@ -58,6 +58,7 @@ const fields: Record<Field, string> = {
   checked_by: 'last check',
   check_again_on: 'day of the next check',
   picked: 'picked design',
+  links: 'links of the canvas',
   body: 'text',
 }
 export const nameOfField = (field: Field): string => fields[field]

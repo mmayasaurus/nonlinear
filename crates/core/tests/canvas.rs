@@ -172,13 +172,15 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
         )
         .unwrap();
     let image = s.save_blob(&owner_ctx(), &b"drawing"[..]).unwrap().0;
+    let original = s.save_blob(&owner_ctx(), &b"photo"[..]).unwrap().0;
     let picture = s.save_blob(&owner_ctx(), &b"spot"[..]).unwrap().0;
     s.draw(
         &owner_ctx(),
         drawing(
             id,
             0,
-            json!([{"whole":{"id":"pic","type":"image","fileId":image}}]),
+            json!([{"whole":{"id":"pic","type":"image","fileId":image,
+                "customData":{"touched":{"from":original}}}}]),
         ),
     )
     .unwrap();
@@ -195,7 +197,7 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     assert!(s.notes(Actor::Owner, NotesOf::All).unwrap().is_empty());
     let canvas = &s.trashed().unwrap().items[0];
     assert_eq!(canvas.on.as_ref(), Some(&issue));
-    assert_eq!((canvas.holds.notes, canvas.holds.files), (1, 2));
+    assert_eq!((canvas.holds.notes, canvas.holds.files), (1, 3));
     let snapshot = s.back_up().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("restored");
@@ -209,14 +211,14 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     copy.put_back(&owner_ctx(), TrashKind::Canvas, &id.to_string())
         .unwrap();
     assert_eq!(copy.notes(Actor::Owner, NotesOf::All).unwrap().len(), 1);
-    for sha in [&image, &picture] {
+    for sha in [&image, &original, &picture] {
         assert!(copy.blob_path(sha).unwrap().is_file());
     }
     s.put_back(&owner_ctx(), TrashKind::Canvas, &id.to_string())
         .unwrap();
     s.trash(&owner_ctx(), TrashKind::Issue, &issue).unwrap();
     let holds = &s.trashed().unwrap().items[0].holds;
-    assert_eq!((holds.canvases, holds.notes, holds.files), (1, 1, 2));
+    assert_eq!((holds.canvases, holds.notes, holds.files), (1, 1, 3));
     s.empty_trash(
         &owner_ctx(),
         &shown(
@@ -228,7 +230,7 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
         ),
     )
     .unwrap();
-    for sha in [&image, &picture] {
+    for sha in [&image, &original, &picture] {
         assert!(s.blob_path(sha).is_err());
     }
     s.read(|conn| {
@@ -321,4 +323,64 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert_eq!(row().picked, None);
     s.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!(row().picked.unwrap().why, "Easy to hit.");
+}
+
+#[test]
+fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_once() {
+    use nonlinear_wire::{Change, Edit, Field, What};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "test");
+    let s = &b.store;
+    s.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let away = common::edits::agent_in(&b, "agent-b", &["OTH"]);
+    let new = nonlinear_wire::NewIssue {
+        team: Some("OTH".into()),
+        ..common::new_issue("Build it")
+    };
+    let there = common::create(&b, new);
+    let title = "Lock screen".into();
+    let of = CanvasOf::Issue(b.issue("Sketch"));
+    let id = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let frame = json!([{"add":{"type":"frame","name":"Two buttons","x":0,"y":0}}]);
+    let mut first = drawing(id, 0, frame);
+    first.say = "Added a screen".into();
+    s.draw(&a.ctx(), first).unwrap();
+    let chat = nonlinear_core::testing::chat_with_file(s, b"photo").0;
+    let links = json!([{"to":{"chat":chat},"thing":null},{"to":{"issue":there},"thing":1}]);
+    let change = Change {
+        field: Field::Links,
+        from: json!([]),
+        to: links,
+    };
+    let what = What::Canvas(id);
+    let changes = vec![change];
+    let made = s.edit(&owner_ctx(), &[Edit { what, changes }]).unwrap();
+
+    let on = |actor| s.canvases(actor, CanvasOf::Issue(there.clone())).unwrap();
+    assert_eq!(on(Actor::Owner)[0].links.len(), 2);
+    // Whoever works only over there can read the issue, and hears nothing of the canvas.
+    assert!(on(away.ctx().actor).is_empty());
+    assert!(
+        !s.brief(&away.ctx(), &there, None)
+            .unwrap()
+            .contains("Lock screen")
+    );
+    assert!(
+        s.brief(&a.ctx(), &there, None)
+            .unwrap()
+            .contains("linked #1")
+    );
+    // And an agent never hears of a chat.
+    assert!(
+        s.canvases(a.ctx().actor, CanvasOf::All).unwrap()[0]
+            .links
+            .is_empty()
+    );
+
+    let new = || s.canvases_of_chat(chat).unwrap().remove(0);
+    assert_eq!((new().sent, new().says), (0, vec!["Added a screen".into()]));
+    s.canvas_was_sent(chat, id, 1).unwrap();
+    assert_eq!((new().sent, new().says.len()), (1, 0));
+    s.undo(&owner_ctx(), made[0], None).unwrap();
+    assert!(on(Actor::Owner).is_empty() && s.canvases_of_chat(chat).unwrap().is_empty());
 }

@@ -386,17 +386,21 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 ### Task 17: Touch up a picture
 
 **Waits for:** 7. **Files:** `web/src/screens/canvas/picture/`, `crates/app/src/cut_out.rs`.
-- [ ] A picture on the canvas opens in place with: **Remove background** (Apple's Vision, macOS 14 and later, on this Mac), crop, turn, mirror, size, cut into a shape, filters with a strength, brightness, contrast, saturation, warmth, blur; brush, eraser, fill, pick a color; text and shapes on it.
-- [ ] It keeps the original and the list of steps. "Compare" shows the original while it is held. "Back to the original" is always there. "Save as a copy" makes a second picture.
-- [ ] Works in the browser too, without Remove background, and says why.
+
+**As built on 2026-12-30:** Select a picture and press "Touch up…", or double-click it. The tool bar and the side panel are those of the canvas, with other tools in them. `picture/steps.ts` says what a step is, `pixels.ts` works out colors, blur and fill, because WebKit has no `filter` on a canvas, and `draw.ts` does the steps. The original's hash and the steps stand in the shape, in `customData.touched`, so sync, ⌘Z, "Take back" and history needed nothing new. What isn't saved yet is a draft. Background: `WindowOp::CutOut` to `Desk::cut_out`. The app calls Vision through `objc2`'s `msg_send!`, because its crate isn't among ours. Vision needs the Neural Engine and doesn't run in a command sandbox or on GitHub's Macs, so a test only checks that its calls are there with these types.
+- [ ] (Written. Nobody has seen a background go yet.) A picture on the canvas opens in place with: **Remove background** (Apple's Vision, macOS 14 and later, on this Mac), crop, turn, mirror, size, cut into a shape, filters with a strength, brightness, contrast, saturation, warmth, blur; brush, eraser, fill, pick a color; text and shapes on it.
+- [x] It keeps the original and the list of steps. "Compare" shows the original while it is held. "Back to the original" is always there. "Save as a copy" makes a second picture.
+- [x] Works in the browser too, without Remove background, and says why.
 
 ### Task 18: Save it, send it, keep it up to date
 
-**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/save-as.tsx`, `crates/core/src/canvas/linked.rs`, `crates/server/src/canvas_files.rs`.
-- [ ] **Save as:** PNG (once and twice the size, with or without a ground), SVG, `.excalidraw`, HTML for a screen, for the whole canvas, a frame or the selection. `.excalidraw` files, pictures and HTML can be brought in by dropping them.
-- [ ] **"Send to…"** a chat, a room, an issue or a page: once, as it is now, or **linked**: a card with the newest picture, name and state, that opens the canvas.
-- [ ] **A canvas can belong to chats:** chosen ones get it by themselves. The next message there carries the newest picture and what changed in words, once for each change, and a chip above the text box says so and can be taken off. A chat on a paid key says what the picture adds.
-- [ ] What is private stays so: a canvas goes only where somebody sends it, and an agent sees it only if it may see the canvas.
+**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/{save-as,send-to,links,take,places}.tsx`, `along.ts`, `copies.ts`, `crates/core/src/canvas/links.rs`, `0005_canvas_links.sql`.
+
+**As built on 2026-12-30:** A link is a field of the canvas (`Field::Links`), so history and undo are those of an edit. The page of an issue shows linked canvases as cards, and its brief names them for an agent that may see the canvas. The card is drawn from what the server has, so it needs no picture of its own. To an agent a canvas goes as a note. Nonlinear has no rooms and no page for chats on this branch: chats come into the list by themselves once `/chats` has a screen, and rooms need an entry in `useDestinations`. Cutting the letters out of a font was left out of the build, and an SVG would have named our own address instead. Now the files of the font go in whole.
+- [ ] **Save as:** PNG (once and twice the size, with or without a ground), SVG and `.excalidraw` are there, for the whole canvas, a screen, a picture or the selection. `.excalidraw` files and pictures can be dropped. HTML for a working screen, both ways, is open.
+- [ ] **"Send to…"** an issue or an agent works, once as it is now or, for an issue, **linked**. A room, a page and a chat are open.
+- [ ] **A canvas can belong to chats:** the core knows it, with what is new since the last message (`WindowOp::CanvasesOfChat`, `CanvasWasSent`), and `goesAlong` in `along.ts` makes the picture and the words. The chat itself, its chip and what a picture adds on a paid key are open.
+- [x] What is private stays so: a canvas goes only where somebody sends it, and an agent sees it only if it may see the canvas.
 
 ### Task 19: Use a design in the rest of the app
 

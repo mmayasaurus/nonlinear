@@ -1,9 +1,10 @@
-import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, exportToCanvas, getCommonBounds } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, exportToCanvas, exportToSvg, getCommonBounds, restoreElements, serializeAsJSON } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
-import type { AppState, BinaryFileData, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
+import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import { labelOf, type Board, type Shape } from './sync.ts'
+import { anew } from './copies.ts'
+import { isKnown, labelOf, type Board, type Shape } from './sync.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
 // canvas opens: `import type` from anywhere else is fine, and nothing more.
@@ -272,19 +273,111 @@ export async function pictureOf(api: Api, area: Area, margin: number, mark: (on:
   return new Promise((done) => { drawn.toBlob(done, 'image/png') })
 }
 
+/** These, with what is on a screen among them and the words in a box. `null` is everything. */
+export function shapesOf(all: readonly Shape[], ids: readonly string[] | null): Shape[] {
+  const there = all.filter(({ isDeleted }) => !isDeleted)
+  if (ids === null) return there
+  const parts = new Set(ids)
+  for (const shape of there) if (typeof shape['frameId'] === 'string' && parts.has(shape['frameId'])) parts.add(shape.id)
+  return there.filter((shape) => parts.has(shape.id) || (typeof shape['containerId'] === 'string' && parts.has(shape['containerId'])))
+}
+
+function putIn(api: Api, made: readonly Record<string, unknown>[]) {
+  const inside = new Set(made.flatMap((one) => (one['containerId'] ? [one['id']] : [])))
+  api.updateScene({
+    elements: [...api.getSceneElementsIncludingDeleted(), ...made] as unknown as Elements,
+    appState: { selectedElementIds: Object.fromEntries(made.flatMap(({ id }) => (inside.has(id) ? [] : [[String(id), true as const]]))) },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
 /** A copy beside it, with the words that stand in it. */
 export function copy(api: Api, id: string): void {
-  const all = asShapes(api.getSceneElements())
-  const parts = new Set([id, ...all.filter((shape) => shape['frameId'] === id).map((shape) => shape.id)])
-  const its = all.filter((shape) => parts.has(shape.id) || (typeof shape['containerId'] === 'string' && parts.has(shape['containerId'])))
-  const names = new Map(its.map((shape) => [shape.id, crypto.randomUUID()]))
-  const made = its.map((shape) => ({
-    ...structuredClone(shape), id: names.get(shape.id), index: null, version: 1,
-    x: Number(shape['x']) + 24, y: Number(shape['y']) + 24,
-    ...(typeof shape['containerId'] === 'string' && { containerId: names.get(shape['containerId']) }),
-    ...(shape['frameId'] === id && { frameId: names.get(id) }),
-    // An arrow leads to the first one, and not to its copy.
-    boundElements: ((shape['boundElements'] as { id: string; type: string }[] | null) ?? []).flatMap((one) => (names.has(one.id) ? [{ ...one, id: names.get(one.id) }] : [])),
+  putIn(api, anew(shapesOf(asShapes(api.getSceneElements()), [id]), { x: 24, y: 24 }, true))
+}
+
+/** What a drawing can be saved as, and how its files end. */
+export const endings = { png: 'png', svg: 'svg', excalidraw: 'excalidraw' } as const
+export interface HowToSave {
+  as: keyof typeof endings
+  /** How big, for a PNG: 1 is as it stands on the canvas at 100%. */
+  scale: 1 | 2
+  /** White below it, instead of nothing. */
+  hasGround: boolean
+}
+/** No web view makes a picture that is longer. */
+const LONGEST = 8_192
+/** Around a drawing. A screen fills its picture by itself. */
+const EDGE = 16
+
+/** A file of these shapes. One screen alone is cut off at its edges, with all that lies on it. */
+export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, files: BinaryFiles, how: HowToSave): Promise<Blob> {
+  const chosen = shapesOf(all, ids)
+  if (chosen.length === 0) throw new Error('There’s nothing here to save. Draw something first.')
+  if (how.as === 'excalidraw') return new Blob([serializeAsJSON(asElements(chosen), {}, files, 'local')], { type: 'application/json' })
+  const screen = ids?.length === 1 ? chosen.find(({ id, type }) => id === ids[0] && type === 'frame') : undefined
+  // Its types name a file that isn't in the package, so TypeScript knows nothing of it.
+  const given = {
+    // An agent's things lie on a screen without belonging to it, so all of them are looked at.
+    elements: screen ? shapesOf(all, null) : chosen, files, exportPadding: screen ? 0 : EDGE, exportingFrame: screen ?? null,
+    appState: { exportBackground: how.hasGround, viewBackgroundColor: 'white', exportWithDarkMode: false },
+  }
+  if (how.as === 'svg') {
+    const drawn = await (exportToSvg as (of: object) => Promise<SVGSVGElement>)(given)
+    return new Blob([new XMLSerializer().serializeToString(drawn)], { type: 'image/svg+xml' })
+  }
+  const drawn = await (exportToCanvas as (of: object) => Promise<HTMLCanvasElement>)({
+    ...given,
+    getDimensions: (width: number, height: number) => {
+      const scale = Math.min(how.scale, LONGEST / Math.max(width, height))
+      return { width: width * scale, height: height * scale, scale }
+    },
+  })
+  const blob = await new Promise<Blob | null>((done) => { drawn.toBlob(done, 'image/png') })
+  if (!blob) throw new Error('The picture couldn’t be made. Try a smaller part of the canvas.')
+  return blob
+}
+
+/** The same without an open canvas: what the server has, drawn as somebody would see it. */
+export async function pictureOfThings(things: readonly CanvasThing[], ids: readonly string[] | null, getPicture: (sha: string) => Promise<{ type: string; data: string }>): Promise<Blob> {
+  await lettersFor(things)
+  const files: Record<string, unknown> = {}
+  await Promise.all(things.map(async ({ body }) => {
+    const { fileId: id } = body as { fileId?: unknown }
+    if (typeof id !== 'string') return
+    // Its place stays empty then, as on the canvas.
+    const its = await getPicture(id).catch(() => null)
+    if (its) files[id] = { id, dataURL: its.data, mimeType: its.type, created: 0 }
   }))
-  api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...made] as unknown as Elements, captureUpdate: CaptureUpdateAction.IMMEDIATELY })
+  return fileOf(toWhole(things, [], things), ids, files as BinaryFiles, { as: 'png', scale: 1, hasGround: true })
+}
+
+/** The drawing in a file of Excalidraw's. `null`: it is none. */
+export function drawingIn(text: string): { shapes: Shape[]; files: { id: string; data: string }[] } | null {
+  let read: { type?: unknown; elements?: unknown; files?: Record<string, { id?: unknown; dataURL?: unknown }> | null } | null
+  try {
+    read = JSON.parse(text) as typeof read
+  } catch {
+    return null
+  }
+  if (read?.type !== 'excalidraw' || !Array.isArray(read.elements)) return null
+  // Old files lack what was added to a shape since. Excalidraw knows what that is.
+  const shapes = asShapes(restoreElements(read.elements as Elements, null, { repairBindings: true }))
+    .filter(({ type, isDeleted }) => !isDeleted && isKnown(type))
+    .map((shape) => ({ ...shape, link: null, customData: undefined }))
+  const files = Object.values(read.files ?? {}).flatMap(({ id, dataURL }) => (typeof id === 'string' && typeof dataURL === 'string' ? [{ id, data: dataURL }] : []))
+  return { shapes, files }
+}
+
+/** Puts a drawing from a file here, its upper left corner at this spot. `pictures`: what the server calls
+    each of its pictures. One that isn't among them stays out. */
+export function putDrawing(api: Api, shapes: readonly Shape[], pictures: ReadonlyMap<string, string>, at: { x: number; y: number }): void {
+  const here = shapes.flatMap((shape) => {
+    if (shape.type !== 'image') return [shape]
+    const sha = pictures.get(String(shape['fileId']))
+    return sha === undefined ? [] : [{ ...shape, fileId: sha, status: 'saved' }]
+  })
+  if (here.length === 0) return
+  const [left, top] = getCommonBounds(asElements(here))
+  putIn(api, anew(here, { x: at.x - left, y: at.y - top }, false))
 }

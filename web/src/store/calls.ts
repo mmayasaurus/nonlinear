@@ -13,6 +13,7 @@ import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { CanGoBack } from '../wire/CanGoBack.ts'
 import type { CanvasNews } from '../wire/CanvasNews.ts'
+import type { CanvasOfChat } from '../wire/CanvasOfChat.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasView } from '../wire/CanvasView.ts'
 import type { Drawn } from '../wire/Drawn.ts'
@@ -254,6 +255,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   change_hooks: null
   pick_folder: string | null
   save_as: string | null
+  save_made: string | null
+  cut_out: string
+  canvases_of_chat: CanvasOfChat[]
+  canvas_was_sent: null
   open_link: null
   open_file: null
   show_in_finder: null
@@ -485,6 +490,11 @@ const windowKinds = {
   change_hooks: 'changes',
   pick_folder: 'once',
   save_as: 'once',
+  save_made: 'once',
+  // The same picture gives the same again, and nothing is changed by it.
+  cut_out: 'once',
+  canvases_of_chat: 'looks',
+  canvas_was_sent: 'once',
   open_link: 'once',
   open_file: 'once',
   show_in_finder: 'once',
@@ -550,7 +560,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_linear_key', 'pick_folder', 'save_as', 'save_made', 'cut_out', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */

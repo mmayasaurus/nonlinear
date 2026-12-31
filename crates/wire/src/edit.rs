@@ -206,6 +206,8 @@ fields! {
     // ---- Canvases ----
     /// The design that the owner picked, as a `CanvasPick`, or `null`.
     Picked: "picked design",
+    /// Where it is linked, as a list of `CanvasLink`.
+    Links: "links",
 
     // ---- Crew, the shared brain and comments ----
     /// The name of a picture, or `null`.

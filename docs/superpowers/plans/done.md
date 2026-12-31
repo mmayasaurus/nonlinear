@@ -120,6 +120,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 8/9 | begun | #0 | Notes on a spot, an area, a loop or one part have threads with "Not yet", Before and Now. Agents that wait for notes show at the head. Cancel keeps the draft. "Yes, here" and "Put it elsewhere" need calls that the core doesn't have, and parts of an HTML screen need 8/8. |
 | 8/10 | begun | #0 | Picking a design and "Turn into issues" work. Two states side by side, "As it was" and "Bring this back" are missing. |
 | 8/13 | begun | #0 | "Talk" sends notes and replies, about what is selected or the whole canvas. A chat that streams its answer beside the canvas, and the agent's work, are missing. |
+| 8/17 | begun | #0 | The editor with its tools, filters, steps, "Compare" and "Save as a copy" is written. Its browser check in `web/tests/canvas.spec.ts` has to be run, nobody has looked at it in a window yet, and nobody has seen Vision take out a background: it doesn't run in a command sandbox. |
+| 8/18 | begun | #0 | "Save as" for PNG, SVG and `.excalidraw`, dropping those files, "Send to" an issue or an agent, and links with a card on the issue are written. A canvas can belong to a chat in the core. Rooms, pages, the chat itself, and HTML for working screens are missing. The browser checks have to be run. |
 
 ## Planning, and the rest of stage 9
 

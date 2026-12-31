@@ -3376,6 +3376,8 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PracticeThrowAway { .. }
             | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
+            // The word is no hash of a file.
+            WindowOp::SaveMade { .. } | WindowOp::CutOut { .. } => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
@@ -3433,6 +3435,8 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStop { .. } => true,
         },
         WindowOp::FinishShapes { .. }
+        | WindowOp::CutOut { .. }
+        | WindowOp::CanvasWasSent { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
@@ -3490,6 +3494,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LinearKey
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
+        | WindowOp::SaveMade { .. }
+        | WindowOp::CanvasesOfChat { .. }
         | WindowOp::OpenLink { .. }
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
@@ -3744,7 +3750,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
             | WindowOp::LinearKey => 403,
-            WindowOp::NonLink => 400,
+            WindowOp::NonLink | WindowOp::SaveMade { .. } => 400,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::BeforeJoin { .. }

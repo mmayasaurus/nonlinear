@@ -39,6 +39,10 @@ export interface ThingsProps {
   onMove: (id: string, x: number, y: number) => void
   onCopy: (id: string) => void
   onDelete: (id: string) => void
+  /** Opens a picture to change it. */
+  onTouchUp: (id: string) => void
+  /** Saves or sends just this one. */
+  onTake: (what: 'save' | 'send', id: string) => void
   onAdd: (type: 'rectangle' | 'text', words: string) => void
   /** Why nothing can be drawn. */
   off: string | undefined
@@ -48,7 +52,7 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, onShow, onPoint, onPick, onNote, onName, onMove, onCopy, onDelete, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, onShow, onPoint, onPick, onNote, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
@@ -233,6 +237,9 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
           <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="point" off={off} right={<Keys press={['←', '↑', '↓', '→']} />} onAction={() => { setMoving(now.id) }}>Move it</MenuItem>
           <MenuItem icon="docs" off={off} onAction={() => { onCopy(now.id) }}>Make a copy</MenuItem>
+          {typeOf(now) === 'image' && <MenuItem icon="brush" off={off} onAction={() => { onTouchUp(now.id) }}>Touch up…</MenuItem>}
+          {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="file" off={offline} onAction={() => { onTake('save', now.id) }}>Save as…</MenuItem>}
+          {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="send" off={offline} onAction={() => { onTake('send', now.id) }}>Send to…</MenuItem>}
           {picked?.thing === now.n
             ? <MenuItem icon="undo" off={offline} onAction={() => { onPick(null) }}>Clear the pick</MenuItem>
             : <MenuItem icon="check" off={offline} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}

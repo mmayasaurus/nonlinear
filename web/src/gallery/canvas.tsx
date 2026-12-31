@@ -3,6 +3,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.tsx'
 import { Canvas } from '../screens/canvas/canvas.tsx'
+import type { Destination } from '../screens/canvas/send-to.tsx'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
 import type { Overtaken } from '../wire/Overtaken.ts'
@@ -17,6 +18,12 @@ const crew = [
   { name: 'agent-b', portrait: null, says: 'Not on shift. Reads it when it starts again.' },
 ]
 const people = { owner: 'You', crew }
+
+/** Where something can be sent here. What was sent only shows in a message. */
+const made: readonly Destination[] = ['TST-14 Answer a question from the lock screen', 'TST-9 Drag a card between columns'].map((name) => ({
+  id: `issue ${name}`, name, icon: 'mine', group: 'Issues', linked: 'A card on the issue. It always shows the newest version and opens the canvas.',
+  send: () => Promise.resolve(),
+}))
 
 /** What the tests read here, and what they let an agent do: `window.canvased`. */
 interface Tests {
@@ -47,15 +54,15 @@ const drawn = new CanvasServer('Answer from the lock screen', () => undefined)
 fill(drawn)
 const inIt = drawn.view().things
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' } },
-  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null },
-  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, links: [] },
+  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, links: [{ to: { issue: 'TST-14' }, thing: 11 }] },
+  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, links: [] },
 ]
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
   const all = has === 'none' ? [] : rows
   const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: () => inIt, getPicture: () => Promise.reject(new Error('There is no picture.')) }
-  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue {...common} canvases={all} /></div>
+  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue {...common} issue="TST-14" canvases={all} /></div>
   return <AllCanvases {...common} {...{ shows, onShows }} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
 }
 
@@ -92,6 +99,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
   useEffect(() => {
     Object.assign(window, { canvased: { server, sync, setOff } satisfies Tests & { setOff: unknown } })
   }, [server, sync])
+  const [typed, setTyped] = useState('')
   const title = store.useField({ canvas: 7 }, 'title', server.row.title)
   return (
     <Canvas
@@ -113,6 +121,12 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
         toast({ text: `“${called}” was created.` })
         return Promise.resolve()
       }}
+      onCutOut={() => Promise.reject(new Error('Removing a background works only in the Nonlinear app for Mac.'))}
+      onSaveFile={(_sha, name) => Promise.resolve(`/Users/you/Desktop/${name}`)}
+      places={made.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase()))}
+      onFindPlace={setTyped}
+      links={[{ link: { to: { issue: 'TST-9' }, thing: null }, name: 'TST-9 Drag a card between columns', href: '/issue/TST-9' }]}
+      onTakeOff={() => Promise.resolve()}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? Promise.resolve(file) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}

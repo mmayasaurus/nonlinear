@@ -37,6 +37,41 @@ pub struct CanvasRow {
     pub things: u32,
     #[serde(default)]
     pub picked: Option<CanvasPick>,
+    /// Where the owner linked it. Only the window is told.
+    #[serde(default)]
+    pub links: Vec<CanvasLink>,
+}
+
+/// Something that shows a canvas as it is now: a card that opens it, or a chat that is given
+/// the newest picture with the next message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CanvasLink {
+    pub to: LinkedTo,
+    /// One screen or picture on it, by its number. `null` for all of the canvas.
+    pub thing: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum LinkedTo {
+    Issue(String),
+    /// By its number. No agent ever hears of it.
+    Chat(i64),
+}
+
+/// A canvas that belongs to a chat, for whoever sends the next message there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CanvasOfChat {
+    pub canvas: CanvasRow,
+    pub thing: Option<u32>,
+    /// Up to which change the chat has it. 0: it was never sent there.
+    pub sent: i64,
+    /// What was changed since, in the words of whoever did it, oldest first.
+    pub says: Vec<String>,
 }
 
 /// What the owner decided on. The name and the reason are those of that day.

@@ -1,0 +1,157 @@
+/* Touching up a picture. It lies over the canvas, with the same tool bar and the same side panel. */
+@layer screens {
+  .picture-editor {
+    position: absolute;
+    inset: 0;
+    z-index: 9;
+    display: flex;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+  .picture-stage {
+    position: relative;
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    padding-bottom: 84px;
+    overflow: clip;
+    background: var(--well);
+    --ko: var(--well);
+    outline-offset: -2px;
+
+    > p {
+      color: var(--mut);
+    }
+  }
+  /* Where a picture is clear, squares show through. */
+  .picture-sheet {
+    position: relative;
+    background: repeating-conic-gradient(var(--line) 0 25%, var(--card) 0 50%) 0 0 / 16px 16px;
+    box-shadow: 0 2px 14px color-mix(in srgb, var(--ink) 16%, transparent);
+
+    &[data-tool] {
+      cursor: crosshair;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  }
+  .picture-crop {
+    position: absolute;
+    outline: 2px solid var(--acc);
+    box-shadow: 0 0 0 1px var(--card);
+    pointer-events: none;
+  }
+  .picture-says {
+    position: absolute;
+    top: 14px;
+    padding: 3px 10px 4px;
+    border-radius: 7px;
+    background: var(--ink);
+    --ko: var(--ink);
+    color: var(--panel);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  /* It has to be there, also in a small window. */
+  .picture-editor .picture-side {
+    position: static;
+    width: auto;
+    flex: 0 0 300px;
+    box-shadow: none;
+  }
+  .picture-head,
+  .picture-row,
+  .picture-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .picture-head > strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .picture-body {
+    padding: 4px 16px 16px;
+  }
+  .picture-part {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 13px 0;
+
+    + .picture-part {
+      border-top: 1px solid var(--line);
+    }
+    > :is(.picture-line, .picture-numbers, .field, .picker-field) {
+      width: 100%;
+    }
+    h2 {
+      font-size: 14px;
+    }
+    p {
+      margin: 0;
+      color: var(--mut);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .problem {
+      color: var(--stuck);
+    }
+  }
+  .picture-line {
+    > span:first-child:not(.picture-color) {
+      flex: none;
+      width: 76px;
+      font-size: 13px;
+    }
+    > span:last-child {
+      flex: none;
+      width: 30px;
+      color: var(--mut);
+      font-size: 13px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .picture-color {
+    flex: none;
+    display: block;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+  }
+  .picture-numbers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .picture-over {
+    display: flex;
+    rotate: 90deg;
+  }
+  .picture-row {
+    flex-wrap: wrap;
+  }
+  .picture-foot {
+    color: var(--ink);
+
+    .picture-row {
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+    }
+    > .problem {
+      margin: 0 0 9px;
+      color: var(--stuck);
+    }
+  }
+}

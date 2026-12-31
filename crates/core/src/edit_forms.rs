@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
-use nonlinear_wire::CanvasPick;
+use nonlinear_wire::{CanvasLink, CanvasPick};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -146,6 +146,11 @@ pub(crate) fn lines(value: &Value) -> Option<Vec<Line>> {
     value.as_array()?.iter().map(object).collect()
 }
 
+/// Where a canvas is linked.
+pub(crate) fn links(value: &Value) -> Option<Vec<CanvasLink>> {
+    value.as_array()?.iter().map(object).collect()
+}
+
 /// A list of texts.
 pub(crate) fn texts(value: &Value) -> Option<Vec<String>> {
     let each = value.as_array()?.iter();
@@ -192,6 +197,10 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         Field::Picked => (
             none || object::<CanvasPick>(value).is_some(),
             "written as {\"thing\": 3, \"name\": \"...\", \"why\": \"\"}, or null for none",
+        ),
+        Field::Links => (
+            links(value).is_some(),
+            "a list such as [{\"to\": {\"issue\": \"...\"}, \"thing\": null}]",
         ),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),

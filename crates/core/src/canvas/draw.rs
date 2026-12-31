@@ -25,6 +25,15 @@ pub(super) fn id_of(body: &Value) -> Result<&str, CoreError> {
         .ok_or_else(|| invalid("Give each shape a short ID that doesn’t start with #."))
 }
 
+/// A picture that was touched up has its original with it, and what was cut out of that. Both have to
+/// stay for as long as the picture, also where only a copy of it was pasted.
+fn files_of(body: &Value) -> impl Iterator<Item = &str> {
+    let touched = &body["customData"]["touched"];
+    [&body["fileId"], &touched["from"], &touched["cut"]]
+        .into_iter()
+        .filter_map(Value::as_str)
+}
+
 // The window expands sketches. Agents must not be able to pass a full
 // element or an embedded object through one of the sketch fields.
 fn sketch(body: &Value) -> Result<(), CoreError> {
@@ -145,9 +154,10 @@ impl Store {
             .steps
             .iter()
             .filter_map(|step| match step {
-                CanvasStep::Whole(v) if ctx.actor == Actor::Owner => v["fileId"].as_str(),
+                CanvasStep::Whole(v) if ctx.actor == Actor::Owner => Some(files_of(v)),
                 _ => None,
             })
+            .flatten()
             .collect();
         let checked: Vec<_> = hashes.iter().map(|sha| self.checked(sha)).collect();
         self.write_naming(ctx, "canvas_draw", &draw, &hashes, |tx| {

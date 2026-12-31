@@ -28,7 +28,9 @@ const shapes: readonly { id: Tool; name: string; key: string }[] = [
 ]
 const isShape = (tool: Tool) => shapes.some(({ id }) => id === tool)
 
-export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, off }: {
+export function Tools({ onTouchUp, tool, onTool, marking, onMarking, onPicture, onScreen, off }: {
+  /** While one picture is selected. */
+  onTouchUp: (() => void) | undefined
   tool: Tool
   onTool: (tool: Tool) => void
   marking: Marking
@@ -58,6 +60,7 @@ export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, o
           />
         </div>
       )}
+      {onTouchUp && tool === 'selection' && <div className="canvas-marking"><Button look="plain" icon="brush" onPress={onTouchUp}>Touch up…</Button></div>}
       <div className="canvas-bar" role="toolbar" aria-label="Drawing tools">
         {one('selection', 'point', 'Select (V)')}
         {one('freedraw', 'write', 'Draw by hand (P)')}

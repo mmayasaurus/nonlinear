@@ -12,6 +12,7 @@ import type { NotesOf } from '../../wire/NotesOf.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { useSettled } from '../find/look.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
@@ -20,6 +21,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
 import { Canvas } from './canvas.tsx'
 import { LooksFiled, type Wanted } from './into-issues.tsx'
+import { useDestinations } from './places.tsx'
 import { Sync } from './sync.ts'
 
 // Canvases, with what the store has. Excalidraw isn't in here: canvas.tsx loads it once one is open.
@@ -174,6 +176,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)].slice(0, 200).map(({ id: name, title }) => ({ id: name, title }))
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
   const edit = useNotedEdit()
+  const [typed, setTyped] = useState('')
+  const { places, links, takeOff } = useDestinations(canvas, useSettled(typed))
   const onIssue = ({ note, title: called, description, anyway, picture }: Wanted & { picture: string | null }) => {
     const made: NewIssue = { ...plain, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
     const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
@@ -199,6 +203,11 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       people={{ owner: owner ?? 'You', crew }}
       getPicture={async (sha) => (await store.fetchFile(sha)).blob}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
+      onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}
+      onSaveFile={(sha, name) => store.call({ window: { save_made: { sha, name } } })}
+      {...{ places, links }}
+      onFindPlace={setTyped}
+      onTakeOff={takeOff}
       onNote={(note) => say({ add_note: note })}
       onAnswer={(note, text) => say({ answer_note: { note, text, did: false, change_ref: null } })}
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
@@ -281,5 +290,5 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 /** What the page of an issue shows of its canvases. */
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
-  return <CanvasesOfIssue canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
+  return <CanvasesOfIssue issue={issue} canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
 }

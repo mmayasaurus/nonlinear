@@ -13,6 +13,7 @@ import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
+import { onlyThis } from './said.ts'
 import { Sketch } from './sketch.tsx'
 import './all.css'
 
@@ -75,7 +76,7 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
 type CardProps = Pick<CanvasesProps, 'people' | 'useThings' | 'getPicture'> & { canvas: CanvasRow; notes: number; href: string }
 
 /** The small picture. Nothing is asked of the server before it is in sight. */
-function Preview({ canvas, useThings, getPicture }: Pick<CardProps, 'canvas' | 'useThings' | 'getPicture'>) {
+function Preview({ canvas, only, useThings, getPicture }: Pick<CardProps, 'canvas' | 'useThings' | 'getPicture'> & { only?: number | null }) {
   const place = useRef<HTMLSpanElement>(null)
   const [isSeen, setSeen] = useState(false)
   useEffect(() => {
@@ -89,13 +90,15 @@ function Preview({ canvas, useThings, getPicture }: Pick<CardProps, 'canvas' | '
   }, [])
   return (
     <span className="canvas-preview" ref={place}>
-      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} picked={canvas.picked?.thing} {...{ useThings, getPicture }} />}
+      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} only={only ?? null} picked={canvas.picked?.thing} {...{ useThings, getPicture }} />}
     </span>
   )
 }
-function Seen({ id, picked, useThings, getPicture }: { id: number; picked: number | undefined } & Pick<CardProps, 'useThings' | 'getPicture'>) {
+function Seen({ id, only, picked, useThings, getPicture }: { id: number; only: number | null; picked: number | undefined } & Pick<CardProps, 'useThings' | 'getPicture'>) {
   const things = useThings(id)
-  return things && <Sketch things={things} picked={picked} getPicture={getPicture} />
+  if (!things) return null
+  const shown = only === null ? things : onlyThis(things, only)
+  return shown.length === 0 ? <span>This screen was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getPicture={getPicture} />
 }
 
 const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => (
@@ -186,12 +189,39 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
 /** One line of the page of an issue: which design it is, with a sign before it. */
 const Line = ({ sign, children }: { sign: ReactNode; children: ReactNode }) => <p className="canvas-best-line"><span>{sign}</span><span>{children}</span></p>
 
-/** What the page of an issue shows of them. The one that counts most stands first, with its picture: the
-    newest with a picked design, or else the newest. */
-export function CanvasesOfIssue({ canvases = [], problem, openNotes, href, onAdd, off, people, ...of }: CanvasesProps) {
+/** One with its picture and its state. `only`: just this thing on it was linked. */
+function Large({ canvas, notes, href, people, only, linkedFrom, ...of }: CardProps & { only: number | null; linkedFrom: string | undefined }) {
+  const { title, picked, things, who } = canvas
+  return (
+    <div className="canvas-best">
+      <Preview canvas={canvas} only={only} {...of} />
+      <div>
+        <h3><TextLink href={href}><Words>{title}</Words></TextLink></h3>
+        {linkedFrom !== undefined && <Line sign={<Icon name="link" size={16} color="mut" />}><Words>{linkedFrom}</Words></Line>}
+        {picked && (
+          <Line sign={<Picked />}>
+            You picked <strong><Words>{picked.name}</Words></strong>.
+            {picked.why !== '' && <span className="canvas-best-why"><Words>{`“${picked.why}”`}</Words></span>}
+          </Line>
+        )}
+        {notes > 0 && <Line sign={<Dot />}>{counted(notes, 'open note')}</Line>}
+        {!picked && notes === 0 && <Line sign={<Icon name="shape" size={16} color="mut" />}>{things === 0 ? 'Empty' : counted(things, 'thing')}</Line>}
+        <p className="canvas-best-foot"><Faces who={who} people={people} /><Button size="snug" href={href} label="Open the canvas">Open</Button></p>
+      </div>
+    </div>
+  )
+}
+
+/** What the page of an issue shows of them. Of its own the one that counts most stands first, with its
+    picture: the newest with a picked design, or else the newest. Those that are linked here follow, each
+    with the picture of what was linked, always as it is now. */
+export function CanvasesOfIssue({ issue, canvases = [], problem, openNotes, href, onAdd, off, people, ...of }: CanvasesProps & { issue: string }) {
   const newest = canvases.toSorted((one, other) => other.at - one.at)
-  const best = newest.find(({ picked }) => picked !== null) ?? newest[0]
-  const notes = best ? (openNotes.get(best.id) ?? 0) : 0
+  const isOwn = ({ of: its }: CanvasRow) => typeof its === 'object' && 'issue' in its && its.issue === issue
+  const own = newest.filter(isOwn)
+  const best = own.find(({ picked }) => picked !== null) ?? own[0]
+  const linked = newest.filter((one) => !isOwn(one)).flatMap((canvas) => canvas.links.flatMap(({ to, thing }) => ('issue' in to && to.issue === issue ? [{ canvas, thing }] : [])))
+  const notesOn = ({ id }: CanvasRow) => openNotes.get(id) ?? 0
   return (
     <section className="canvas-of-issue" aria-label="Canvases">
       <div className="canvas-of-issue-head">
@@ -199,27 +229,22 @@ export function CanvasesOfIssue({ canvases = [], problem, openNotes, href, onAdd
         <NewCanvas onAdd={onAdd} off={off} button={(open) => <Button look="quiet" size="small" icon="plus" off={off} onPress={open}>New canvas</Button>} />
       </div>
       <Problem>{problem}</Problem>
-      {best && (
-        <div className="canvas-best">
-          <Preview canvas={best} {...of} />
-          <div>
-            <h3><TextLink href={href(best.id)}><Words>{best.title}</Words></TextLink></h3>
-            {best.picked && (
-              <Line sign={<Picked />}>
-                You picked <strong><Words>{best.picked.name}</Words></strong>.
-                {best.picked.why !== '' && <span className="canvas-best-why"><Words>{`“${best.picked.why}”`}</Words></span>}
-              </Line>
-            )}
-            {notes > 0 && <Line sign={<Dot />}>{counted(notes, 'open note')}</Line>}
-            {!best.picked && notes === 0 && <Line sign={<Icon name="shape" size={16} color="mut" />}>{best.things === 0 ? 'Empty' : counted(best.things, 'thing')}</Line>}
-            <p className="canvas-best-foot"><Faces who={best.who} people={people} /><Button size="snug" href={href(best.id)} label="Open the canvas">Open</Button></p>
-          </div>
-        </div>
-      )}
-      {newest.length > 1 && (
+      {best && <Large canvas={best} notes={notesOn(best)} href={href(best.id)} only={null} linkedFrom={undefined} {...{ people, ...of }} />}
+      {linked.map(({ canvas, thing }) => (
+        <Large
+          key={`${String(canvas.id)} ${String(thing)}`}
+          canvas={canvas}
+          notes={notesOn(canvas)}
+          href={href(canvas.id)}
+          only={thing}
+          linkedFrom={typeof canvas.of === 'object' && 'issue' in canvas.of ? `Linked from ${canvas.of.issue}` : 'Linked from its project'}
+          {...{ people, ...of }}
+        />
+      ))}
+      {own.length > 1 && (
         <ul className="canvas-rows" aria-label="More canvases">
-          {newest.filter((one) => one !== best).map((canvas) => {
-            const open = openNotes.get(canvas.id) ?? 0
+          {own.filter((one) => one !== best).map((canvas) => {
+            const open = notesOn(canvas)
             return (
               <li key={canvas.id} className="canvas-row">
                 <Icon name="shape" size={18} color="mut" />

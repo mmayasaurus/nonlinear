@@ -75,6 +75,14 @@ pub(crate) fn field_words(
             (Some(name), Some(why)) => Some(format!("{name}: {why}")),
             _ => None,
         },
+        Field::Links => {
+            let to = |link: &Value| match link["to"]["issue"].as_str() {
+                Some(issue) => issue.to_owned(),
+                None => "a chat".to_owned(),
+            };
+            let all: Vec<_> = value.as_array().into_iter().flatten().map(to).collect();
+            (!all.is_empty()).then(|| all.join(", "))
+        }
         Field::Touches | Field::Repos => list(value),
         // What came on after, and what came off before.
         Field::Owners => people(conn, &value["add"])?,

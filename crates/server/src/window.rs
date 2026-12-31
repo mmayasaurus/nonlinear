@@ -117,6 +117,7 @@ pub(crate) async fn answer(
                 | WindowOp::OpenFile { .. }
                 | WindowOp::ShowInFinder { .. }
                 | WindowOp::SaveAs { .. }
+                | WindowOp::SaveMade { .. }
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::CloseCopy
         )
@@ -534,6 +535,45 @@ pub(crate) async fn answer(
             };
             ask(&app, window, turn, find, |desk, (name, from)| {
                 desk.save_as(&name, &from).map(|to| json!(to))
+            })
+            .await
+        }
+        WindowOp::SaveMade { sha, name } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("save as")?;
+            let find = move |app: &App| {
+                let kept = app.store.blob_for(Actor::Owner, &sha, false)?;
+                Ok((plain_name(&name), kept.path))
+            };
+            ask(&app, window, turn, find, |desk, (name, from)| {
+                desk.save_as(&name, &from).map(|to| json!(to))
+            })
+            .await
+        }
+        WindowOp::CutOut { sha } => {
+            takes_its_time(link);
+            let turn = app.busy.with("cut out")?;
+            let find = move |app: &App| Ok(app.store.blob_for(Actor::Owner, &sha, false)?.path);
+            let keeps = Arc::clone(&app);
+            ask(&app, window, turn, find, move |desk, from| {
+                let cut = desk.cut_out(&from)?;
+                let saved = keeps.store.save_blob(&ctx, &cut[..]);
+                saved
+                    .map(|(sha, _)| json!(sha))
+                    .map_err(|error| error.to_string())
+            })
+            .await
+        }
+        WindowOp::CanvasesOfChat { chat } => {
+            at_the_store(app, move |app| value(app.store.canvases_of_chat(chat))).await
+        }
+        WindowOp::CanvasWasSent {
+            chat,
+            canvas,
+            change,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.canvas_was_sent(chat, canvas, change))
             })
             .await
         }

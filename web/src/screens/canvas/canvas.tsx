@@ -9,7 +9,7 @@ import { Field } from '../../parts/field.tsx'
 import { useFocusBack, useGoesAway } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { NoteList, NoteSign, NoteThread, Face, type People } from '../../parts/notes/notes.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -17,6 +17,7 @@ import { toast } from '../../parts/toast.tsx'
 import type { Writing } from '../../store/hooks.tsx'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasChange } from '../../wire/CanvasChange.ts'
+import type { CanvasLink } from '../../wire/CanvasLink.ts'
 import type { CanvasMark } from '../../wire/CanvasMark.ts'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
@@ -28,13 +29,21 @@ import type { Overtaken } from '../../wire/Overtaken.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { Changes } from './changes.tsx'
-import type { Api, ExcalidrawProps } from './excalidraw.ts'
+import type { Api, ExcalidrawProps, HowToSave } from './excalidraw.ts'
 import { IntoIssues, type Wanted } from './into-issues.tsx'
+import { Links } from './links.tsx'
 import { areaOf, dragged, isWhole, liesOn, markNow, partAt, partOf, pathOf, placeOf, whereIs, type PartAt } from './marks.ts'
+import { PictureEditor, type Result } from './picture/editor.tsx'
+import { plain, readTouched, type Touched } from './picture/steps.ts'
+import type { LinkRow } from './places.tsx'
 import { boxOf, nameOf, insideOf, titled } from './said.ts'
+import { SaveAs } from './save-as.tsx'
+import { pictureOfScreen } from './screen-picture.ts'
+import { SendTo, type Destination } from './send-to.tsx'
 import { usePicture } from './sketch.tsx'
 import { askFor, Start, type Begins } from './start.tsx'
 import type { Shape, Sync } from './sync.ts'
+import { partsOf, type Part } from './take.tsx'
 import { goesOnIn, Talk, type Askable } from './talk.tsx'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
@@ -78,6 +87,16 @@ export interface CanvasProps {
   onPick: (pick: CanvasPick | null) => Promise<unknown>
   /** Files an issue. The picture of its note goes along. */
   onIssue: (wanted: Wanted & { picture: string | null }) => Promise<unknown>
+  /** Takes the background out of a picture that the server has. Answers the hash of the new one. */
+  onCutOut: (sha: string) => Promise<string>
+  /** Asks where a file goes that the server has. Answers where it is, or `null` if nobody chose a place. */
+  onSaveFile: (sha: string, name: string) => Promise<string | null>
+  /** Where this can be sent besides the agents, by what was typed last in `onFindPlace`. */
+  places: readonly Destination[]
+  onFindPlace: (typed: string) => void
+  /** Where it is linked. */
+  links: readonly LinkRow[]
+  onTakeOff: (link: CanvasLink) => Promise<unknown>
   /** Where agents changed the same things as somebody here a moment ago. */
   overtaken: { things: readonly Overtaken[]; event: number } | null
   onSeenOvertaken: () => void
@@ -100,10 +119,24 @@ interface View {
 }
 /** What a picture may be, as files that every web view can show. */
 const pictures = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml'
+/** A drawing of Excalidraw's, which this can take in and save. */
+const DRAWING = '.excalidraw'
+/** Where touching up a picture begins. One that was cropped by Excalidraw is its whole self, and cropped. */
+function startOf(shape: Shape): Touched {
+  const touched = readTouched(shape['customData'])
+  if (touched) return touched
+  const crop = shape['crop'] as { x: number; y: number; width: number; height: number } | null | undefined
+  return { from: String(shape['fileId']), look: plain, steps: crop ? [{ crop: { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.width), h: Math.round(crop.height) } }] : [] }
+}
 /** Around the spot, on the picture that goes along with a note. */
 const MARGIN = 24
 /** A picture is this wide at most when it comes. All of it is kept, and it can be pulled bigger. */
 const WIDEST = 480
+/** The smallest area with all of these in it. */
+const around = (areas: readonly Area[]): Area => {
+  const [x, y] = [Math.min(...areas.map((area) => area.x)), Math.min(...areas.map((area) => area.y))]
+  return { x, y, w: Math.max(...areas.map((area) => area.x + area.w)) - x, h: Math.max(...areas.map((area) => area.y + area.h)) - y }
+}
 const isDark = () => document.documentElement.dataset['theme']?.endsWith('-dark') === true
 const onTheme = (tell: () => void) => {
   const sees = new MutationObserver(tell)
@@ -132,10 +165,16 @@ export function Canvas(props: CanvasProps) {
   const [pointed, setPointed] = useState<string | null>(null)
   const [picking, setPicking] = useState<CanvasThing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
+  /** What is being saved, sent or linked, and of which part it began. */
+  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from: string; isLinking?: true } | null>(null)
   const [isNaming, setIsNaming] = useState(props.title.isWritten)
+  /** The picture that is being touched up, by its ID. */
+  const [touching, setTouching] = useState<string | null>(null)
+  const [findPlace, setFindPlace] = useState('')
   /** A selection that somebody took out of their message. */
   const [leftOut, setLeftOut] = useState('')
   const maker = useRef<HTMLSpanElement>(null)
+  const more = useRef<HTMLSpanElement>(null)
   const [arrived, setArrived] = useState<{ things: readonly number[]; by: string; n: number } | null>(null)
   const { stateOf, send } = useSending()
   const isSending = (key: string) => stateOf(key).isSending
@@ -261,8 +300,10 @@ export function Canvas(props: CanvasProps) {
   }
   const addPictures = async (files: readonly File[], where: { x: number; y: number }) => {
     if (!its || !api || readOnly !== undefined) return
+    const drawings = files.filter(({ name }) => name.toLowerCase().endsWith(DRAWING))
     const fine = files.filter(({ type }) => pictures.split(',').includes(type))
-    if (fine.length < files.length) toast({ text: 'Only pictures can go on a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
+    if (fine.length + drawings.length < files.length) toast({ text: 'Only pictures and Excalidraw files can go on a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
+    for (const file of drawings) await addDrawing(file, where)
     for (const [i, file] of fine.entries()) {
       try {
         const [sha, { data, size }] = await Promise.all([keepPicture(file, file.name), dataOf(file).then(async (its) => ({ ...its, size: await sizeOf(its.data) }))])
@@ -272,6 +313,32 @@ export function Canvas(props: CanvasProps) {
       } catch (why) {
         toast({ text: `${file.name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       }
+    }
+  }
+  /** What is in a drawing goes beside what is here, and takes the place of nothing. */
+  const addDrawing = async (file: File, where: { x: number; y: number }) => {
+    if (!its || !api) return
+    const no = (note: string) => { toast({ text: `${file.name} wasn’t added.`, note, wrong: true, stays: true }) }
+    try {
+      const read = its.drawingIn(await file.text())
+      if (!read || read.shapes.length === 0) {
+        no(read ? 'There’s nothing drawn in it.' : 'This isn’t an Excalidraw file, or it’s damaged.')
+        return
+      }
+      const used = new Set(read.shapes.map((shape) => shape['fileId']))
+      const names = new Map<string, string>()
+      for (const { id, data } of read.files.filter((one) => used.has(one.id))) {
+        const blob = await fromData(data)
+        const sha = await keepPicture(blob, 'picture')
+        its.addPicture(api, { sha, type: blob.type, data })
+        names.set(id, sha)
+      }
+      await its.lettersFor(read.shapes.map((body) => ({ body }) as unknown as CanvasThing))
+      its.putDrawing(api, read.shapes, names, where)
+      const lost = read.shapes.filter(({ type, fileId }) => type === 'image' && !names.has(String(fileId))).length
+      if (lost > 0) no(`${counted(lost, 'picture')} in it couldn’t be read. Everything else is on the canvas.`)
+    } catch (why) {
+      no(why instanceof Error ? why.message : String(why))
     }
   }
   const showArea = useCallback((all: readonly (Shape | undefined)[]) => {
@@ -376,9 +443,8 @@ export function Canvas(props: CanvasProps) {
     if (talksTo === null || readOnly !== undefined) return
     const goesOn = goesOnIn(notes, talksTo)
     const areas = selected.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })
-    const [x, y] = [Math.min(...areas.map((area) => area.x)), Math.min(...areas.map((area) => area.y))]
     const what = areas.length > 0
-      ? writeTo(talksTo, text.trim(), { box: { x, y, w: Math.max(...areas.map((area) => area.x + area.w)) - x, h: Math.max(...areas.map((area) => area.y + area.h)) - y } }, selected.map(({ n }) => ({ thing: n, within: { x: 0, y: 0, w: 1, h: 1 } })))
+      ? writeTo(talksTo, text.trim(), { box: around(areas) }, selected.map(({ n }) => ({ thing: n, within: { x: 0, y: 0, w: 1, h: 1 } })))
       : goesOn ? async () => { await props.onAnswer(goesOn.id, text.trim()) }
       : writeTo(talksTo, text.trim())
     send('talk', what, () => { drafting.putAway('talk', text) })
@@ -390,6 +456,63 @@ export function Canvas(props: CanvasProps) {
       setSide('talk')
     })
   }
+  // ---- Touching up a picture ----
+
+  /** The one picture that is selected. */
+  const [picture] = view.selected === '' || view.selected.includes(' ') || readOnly !== undefined ? [] : things.filter(({ id, n }) => id === view.selected && byN.get(n)?.type === 'image')
+  const touch = (id: string) => {
+    api?.updateScene({ appState: { croppingElementId: null } })
+    setTouching(id)
+  }
+  const touched = touching === null ? undefined : [...byN.values()].find(({ id }) => id === touching)
+  const saveTouched = async (shape: Shape, { picture: blob, before, size, touched: now }: Result, asCopy: boolean) => {
+    if (!its || !api) throw new Error('The canvas didn’t load. Reload the window and try again.')
+    const [sha, { type, data }] = await Promise.all([keepPicture(blob, 'picture'), dataOf(blob)])
+    // As it lies there now: somebody can have moved it meanwhile.
+    const there = (api.getSceneElements() as unknown as readonly Shape[]).find(({ id }) => id === shape.id)
+    if (!there && !asCopy) throw new Error('This picture was deleted from the canvas meanwhile. Choose “Save as a copy” to keep your changes.')
+    const old = there ?? shape
+    const at = placeOf(old)
+    // A pixel stays as big as it was, so what is cropped gets smaller and nothing is stretched.
+    const [w, h] = [size.w * (at.w / before.w), size.h * (at.h / before.h)]
+    its.addPicture(api, { sha, type, data })
+    const customData: Record<string, unknown> = { ...(old['customData'] as object | undefined) }
+    if (now) customData['touched'] = now
+    else delete customData['touched']
+    const next = { fileId: sha, crop: null, width: w, height: h, customData }
+    if (asCopy) its.draw(api, [{ type: 'image', status: 'saved', ...next, x: at.x + at.w + 24, y: at.y }])
+    // Its middle stays where it was.
+    else its.change(api, [old.id], () => ({ ...next, x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2 }))
+  }
+
+  // ---- Saving and sending ----
+
+  /** The shapes as they are now, also what isn't saved yet. */
+  const draw = async (part: Part, how: HowToSave = { as: 'png', scale: 1, hasGround: true }): Promise<Blob> => {
+    if (!its || !api) throw new Error('The canvas didn’t load. Reload the window and try again.')
+    const [screen] = part.thing === null || how.as !== 'png' ? [] : things.filter(({ n }) => n === part.thing)
+    return await (screen && pictureOfScreen(screen, how.scale)) ?? its.fileOf(api.getSceneElements(), part.ids, api.getFiles(), how)
+  }
+  const save = async (part: Part, how: HowToSave) => {
+    const name = (part.ids === null ? canvas.title : part.name).replace(/[“”/:\\]/g, '').trim() || 'Canvas'
+    const file = `${name}.${how.as}`
+    return props.onSaveFile(await keepPicture(await draw(part, how), file), file)
+  }
+  const parts = taking && taking.what !== 'links' ? partsOf(things.filter((thing) => boxOf(thing) === undefined && byN.has(thing.n)), selected) : null
+  const [wholeCanvas] = parts ?? []
+  const partFrom = parts && (parts.find(({ id }) => id === (taking?.from === 'here' ? 'selected' : taking?.from)) ?? wholeCanvas)
+  /** To an agent it goes as a note, which it hears of in whatever program it works. */
+  const agents: readonly Destination[] = props.askable
+    .filter(({ name }) => name.toLowerCase().includes(findPlace.trim().toLowerCase()))
+    .map(({ name, says }) => ({
+      id: `agent ${name}`, name, note: says, icon: <Face who={name} people={people} size={20} />, group: 'Agents', linked: null,
+      send: async ({ part, picture, text }) => {
+        const on = part.ids === null ? [] : things.filter((thing) => part.ids?.includes(thing.id) === true)
+        const areas = on.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })
+        const spot = { change: sync.seen(), mark: areas.length === 0 ? 'whole' as const : { box: around(areas) }, on: on.slice(0, 8).map(({ n }) => ({ thing: n, within: { x: 0, y: 0, w: 1, h: 1 } })) }
+        await props.onNote({ pin: { canvas: { canvas: canvas.id, spot } }, body: text === '' ? `Please look at this: ${part.name}.` : text, for_who: name, picture: picture.sha })
+      },
+    }))
   const addScreen = ({ name, w, h }: ScreenSize) => {
     if (!its || !api || readOnly !== undefined) return
     const all = [...byN.values()].map(placeOf)
@@ -465,6 +588,9 @@ export function Canvas(props: CanvasProps) {
     }
   }
 
+  const touchedThing = touching === null ? undefined : thingsById.get(touching)
+  const pictureName = touchedThing ? nameOf(touchedThing) : 'Picture'
+  const backToMore = () => more.current?.querySelector('button')
   const canDraw = readOnly === undefined
   const isBare = isThere && byN.size === 0 && view.tool === 'selection' && !isMarking && canDraw
   const openCount = notes.filter(isOpenNote).length
@@ -534,6 +660,8 @@ export function Canvas(props: CanvasProps) {
         onMove={(id, x, y) => { its.change(api, [id], (shape) => ({ x: Number(shape['x']) + x, y: Number(shape['y']) + y })) }}
         onDelete={(id) => { its.takeAway(api, id) }}
         onCopy={(id) => { its.copy(api, id) }}
+        onTouchUp={(id) => { setTouching(id) }}
+        onTake={(what, id) => { setTaking({ what, from: id }) }}
         onAdd={(type, words) => {
           const { x, y } = middle()
           its.draw(api, [type === 'text' ? { type, text: words, x, y, fontSize: 20 } : { type, x: x - 90, y: y - 35, width: 180, height: 70, ...(words !== '' && { label: { text: words } }) }])
@@ -551,10 +679,16 @@ export function Canvas(props: CanvasProps) {
         </span>
         <WhoIsHere waiting={props.waiting} last={lastOther} people={people} />
         <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
-        <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
-          <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
-          <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
-        </Menu>
+        <span ref={more} className="canvas-into-button">
+          <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
+            <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
+            <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save', from: 'here' }) }}>Save as…</MenuItem>
+            <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send', from: 'here' }) }}>Send to…</MenuItem>
+            <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links', from: 'here' }) }}>Linked places…</MenuItem>
+            <MenuRule />
+            <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
+          </Menu>
+        </span>
         <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />
       </PageHead>
       <Problem>{props.drawingProblem}</Problem>
@@ -564,6 +698,7 @@ export function Canvas(props: CanvasProps) {
           className="canvas-ground"
           ref={ground}
           style={dots}
+          inert={touching !== null}
           onDropCapture={(event: DragEvent) => {
             // Excalidraw would open a drawing that is dropped, or hidden in a picture, instead of this one.
             event.preventDefault()
@@ -572,6 +707,13 @@ export function Canvas(props: CanvasProps) {
             if (files.length > 0) addPictures(files, at(event)).catch(() => undefined) // Each picture says by itself what went wrong.
           }}
           onDragOverCapture={(event: DragEvent) => { event.preventDefault() }}
+          onDoubleClickCapture={(event) => {
+            // Excalidraw would crop it with handles of its own.
+            if (!picture) return
+            event.preventDefault()
+            event.stopPropagation()
+            touch(picture.id)
+          }}
         >
           <div className="canvas-drawing" aria-label="Drawing area" role="application" data-hidden={!isThere || undefined} onKeyDown={(event) => {
             // Its letters are no shortcuts of the window.
@@ -697,7 +839,7 @@ export function Canvas(props: CanvasProps) {
               />
             </Beside>
           )}
-          <Tools tool={tool} onTool={choose} marking={marking} onMarking={setMarking} onPicture={() => { chooser.current?.click() }} onScreen={addScreen} off={readOnly} />
+          <Tools onTouchUp={picture && touching === null ? () => { touch(picture.id) } : undefined} tool={tool} onTool={choose} marking={marking} onMarking={setMarking} onPicture={() => { chooser.current?.click() }} onScreen={addScreen} off={readOnly} />
           {api && its && isThere && (
             <Zoom
               zoom={view.zoom}
@@ -709,7 +851,7 @@ export function Canvas(props: CanvasProps) {
             ref={chooser}
             type="file"
             disabled={!canDraw}
-            accept={pictures}
+            accept={`${pictures},${DRAWING}`}
             multiple
             hidden
             onChange={({ target }) => {
@@ -720,7 +862,7 @@ export function Canvas(props: CanvasProps) {
           />
         </div>
         {hasSide && (
-          <aside className="canvas-side" ref={panel} tabIndex={-1} aria-label={{ talk: 'Talk', notes: 'Notes', changes: 'Changes', things: 'Things' }[side]}>
+          <aside className="canvas-side" ref={panel} tabIndex={-1} inert={touching !== null} aria-label={{ talk: 'Talk', notes: 'Notes', changes: 'Changes', things: 'Things' }[side]}>
             <div className="canvas-side-head">
               <Segments
                 label="Beside the canvas"
@@ -755,6 +897,24 @@ export function Canvas(props: CanvasProps) {
             {tips(side, isMarking) !== undefined && <p className="canvas-side-foot">{tips(side, isMarking)}</p>}
           </aside>
         )}
+        {touched && touching !== null && (
+          <PictureEditor
+            // An agent can put another picture there meanwhile.
+            key={`${touching} ${startOf(touched).from}`}
+            id={touching}
+            name={pictureName}
+            start={startOf(touched)}
+            {...{ getPicture, keepPicture, drafting }}
+            onCutOut={props.onCutOut}
+            onSave={(result, asCopy) => saveTouched(touched, result, asCopy)}
+            onClose={() => {
+              setTouching(null)
+              requestAnimationFrame(focusDrawing)
+            }}
+            onOpenAgain={() => { setTouching(touched.id) }}
+            off={readOnly ?? off}
+          />
+        )}
       </div>
       {picking && (
         <PickDialog
@@ -776,6 +936,28 @@ export function Canvas(props: CanvasProps) {
             })
           }}
         />
+      )}
+      {taking?.what === 'save' && parts && partFrom && (
+        <SaveAs parts={parts} first={partFrom} draw={draw} onSave={save} onClose={() => { setTaking(null) }} returnTo={backToMore} off={off} />
+      )}
+      {taking?.what === 'send' && parts && partFrom && (
+        <SendTo
+          startsLinked={taking.isLinking === true}
+          parts={parts}
+          first={partFrom}
+          draw={draw}
+          keep={(picture) => keepPicture(picture, 'canvas.png')}
+          places={[...agents, ...props.places]}
+          onFind={(typed) => { setFindPlace(typed); props.onFindPlace(typed) }}
+          drafting={drafting}
+          onSent={(to, { isLinked }) => { toast({ text: isLinked ? `Linked to ${to.name}.` : `Sent to ${to.name}.` }) }}
+          onClose={() => { setTaking(null) }}
+          returnTo={backToMore}
+          off={readOnly ?? off}
+        />
+      )}
+      {taking?.what === 'links' && (
+        <Links links={props.links} onTakeOff={props.onTakeOff} onAdd={() => { setTaking({ what: 'send', from: 'all', isLinking: true }) }} onClose={() => { setTaking(null) }} returnTo={backToMore} off={readOnly ?? off} />
       )}
       {isMaking && (
         <IntoIssues
