@@ -174,6 +174,11 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
         setSaving(true)
         return true
       }
+      // As the button beside it does: the new issue belongs to this project.
+      if (does === 'new' && project && isBuilt('/new')) {
+        onNew()
+        return true
+      }
       const next = issueViews.find(({ key }) => key === does)
       if (!next) return false
       changeView(next.id)

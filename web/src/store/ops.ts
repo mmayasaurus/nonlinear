@@ -440,6 +440,8 @@ export function writtenIn(op: Op): Written[] {
     if ('add_note' in op) return textsIn('body', op.add_note.body, picked)
     if ('owner' in op && typeof op.owner === 'object') {
       // A name is already kept in the page draft. The other calls contain only choices.
+      // The account was picked, and its family goes with it.
+      if ('add_crew' in op.owner) return textsIn('', op.owner.add_crew, new Set([...picked, 'account_label', 'family']))
       if ('change_page' in op.owner || 'pause' in op.owner || 'go_on' in op.owner || 'undo_since' in op.owner) return []
     }
   }

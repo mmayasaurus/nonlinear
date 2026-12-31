@@ -127,6 +127,27 @@ export function NotSaved() {
     }
   }, [store])
 
+  // The screen says the no by itself, so the bar doesn't. Without a word here the red button would
+  // seem to do nothing.
+  useEffect(() => {
+    const onLeaving = ({ detail }: Event & { detail?: unknown }) => {
+      // The store may hear of it after this.
+      queueMicrotask(() => {
+        const { how, state } = (detail ?? {}) as { how?: unknown; state?: unknown }
+        // Quick Add has words of its own for that.
+        if (state !== 'needs_you' || how === 'stayed' || how === 'last' || window.location.pathname === '/quick') return
+        // What stands beside the line has a key below 0. Files are among those, and say it themselves.
+        const no = store.unsaved().find(({ key, needsYou }) => key > 0 && needsYou)
+        if (!no || store.unshown().some(({ needsYou }) => needsYou)) return
+        toast({ text: words.windowStays, note: no.says, icon: 'blocked' })
+      })
+    }
+    window.addEventListener('nonlinear:leaving', onLeaving)
+    return () => {
+      window.removeEventListener('nonlinear:leaving', onLeaving)
+    }
+  }, [store])
+
   const close = () => {
     setOpen(undefined)
   }

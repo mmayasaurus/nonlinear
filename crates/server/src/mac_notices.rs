@@ -207,9 +207,11 @@ impl Told {
                 }
             }
         }
-        if self.waiting != now.waiting {
-            self.waiting = now.waiting;
-            desk.badge(now.waiting);
+        // The same for the number on the icon. It comes once the last question is answered or left.
+        let waiting = if now.is_setting_up { 0 } else { now.waiting };
+        if self.waiting != waiting {
+            self.waiting = waiting;
+            desk.badge(waiting);
         }
     }
 }

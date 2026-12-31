@@ -252,6 +252,9 @@ export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], 
       go={(accounts && firstToTry(accounts)) || hasKey ? 'Continue' : undefined}
     >
       {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
+      {installed?.length === 0 && more.length === 0 && (
+        <p role="status">No AI programs were found on this Mac. Install one, then choose Check again.</p>
+      )}
       {installed && installed.length > 0 && (
         <Scroller className="start-accounts" label="AI accounts">
           <ul className="settings-list" aria-label="AI accounts" ref={list}>
@@ -278,7 +281,7 @@ export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], 
         </div>
       )}
       <div className="start-add">
-        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Resume draft' : 'Add another account…'}</Button>
+        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Resume draft' : installed?.length === 0 ? 'Add an account…' : 'Add another account…'}</Button>
         {onUseKey && (
           <Button look="text" onPress={onUseKey} off={offToWrite(rest.off)}>Use an API key instead</Button>
         )}
@@ -300,10 +303,15 @@ export interface StartAgentProps extends StepProps {
   name: string
   onName: (text: string) => void
   accounts: readonly AccountView[] | undefined
+  /** There is an API key. Chats can use it, and agents can't. */
+  hasKey?: boolean
   problem?: string | undefined
   /** Where the link would go. Only offered when the Mac can make it. */
   nonAt: string | null
   nonProblem?: string | null
+  /** Whether the link is ticked. It is kept outside, so a no is still one after a restart. */
+  linksNon?: boolean
+  onLinksNon?: (isOn: boolean) => void
   onGo: (agent: NewAgent) => void
   onLater: () => void
 }
@@ -314,21 +322,20 @@ const offered: readonly FaceName[] = [
 ]
 
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
-export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonProblem, onGo, ...rest }: StartAgentProps) {
+export function StartAgent({ name, onName, accounts: known, hasKey = false, problem, nonAt, nonProblem, linksNon = true, onLinksNon, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
-  const accounts = known ?? []
+  const accounts = (known ?? []).filter(isListed)
   const [picked, setPicked] = useState<string | null>(null)
   const first = firstToTry(accounts)
   const works = first !== undefined || accounts.some((one) => stateOf(one).is === 'paid')
   // A choice can go away. Never pick a key that costs money on somebody's behalf.
   const found = accounts.find((one) => one.label === picked) ?? first
-    ?? (works ? undefined : accounts[0])
+    ?? (works ? undefined : accounts.find((one) => stateOf(one).is !== 'missing'))
   const account = found?.label ?? null
   const hint = found && found.program !== 'other' && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
     ? found.signed_in.unknown
     : found && (accountChoice(found).note ?? stateOf(found).words)
   const saving = rest.isGoing ? SAVING : undefined
-  const [linksNon, setLinksNon] = useState(true)
   const called = name.trim()
   return (
     <Step
@@ -375,6 +382,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
             off={saving}
             choices={accountChoices(accounts)}
             hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)
+              : !works && hasKey ? 'API keys are only for chats. An agent needs an AI program that’s signed in. You can do this later.'
               : !works ? 'None of your accounts can run an agent yet. You can do this later.'
               : !found ? 'None of your accounts is signed in with a plan. Choose one, or do this later.'
               : hint && <Words>{hint}</Words>}
@@ -383,7 +391,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
       </div>
       {/* It is there before its words are, or VoiceOver may not read them. */}
       <div role="status">{nonProblem && <p className="start-note"><Words>{nonProblem}</Words></p>}</div>
-      {nonAt !== null && <LinkNon at={nonAt} isOn={linksNon} onChange={setLinksNon} off={saving} />}
+      {nonAt !== null && <LinkNon at={nonAt} isOn={linksNon} onChange={(isOn) => { onLinksNon?.(isOn) }} off={saving} />}
     </Step>
   )
 }

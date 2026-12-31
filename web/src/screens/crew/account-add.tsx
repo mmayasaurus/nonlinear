@@ -51,7 +51,7 @@ export function isWritingAnAccount(drafts: Readonly<Record<string, Draft>>): boo
 
 const glmPrograms = programIds.filter((id) => programs[id].glm_guide !== null).sort((a, b) => Number(b === 'codex') - Number(a === 'codex'))
 
-export function AccountAdd({ accounts, usual, writing, startWith, companies = [], found = [], onKey, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
+export function AccountAdd({ accounts, usual, writing, startWith, companies = [], found, onKey, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
   const [seed, setSeed] = useState(startWith)
   const kind = writing.drafts[ACCOUNT_KIND]?.text
   const choice = kind?.endsWith(':shared') ? kind.slice(0, -7) : kind
@@ -67,14 +67,15 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   const company = ownKey ? 'zai' : id ? programs[id].company : picked?.slice(4)
   const key = companies.find((one) => one.id === company)
   const listed = accounts.filter(isListed)
+  const isHere = (one: AiProgram) => found?.includes(one) === true || accounts.some((item) => item.program === one && item.installed)
   const option = (id: string, name: string, count: number, installed: boolean) => ({
     id, name, count, installed,
     note: count ? `${String(count)} ${count === 1 ? 'account' : 'accounts'}` : installed ? 'On this Mac' : 'Not on this Mac',
   })
   const choices = programIds.filter((one) => one !== 'other').map((one) =>
     option(one, programs[one].family, listed.filter((item) => item.program === one && !item.own_key).length,
-      found.includes(one) || accounts.some((item) => item.program === one && item.installed)))
-  choices.push(option('glm', 'GLM', listed.filter((one) => one.own_key).length, glmPrograms.some((id) => found.includes(id))))
+      isHere(one)))
+  choices.push(option('glm', 'GLM', listed.filter((one) => one.own_key).length, glmPrograms.some((id) => found?.includes(id))))
   choices.sort((a, b) => b.count - a.count || Number(b.installed) - Number(a.installed))
   for (const one of companies) {
     if (!one.custom && one.id !== 'zai' && !programIds.some((program) => programs[program].company === one.id)) {
@@ -124,13 +125,15 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
   const sharedOnly = Boolean(shared && (program.usual || program.folder === null))
   const back = sharedOnly || Boolean(shared && way === 'shared')
   const count = listed.filter((one) => ownKey ? one.own_key : one.program === id && !one.own_key).length
-  const full = !ownKey && !command && program.folder === null && accounts.some((one) => one.program === id)
+  // Its sign-in would only open Terminal to say that the program isn't there.
+  const missing = !ownKey && !command && found !== undefined && !isHere(id)
+  const full = missing || (!ownKey && !command && program.folder === null && accounts.some((one) => one.program === id))
   const free = command ? '' : shared && back ? shared.label : freeLabel(ownKey ? 'GLM' : program.name, count, accounts)
   const label = typed ?? free
   const wanted = label.trim()
   const taken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
   const trouble = taken && !isSaving ? 'That account name is taken. Choose another.' : undefined
-  const unavailable = full && count === 0
+  const unavailable = missing || (full && count === 0)
   const useKey = key && (way === 'key' || full)
   const waits = !useKey && (full || wanted === '' || trouble !== undefined)
   const signingIn = !ownKey && (!back || !program.usual && program.folder === null) && program.sign_in !== null
