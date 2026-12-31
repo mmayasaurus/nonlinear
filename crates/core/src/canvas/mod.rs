@@ -174,7 +174,7 @@ impl Store {
                             |r| r.get(0),
                         )
                         .optional()?
-                        .ok_or_else(|| CoreError::NotFound("Choose an available project.".into()))?;
+                        .ok_or_else(missing)?;
                     (team, None, Some(*id))
                 }
             };

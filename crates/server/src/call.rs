@@ -1089,7 +1089,7 @@ impl Asked<'_> {
             Op::CanvasPicture(new) => {
                 // Whoever names a picture has sent it, or may read it where it is.
                 if self.caller != Caller::Window && !store.is_on_a_canvas(ctx.actor, &new.sha)? {
-                    store.outside_chats(&new.sha, Some(ctx.actor))?;
+                    store.outside_chats(&new.sha, ctx.actor, true)?;
                 }
                 value(store.put_picture(ctx, new))
             }
@@ -1172,7 +1172,7 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
-            Op::Templates { team } => value(store.templates(team.as_deref())),
+            Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1181,8 +1181,10 @@ impl Asked<'_> {
                 blocked_by,
                 template,
             } => {
-                for file in &issue.files {
-                    store.outside_chats(&file.sha, Some(ctx.actor))?;
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
+                    }
                 }
                 value(store.file_with_template(
                     ctx,
@@ -1241,7 +1243,7 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
-            Op::Fields { team } => value(store.fields(team.as_deref())),
+            Op::Fields { team } => value(store.fields(ctx.actor, team.as_deref())),
             Op::SetField {
                 id,
                 field,
@@ -1260,7 +1262,7 @@ impl Asked<'_> {
                 from,
             } => {
                 if self.caller != Caller::Window {
-                    store.outside_chats(&sha, Some(ctx.actor))?;
+                    store.outside_chats(&sha, ctx.actor, true)?;
                 }
                 value(match file {
                     Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
@@ -1292,7 +1294,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
                 value(store.file_issue(ctx, *issue, anyway, &blocked_by))
@@ -1304,7 +1306,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in issues.iter().flat_map(|issue| &issue.files) {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
                 value(store.create_many(ctx, issues, under, anyway))
@@ -1507,7 +1509,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
                 value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
@@ -1519,7 +1521,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
                 value(store.note_to_issue(ctx, note, issue, anyway))
@@ -1532,7 +1534,7 @@ impl Asked<'_> {
             } => {
                 if self.caller != Caller::Window {
                     for file in &issue.files {
-                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                        store.outside_chats(&file.sha, ctx.actor, true)?;
                     }
                 }
                 value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))

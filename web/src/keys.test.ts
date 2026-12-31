@@ -23,6 +23,7 @@ test('each key does what the list says, in the place that it belongs to', () => 
   expect(does('⌘k', at('page'))).toBe('command')
   expect(does('c', at('page'))).toBe('new')
   expect(readKey({ ...press('ç'), code: 'KeyC', altKey: true }, at('page')).does).toBe('new-template')
+  expect(isKeyFor('sidebar', { ...press('⌘∫'), code: 'KeyB', altKey: true })).toBe(true)
   expect(does('/', at('page'))).toBe('search')
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')

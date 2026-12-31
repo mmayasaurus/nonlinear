@@ -75,6 +75,9 @@ test('what an agent writes shows beside the cursor, and the piece with the curso
 
 test('a page is made of blocks by the keyboard, and saved as Markdown', async ({ nonlinear, openWindow }) => {
   const page = await make(nonlinear, 'Before.\n')
+  const invalid = await openWindow({ path: '/docs?doc=foo' })
+  await expect(invalid.getByRole('heading', { name: 'Docs', level: 1 })).toBeVisible()
+  await expect(invalid.getByRole('main')).toContainText('Notes')
   const window = await openWindow({ path: `/docs?doc=${String(page)}` })
   await field(window).getByText('Before.').click()
   await window.keyboard.press('End')

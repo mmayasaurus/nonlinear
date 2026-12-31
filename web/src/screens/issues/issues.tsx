@@ -83,6 +83,12 @@ export function IssuesStrip({ children, returnTo }: { children: ReactNode; retur
   return <div className="issues-strip" ref={useGoesAway<HTMLDivElement>(returnTo)}>{children}</div>
 }
 
+/** What stands in the place of the list: "Everything here is snoozed". Its button brings the list
+    back and goes itself. The focus goes to the line that had it last, or to the page. */
+export function InPlace({ className, returnTo, children }: { className: string; returnTo: ReturnTo; children: ReactNode }) {
+  return <div className={className} ref={useGoesAway<HTMLDivElement>(returnTo)}>{children}</div>
+}
+
 interface Sent {
   edit: Edit
   at: number
@@ -419,7 +425,7 @@ export function Issues(props: IssuesProps) {
           <div className="issues-place" ref={place}>
             {above}
             {instead ? (
-              <div className="issues-empty">{instead}</div>
+              <InPlace className="issues-empty" returnTo={returnTo}>{instead}</InPlace>
             ) : another ? (
               <Another show={another.show} its={{ ...showing, label, isNarrow }} />
             ) : isBoard ? (

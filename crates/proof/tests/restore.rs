@@ -125,7 +125,7 @@ fn some_chats(place: &Place) {
         .unwrap();
     let sent = store.chat_say(&owner_ctx(), other, "A draft", &[]).unwrap();
     let said = store.chat_take(sent).unwrap().unwrap();
-    let hold = store
+    let (hold, _) = store
         .hold(&nonlinear_core::company_keys::Hold {
             key,
             seen: store.company_key(key).unwrap().row.changed_at,

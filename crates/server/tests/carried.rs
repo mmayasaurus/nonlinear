@@ -2960,6 +2960,31 @@ async fn what_the_owner_is_told() {
     .await;
     let fields: Vec<nonlinear_wire::OwnField> = ask(&s, &a, Op::Fields { team: None }).await;
     assert_eq!(fields[0].id, field);
+    add_team(&s).await;
+    let limit = one_change(What::Crew(1), Field::Teams, json!([]), json!(["TST"]));
+    let _: Vec<i64> = ask(&s, &window, limit).await;
+    let mut hidden = fields[0].clone();
+    hidden.id = 0;
+    hidden.revision = 0;
+    hidden.name = "Hidden".into();
+    hidden.team = Some("OTH".into());
+    s.store.save_field(&owner_ctx(), hidden).unwrap();
+    let template = nonlinear_wire::IssueTemplate {
+        team: Some("OTH".into()),
+        name: "Hidden".into(),
+        ..Default::default()
+    };
+    s.store
+        .save_template(&owner_ctx(), None, &template)
+        .unwrap();
+    for team in [None, template.team] {
+        let shown: Vec<nonlinear_wire::OwnField> =
+            ask(&s, &a, Op::Fields { team: team.clone() }).await;
+        let templates: Vec<nonlinear_wire::IssueTemplate> =
+            ask(&s, &a, Op::Templates { team }).await;
+        assert_eq!(shown, fields);
+        assert!(templates.is_empty());
+    }
     let (view, _): (i64, Vec<i64>) = ask(
         &s,
         &window,

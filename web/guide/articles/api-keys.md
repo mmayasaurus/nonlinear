@@ -24,5 +24,6 @@ Use an API key to chat with models from a supported AI company or a compatible s
 - Below the message box, each chat on an API key reminds you that it costs real money and tracks what that chat has spent so far.
 - A model without a reported price is shown as unreported rather than free. Press `button:Refresh` in the model list to fetch updated prices and models.
 - You can set a shared calendar-month spending limit across all keys on `screen:/crew/accounts`. Spending totals are estimates, not your official bill.
+- If a provider rejects the reply limit and doesn’t report thinking tokens, it can still charge for them and put you over your spending limit.
 - Restoring from a backup pauses API keys until you confirm or re-enter them, because spending since the backup is not in Nonlinear’s count.
 - Open a key’s three-dots menu to `button:Edit…`, `button:Replace the key…`, or `button:Remove…`. Removing a key deletes it from Keychain while keeping its spending history.

@@ -414,10 +414,14 @@ impl Store {
             let Some(after) = after else { return Ok(news) };
             let mut stmt = conn.prepare(
                 "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1
-                AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor<>?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
+                AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor IS NOT ?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
                 AND after ->> 'canvas' IS NOT NULL ORDER BY id",
             )?;
-            let mut rows = stmt.query(params![after, actor.author()?, canvas])?;
+            let author = match actor {
+                Actor::ReadOnly => None,
+                _ => Some(actor.author()?),
+            };
+            let mut rows = stmt.query(params![after, author, canvas])?;
             while let Some(r) = rows.next()? {
                 let id = r.get(1)?;
                 match canvas::get(conn, actor, id) {

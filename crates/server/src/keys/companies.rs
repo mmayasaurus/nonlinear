@@ -346,6 +346,15 @@ impl CompanyRow {
         }
     }
 
+    pub fn reply_field(&self, form: Form) -> &'static str {
+        match form {
+            Responses => "max_output_tokens",
+            // Both companies now call max_tokens deprecated in their Chat API.
+            Chat if matches!(self.id, "meta" | "moonshot") => "max_completion_tokens",
+            Chat | Messages => "max_tokens",
+        }
+    }
+
     pub fn chat(&self, settings: &KeySettings) -> (Form, &'static str) {
         if let Some(service) = &settings.service {
             let form = match service.form {

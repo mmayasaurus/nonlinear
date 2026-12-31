@@ -66,7 +66,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     if (restored) apply(restored)
   }, [restored])
   const [icon, setIcon] = useState(viewIcon(saved?.icon ?? view.layout))
-  const [scope, setScope] = useState(team ?? 0)
+  const [scope, setScope] = useState(saved ? saved.team ?? 0 : team ?? 0)
   const name = writing.drafts['view-name']?.text ?? base?.name ?? ''
   const dirty = base && (!same(viewFrom(base.view), viewFrom(view as View & JsonValue)) || !same(base.table, table))
   // Undo saves a new revision too. Leave local edits alone until the owner saves a copy.
@@ -79,7 +79,12 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const later = base?.view && typeof base.view === 'object' && !Array.isArray(base.view) && base.view['v']
   const blocked = typeof later === 'number' && later > usualView.v ? 'Open this view in a newer version.' :
     saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
-  const close = () => { sending.forget(); setSaving(false) }
+  const close = () => {
+    sending.forget()
+    setIcon(viewIcon(base?.icon ?? view.layout))
+    setScope(base ? base.team ?? 0 : team ?? 0)
+    setSaving(false)
+  }
   const save = (old?: SavedView) => {
     const next: SavedView = {
       id: old?.id ?? 0, revision: old?.revision ?? 0, name: name.trim(), icon,

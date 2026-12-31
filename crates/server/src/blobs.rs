@@ -180,7 +180,7 @@ pub(crate) async fn fetch(
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
         if caller != Caller::Window && !store.is_on_a_canvas(caller.actor(), &sha)? {
-            store.outside_chats(&sha, None)?;
+            store.outside_chats(&sha, caller.actor(), false)?;
         }
         open(&store.blob_for(caller.actor(), &sha, as_it_is)?.path)
     };
