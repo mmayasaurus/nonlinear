@@ -10,7 +10,7 @@ import { nothingKnown } from './view.ts'
 const card = (id: string): IssueRow => ({
   id, team: 'TST', title: id, status: 3, status_kind: 'todo', priority: 0, type: null, area: null, project: null, parent: null,
   labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
-  comments: 0, due_on: null, order: 1, outside: false, created_by: 'owner', created_at: 0, status_since: 0, updated_at: 0, finished_at: null,
+  comments: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null, order: 1, outside: false, created_by: 'owner', created_at: 0, status_since: 0, updated_at: 0, finished_at: null,
 })
 
 const status = (kind: string, name: string, count = 0): Group => ({
@@ -103,4 +103,30 @@ test('in the least room, IssueBoard determines the default open column once per 
   // Linear scans (once for the sole open column + filter + map) stay well below count * 10;
   // quadratic per-column scans read thousands of entries.
   expect(reads).toBeLessThan(count * 10)
+})
+
+test('an empty board keeps its status columns, puts the prompt card in To do, and explains the others', () => {
+  const groups = [
+    status('todo', 'To do', 0),
+    status('progress', 'In progress', 0),
+    status('review', 'In review', 0),
+    status('needs_check', 'Needs a check', 0),
+    status('done', 'Done', 0),
+  ]
+  const nothing = () => undefined
+  const html = renderToStaticMarkup(createElement(ClaimQuestion, {
+    rows: [], shown: [], known: nothingKnown, onEdit: nothing, returnTo: nothing,
+    children: createElement(IssueBoard, {
+      groups, lit: [], room: 'enough', open: {}, onOpenColumns: nothing, focusOn: nothing, hidden: [],
+      emptyBoard: { onNew: nothing }, chosen: new Set<string>(), onChoose: nothing, onOpen: nothing,
+      known: nothingKnown, today: '2026-12-29', show: [], onEdit: nothing,
+    }),
+  }))
+  expect(html).toContain('Nothing here yet')
+  expect(html).toContain('New issue')
+  expect(html).toContain('<kbd>C</kbd>')
+  expect(html).toContain('Claimed by you or an agent')
+  expect(html).toContain('Its pull request is open.')
+  expect(html).toContain('Work is finished and waiting for review.')
+  expect(html).toContain('aria-expanded="false"')
 })

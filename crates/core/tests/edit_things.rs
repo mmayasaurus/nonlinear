@@ -5,9 +5,8 @@
 mod common;
 
 use common::edits::{
-    Event, add, all_there_is, basics, change, change_it, changed, difference, edit,
-    every_field_of_an_issue, invalid, kinds, left, new_project, nothing_changes, remove, row, set,
-    status, take_back,
+    Event, add, all_there_is, basics, change, change_it, changed, difference, edit, invalid,
+    issue_fields, kinds, left, new_project, nothing_changes, remove, row, set, status, take_back,
 };
 use common::{create, new_issue, newest_event, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -287,9 +286,15 @@ fn no_field_is_forgotten() {
     let (b, _, cases) = one_of_each();
     let mut known: Vec<(String, Field)> =
         cases.iter().map(|case| (kind(&case.0), case.1)).collect();
-    let (_, _, of_issues) = every_field_of_an_issue();
-    known.extend(of_issues.iter().map(|case| ("issue".into(), case.0)));
-    let mut things: Vec<What> = vec![What::Issue("TST-1".into())];
+    let (_, _, of_issues) = issue_fields();
+    known.extend(of_issues.into_iter().map(|field| ("issue".into(), field)));
+    // The canvas edits are exercised together in the_rest_is_edited.
+    let (canvas, _) = common::bin::annotated(&b, "TST-1");
+    known.extend([
+        ("canvas".into(), Field::Title),
+        ("canvas".into(), Field::Picked),
+    ]);
+    let mut things = vec![What::Issue("TST-1".into()), What::Canvas(canvas)];
     for (what, ..) in cases {
         if !things.iter().any(|thing| kind(thing) == kind(&what)) {
             things.push(what);
@@ -332,9 +337,14 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
                 let edit = [edit(what.clone(), *field, from.clone(), to.clone())];
                 let error = b.store.edit(&owner_ctx(), &edit).unwrap_err();
                 assert_eq!(newest_event(&b), at, "{field:?} {odd}");
-                let CoreError::Invalid(message) = &error else {
+                let CoreError::InvalidField {
+                    field: named,
+                    message,
+                } = &error
+                else {
                     panic!("{field:?} {odd}: {error:?}")
                 };
+                assert_eq!(named, field);
                 let wanted = format!("The {} has to be ", field.called());
                 assert!(message.starts_with(&wanted), "{field:?} {odd}: {message}");
             }
@@ -351,7 +361,7 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         let begins = match field {
             // Not even the owner changes what an agent wrote.
             Field::Body => "An agent can't change a comment.",
-            Field::Title | Field::Picked => "Only the owner names a canvas",
+            Field::Title | Field::Picked => "Only the owner can rename a canvas",
             _ => "Only the owner changes ",
         };
         assert!(words.starts_with(begins), "{words}");
@@ -400,23 +410,23 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         (
             What::Project(1),
             Field::Name,
-            "The project \"A project\" is in the trash.",
+            "The project \"A project\" is in Trash.",
         ),
         (
             What::Label(1),
             Field::Name,
-            "The label \"Red\" is in the trash.",
+            "The label \"Red\" is in Trash.",
         ),
         (
             What::Crew(1),
             Field::Name,
             "\"agent-a\" isn't in the crew any more.",
         ),
-        (What::Fact(1), Field::Text, "Fact number 1 is in the trash."),
+        (What::Fact(1), Field::Text, "Fact number 1 is in Trash."),
         (
             What::Comment(1),
             Field::Body,
-            "Comment number 1 is in the trash.",
+            "Comment number 1 is in Trash.",
         ),
     ] {
         assert_eq!(find(what, field), says);
@@ -795,8 +805,8 @@ fn a_group_that_becomes_pick_one_leaves_one_label_each() {
     });
     assert_eq!(
         error.to_string(),
-        "2 issues and 1 project have several labels of that group, and would keep only the one \
-         that was put on last. So nothing was saved yet. Say that you know it, then try again."
+        "2 issues and 1 project have multiple labels in this group. Only the last label added \
+         would be kept. Nothing was saved. Confirm this change and try again."
     );
     let (what, field, now) = changed::<()>(Err(error));
     assert_eq!(
@@ -1387,7 +1397,7 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     let gone = body("Seals swim.", "Seals sleep.").unwrap_err();
     assert_eq!(
         gone.to_string(),
-        format!("Comment number {comment} is in the trash.")
+        format!("Comment number {comment} is in Trash.")
     );
     trash("NULL");
 
@@ -1412,7 +1422,7 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
         };
         trash("1");
         let gone = to("Be nice.", "Be kind.").unwrap_err().to_string();
-        assert_eq!(gone, format!("Fact number {of_project} is in the trash."));
+        assert_eq!(gone, format!("Fact number {of_project} is in Trash."));
         trash("NULL");
     }
 

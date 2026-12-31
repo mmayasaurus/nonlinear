@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { choicesFor, conditionBy, counted, filterKinds, filters, withCondition } from '../../../screens/issues/choices.tsx'
+import { choicesFor, conditionBy, counted, filterKinds, kindOf, withCondition } from '../../../screens/issues/choices.tsx'
 import type { FilterBy, Known, View } from '../../../screens/issues/view.ts'
 import type { IssueRow } from '../../../wire/IssueRow.ts'
 import { useFocusBack } from '../../../parts/hanging.ts'
@@ -31,7 +31,7 @@ export function FilterSheet({ isOpen, onClose, view, onView, rows, known, today,
   return (
     <Sheet
       key={by ?? 'all'}
-      title={by === null ? 'Filter' : filters[by].name}
+      title={by === null ? 'Filter' : kindOf(by, known).name}
       isOpen={isOpen}
       onClose={close}
       close="Done"
@@ -44,7 +44,7 @@ export function FilterSheet({ isOpen, onClose, view, onView, rows, known, today,
         <ul className="lines">
           {filterKinds.map((kind) => (
             <li key={kind}>
-              <Line icon={filters[kind].icon} leads now={chosenNames(kind, { view, rows, known })} onPress={() => { setBy(kind) }}>{filters[kind].name}</Line>
+              <Line icon={kindOf(kind, known).icon} leads now={chosenNames(kind, { view, rows, known })} onPress={() => { setBy(kind) }}>{kindOf(kind, known).name}</Line>
             </li>
           ))}
         </ul>
@@ -65,7 +65,7 @@ function Values({ by, view, onView, rows, known, today }: Pick<FilterProps, 'vie
   const condition = conditionBy(view.filter, by)
   return (
     <PickList
-      label={filters[by].name}
+      label={kindOf(by, known).name}
       several
       choices={choices.map(({ id, name, icon, group }) => ({ id, name, icon, group, right: counts.get(id) ?? 0 }))}
       value={choices.filter(({ values }) => values.some((value) => condition.any.includes(value))).map(({ id }) => id)}

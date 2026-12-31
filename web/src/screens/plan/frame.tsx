@@ -112,7 +112,7 @@ export function SheetHead({ lead, face, over, title, onTalk, size = 52, children
         <h2 tabIndex={-1}><Words>{title}</Words></h2>
       </div>
       {children}
-      <span className="lead-top-talk"><Button icon="comment" onPress={onTalk}>Talk about it</Button></span>
+      <span className="lead-top-talk"><Button icon="comment" onPress={onTalk}>Discuss plan</Button></span>
     </header>
   )
 }

@@ -35,26 +35,26 @@ test('what somebody said about a goal stands beside what was said about its proj
   await expect(top).toContainText('You, on Monday')
   await expect(top).toContainText('1 at risk, 1 finished, 1 without an update')
   await expect(top).toContainText('First quarter of 2027')
-  await expect(line(page, 'It works on the go')).toContainText('No update yet')
+  await expect(line(page, 'It works on the go')).toContainText('No updates yet')
   await expect(line(page, 'It works on the go')).toContainText('In March')
-  await expect(line(page, 'Pull requests')).toContainText('Finished')
-  await expect(line(page, 'Pull requests')).toContainText('All 3 steps finished')
+  await expect(line(page, 'Pull requests')).toContainText('Completed')
+  await expect(line(page, 'Pull requests')).toContainText('Completed all 3 steps')
   await expect(line(page, 'Claims and status')).toContainText('Step 2 of 4: Everything out of the other tracker')
   await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
 })
 
 test('the numbers of a goal are those of all its projects, and open their issues', async ({ page }) => {
   await open(page, 'Roadmap')
-  await enter(page, '50 of 81 done in The other tracker isn’t needed any more: show the issues')
-  await enter(page, '48 of 65 done in Nothing is left behind: show the issues')
-  await enter(page, '27 of 44 done in Claims and status: show the issues')
+  await enter(page, 'The other tracker isn’t needed any more, 50 of 81 issues done. Show issues')
+  await enter(page, 'Nothing is left behind, 48 of 65 issues done. Show issues')
+  await enter(page, 'Claims and status, 27 of 44 issues done. Show issues')
   expect(await called(page)).toEqual(['onShow initiative 1 all now', 'onShow initiative 2 all now', 'onShow project 1 all now'])
   await expect(page.getByRole('link', { name: 'Look and feel' })).toHaveAttribute('href', '#project-3')
 })
 
 test('a goal folds and opens, and its button keeps the focus', async ({ page }) => {
   await open(page, 'Roadmap')
-  const fold = button(page, 'What belongs to Nothing is left behind')
+  const fold = button(page, 'Projects and goals in Nothing is left behind')
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   await fold.focus()
   await page.keyboard.press('Enter')
@@ -65,7 +65,7 @@ test('a goal folds and opens, and its button keeps the focus', async ({ page }) 
   await page.keyboard.press('Enter')
   await expect(lines(page)).toHaveCount(9)
   await expect(line(page, 'More than one of us')).toContainText('· 1 project')
-  await enter(page, 'What belongs to More than one of us')
+  await enter(page, 'Projects and goals in More than one of us')
   await expect(names(page).last()).toHaveText('Two of us')
 })
 
@@ -76,7 +76,7 @@ const goals = (page: Page, change: (all: Initiative[]) => Initiative[]) => async
 
 test('a goal that somebody else moves keeps the focus, and one that goes gives it to the next line', async ({ page }) => {
   await open(page, 'Roadmap')
-  const fold = button(page, 'What belongs to It works on the go')
+  const fold = button(page, 'Projects and goals in It works on the go')
   await fold.focus()
   await goals(page, (all) => all.map((one) => (one.id === 3 ? { ...one, parent: null, position: 0 } : one)))()
   await expect(names(page).first()).toHaveText('It works on the go')
@@ -89,9 +89,9 @@ test('a goal that somebody else moves keeps the focus, and one that goes gives i
 
 test('a goal that has nothing below it any more keeps the focus on its line', async ({ page }) => {
   await open(page, 'Roadmap')
-  await button(page, 'What belongs to It works on the go').focus()
+  await button(page, 'Projects and goals in It works on the go').focus()
   await goals(page, (all) => all.map((one) => (one.id === 3 ? { ...one, projects: [] } : one)))()
-  await expect(button(page, 'What belongs to It works on the go')).toHaveCount(0)
+  await expect(button(page, 'Projects and goals in It works on the go')).toHaveCount(0)
   await expect(line(page, 'It works on the go')).toBeFocused()
   await expect(line(page, 'It works on the go')).toContainText('No issues')
 })
@@ -99,14 +99,14 @@ test('a goal that has nothing below it any more keeps the focus on its line', as
 test('while Nonlinear doesn’t answer a goal still folds, and nothing else happens', async ({ page }) => {
   await open(page, 'Roadmap', { off: '1' })
   await enter(page, 'New initiative')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
-  await enter(page, 'What belongs to Pleasant to look at all day')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
+  await enter(page, 'Projects and goals in Pleasant to look at all day')
   await expect(lines(page)).toHaveCount(8)
   expect(await called(page)).toEqual(['onFold 4 folded'])
 })
 
 test('the roadmap keeps the focus on the page when the last initiative goes or the first arrives', async ({ page }) => {
-  for (const name of ['New initiative', 'What an initiative is', 'Timeline']) {
+  for (const name of ['New initiative', 'About initiatives', 'Timeline']) {
     await open(page, 'Roadmap')
     const all = await page.evaluate(() => (window as unknown as { roadmap: Initiative[] }).roadmap)
     await page.getByRole(name === 'Timeline' ? 'radio' : 'button', { name, exact: true }).focus()
@@ -126,8 +126,8 @@ test('without an initiative it says what one is, and the way to look at it has n
   await expect(page.getByRole('radio')).toHaveCount(0)
   await open(page, 'RoadmapDeep')
   await expect(page.getByRole('radio')).toHaveCount(0)
-  await enter(page, 'What an initiative is')
-  await expect(page.getByRole('dialog', { name: 'What an initiative is' })).toContainText('A project can be part of two.')
+  await enter(page, 'About initiatives')
+  await expect(page.getByRole('dialog', { name: 'About initiatives' })).toContainText('A project can belong to two initiatives.')
 })
 
 test('a project that is finished holds nobody back any more', async ({ page }) => {
@@ -135,7 +135,7 @@ test('a project that is finished holds nobody back any more', async ({ page }) =
   await expect(line(page, 'Phone app')).toContainText('Waits for Claims and status')
   const projects = await page.evaluate(() => (window as unknown as { roadProjects: PlannedProject[] }).roadProjects)
   await others(page, { projects: projects.map((one) => (one.project.id === 1 ? { ...one, project: { ...one.project, state: 'completed' } } : one)) })
-  await expect(line(page, 'Claims and status')).toContainText('Finished')
+  await expect(line(page, 'Claims and status')).toContainText('Completed')
   await expect(line(page, 'Phone app')).not.toContainText('Waits for')
 })
 

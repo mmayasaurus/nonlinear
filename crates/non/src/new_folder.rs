@@ -6,21 +6,16 @@
 //!
 //! A name that was said in any other way isn't asked about.
 
-use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use nonlinear_wire::{NameCounts, Op, Place};
+use nonlinear_wire::{NameCounts, Op, Place, repository_at};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Client, ClientError, shaped};
 use crate::hook::{longest, within};
 use crate::identity::{FILE, Named, Source};
-
-/// How much is read of a file in which git says where something is.
-const LOOKED_AT: u64 = 8 * 1024;
 
 /// A hook needs time to ask about the folder too. Elsewhere give a slow disk longer
 /// so that another worktree can use the answer the owner already gave.
@@ -103,41 +98,6 @@ fn begin(folder: &Path, looking: &Mutex<Vec<Arc<PathBuf>>>) -> Option<Arc<PathBu
     let top = Arc::new(folder.to_owned());
     looking.push(Arc::clone(&top));
     Some(top)
-}
-
-/// The folder that git keeps for the whole repository, if this one is the top of a worktree of
-/// it. So the owner isn't asked again for each worktree of a repository. Git itself isn't asked,
-/// for the same reason as in `place.rs`.
-///
-/// In the first worktree that is the folder `.git`. In every other one `.git` is a file that says
-/// where git keeps what belongs to it, and a file in there says where the worktree is
-/// (git-scm.com/docs/gitrepository-layout, "worktrees/<id>/gitdir" and "commondir"). Both have
-/// to say the same. Somebody else's files can say that they belong to any repository, but that
-/// one doesn't say it of them.
-fn repository_at(top: &Path) -> Option<PathBuf> {
-    let git = top.join(".git");
-    // A link could lead to any repository.
-    if git.symlink_metadata().ok()?.is_dir() {
-        line_in(&git.join("HEAD"))?;
-        return git.canonicalize().ok();
-    }
-    let its = top.join(line_in(&git)?.strip_prefix("gitdir: ")?);
-    let its = its.canonicalize().ok()?;
-    let says = |name: &str| its.join(line_in(&its.join(name))?).canonicalize().ok();
-    let repo = says("commondir")?;
-    let is_one_of_its = its.parent()? == repo.join("worktrees");
-    (is_one_of_its && says("gitdir")? == git.canonicalize().ok()?).then_some(repo)
-}
-
-/// What stands in a file of one line. Nothing if it isn't an ordinary file.
-fn line_in(path: &Path) -> Option<String> {
-    path.symlink_metadata()
-        .ok()
-        .filter(|found| found.is_file())?;
-    let mut said = String::new();
-    let file = File::open(path).ok()?;
-    file.take(LOOKED_AT).read_to_string(&mut said).ok()?;
-    Some(said.trim_end_matches(['\n', '\r']).to_owned())
 }
 
 #[cfg(test)]

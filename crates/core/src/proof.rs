@@ -130,7 +130,7 @@ impl Store {
             let words = Some(text).filter(|text| !text.trim().is_empty());
             if words.is_none() && attachment.is_none() {
                 return Err(CoreError::Invalid(
-                    "Proof needs some words or an attached file.".into(),
+                    "Describe your proof or attach a file.".into(),
                 ));
             }
             let file = attachment
@@ -1096,7 +1096,7 @@ fn by_the_line(checks: &ChecksIt) -> String {
 /// The refusal for an agent where only the owner checks, by the line that says so.
 fn the_owner_checks(issue: &Found, checks: &ChecksIt, then: &str) -> String {
     format!(
-        "Only the owner checks {} (set for {}), so it waits for the owner.{then}",
+        "Review pending. Only the owner can review {} (set for {}).{then}",
         issue.name, checks.set_for
     )
 }
@@ -1120,7 +1120,9 @@ impl Store {
 }
 
 fn waits_for_owner(issue: &str) -> CoreError {
-    CoreError::Forbidden(format!("Only the owner can check {issue}, so it waits."))
+    CoreError::Forbidden(format!(
+        "Review pending. Only the owner can review {issue}."
+    ))
 }
 
 /// Whether no agent may check an issue with this level.
@@ -1343,7 +1345,7 @@ fn add_handoff(tx: &Tx, issue: i64, claim: Option<i64>, h: &NewHandoff) -> Resul
 
 /// The attachment and the version of it that a proof rests on, if they are ones
 /// it may.
-fn usable(tx: &Tx, issue: &Found, wanted: ProofFile) -> Result<(i64, u32), CoreError> {
+pub(crate) fn usable(tx: &Tx, issue: &Found, wanted: ProofFile) -> Result<(i64, u32), CoreError> {
     let (on, trashed): (Option<i64>, bool) = tx
         .conn
         .query_row(
@@ -1360,9 +1362,7 @@ fn usable(tx: &Tx, issue: &Found, wanted: ProofFile) -> Result<(i64, u32), CoreE
         )));
     }
     if trashed {
-        return Err(CoreError::Invalid(
-            "That attachment is in the trash.".into(),
-        ));
+        return Err(CoreError::Invalid("That attachment is in Trash.".into()));
     }
     Ok((wanted.id, version_of(tx, wanted)?))
 }

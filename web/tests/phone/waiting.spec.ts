@@ -34,7 +34,7 @@ for (const { name, ...look } of looks) {
     await expectMadeForAPhone(page, look)
     await tap(page, button(page, 'Throw mine away'))
     // The message lies over the page for a moment, so axe can't tell what is behind the words there.
-    await expect(button(page, 'Undo that')).toBeVisible()
+    await expect(button(page, 'Undo')).toBeVisible()
     await expectNothingCutOff(page)
     await expectForFingers(page)
     await expectInSight(page, look)
@@ -280,7 +280,7 @@ test('words stay in sight when the question is answered on the Mac', async ({ pa
   await expect(wereWriting(page)).toHaveCount(0)
   await expectForFingers(page)
   await expectInSight(page)
-  await tap(page, button(page, 'Undo that'))
+  await tap(page, button(page, 'Undo'))
   await expect(wereWriting(page)).toContainText('Only on weekdays')
 })
 
@@ -475,7 +475,7 @@ for (const [what, show, at, isRefused] of [
     await tap(page, button(page, isRefused ? 'Let it go' : 'Take back'))
     // The field is there again, and empty.
     await expect(page.getByRole('textbox')).toHaveValue('')
-    await tap(page, button(page, 'Undo that'))
+    await tap(page, button(page, 'Undo'))
     await expect(page.getByRole('textbox')).toHaveValue('Only on weekdays')
     await expect(wereWriting(page)).toHaveCount(0)
   })
@@ -490,7 +490,7 @@ test('they can be had back too when the page of the question becomes another one
   await tap(page, button(page, 'Throw mine away'))
   await tap(page, button(page, 'Take back: Remove them right away'))
   await expect(page.getByRole('textbox')).toHaveValue('')
-  await tap(page, button(page, 'Undo that'))
+  await tap(page, button(page, 'Undo'))
   await expect(page.getByRole('textbox')).toHaveValue('Only on weekdays')
 })
 
@@ -499,10 +499,10 @@ test('at another question nothing offers to bring them back', async ({ page }) =
   await page.getByRole('textbox').fill('Only on weekdays')
   await meanwhile(page, 'waits here')
   await tap(page, button(page, 'Throw mine away'))
-  await expect(button(page, 'Undo that')).toBeVisible()
+  await expect(button(page, 'Undo')).toBeVisible()
   await page.evaluate(() => { window.location.hash = 'thing/ask-21' })
   await expect(heading(page, IMPORT)).toBeVisible()
-  await expect(button(page, 'Undo that')).toHaveCount(0)
+  await expect(button(page, 'Undo')).toHaveCount(0)
 })
 
 test('the focus goes to the page when what was said can’t be taken back any more', async ({ page }) => {

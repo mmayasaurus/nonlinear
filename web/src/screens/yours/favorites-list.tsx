@@ -40,6 +40,7 @@ export interface FavoritesProps {
   /** The address of the page that is open. */
   here?: string | undefined
   onOpen: (href: string) => void
+  onRemove?: ((id: number) => void) | undefined
   onMove: (move: FavoriteMove) => void
   /** `then`: once the server has it, and not before. */
   onNewFolder: (name: string, then: () => void) => void
@@ -55,10 +56,10 @@ export interface FavoritesProps {
 /** The favorites in the sidebar, with their folders. A line is dragged into a folder, or moved
     with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
     lets it go. */
-export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
+export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onRemove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
   const lines = linesOf(favorites, folders, closed)
   const [says, setSays] = useState('')
-  const list = useRef<HTMLDivElement>(null)
+  const list = useGoesAway<HTMLDivElement>(() => document.querySelector('.favorite-star'))
   const named = lines.map(({ key }) => key).join('\n')
   const shown = useMemo(() => [{ id: 'favorites', keys: named === '' ? [] : named.split('\n') }], [named])
   /** What was folded or moved here, until `useLines` has seen the lines after it. */
@@ -138,7 +139,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         items={lines}
         dependencies={[here, portraitOf]}
         dragAndDropHooks={dragAndDropHooks}
-        renderEmptyState={() => <p className="favorites-none">A star at the top of a page puts it here.</p>}
+        renderEmptyState={() => <p className="favorites-none">Select the star at the top of a page to add it here.</p>}
         onAction={(key) => {
           const line = lines.find((one) => one.key === key)
           if (line?.is === 'folder') {
@@ -148,7 +149,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         }}
         {...lettersAreShortcuts}
       >
-        {(line) => <Line id={line.key} line={line} isHere={line.is === 'favorite' && line.favorite.href === here} canMove={off === undefined} portraitOf={portraitOf} />}
+        {(line) => <Line onRemove={onRemove} id={line.key} line={line} isHere={line.is === 'favorite' && line.favorite.href === here} canMove={off === undefined} portraitOf={portraitOf} />}
       </GridList>
       <p role="status" className="unseen">{says}</p>
     </section>
@@ -156,6 +157,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
 }
 
 interface LineProps {
+  onRemove: FavoritesProps['onRemove']
   id: string
   line: FavoriteLine
   isHere: boolean
@@ -163,7 +165,7 @@ interface LineProps {
   portraitOf: FavoritesProps['portraitOf']
 }
 
-function Line({ id, line, isHere, canMove, portraitOf }: LineProps) {
+function Line({ id, line, isHere, canMove, portraitOf, onRemove }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
   const said =
     line.is === 'folder'
@@ -190,6 +192,8 @@ function Line({ id, line, isHere, canMove, portraitOf }: LineProps) {
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
           {line.is === 'favorite' && line.favorite.count !== undefined && line.favorite.count > 0 && <span className="side-count">{line.favorite.count}</span>}
+          {onRemove && canMove && <IconButton icon="close" label={`Remove ${name} from Favorites`} size={26}
+            onPress={() => { onRemove(line.is === 'folder' ? line.folder.id : line.favorite.id) }} />}
           {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “{name}”</span>}
         </>
       )}
@@ -240,7 +244,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   }
   return (
     <FieldAsk
-      title="What is the folder called?"
+      title="Folder name"
       side="bottom end"
       width={280}
       isOpen={isOpen}
@@ -248,7 +252,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
       button={<IconButton icon="plus" iconSize={15} size={26} label="New folder" off={off} />}
       answers={(close) => (
         <>
-          <Button look="primary" isDisabled={name.trim() === '' || isTwice} isPending={isSaving} onPress={add}>Add it</Button>
+          <Button look="primary" isDisabled={name.trim() === '' || isTwice} isPending={isSaving} onPress={add}>Add folder</Button>
           <Button look="quiet" onPress={close}>Cancel</Button>
         </>
       )}
@@ -260,7 +264,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
           add()
         }}
       >
-        <Field label="Name of the folder" hideLabel look="medium" autoFocus value={name} onChange={setName} {...(isTwice && name.trim() !== '' && { error: 'You have a folder with this name.' })} />
+        <Field label="Folder name" hideLabel look="medium" autoFocus value={name} onChange={setName} {...(isTwice && name.trim() !== '' && { error: 'You already have a folder with this name.' })} />
         <Refused what="Not saved." isKept>{refused}</Refused>
       </div>
     </FieldAsk>
@@ -268,8 +272,6 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
 }
 
 interface StarProps {
-  /** What it is, such as a view or a document. */
-  name: string
   isOn: boolean
   /** It is on its way. */
   isGoing?: boolean
@@ -278,7 +280,7 @@ interface StarProps {
 }
 
 /** At the name of a page: puts it into the favorites, or takes it out of them. ⌥F does the same. */
-export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: StarProps) {
+export function FavoriteStar({ isOn, isGoing = false, onChange, off }: StarProps) {
   const { isOff, whileOff, describedBy, why } = useOff(off)
   const turn = () => {
     if (isOff || isGoing) return false
@@ -292,7 +294,8 @@ export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: Sta
         {...whileOff}
         {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy })}
         className="icon-button favorite-star"
-        aria-label={`${name}: one of your favorites`}
+        aria-label={isOn ? 'Remove from Favorites' : 'Add to Favorites'}
+        style={{ width: 30, height: 30 }}
         aria-keyshortcuts="Alt+F"
         isSelected={isOn}
         onChange={turn}

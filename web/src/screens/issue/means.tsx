@@ -1,6 +1,6 @@
-import { use, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
+import { use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { FromOutside, Grip, StatusMark } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { textOf } from '../../parts/drafts.ts'
@@ -30,10 +30,11 @@ interface MeansProps {
   to: To
   writing: Writing
   onMeans: (change: MeansChange, then: () => void) => void
+  onRestoreFile?: ((id: number) => void) | undefined
 }
 
 /** What has to be so for the issue to be done, line by line, each with what shows it. */
-export function Means({ issue, to, writing, onMeans }: MeansProps) {
+export function Means({ issue, to, writing, onMeans, onRestoreFile }: MeansProps) {
   const { done_means: lines, status_kind: kind } = issue
   const off = use(AllOff)
   /** The field that "Add a line" opened, by its place. */
@@ -50,8 +51,89 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   /** Whether a line was taken away from here. Then nobody is surprised that it goes. */
   const { did, isMine } = useOwnDoing(writing)
   const list = useNextLine(isMine)
+  const listBox = useRef<HTMLUListElement | null>(null)
+  const listRef = useCallback((el: HTMLUListElement | null) => {
+    listBox.current = el
+    return list(el)
+  }, [list])
   const adds = useRef<HTMLButtonElement>(null)
   const then = afterTheWork(issue)
+  const [drag, setDrag] = useState<{ id: number; over: { id: number; place: 'before' | 'after' } | null } | null>(null)
+  const stopDrag = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    stopDrag.current?.()
+  }, [])
+  const moveByKey = (id: number, to: number, focusGrip: boolean) => {
+    onMeans({ do: 'move', id, to }, nothing)
+    if (focusGrip) {
+      requestAnimationFrame(() => {
+        listBox.current?.querySelector<HTMLElement>(`[data-line-id="${String(id)}"] .issue-grip`)?.focus()
+      })
+    }
+  }
+  const startDrag = (id: number, fromIndex: number, startY: number) => {
+    stopDrag.current?.()
+    let started = false
+    let latestOver: { id: number; place: 'before' | 'after' } | null = null
+    const findOver = (clientY: number): { id: number; place: 'before' | 'after' } | null => {
+      const box = listBox.current
+      if (!box) return null
+      const items = [...box.querySelectorAll<HTMLElement>('.issue-line[data-line-id]')]
+      if (items.length === 0) return null
+      let hit = items[items.length - 1]
+      for (const item of items) {
+        const rect = item.getBoundingClientRect()
+        if (clientY <= rect.bottom) {
+          hit = item
+          break
+        }
+      }
+      if (!hit) return null
+      const targetId = Number(hit.dataset['lineId'])
+      if (Number.isNaN(targetId) || targetId === id) return null
+      const rect = hit.getBoundingClientRect()
+      return { id: targetId, place: clientY < rect.top + rect.height / 2 ? 'before' : 'after' }
+    }
+    const stop = () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      window.removeEventListener('keydown', onEscape, true)
+      stopDrag.current = null
+      setDrag(null)
+    }
+    const onMove = (ev: PointerEvent) => {
+      if (!started && Math.abs(ev.clientY - startY) < 4) return
+      started = true
+      latestOver = findOver(ev.clientY)
+      setDrag({ id, over: latestOver })
+    }
+    const onUp = () => {
+      const over = latestOver
+      const wasStarted = started
+      stop()
+      if (!wasStarted || !over) return
+      const others = lines.filter((one) => one.id !== id)
+      const targetIndex = others.findIndex((one) => one.id === over.id)
+      if (targetIndex < 0) return
+      const to = over.place === 'before' ? targetIndex : targetIndex + 1
+      if (to !== fromIndex) onMeans({ do: 'move', id, to }, nothing)
+    }
+    const onCancel = () => {
+      stop()
+    }
+    const onEscape = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      stop()
+    }
+    stopDrag.current = stop
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onCancel, true)
+    window.addEventListener('keydown', onEscape, true)
+  }
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
   // or refused, while the next one is written, and none of them is lost.
@@ -89,7 +171,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       count={
         lines.length > 0 && (
           <>
-            {`${String(met)} of ${String(lines.length)} shown to work`}
+            {`${String(met)} of ${String(lines.length)} marked as met`}
             {isAtWork && <span className="issue-then">{then}</span>}
           </>
         )
@@ -107,13 +189,27 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
               setSent(without(place))
             }}
           >
-            Add a line
+            Add requirement
           </Button>
         </StillWrites>
       }
     >
       {lines.length + places.length > 0 && (
-        <ul ref={list} className="issue-lines">
+        <ul
+          ref={listRef}
+          className="issue-lines"
+          onPointerDown={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || off !== undefined) return
+            const grip = event.target instanceof Element ? event.target.closest<HTMLElement>('.issue-grip') : null
+            const item = grip?.closest<HTMLElement>('.issue-line[data-line-id]')
+            if (!item || lines.length < 2) return
+            const id = Number(item.dataset['lineId'])
+            const fromIndex = lines.findIndex((one) => one.id === id)
+            if (fromIndex < 0) return
+            event.preventDefault()
+            startDrag(id, fromIndex, event.clientY)
+          }}
+        >
           {lines.map((line, i) => (
             <Line
               key={line.id}
@@ -124,6 +220,12 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
               to={to}
               writing={writing}
               onMeans={onMeans}
+              onRestoreFile={onRestoreFile}
+              isDragging={drag?.id === line.id}
+              drop={drag?.over?.id === line.id ? drag.over.place : undefined}
+              onMoveByKey={(toIndex, focusGrip) => {
+                moveByKey(line.id, toIndex, focusGrip)
+              }}
               onTake={() => {
                 did('done_means', placeOf('line', line.id))
               }}
@@ -173,7 +275,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       )}
       {lines.length + places.length === 0 && (
         <p className="issue-quiet">
-          Nothing is written yet. Say what has to be so for it to be done. Whoever does it then shows that each line works.
+          No requirements yet. List what needs to be done so the person or agent doing the work can show how they met each requirement.
         </p>
       )}
       <SavingNote place="done_means" writing={writing} />
@@ -186,12 +288,16 @@ interface LineProps extends MeansProps {
   /** Counted from 0. */
   at: number
   last: number
+  isDragging: boolean
+  drop: 'before' | 'after' | undefined
+  onMoveByKey: (to: number, focusGrip: boolean) => void
   /** It is about to be taken away from here. */
   onTake: () => void
 }
 
-function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps) {
-  const { id, text, met_at: metAt } = line
+function Line({ line, at, last, issue, to, writing, onMeans, onRestoreFile, isDragging, drop, onMoveByKey, onTake }: LineProps) {
+  const { id, text, met_at: metAt, gone_file: goneFile } = line
+  const off = use(AllOff)
   const place = placeOf('line', id)
   const box = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLLIElement>(null)
@@ -239,9 +345,11 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   }
   const isEmpty = it.shown.trim() === ''
   const tick = placeOf('tick', id)
+  const restorePlace = goneFile ? placeOf('file', goneFile.id) : null
   /** A tick is on its way, or taking one back. Until the server has answered, there is no
       second one. */
   const isGoing = isOnItsWay(writing, tick)
+  const isRestoring = restorePlace !== null && isOnItsWay(writing, restorePlace)
   const [file, setFile] = useState<File | null>(null)
   /** The file that was sent with the last tick. */
   const [sentFile, setSentFile] = useState<File | null>(null)
@@ -260,7 +368,43 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   }
   const words = <Words>{it.shown}</Words>
   return (
-    <li ref={row} data-key={place} tabIndex={-1} className="issue-line">
+    <li
+      ref={row}
+      data-key={place}
+      data-line-id={id}
+      data-dragging={isDragging || undefined}
+      data-drop={drop}
+      tabIndex={-1}
+      className="issue-line"
+      onKeyDown={(event) => {
+        if (last === 0 || off !== undefined || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable]')) return
+        const next = event.key === 'ArrowUp' ? at - 1 : at + 1
+        if (next < 0 || next > last) return
+        event.preventDefault()
+        event.stopPropagation()
+        onMoveByKey(next, event.target instanceof Element && event.target.closest('.issue-grip') !== null)
+      }}
+    >
+      <MayBeOff
+        className="issue-grip"
+        isDisabled={last === 0}
+        off={off}
+        aria-label={`Reorder requirement ${String(at + 1)}`}
+        aria-description="Drag or press Option with Up or Down to move"
+        onKeyDown={(event) => {
+          if (off !== undefined || event.metaKey || event.ctrlKey || event.shiftKey) return
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+          const next = event.key === 'ArrowUp' ? at - 1 : at + 1
+          if (next < 0 || next > last) return
+          event.preventDefault()
+          event.stopPropagation()
+          onMoveByKey(next, true)
+        }}
+      >
+        <Grip />
+      </MayBeOff>
       {metAt === null ? (
         <Goes returnTo={() => row.current} isOwn={() => isMine(tick)}>
           <Show
@@ -283,7 +427,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         </Goes>
       ) : (
         <span className="issue-ring">
-          <StatusMark kind="done" name="Shown to work" size={20} />
+          <StatusMark kind="done" name="Marked as met" size={20} />
         </span>
       )}
       <div className="issue-line-words" ref={box}>
@@ -296,18 +440,18 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             }}
           >
             <Field
-              label="A line of Done means"
+              label="Requirement"
               hideLabel
               look="medium"
               inputRef={field}
               value={it.shown}
               onChange={it.onChange}
-              error={isEmpty && 'A line needs words. To take it away, use its menu.'}
+              error={isEmpty && 'Enter a requirement or use the menu to remove it.'}
             />
           </div>
         ) : (
           <StillWrites>
-            <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
+            <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Click to edit">
               {words}
             </MayBeOff>
           </StillWrites>
@@ -336,12 +480,31 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             setTicking(true)
           }}
         />
+        {restorePlace !== null && <SavingNote place={restorePlace} writing={writing} />}
       </div>
+      {goneFile && !goneFile.removed && onRestoreFile && restorePlace !== null && (
+        <span className="issue-line-action">
+          <Goes returnTo={() => row.current} isOwn={() => isMine(restorePlace)}>
+            <Button
+              size="small"
+              icon="undo"
+              isPending={isRestoring}
+              label={`Restore the file with proof for “${text}”`}
+              onPress={() => {
+                did(restorePlace, restorePlace)
+                onRestoreFile(goneFile.id)
+              }}
+            >
+              Restore
+            </Button>
+          </Goes>
+        </span>
+      )}
       <Menu
-        label={`Line ${String(at + 1)}`}
+        label={`Requirement ${String(at + 1)}`}
         width={236}
         returnTo={neighbor.returnTo}
-        button={<IconButton ref={more} onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
+        button={<IconButton ref={more} onFocus={onFocus} icon="more" label={`More about requirement ${String(at + 1)}`} size={28} iconSize={17} />}
       >
         <MenuItem
           icon="write"
@@ -350,7 +513,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             begin()
           }}
         >
-          Change its words
+          Edit requirement
         </MenuItem>
         {at > 0 && (
           <MenuItem
@@ -359,7 +522,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               onMeans({ do: 'move', id, to: at - 1 }, nothing)
             }}
           >
-            Move it up
+            Move up
           </MenuItem>
         )}
         {at < last && (
@@ -369,7 +532,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               onMeans({ do: 'move', id, to: at + 1 }, nothing)
             }}
           >
-            Move it down
+            Move down
           </MenuItem>
         )}
         {metAt !== null && (
@@ -380,7 +543,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               onMeans({ do: 'untick', id }, nothing)
             }}
           >
-            It has to be shown again
+            Mark as unmet
           </MenuItem>
         )}
         <MenuRule />
@@ -392,7 +555,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             onMeans({ do: 'take_away', id }, nothing)
           }}
         >
-          Take it away
+          Remove requirement
         </MenuItem>
       </Menu>
       <Ask
@@ -442,11 +605,11 @@ const showedBy = ({ by }: DoneMeans) => (by === null ? 'was' : by === 'owner' ? 
 
 /** Who showed it, when, and with what. */
 function Shown({ line: { met_at: at, by, proof, attachment, gone_file: gone }, to }: { line: DoneMeans; to: To }) {
-  if (at === null) return 'Not shown yet'
+  if (at === null) return 'Not marked as met yet'
   const bare = proof === null && attachment === null && gone === null
   return (
     <span>
-      {bare ? 'Ticked' : 'Shown'}
+      {bare ? 'Marked as met' : 'Demonstrated'}
       {by !== null && <> by {by === 'owner' ? 'you' : called(by)}</>}, <Ago at={at} short />
       {bare && ', without proof'}
       {proof !== null && (
@@ -498,7 +661,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
     if (!mayAttach(files, folders, off)) return
     const [one, ...others] = pastedFiles(files)
     if (one) onFile(one)
-    if (one && others.length > 0) toast({ text: 'A line takes one file', note: `Only “${one.name}” was taken. Paste the others on the issue.`, wrong: true })
+    if (one && others.length > 0) toast({ text: 'One file per requirement', note: `Only “${one.name}” was attached. Paste the other files on the issue.`, wrong: true })
   }
   return (
     // It has no box of its own. React gives it what is pasted in the small window too.
@@ -506,7 +669,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
       <MayBeOff
         className="issue-ring"
         isPending={isGoing}
-        aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}
+        aria-label={`Requirement ${String(at + 1)} isn’t marked as met. Mark as met`}
         onPress={() => {
           onOpenChange(true)
         }}
@@ -514,7 +677,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
         <StatusMark kind="todo" size={20} silent />
       </MayBeOff>
       <FieldAsk
-        title="What shows that it works?"
+        title="What shows that you met this requirement?"
         about={text}
         anchor={anchor}
         isOpen={isOpen}
@@ -533,7 +696,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
                 close()
               }}
             >
-              Tick it
+              Mark as met
             </Button>
             <Button
               isPending={isGoing}
@@ -542,7 +705,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
                 close()
               }}
             >
-              Tick it without proof
+              Mark as met without proof
             </Button>
             <Button look="quiet" onPress={close}>
               Cancel
@@ -568,7 +731,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
                 onFile(one ?? null)
               }}
             >
-              {file ? 'Attach another one instead' : 'Attach a file'}
+              {file ? 'Replace file' : 'Attach a file'}
             </Attach>
           }
         />
@@ -640,11 +803,11 @@ function NewLine({ place, writing, isNew, onAdd, onHold, onLeave, onClose }: New
       </span>
       <div className="issue-line-words">
         <Field
-          label="A new line of Done means"
+          label="New requirement"
           hideLabel
           look="medium"
-          placeholder="What has to be so"
-          hint="Enter adds it, and you can write the next one."
+          placeholder="What needs to be true?"
+          hint="Press Enter to add this requirement and start another."
           autoFocus={isNew}
           value={draft}
           onChange={(now) => {

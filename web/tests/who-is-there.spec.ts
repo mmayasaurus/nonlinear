@@ -38,9 +38,9 @@ const pick = (page: Page, name: string) => page.locator('.choice-line').filter({
 const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
 /** After something went by itself, keys rest for 0.4 seconds. */
 const rested = (page: Page) => page.clock.runFor(500)
-/** Opens "Take back since…" of agent-a, and waits until the list has come and somebody has seen it. */
+/** Opens "Undo changes since…" of agent-a, and waits until the list has come and somebody has seen it. */
 const takeBack = async (page: Page) => {
-  await choose(page, 1, 'Take back since…')
+  await choose(page, 1, 'Undo changes since…')
   await expect(dialog(page)).toContainText('Goes back, 5')
   await rested(page)
 }
@@ -86,14 +86,14 @@ const states: [name: string, hash: string, look: Record<string, string>, does?: 
   ['talk between agents', 'talk', {}, (page) => button(page, /^More options/).click()],
   ['the bar on a board', 'board', { paused: '1' }],
   ['pausing', 'who', {}, async (page) => {
-    await button(page, 'Pause…').click()
+    await button(page, 'Pause new work…').click()
     await radio(page, 'A project').click()
-    await pick(page, 'Until a time of my own')
+    await pick(page, 'Until a specific time')
     await page.getByRole('textbox', { name: 'Time' }).fill('later')
   }],
   ['stopping', 'who', {}, (page) => button(page, 'Stop everything').click()],
   ['taking back', 'who', {}, async (page) => {
-    await choose(page, 1, 'Take back since…')
+    await choose(page, 1, 'Undo changes since…')
     await expect(dialog(page)).toContainText('Goes back, 5')
   }],
 ]
@@ -124,7 +124,7 @@ for (const [name, hash, look, does] of states) {
 
 test('each group has its title and what is so for all in it, and each agent says when it is back', async ({ page }) => {
   await open(page, 'who', { free: '1' })
-  await expect(heads(page)).toHaveText(['On shift, 6', 'Resting, 1', 'Out of plan, 1', 'Free, 1'])
+  await expect(heads(page)).toHaveText(['On shift, 6', 'Resting, 1', 'Plan exhausted, 1', 'Free, 1'])
   await expect(page.locator('.there-head').nth(1)).toContainText('Its 5 hours are used up. It keeps its issue and comes back by itself.')
   await expect(line(page, 9)).toContainText('Leads the move from the old tracker')
   await expect(line(page, 5)).toContainText('Checking TST-28')
@@ -150,7 +150,7 @@ test('an agent that goes to another group keeps the focus, and the next key is f
   await open(page)
   await line(page, 1).focus()
   await meanwhile(page, 'agent-rests')
-  await expect(heads(page)).toHaveText(['On shift, 5', 'Resting, 2', 'Out of plan, 1', 'Not on shift, 1'])
+  await expect(heads(page)).toHaveText(['On shift, 5', 'Resting, 2', 'Plan exhausted, 1', 'Not on shift, 1'])
   await expect(line(page, 1)).toBeFocused()
   // The same for one above which others go away.
   await line(page, 6).focus()
@@ -164,10 +164,10 @@ test('an agent that goes to another group keeps the focus, and the next key is f
 test('nobody takes the focus back from somebody who went somewhere else', async ({ page }) => {
   await open(page)
   await line(page, 1).focus()
-  await button(page, 'Pause…').focus()
+  await button(page, 'Pause new work…').focus()
   await meanwhile(page, 'agent-rests')
   await expect(heads(page).first()).toHaveText('On shift, 5')
-  await expect(button(page, 'Pause…')).toBeFocused()
+  await expect(button(page, 'Pause new work…')).toBeFocused()
 })
 
 test('when an agent leaves the crew, the next line has the focus, and a key that was on its way does nothing', async ({ page }) => {
@@ -195,9 +195,9 @@ test('the strip of an agent closes, and its line has the focus', async ({ page }
 test.describe('pausing', () => {
   test('by keyboard: a project until this evening, and it stands above the crew', async ({ page }) => {
     await open(page)
-    await enter(page, 'Pause…')
+    await enter(page, 'Pause new work…')
     await expect(button(page, 'Pause until 6:00 PM')).toBeVisible()
-    await expect(dialog(page)).toContainText('Nobody takes a new issue. Whoever has an issue keeps it, works on, and hears messages as before.')
+    await expect(dialog(page)).toContainText('Nobody takes a new issue. Agents keep working on claimed issues and still receive messages.')
     await radio(page, 'A project').focus()
     await page.keyboard.press('Space')
     // Which one isn't said yet.
@@ -211,13 +211,13 @@ test.describe('pausing', () => {
     await expect(dialog(page)).toHaveCount(0)
     await expect(sent(page).last()).toHaveText(JSON.stringify({ pause: { project: 1 }, until: at(18) }))
     await expect(page.getByRole('region', { name: 'Paused' })).toContainText(/Claims and status.*You paused it at 2:55 PM.*Until 6:00 PM/)
-    await expect(button(page, 'Pause…')).toBeFocused()
+    await expect(button(page, 'Pause new work…')).toBeFocused()
   })
 
   test('each length says its end, and the button says the same', async ({ page }) => {
     await open(page)
-    await button(page, 'Pause…').click()
-    for (const [name, says] of [['For 1 hour', 'Pause until 3:55 PM'], ['Until tomorrow morning', 'Pause until tomorrow at 9:00 AM'], ['Until I say “Go on”', 'Pause']] as const) {
+    await button(page, 'Pause new work…').click()
+    for (const [name, says] of [['For 1 hour', 'Pause until 3:55 PM'], ['Until tomorrow morning', 'Pause until tomorrow at 9:00 AM'], ['Until I resume new work', 'Pause']] as const) {
       await pick(page, name)
       await expect(dialog(page).getByRole('button').last()).toHaveText(says)
     }
@@ -230,12 +230,12 @@ test.describe('pausing', () => {
 
   test('a time of one’s own: only one that is still to come', async ({ page }) => {
     await open(page)
-    await button(page, 'Pause…').click()
-    await pick(page, 'Until a time of my own')
+    await button(page, 'Pause new work…').click()
+    await pick(page, 'Until a specific time')
     const time = page.getByRole('textbox', { name: 'Time' })
     await expect(time).toBeFocused()
     await expect(button(page, 'Pause')).toBeDisabled()
-    for (const [text, says] of [['six', 'That isn’t a time.'], ['1 pm', 'That is over already.']] as const) {
+    for (const [text, says] of [['six', 'Enter a valid time.'], ['1 pm', 'That is over already.']] as const) {
       await time.fill(text)
       await expect(dialog(page)).toContainText(says)
       await expect(button(page, 'Pause')).toBeDisabled()
@@ -243,7 +243,7 @@ test.describe('pausing', () => {
     // In the middle of a time nobody is told that it is wrong.
     await time.fill('6')
     await expect(dialog(page)).toContainText('Such as 6:30 PM, or 18:30.')
-    await expect(dialog(page)).not.toContainText('That isn’t a time.')
+    await expect(dialog(page)).not.toContainText('Enter a valid time.')
     await expect(button(page, 'Pause')).toBeDisabled()
     await time.fill('19:30')
     await expect(button(page, 'Pause until 7:30 PM')).toBeEnabled()
@@ -257,7 +257,7 @@ test.describe('pausing', () => {
 
   test('when the evening comes while it is open, that line goes and the morning is chosen', async ({ page }) => {
     await open(page, 'who', {}, new Date(2026, 11, 29, 17, 59, 30))
-    await button(page, 'Pause…').click()
+    await button(page, 'Pause new work…').click()
     await expect(button(page, 'Pause until 6:00 PM')).toBeVisible()
     await page.clock.runFor(60_000)
     await expect(radio(page, 'Until this evening')).toHaveCount(0)
@@ -266,7 +266,7 @@ test.describe('pausing', () => {
 
   test('from the menu of an agent it is about that one, and the focus goes back there', async ({ page }) => {
     await open(page)
-    await choose(page, 1, 'Pause…')
+    await choose(page, 1, 'Pause new work…')
     await expect(radio(page, 'One agent')).toBeChecked()
     await expect(dialog(page)).toContainText('agent-a takes no new issue.')
     await page.keyboard.press('Escape')
@@ -276,7 +276,7 @@ test.describe('pausing', () => {
 
   test('two quick presses pause once, a no stays in the window, and Esc doesn’t lose what is on its way', async ({ page }) => {
     await open(page)
-    await button(page, 'Pause…').click()
+    await button(page, 'Pause new work…').click()
     await meanwhile(page, 'holds')
     await button(page, 'Pause until 6:00 PM').focus()
     await page.keyboard.press('Enter')
@@ -294,22 +294,22 @@ test.describe('pausing', () => {
     await expect(sent(page)).toHaveCount(2)
   })
 
-  test('“Go on” takes its line away, and the next line has the focus', async ({ page }) => {
+  test('“Resume new work” takes its line away, and the next line has the focus', async ({ page }) => {
     await open(page, 'who', { paused: '1' })
     const paused = page.getByRole('region', { name: 'Paused' })
-    await enter(page, 'Go on with Claims and status')
+    await enter(page, 'Resume new work for Claims and status')
     await expect(paused.getByRole('listitem')).toHaveCount(1)
     await expect(paused.getByRole('listitem')).toBeFocused()
-    await expect(paused).toContainText(/Paused, 1.*agent-h.*You paused it yesterday.*Until you say “Go on”/)
-    await enter(page, 'Go on with agent-h')
+    await expect(paused).toContainText(/Paused, 1.*agent-h.*You paused it yesterday.*Until you resume new work/)
+    await enter(page, 'Resume new work for agent-h')
     await expect(paused).toHaveCount(0)
     await expect(page.locator('main')).toBeFocused()
     await expect(line(page, 8)).toContainText('Nothing to do')
   })
 
-  test('a no to “Go on” stands at its own line', async ({ page }) => {
+  test('a no to “Resume new work” stands at its own line', async ({ page }) => {
     await open(page, 'who', { paused: '1', fails: '1' })
-    await enter(page, 'Go on with agent-h')
+    await enter(page, 'Resume new work for agent-h')
     const its = page.getByRole('region', { name: 'Paused' }).getByRole('listitem')
     await expect(its.nth(1).getByRole('alert')).toBeVisible()
     await expect(its.nth(0).getByRole('alert')).toHaveCount(0)
@@ -347,7 +347,7 @@ test.describe('pausing', () => {
 
   test('a key that was meant for this evening never pauses until tomorrow', async ({ page }) => {
     await open(page, 'who', {}, new Date(2026, 11, 29, 17, 59, 30))
-    await button(page, 'Pause…').click()
+    await button(page, 'Pause new work…').click()
     const until = dialog(page).getByRole('button', { name: /^Pause until/ })
     await expect(until).toHaveText('Pause until 6:00 PM')
     await until.focus()
@@ -364,7 +364,7 @@ test.describe('pausing', () => {
 
   test('the second half of a double press sends nothing again after a quick no', async ({ page }) => {
     await open(page, 'who', { fails: '1' })
-    await button(page, 'Pause…').click()
+    await button(page, 'Pause new work…').click()
     await page.clock.runFor(1600)
     const until = dialog(page).getByRole('button', { name: /^Pause until/ })
     const spot = await until.boundingBox()
@@ -383,7 +383,7 @@ test.describe('pausing', () => {
     await expect(bar).toBeAttached()
     await expect(bar).toBeEmpty()
     await open(page, 'board', { paused: '1' })
-    await expect(bar).toHaveText('Paused until 6:00 PM. Nobody takes a new issue here. Whoever has one works on.')
+    await expect(bar).toHaveText('Paused until 6:00 PM. New claims are paused here. Work on claimed issues continues.')
     await enter(page, 'Another time…')
     // It is about this project, and nothing else can be chosen.
     await expect(dialog(page)).toContainText('Claims and status')
@@ -392,7 +392,7 @@ test.describe('pausing', () => {
     await enter(page, 'Pause until 3:55 PM')
     await expect(bar).toContainText('Paused until 3:55 PM.')
     await expect(button(page, 'Another time…')).toBeFocused()
-    await enter(page, 'Go on')
+    await enter(page, 'Resume new work')
     await expect(bar).toBeEmpty()
     await expect(page.locator('main')).toBeFocused()
   })
@@ -428,7 +428,7 @@ test.describe('taking back', () => {
     await expect(says).toContainText('2 lines of “Done means” were shown to work')
     await expect(says).toContainText('Nothing is changed yet. Afterwards one Undo puts all of it back.')
     await expect(back(page)).toHaveCount(0)
-    await enter(page, 'Take back 5 changes')
+    await enter(page, 'Undo 5 changes')
     await expect(says).toHaveCount(0)
     await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505], since })])
     await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
@@ -438,19 +438,19 @@ test.describe('taking back', () => {
     await open(page)
     await takeBack(page)
     await expect(radio(page, 'Keep Medium')).toBeChecked()
-    await radio(page, 'Put back Urgent').focus()
+    await radio(page, 'Restore Urgent').focus()
     await page.keyboard.press('Space')
-    await enter(page, 'Take back 6 changes')
+    await enter(page, 'Undo 6 changes')
     await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505, 490], since })])
   })
 
   test('if the list changes while a key is down, that yes doesn’t count', async ({ page }) => {
     await open(page)
     await takeBack(page)
-    await button(page, 'Take back 5 changes').focus()
+    await button(page, 'Undo 5 changes').focus()
     await page.keyboard.down('Enter')
     await meanwhile(page, 'changes-more')
-    await expect(button(page, 'Take back 4 changes')).toBeFocused()
+    await expect(button(page, 'Undo 4 changes')).toBeFocused()
     await page.keyboard.up('Enter')
     await rested(page)
     await expect(back(page)).toHaveCount(0)
@@ -461,7 +461,7 @@ test.describe('taking back', () => {
   test('another time: it looks again, and nothing can be taken back meanwhile', async ({ page }) => {
     await open(page)
     await takeBack(page)
-    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await expect(button(page, 'Undo 5 changes')).toBeEnabled()
     await meanwhile(page, 'holds')
     await page.getByRole('button', { name: /Since when/ }).focus()
     await page.keyboard.press('Enter')
@@ -469,9 +469,9 @@ test.describe('taking back', () => {
     await page.keyboard.press('Enter')
     await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(11, 55) }))
     await expect(dialog(page).getByRole('status')).toHaveText('Looking at what agent-a changed…')
-    await expect(button(page, 'Take back')).toBeDisabled()
+    await expect(button(page, 'Undo changes')).toBeDisabled()
     await meanwhile(page, 'answers')
-    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await expect(button(page, 'Undo 5 changes')).toBeEnabled()
     // A press rests for 1.5 seconds after the list has changed.
     await page.clock.runFor(1600)
     // A time of one's own, which can't be one that is still to come.
@@ -481,7 +481,7 @@ test.describe('taking back', () => {
     await time.fill('5 pm')
     await expect(dialog(page)).toContainText('That is still to come.')
     await time.fill('10:20 am')
-    await button(page, 'Look since then').click()
+    await button(page, 'Show changes').click()
     await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(10, 20) }))
     await expect(page.getByRole('button', { name: /Since when/ })).toContainText('Today, 10:20 AM')
   })
@@ -496,9 +496,9 @@ test.describe('taking back', () => {
     const time = page.getByRole('textbox', { name: 'Time' })
     await time.fill('2:00')
     await expect(dialog(page)).toContainText('Such as 6:30 PM, or 18:30.')
-    await expect(button(page, 'Look since then')).toBeDisabled()
+    await expect(button(page, 'Show changes')).toBeDisabled()
     await time.fill('2:00 pm')
-    await button(page, 'Look since then').focus()
+    await button(page, 'Show changes').focus()
     await page.keyboard.press('Enter')
     await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(14) }))
     await expect(page.getByRole('button', { name: /Since when/ })).toBeFocused()
@@ -506,15 +506,15 @@ test.describe('taking back', () => {
 
   test('nothing was changed, and Nonlinear can’t look', async ({ page }) => {
     await open(page, 'who', { quiet: '1' })
-    await choose(page, 1, 'Take back since…')
+    await choose(page, 1, 'Undo changes since…')
     await expect(dialog(page).getByRole('status')).toHaveText('agent-a has changed nothing since then.')
-    await expect(button(page, 'Take back')).toBeDisabled()
+    await expect(button(page, 'Undo changes')).toBeDisabled()
     await open(page, 'who', { fails: '1' })
-    await choose(page, 1, 'Take back since…')
+    await choose(page, 1, 'Undo changes since…')
     await expect(dialog(page).getByRole('alert')).toHaveText('Nonlinear isn’t running. Try again in a moment.')
     await meanwhile(page, 'works')
-    await enter(page, 'Look again')
-    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await enter(page, 'Check again')
+    await expect(button(page, 'Undo 5 changes')).toBeEnabled()
     await expect(page.locator('.take-back')).toBeFocused()
   })
 
@@ -530,17 +530,17 @@ test.describe('taking back', () => {
     await page.getByRole('textbox', { name: 'Time' }).fill('10:20 am')
     await expect(button(page, 'Yesterday, change the day')).toBeVisible()
     await rested(page)
-    await enter(page, 'Look since then')
+    await enter(page, 'Show changes')
     await expect(sent(page).last()).toHaveText(JSON.stringify({ look: 'agent-a', since: at(10, 20, 28) }))
     await expect(page.getByRole('button', { name: /Since when/ })).toContainText('Yesterday, 10:20 AM')
-    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await expect(button(page, 'Undo 5 changes')).toBeEnabled()
     await page.clock.runFor(1600)
     await page.getByRole('button', { name: /Since when/ }).click()
     await page.getByRole('option', { name: 'Another time…' }).click()
     await page.getByRole('textbox', { name: 'Time' }).fill('9 am')
     const looked = await sent(page).count()
     await meanwhile(page, 'away')
-    await enter(page, 'Look since then')
+    await enter(page, 'Show changes')
     await expect(page.getByRole('textbox', { name: 'Time' })).toHaveValue('9 am')
     await expect(sent(page)).toHaveCount(looked)
     await expect(dialog(page)).toContainText('Goes back, 5')
@@ -551,7 +551,7 @@ test.describe('taking back', () => {
     await takeBack(page)
     await meanwhile(page, 'fails')
     await page.clock.runFor(1600)
-    const spot = await button(page, 'Take back 5 changes').boundingBox()
+    const spot = await button(page, 'Undo 5 changes').boundingBox()
     await page.mouse.move((spot?.x ?? 0) + 20, (spot?.y ?? 0) + 10)
     await page.mouse.down({ clickCount: 1 })
     await page.mouse.up({ clickCount: 1 })
@@ -565,27 +565,27 @@ test.describe('taking back', () => {
     await open(page)
     await takeBack(page)
     await meanwhile(page, 'fails')
-    await enter(page, 'Take back 5 changes')
+    await enter(page, 'Undo 5 changes')
     await expect(dialog(page).getByRole('alert')).toBeVisible()
-    await expect(button(page, 'Take back 5 changes')).toBeFocused()
+    await expect(button(page, 'Undo 5 changes')).toBeFocused()
   })
 
   test('a delayed rollback preview neither restores removed changes nor overwrites a newer time', async ({ page }) => {
     // Removing a change while the preview request is in flight shows the latest list once it arrives.
     await open(page)
     await meanwhile(page, 'holds')
-    await choose(page, 1, 'Take back since…')
+    await choose(page, 1, 'Undo changes since…')
     await expect(dialog(page).getByRole('status')).toHaveText('Looking at what agent-a changed…')
     await page.clock.runFor(100)
     await meanwhile(page, 'changes-more')
     await meanwhile(page, 'answers')
     await expect(dialog(page)).toContainText('Goes back, 4')
-    await expect(button(page, 'Take back 4 changes')).toBeEnabled()
+    await expect(button(page, 'Undo 4 changes')).toBeEnabled()
 
     // An older preview response finishing while a newer time is still loading is discarded.
     await open(page, 'who', { slow: '1500' })
     await meanwhile(page, 'holds')
-    await choose(page, 1, 'Take back since…')
+    await choose(page, 1, 'Undo changes since…')
     await expect(sent(page)).toHaveCount(1)
     await page.clock.runFor(1600)
     await page.getByRole('button', { name: /Since when/ }).focus()
@@ -596,9 +596,9 @@ test.describe('taking back', () => {
     await meanwhile(page, 'answers')
     await page.clock.runFor(200)
     await expect(dialog(page).getByRole('status')).toHaveText('Looking at what agent-a changed…')
-    await expect(button(page, 'Take back')).toBeDisabled()
+    await expect(button(page, 'Undo changes')).toBeDisabled()
     await page.clock.runFor(1500)
-    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+    await expect(button(page, 'Undo 5 changes')).toBeEnabled()
   })
 })
 
@@ -615,8 +615,8 @@ test.describe('stopping everything', () => {
     await expect(says).toHaveCount(0)
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'now' })])
     await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything at 2:55 PM.')
-    await expect(heads(page)).toHaveText(['Stopped, 3', 'Told to stop, 3', 'Weren’t working, 3'])
-    await expect(line(page, 2)).toContainText(/Hasn’t looked yet.*In the Claude app.*Close it there/)
+    await expect(heads(page)).toHaveText(['Stopped, 3', 'Asked to stop, 3', 'Weren’t working, 3'])
+    await expect(line(page, 2)).toContainText(/Stop request pending.*In the Claude app.*Close it there/)
     // What opened the window is gone, so the page has the focus.
     await expect(button(page, 'Stop everything')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
@@ -635,7 +635,7 @@ test.describe('stopping everything', () => {
     await expect(sent(page).last()).toHaveText(JSON.stringify({ start: 'agent-c' }))
     await expect(button(page, 'Start again: agent-c')).toHaveCount(0)
     await expect(row(page, 3)).toBeFocused()
-    await enter(page, 'Let them go on…')
+    await enter(page, 'Resume work…')
     await expect(heads(page).first()).toHaveText('On shift, 6')
     await expect(page.locator('.stopped-bar').getByRole('status')).toBeEmpty()
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
@@ -649,14 +649,14 @@ test('the second half of a double press never sends a second time, nor presses w
     await twice(page, 100)
   }
   await open(page)
-  await button(page, 'Pause…').click()
+  await button(page, 'Pause new work…').click()
   await expect(button(page, 'Pause until 6:00 PM')).toBeEnabled()
   await double('Pause until 6:00 PM')
   await expect(dialog(page)).toHaveCount(0)
   await expect(sent(page)).toHaveCount(1)
   await takeBack(page)
   await page.clock.runFor(1600)
-  await double('Take back 5 changes')
+  await double('Undo 5 changes')
   await expect(dialog(page)).toHaveCount(0)
   await expect(sent(page).filter({ hasText: 'take_back' })).toHaveCount(1)
   await button(page, 'Stop everything').click()
@@ -693,10 +693,10 @@ test.describe('talk between agents', () => {
 
   test('a step is chosen by keyboard, and its numbers come with it', async ({ page }) => {
     await open(page)
-    await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('A little · It uses their plans')
+    await expect(page.getByRole('region', { name: 'Agent conversations' })).toContainText('A little · It uses their plans')
     await page.getByRole('link', { name: /^Change…/ }).focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Talk between agents')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Agent conversations')
     await expect(radio(page, /^A little/)).toBeChecked()
     await radio(page, /^A little/).focus()
     await page.keyboard.press('ArrowDown')
@@ -704,7 +704,7 @@ test.describe('talk between agents', () => {
     await expect(radio(page, /^More/)).toBeChecked()
     await expect(radio(page, /^More/)).toBeFocused()
     await page.getByRole('link', { name: 'Who is there' }).last().click()
-    await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('More · It uses their plans')
+    await expect(page.getByRole('region', { name: 'Agent conversations' })).toContainText('More · It uses their plans')
   })
 
   test('each number can be one’s own, or have no limit, and the step says it', async ({ page }) => {
@@ -796,7 +796,7 @@ test.describe('talk between agents', () => {
   test('everybody at once is a switch, a no is said, and today says who was told how often', async ({ page }) => {
     await open(page, 'talk')
     const all = page.getByRole('switch', { name: 'Agents may write to everybody at once' })
-    await expect(all).toHaveAccessibleDescription('One such message uses the plan of everybody who is at work.')
+    await expect(all).toHaveAccessibleDescription('Each broadcast uses every active agent’s plan.')
     await all.focus()
     await page.keyboard.press('Space')
     await expect(all).toBeChecked()
@@ -807,7 +807,7 @@ test.describe('talk between agents', () => {
     await expect(page.locator('.agent-talk .refused')).toHaveText('Not changed. Nonlinear isn’t running. Try again in a moment.')
     await expect(radio(page, /^A little/)).toBeChecked()
     await open(page, 'talk', { quiet: '1' })
-    await expect(page.getByText('Nobody was told of one today.')).toBeVisible()
+    await expect(page.getByText('No agents received message notifications today.')).toBeVisible()
   })
 
   test('another window changes it, and this one shows that', async ({ page }) => {
@@ -819,9 +819,9 @@ test.describe('talk between agents', () => {
 })
 
 test('while Nonlinear doesn’t answer, nothing is sent, and every button says why', async ({ page }) => {
-  const AWAY = 'Not while Nonlinear doesn’t answer'
+  const AWAY = 'Unavailable while Nonlinear isn’t responding'
   await open(page, 'who', { away: '1', paused: '1', nearly: '1' })
-  for (const name of ['Pause…', 'Stop everything', 'Go on with agent-h', 'Leave it with agent-c', 'Somebody else…']) {
+  for (const name of ['Pause new work…', 'Stop everything', 'Resume new work for agent-h', 'Leave it with agent-c', 'Choose another agent…']) {
     await button(page, name).focus()
     await expect(button(page, name)).toHaveAccessibleDescription(AWAY)
     await page.keyboard.press('Enter')
@@ -830,7 +830,7 @@ test('while Nonlinear doesn’t answer, nothing is sent, and every button says w
   await expect(sent(page)).toHaveCount(0)
   // A window that is open stays, and what was chosen in it too.
   await open(page)
-  await button(page, 'Pause…').click()
+  await button(page, 'Pause new work…').click()
   await pick(page, 'For 1 hour')
   await meanwhile(page, 'away')
   await expect(button(page, 'Pause until 3:55 PM')).toHaveAccessibleDescription(AWAY)

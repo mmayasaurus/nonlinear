@@ -185,6 +185,10 @@ pub struct AccountView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub allowances: Option<crate::KnownAllowances>,
+    // An account folder is missing or points to a different folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub folder_problem: Option<bool>,
 }
 
 /// What `WindowOp::Accounts` answers.
@@ -192,6 +196,9 @@ pub struct AccountView {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Accounts {
     pub accounts: Vec<AccountView>,
+    /// Commands found on this Mac, including programs without an account yet.
+    #[serde(default)]
+    pub found: Vec<AiProgram>,
     /// When the programs were asked.
     pub asked_at: Ms,
     /// For each program, so that a usual sign-in that is out of the list can be offered.

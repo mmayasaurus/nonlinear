@@ -22,14 +22,15 @@ const account = (label: string, program: AccountView['program'], signed_in: Acco
 })
 const words = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 
-const first = (models: ModelView[], accounts: ChatAccount[], more: MoreOfModels, last?: ModelView) =>
-  words(renderToStaticMarkup(<FirstChat models={models} accounts={accounts} more={more} last={last && { place: last.place, model: last.name }} onStart={nothing} onEvery={nothing} />))
+const first = (models: ModelView[], accounts: ChatAccount[], more: MoreOfModels, last?: ModelView, accountsHref?: string) =>
+  words(renderToStaticMarkup(<FirstChat models={models} accounts={accounts} more={more} last={last && { place: last.place, model: last.name }} accountsHref={accountsHref} onStart={nothing} onEvery={nothing} />))
 
 test('“Start a chat” offers the model that was used last only if one can talk with it now', () => {
   const [a, b] = [model(1, 'Model A', at('claude')), model(2, 'Model B', at('codex'))]
   const accounts = (how: AccountView['signed_in']) => [account('Claude', 'claude', 'plan'), account('Codex', 'codex', how)]
   expect(first([a, b], accounts('plan'), {}, b)).toMatch(/Model B.*Model A/)
   expect(first([a, b], accounts('no'), {}, b)).not.toContain('Model B')
+  expect(first([], [account('Claude', 'claude', 'no')], {}, undefined, '/crew/accounts')).toMatch(/Sign in to an AI account.*Open AI accounts/)
 })
 
 test('“Start a chat” says what costs money, and a free model hides no paid one', () => {
@@ -67,7 +68,7 @@ test('a chat with a model on this Mac says when it waits for its turn, and that 
       chat: { id: 1, name: 'A chat', place, model: 'Small One', used_at: 0, state: { waits }, found: null },
       tuning: {}, instructions: '', more: false, limit: null, said: [],
     }
-    const does = { onGoOn: nothing, onAskAgain: nothing, onSignIn: nothing, onStop: nothing, onModelSettings: nothing }
+    const does = { onGoOn: nothing, onAskAgain: nothing, onSignIn: nothing, onStop: nothing, onModelSettings: nothing, onStartModel: nothing }
     const html = renderToStaticMarkup(<Trouble page={page} accounts={[]} model={model(1, 'Small One', place)} saving={{}} returnTo={() => null} onOther={nothing} does={does} />)
     return { says: words(html), no: whyNoSending(page) }
   }
@@ -75,6 +76,6 @@ test('a chat with a model on this Mac says when it waits for its turn, and that 
   expect(strip({ turn: { before: 1 } }).says).toContain('Waits for Small One. 1 is before it.')
   expect(strip({ turn: { before: 2 } })).toEqual({ says: expect.stringContaining('2 are before it.') as string, no: undefined })
   const start = strip({ start: { model: 1 } })
-  expect(start.says).toMatch(/Small One isn’t running.*hasn’t been sent\..*Its settings….*Go on with another model…/)
+  expect(start.says).toMatch(/Small One isn’t running.*hasn’t been sent\..*Start it.*Its settings….*Go on with another model…/)
   expect(start.no).toBe('Not while Small One isn’t running')
 })

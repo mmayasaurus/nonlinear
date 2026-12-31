@@ -8,15 +8,15 @@ import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
 import type { Overtaken } from '../wire/Overtaken.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
-import type { Look } from '../wire/Look.ts'
+import type { ProjectLook } from '../wire/ProjectLook.ts'
 import { asked, howMany } from './asked.ts'
 import { CanvasServer, fill, fillScreens } from './canvas-server.ts'
 import { madeUp } from './made-up-store.ts'
 
 const store = madeUp()
 const crew = [
-  { name: 'agent-a', portrait: null, says: 'On shift. Reads it at its next step.' },
-  { name: 'agent-b', portrait: null, says: 'Not on shift. Reads it when it starts again.' },
+  { name: 'agent-a', portrait: null, says: 'On shift. Will read your note at the next step.' },
+  { name: 'agent-b', portrait: null, says: 'Not on shift. Will read your note when back on shift.' },
 ]
 const people = { owner: 'You', crew }
 
@@ -55,10 +55,10 @@ fillScreens(designed)
 designed.save('owner', designed.row.change, 'Drew', [{ add: { type: 'rectangle', id: 'idea', x: 940, y: 60, width: 390, height: 700, roundness: { type: 3 }, label: 'my idea' } }])
 designed.askScreens({ who: ['agent-a'], size: [390, 700] }).catch(() => undefined) // Nothing holds it.
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' } },
-  { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null },
-  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null },
-  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null },
+  { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null, picked_issue: null },
+  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, picked_issue: null },
+  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, picked_issue: null },
 ]
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
@@ -102,7 +102,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
   useEffect(() => {
     Object.assign(window, { canvased: { server, sync, setOff } satisfies Tests & { setOff: unknown } })
   }, [server, sync])
-  const [look, setLook] = useState<Look | null>(beginning)
+  const [look, setLook] = useState<ProjectLook | null>(beginning)
   const title = store.useField({ canvas: 7 }, 'title', server.row.title)
   return (
     <Canvas
@@ -121,6 +121,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
       onIssue={({ note, title: called }) => {
         if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
+        else server.pickBecomes('TST-16')
         toast({ text: `“${called}” was created.` })
         return Promise.resolve()
       }}
@@ -139,7 +140,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}
-      onTrash={() => { toast({ text: 'The canvas moved to Trash.' }) }}
+      onTrash={() => { toast({ text: 'The canvas was moved to Trash.' }) }}
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}
       off={off}

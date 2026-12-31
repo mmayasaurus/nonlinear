@@ -14,8 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, FolderId, NO_PROFILES, NameCounts, Op, PAID, Place, RunsOn,
-    RunsWith, SettingsOf, before_the_folder, is_readable_line, paid, quoted, take_out_paid,
+    ACCOUNTS_FOLDER, AiProgram, FolderId, NO_PROFILES, NameCounts, Op, Place, RunsOn, RunsWith,
+    SettingsOf, before_the_folder, is_readable_line, paid, quoted, take_out_paid,
 };
 use uuid::Uuid;
 
@@ -46,13 +46,13 @@ const BEFORE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(100);
 
 /// What it means for the program if nobody can sign on now.
-const STARTS_ANYWAY: &str = "The program starts all the same, on its usual sign-in. If this agent \
-    has an account with a folder of its own, this run isn't on it.";
+const STARTS_ANYWAY: &str = "The program still starts with its usual sign-in. This run won't use a \
+                             separate account folder, even if the agent has one.";
 
 /// What the help says about all this.
 pub(crate) fn help() -> String {
     let mut text = String::from(
-        "Put -- before the program, so that its options stay its own.\n\n\
+        "Put -- before the program to pass its options through unchanged.\n\n\
          While it runs, Nonlinear knows that you are at work. When it ends, what you have\n\
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
          If Nonlinear can't answer or save the sign-on, the program starts with a warning.\n\
@@ -61,24 +61,32 @@ pub(crate) fn help() -> String {
          It also stops if it can't read the account in the reply or the account folder is\n\
          missing or refused. If the data folder changes, it asks again. A second change\n\
          stops the run.\n\n\
-         It runs on the account that the owner has chosen for you. If that has a folder of its\n\
-         own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME, and no token of your\n\
-         shell that would go before the sign-in in there.\n\n\
-         Start the agent first, and let it claim. What is claimed by hand before the start\n\
-         can pass for somebody else's work in this folder, and then nothing is started.\n\n\
-         A script that starts an agent again when it crashes: inside the script, start the\n\
-         agent with `non run -- PROGRAM`, and not the script itself. Otherwise the crash\n\
-         isn't noticed, and the next one is told that the last one is still at work.\n\n\
-         The program gets the terminal, or else nothing on standard input. With --stdin it\n\
-         gets what comes there.\n\n\
+         The program uses the account the owner chose for you. If the account has its\n\
+         own settings folder, Nonlinear removes shell tokens that would override the\n\
+         sign-in there.\n\n\
+         Start the agent before claiming work. A manual claim can look like another\n\
+         agent’s work in this folder and prevent the program from starting.\n\n\
+         If a script restarts an agent after a crash, use `non run -- PROGRAM` inside\n\
+         the script to start the agent. Wrapping the script hides the crash, so the\n\
+         next agent is told the previous one is still working.\n\n\
+         The program reads from the terminal if available. Otherwise it gets no input.\n\
+         Use --stdin to forward standard input.\n\n\
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
          126 it can't be run, 2 you are retired or already at work in another run,\n\
          1 anything else.\n\n\
          So that nobody pays by accident, the program starts without the values of these\n\
          variables. To keep one: --keep-env NAME\n",
     );
-    for (whose, names) in PAID {
+    for program in AiProgram::ALL {
+        let facts = program.facts();
+        if facts.command.is_empty() {
+            continue;
+        }
+        let (whose, names) = (facts.title, facts.paid);
         text.push_str(&format!("  For {whose}:\n"));
+        for prefix in facts.strip_prefixes {
+            text.push_str(&format!("    {prefix}*\n"));
+        }
         for name in names {
             text.push_str(&format!("    {name}\n"));
         }
@@ -93,8 +101,8 @@ pub(crate) fn help() -> String {
         text.push_str(&format!("  For {whose}:\n    {name}\n"));
     }
     text.push_str(
-        "Every other variable stays. Those that are called like a key are named once, without\n\
-         what is in them. A key in the program's own settings isn't touched.\n\n\
+        "All other variables stay. For names that suggest a key, only the name is\n\
+         shown, once. Keys in the program's own settings are unchanged.\n\n\
          Example:\n  non run -- claude -p \"Take the next issue\"",
     );
     text
@@ -103,11 +111,7 @@ pub(crate) fn help() -> String {
 /// Everything that a program would take before the sign-in in an account's folder, by whose
 /// program it is.
 fn goes_before() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let named = |program| match program {
-        AiProgram::Claude => "Claude Code",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Antigravity",
-    };
+    let named = |program: AiProgram| program.facts().title;
     let all = AiProgram::ALL.into_iter();
     all.flat_map(move |program| {
         let names = before_the_folder(program).iter();
@@ -192,11 +196,9 @@ impl Run<'_> {
             ))
             .into());
         }
-        if let Some(name) = self
-            .keep_env
-            .iter()
-            .find(|name| !paid().any(|one| one == *name))
-        {
+        if let Some(name) = self.keep_env.iter().find(|name| {
+            !nonlinear_wire::strip_by_prefix(name.as_bytes()) && !paid().any(|one| one == *name)
+        }) {
             return Err(Failed::new(format!(
                 "This variable isn't one of those that are taken out, so nothing has to keep \
                  it. If it is there, the program gets it:\n{}\nWhich ones are taken out: non run \
@@ -311,6 +313,35 @@ impl Run<'_> {
         }
 
         let mut command = Command::new(program);
+        let mut args = words;
+        if let Some(ai) = AiProgram::from_command(&place.program) {
+            let facts = ai.facts();
+            let prompt = facts.prompts.iter().find(|prefix| {
+                words
+                    .iter()
+                    .map(String::as_str)
+                    .take(prefix.len())
+                    .eq(prefix.iter().copied())
+            });
+            if let Some(prefix) = prompt {
+                command.args(*prefix);
+                args = &words[prefix.len()..];
+            }
+            if words.is_empty() || prompt.is_some() {
+                for option in facts.run_args.as_chunks::<2>().0 {
+                    if !args
+                        .iter()
+                        .take_while(|arg| *arg != "--")
+                        .any(|arg| arg.split('=').next() == Some(option[0]))
+                    {
+                        command.args(option);
+                    }
+                }
+            }
+            for (name, value) in facts.run_env {
+                command.env(name, value);
+            }
+        }
         command.env_remove(place::RUN_CREW);
         if let Some(crew) = follow.crew {
             command.env(
@@ -320,7 +351,7 @@ impl Run<'_> {
             );
         }
         command
-            .args(words)
+            .args(args)
             .env("NONLINEAR_HOME", &home)
             .env(RUN, run)
             .env(PROGRAM, &place.program)
@@ -365,7 +396,7 @@ impl Run<'_> {
             && env::var_os("ANTHROPIC_CONFIG_DIR").as_deref() != Some(NO_PROFILES.as_ref())
         {
             self.say(
-                "Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
+                "Claude Code can't see saved Anthropic profiles. To use a profile, add --keep-env \
                  ANTHROPIC_CONFIG_DIR before --. Each request can cost money.",
             );
         }
@@ -558,9 +589,8 @@ fn sign_on(
     *runs_on = shaped(&answer.ok);
     let Some(account) = runs_on.as_ref() else {
         return Err(Trouble::Stop(
-            "Nonlinear answered in a way that this `non` doesn't know, so it can't \
-             tell which account this agent runs on. Both have to be from the same \
-             version.\nNothing was started."
+            "This version of `non` couldn't read Nonlinear's response or determine the agent's \
+             account. Nothing started. Use matching versions of `non` and Nonlinear."
                 .to_owned()
                 .into(),
         ));
@@ -702,11 +732,7 @@ fn for_another(runs_on: &RunsOn, program: &str) -> Option<AiProgram> {
 /// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
     let started = AiProgram::from_command(program)?;
-    let named = |program| match program {
-        AiProgram::Claude => "Claude",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Antigravity",
-    };
+    let named = |program: AiProgram| program.facts().name;
     let Some(label) = runs_on.label.as_deref() else {
         return Some(format!(
             "This agent has no AI account, so {program} starts on the usual sign-in of {}. The owner \

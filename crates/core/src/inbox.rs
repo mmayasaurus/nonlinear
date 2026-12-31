@@ -116,15 +116,22 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     // something new, with a line and a notice of its own. Neither does one that begins
     // later than now, which there is after a clock was set back: its time would go backward.
     // A line has room for only one pull request number and one comment.
+    let after = if kind == InboxKind::Triage && issue.is_none() {
+        crate::days::last_days(1, tx.now, &jiff::tz::TimeZone::system())
+            .unwrap_or(tx.now)
+            .saturating_sub(1)
+    } else {
+        tx.now - ONE_LINE
+    };
     let same: Option<i64> = tx
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind <> 'pull_merged' AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
-            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now, comment],
+            params![issue, ask, kind.name(), after, tx.now, comment],
             |r| r.get(0),
         )
         .optional()?;
@@ -430,13 +437,22 @@ fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
     names.join(", ")
 }
 
+// An unavailable room stays unread until it comes back. Each room notice
+// has its own event, even when several arrive at the same time.
+const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
+    LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN teams t ON t.id=p.team_id
+    LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
+    CROSS JOIN room_names n ON n.room_id=r.id
+    WHERE p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL";
+
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
 const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
         iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
-        iif(l.kind IN ('stuck', 'needs_somebody') AND json_valid(e.after), e.after ->> 'reason', NULL),
+        iif(l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction') AND json_valid(e.after), e.after ->> 'reason', NULL),
         iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
         substr(c.body, 1, ?1), coalesce(c.outside, 0),
         substr(a.question, 1, ?1),
@@ -444,14 +460,16 @@ const LINES: &str = "
             substr(e.after ->> 'answer', 1, ?1), NULL),
         i.title, coalesce(i.outside, 0),
         iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
-        l.kind = 'finished' AND e.op IS 'check'
+        l.kind = 'finished' AND e.op IS 'check',
+        room.id, room.project_id, room.crew_a, room.crew_b
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
     LEFT JOIN events e ON e.id = l.event_id
+    LEFT JOIN rooms room ON room.id = iif(e.kind = 'room.say' AND json_valid(e.after), e.after ->> 'room', NULL)
     LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
     LEFT JOIN asks a ON a.id = l.ask_id
-    WHERE l.whose = 'owner' AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
+    WHERE l.whose = 'owner' AND NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL) AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
 
 /// A line, and the title of its issue with whether somebody outside wrote that.
 fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool), CoreError> {
@@ -460,7 +478,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     let actor: Option<String> = r.get(8)?;
     let by = match kind {
         // Nonlinear asks about a folder, and the name in there is what it asks about.
-        InboxKind::FromNonlinear | InboxKind::NewFolder => None,
+        InboxKind::FromNonlinear | InboxKind::NewFolder | InboxKind::Triage => None,
         // Whoever ended the claim, it was theirs.
         InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
             Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
@@ -486,9 +504,26 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
-        InboxKind::PullMerged => (None, false),
+        InboxKind::Reaction => (r.get(10)?, false),
+        InboxKind::Woke => (r.get(10)?, false),
+        InboxKind::NamedYou
+        | InboxKind::WentInCircles
+        | InboxKind::PullMerged
+        | InboxKind::Triage => (None, false),
+    };
+    let room = if matches!(kind, InboxKind::NamedYou | InboxKind::WentInCircles) {
+        if let Some(issue) = r.get(3)? {
+            Some(crate::RoomId::Issue(issue))
+        } else if r.get::<_, Option<i64>>(20)?.is_some() {
+            Some(crate::rooms::room_id(r.get(21)?, r.get(22)?, r.get(23)?))
+        } else {
+            None
+        }
+    } else {
+        None
     };
     let line = InboxLine {
+        room,
         id: r.get(0)?,
         at: r.get(1)?,
         kind,
@@ -509,11 +544,11 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
 /// Why nobody has an issue any more, from how its claim ended, if the agent gave no words.
 fn let_go(reason: &str) -> String {
     match reason {
-        "quiet" => "Nothing was heard from its agent for too long.",
-        "unclaimed" => "Its agent let it go.",
+        "quiet" => "The claim expired after a period of inactivity.",
+        "unclaimed" => "The agent released the claim.",
         "signed off" => "Its agent signed off.",
         "taken over" | "lapsed" => "Its agent started a new session.",
-        _ => "Its claim was ended.",
+        _ => "The claim ended.",
     }
     .into()
 }
@@ -531,19 +566,23 @@ fn beginning(text: String) -> String {
 /// Finished work that only the owner can accept, oldest first. For the owner, leave
 /// out what's in the trash and what somebody is already checking.
 pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
+    checks_for(conn, waiting_only, waiting_only)
+}
+
+fn checks_for(conn: &Connection, waiting_only: bool, owner: bool) -> Result<Vec<i64>, CoreError> {
     // From the few statuses of that kind, so that only what waits there is read.
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, i.proof_level, t.proof_rules, i.type, {who_checks}, {WAITING_PASS} IS NOT NULL
          FROM statuses s
          CROSS JOIN issues i ON i.status_id = s.id
          JOIN teams t ON t.id = i.team_id
-         WHERE s.kind = ?1 AND (NOT ?2 OR (
+         WHERE s.kind = ?1 AND (NOT ?3 OR NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)) AND (NOT ?2 OR (
              i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
                  SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
          ORDER BY i.id",
         who_checks = crate::proof::who_checks_each(),
     ))?;
-    let mut rows = statement.query(params![NEEDS_CHECK, waiting_only])?;
+    let mut rows = statement.query(params![NEEDS_CHECK, waiting_only, owner])?;
     let mut waiting = Vec::new();
     while let Some(row) = rows.next()? {
         let kind: Option<String> = row.get(3)?;
@@ -563,30 +602,37 @@ pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>
 /// The one place that says how many things need the owner. Questions count, not issues: two
 /// questions on one issue need two answers. A notice needs one too.
 pub(crate) fn waiting(conn: &Connection) -> Result<u32, CoreError> {
+    count_waiting(conn, true)
+}
+
+// A snooze must not change which agents can take work.
+pub(crate) fn count_waiting(conn: &Connection, owner: bool) -> Result<u32, CoreError> {
     let sql = format!(
         "SELECT count(*) FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
-         LEFT JOIN teams t ON t.id = i.team_id WHERE {}",
+         LEFT JOIN teams t ON t.id = i.team_id WHERE {} AND (NOT ?1 OR NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL))",
         crate::asks::OPEN
     );
-    let questions: u32 = conn.query_row(&sql, [], |r| r.get(0))?;
-    let checks = u32::try_from(to_check(conn, true)?.len()).unwrap_or(u32::MAX);
+    let questions: u32 = conn.query_row(&sql, [owner], |r| r.get(0))?;
+    let checks = u32::try_from(checks_for(conn, true, owner)?.len()).unwrap_or(u32::MAX);
     Ok(questions.saturating_add(checks))
 }
 
-fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
+fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
     // All that weren't read, less those of what is in the trash, which are few.
     let happened = kinds_of(InboxFilter::Happened);
     let unread: u32 = conn.query_row(
         &format!(
             "SELECT
                  (SELECT count(*) FROM inbox
-                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened})
+                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened}
+                    AND event_id NOT IN ({HIDDEN_ROOMS}))
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
                       SELECT i.id FROM teams t CROSS JOIN issues i ON i.team_id = t.id
-                      WHERE t.trashed_at IS NOT NULL) gone
+                      WHERE t.trashed_at IS NOT NULL
+                      UNION SELECT issue_id FROM snoozed WHERE whose='owner' AND woke_at IS NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
                   WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
                     AND l.kind {happened})"
@@ -595,6 +641,7 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         |r| r.get(0),
     )?;
     Ok(Numbers {
+        triage: crate::triage::count(conn, now)?,
         waiting: waiting(conn)?,
         unread,
     })
@@ -613,7 +660,7 @@ impl Store {
         self.read(|conn| {
             let kinds = kinds_of(filter);
             let sql =
-                format!("{LINES} AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+                format!("{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
@@ -624,7 +671,7 @@ impl Store {
             }
             Ok(InboxPage {
                 lines,
-                numbers: numbers(conn)?,
+                numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
             })
         })
@@ -633,7 +680,7 @@ impl Store {
     /// How many things wait for the owner, and how many lines of the Inbox weren't read.
     /// Whoever shows such a number takes it from here.
     pub fn numbers(&self) -> Result<Numbers, CoreError> {
-        self.read(numbers)
+        self.read(|conn| numbers(conn, self.now()))
     }
 
     /// All that stands under "Waiting on you", as it was at one moment.
@@ -648,7 +695,7 @@ impl Store {
             Ok(Waiting {
                 asks: for_the_owner(conn, now)?,
                 checks,
-                numbers: numbers(conn)?,
+                numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
             })
         })
@@ -679,18 +726,18 @@ impl Store {
             let mut mark = tx.conn.prepare(&format!(
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
-                   AND event_id <= ?2 AND {selected}
+                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_ROOMS})
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id
-                         AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+                         AND (EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL) OR i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
                            OR i.team_id IN (
                                SELECT after ->> 'team' FROM events
                                WHERE id > ?2 AND kind = 'team.put_back')
                            OR EXISTS(
                                SELECT 1 FROM events e
                                WHERE e.issue_id = i.id AND e.id > ?2
-                                 AND (e.kind IN ('issue.put_back', 'issue.team')
+                                 AND (e.kind IN ('issue.put_back', 'issue.team', 'issue.snooze', 'issue.snooze_time', 'issue.woke')
                                    OR (e.kind = 'comment.put_back'
                                        AND e.after ->> 'comment' = inbox.comment_id)
                                    OR e.undoes IS NOT NULL))))"
@@ -781,7 +828,7 @@ impl Store {
             };
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
@@ -822,7 +869,7 @@ impl Store {
 /// The setting with how far the Mac got and what it still owes.
 const TOLD_ON_THE_MAC: &str = "told_on_the_mac";
 
-fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
+pub(crate) fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
     let mut kinds = Vec::new();
     for kind in InboxKind::ALL {
         let key = format!("mac_notices.{}", kind.name());

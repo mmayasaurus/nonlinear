@@ -8,7 +8,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { choicesFor, conditionBy, counted, filterKinds, filters, MANY, TickSections, withCondition, type Choice } from './choices.tsx'
+import { kindOf, choicesFor, conditionBy, counted, filterKinds, filters, MANY, TickSections, withCondition, type Choice } from './choices.tsx'
 import type { Condition, FilterBy, Known, View } from './view.ts'
 import { issues, listed } from './words.tsx'
 
@@ -27,9 +27,9 @@ export interface FilterProps {
 
 /** What the filter for snoozed issues can be. The first is the usual one. */
 const snoozed = [
-  { id: 'hide', name: 'Out of sight', says: '' },
-  { id: 'show', name: 'With the others', says: 'what is snoozed, too' },
-  { id: 'only', name: 'Only what is snoozed', says: 'only what is snoozed' },
+  { id: 'hide', name: 'Hide snoozed issues', says: '' },
+  { id: 'show', name: 'Include snoozed issues', says: 'all issues, including snoozed' },
+  { id: 'only', name: 'Snoozed only', says: 'only snoozed issues' },
 ] as const
 
 /** Its lines. One is always chosen. */
@@ -97,7 +97,7 @@ function useDays(view: View, onView: FilterProps['onView']) {
 export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { anchor, open, question } = useDays(view, onView)
-  const kinds = filterKinds.filter((by) => by !== 'project' || showsProject)
+  const kinds = [...filterKinds.filter((by) => by !== 'project' || showsProject), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
   return (
     <>
       <Menu
@@ -130,12 +130,12 @@ function useKind({ by, view, onView, rows, known, today }: FilterProps & { by: F
   return {
     width: 246,
     // The flags are always the same few.
-    ...(by !== 'flag' && choices.length >= MANY && { search: `Find: ${filters[by].name.toLowerCase()}` }),
+    ...(by !== 'flag' && choices.length >= MANY && { search: `Find: ${kindOf(by, known).name.toLowerCase()}` }),
     head: (
       <>
-        {filters[by].name}
+        {kindOf(by, known).name}
         <Segments
-          label={`${filters[by].name}: is, or is not`}
+          label={`${kindOf(by, known).name}: is, or is not`}
           value={condition.is ? 'is' : 'not'}
           onChange={(now) => {
             set({ ...condition, is: now === 'is' })
@@ -146,7 +146,7 @@ function useKind({ by, view, onView, rows, known, today }: FilterProps & { by: F
     ),
     children: (
       <TickSections
-        label={filters[by].name}
+        label={kindOf(by, known).name}
         choices={choices}
         right={counts}
         value={tickedOf(condition, choices)}
@@ -165,7 +165,7 @@ function tickedOf({ any }: Condition, choices: readonly Choice[]): string[] {
 }
 
 function OneKind(props: FilterProps & { by: FilterBy }) {
-  const { name, icon } = filters[props.by]
+  const { name, icon } = kindOf(props.by, props.known)
   return <SubMenu label={name} icon={icon} {...useKind(props)} />
 }
 
@@ -197,7 +197,7 @@ export function FilterBar({ found, of, ...props }: FilterProps & {
           </Menu>
           <IconButton
             icon="close"
-            label="Take off the filter for what is snoozed"
+            label="Remove snooze filter"
             size={26}
             iconSize={13}
             onPress={() => {
@@ -240,7 +240,7 @@ function DaysCondition({ view, onView, days }: Pick<FilterProps, 'view' | 'onVie
 
 function OneCondition(props: FilterProps & { by: FilterBy }) {
   const { by, view, onView, rows, known } = props
-  const { name, icon } = filters[by]
+  const { name, icon } = kindOf(by, known)
   const condition = conditionBy(view.filter, by)
   const its = choicesFor(by, rows, known).filter(({ values }) => values.some((value) => condition.any.includes(value))).map((choice) => choice.name)
   const is = condition.is ? 'is' : 'is not'

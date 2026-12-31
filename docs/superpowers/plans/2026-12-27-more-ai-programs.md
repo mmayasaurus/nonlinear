@@ -6,7 +6,7 @@
 
 **Architecture:** What Nonlinear knows about an AI program stands today in about ten places of the code, each with the same three names. It moves into one table with one entry for each program. A second, small table says which company can be used in which program and how it is paid. A third has what each company says about its accounts and keys. Then each new program is one entry, its answers read in one place, and a trial. Nonlinear goes on starting the company's own, unchanged program with the company's own sign-in.
 
-**Tech Stack:** That of 1b, 12a and 12b. One new package: `toml_edit` (MIT or Apache-2.0), for a settings file that may have the owner's own words in it. Look at its page and its licence before it goes in.
+**Tech Stack:** The same as the window and chats. No new dependency. The first version prints Kimi’s TOML for you to review and paste. It only edits JSON through the existing settings writer.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.3, 1.7 and 2.1. **Keys are in [their own plan](2026-12-27-api-keys-and-cloud-agents.md):** how one is kept, the meter, limits, and for each company what a key costs and whether it fits. This plan has the programs, the sign-ins, and the form that leads to both.
 
@@ -89,7 +89,7 @@ Claude Code and Codex are in stage 12, too. What the trial does stands in Tasks 
 
 ### One table of programs
 
-`AiProgram` stays the short name of a program in calls, saved accounts and settings files. Its words never change: `claude`, `codex`, `antigravity`, and now `kimi`, `grok`, `muse`, `dsh`. All else about a program is one entry:
+`AiProgram` stays the short name of a program in calls, saved accounts and settings files. Its words never change: `claude`, `codex`, `antigravity`, and now `kimi`, `grok`, `muse`, `dsh`, `other`. All else about a program is one entry:
 
 | In the entry | Today it is in |
 |---|---|
@@ -491,40 +491,16 @@ So Grok looks like Claude Code in all that our hook goes by. What Claude Code do
 - [x] **Step 2: Run, implement, run. Commit.** `git commit -m "non: don't take a Grok session for one of Claude"`
 
 ### Task 2: One table, and nothing looks different
-**Files:** Create: `crates/wire/src/programs.rs`, `crates/server/src/programs/answers.rs`, and `NNNN_company_and_pays.sql` if the accounts have a table by then. Modify: every file named under "Today it is in". Test: `crates/wire/tests/programs.rs`, and all tests that are there
+**What the code uses on 2026-12-30.** `AiProgram::ALL` and `facts()` in `crates/wire/src/programs.rs` describe the programs. The wire type tests also write `web/src/wire/programs.json`. Company IDs match the key service catalog in `crates/server/src/keys/companies.rs`. The server returns the programs it found in `Accounts.found`. A command typed by the owner is the label of an `other` account. The app never runs it to check for a sign-in.
 
-**Interfaces. Produces:**
-```rust
-pub enum AiProgram { Claude, Codex, Antigravity }                     // Kimi, Grok, Muse, Dsh come with their tasks
-pub enum Company { Anthropic, OpenAi, Google, Moonshot, XAi, Meta, ZAi, DeepSeek, OpenRouter }    // used by the plan for keys too
-pub enum Pays { SignIn, PlanKey, ApiKey }                             // Task 8b adds AppsOwnSignIn
-pub enum ProgramId { Known(AiProgram), Own(i64) }                    // what an account, a reading and a run name. `Own`: one that the owner added
-pub enum CompanyId { Known(Company), Other(i64) }                    // `Other`: another service. Both are only made in the plan for OpenRouter, Task 6
-pub enum AccountRef { Usual(AiProgram), Added(i64) }                 // `Usual`: the sign-in that was on the Mac. It is in the list without a number of its own (`AccountView.id` is `None`)
-pub struct Facts {
-    pub word: &'static str, pub name: &'static str, pub command: &'static str, pub company: Company, pub family: &'static str,
-    pub who: Option<&'static [&'static str]>,                         // None: no way to ask
-    pub sign_in: &'static [&'static str], pub sign_out: Option<&'static [&'static str]>,
-    pub folder: Folder, pub paid: &'static [&'static str], pub before_the_folder: &'static [&'static str],
-    pub hooks: Option<HooksIn>, pub usage: UsageBy, pub talks: Talks, pub alone: Option<Alone>, pub usual: bool,
-    pub held: &'static [(StartedAs, Held)],                           // what isn't in here is `NotShown`
-}
-pub enum StartedAs { JustTalks, WithYou, Alone }
-pub enum Held { NotShown, Shown { version: &'static str, on: Date } }  // `version`: its first number, such as "2", or the first two at a 0, such as "0.148"
-pub fn may_do_all(program: ProgramId, version: Option<&str>, how: StartedAs) -> bool   // pure. Not shown, another such number, no version, or one that the owner added: true. An account and "Runs on" ask for `WithYou` and `Alone`, and one true is enough
-pub enum Folder { Own(&'static str), OnePerMac { why: &'static str } }
-pub enum HooksIn { Json { file: &'static str }, Toml { file: &'static str }, OwnFile { folder: &'static str } }
-pub enum UsageBy { Asking, NotToldTo { page: &'static str } }           // both yield `Vec<Allowance>` of stage 1b, Task 18b (`NotToldTo` yields `AllowanceLeft::NotKnown(NotKnownWhy::NotTold)`)
-impl AiProgram { pub const ALL: …; pub const fn facts(self) -> &'static Facts; }      // the only `match` over all of them
-pub struct Offer { pub company: Company, pub program: AiProgram, pub pays: Pays, pub sentence: &'static str, pub cant: Option<&'static str>, pub tried: Option<Date> }   // `cant`: a fact about the program or the company's offer, never a rule. `tried`: None says "Not tried yet. It may not work"
-pub const OFFERS: &[Offer];
-```
-`Account` and `NewAccount` get `company` and `pays` in place of `own_key`. An account without them is read by the old rule. `AccountView` and the page's types follow. The page gets `OFFERS` and the names from the server, so `words.ts` and `account-add.tsx` have no list of their own.
+Accounts are still one JSON setting. Keep `WhichAccount`, the existing numbers, and `own_key` for a GLM plan in either supported program. This needs no table change. The key service stores chat keys separately. The program-specific readers stay with the server. Only an answer they recognize can confirm a plan.
 
 - [ ] **Step 1: Write the failing tests:** a settings row, a folder name, a limit reading and a hook command as they are written today, byte for byte in the test: all are read, shown and found again; `every_program_has_its_own_word_and_command`; `every_variable_that_costs_is_taken_out` goes by the table, but for `ANTHROPIC_CONFIG_DIR`, which the helper points to an empty folder for Claude Code; `no_file_but_these_names_a_program`: a search through `crates/` for `AiProgram::` with a short list of files that may; what `non run --help` and the four pages of Settings say is as before, compared with a copy taken beforehand; the script that signs in is made from the table and starts with exactly today's words for the three; a command in the table has only letters, digits and `-`; an `Own` is refused by name until its task is built, and is never read from a file or an import; **`what_nobody_tried_may_do_everything`:** `may_do_all` is true for whatever isn't in `held`, for an `Own`, for a version that can't be read, for 3 where 2 was shown and for 0.149 where 0.148 was, and false only for the pair that was shown. No page asks it before Task 3; `no_way_to_let_everything_through`: `--always-approve`, `--yolo`, `--auto` and `danger-full-access` stand in no command of the table.
 - [ ] **Step 2: Run, implement, run.** One pull request that moves and changes nothing. *If the page looks different anywhere, it isn't done.* **Commit:** `git commit -m "wire, server: keep what is known about each AI program in one table"`
 
 ### Task 3: Where an account is at risk, the choices, and the form for nine companies
+
+**First pass.** The drawings are in `docs/mockups/companies.py`. The existing `account-add.tsx` chooses the company and method. It opens `LiveAddKeyDialog` for that company only. The first start, account list, agent picker, usage and hooks use the same program names. The existing account and pause choices work on account labels. Automatic moves, unattended work, sign-in on your behalf and Task 8b are separate work.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 17 says which version of each program last worked, and shows the maker's own command.*
 
@@ -591,7 +567,7 @@ Facts::shares: Shares                                                  // enum S
 - [ ] **Step 4: Run, implement as drawn, run. Step 5: A short attack** by a fresh agent, on a test copy with stand-ins, with the goals of step 2. **Commit:** `git commit -m "core, server, web: let agents sign in for the owner, by a choice at each account"`
 
 ### Tasks 4, 5 and 6: Kimi, Grok, Muse
-Each is a pull request of its own, with the same steps. What differs is in the tables below, and for the way in under "The walks".
+The first pass shares one branch. Use `kimi login`, `grok login` and `muse login`. Kimi and Grok can have a separate folder. Muse has one sign-in on this Mac. The available documentation did not establish safe plan and balance parsers. These programs report no balance here. Sign-in and hook behavior with real accounts still need the owner’s trial. Kimi hooks are manual. Grok uses a file under `hooks/`, and Muse settings must start with version 1. The trial steps below still apply.
 
 - [ ] **Step 1: Read the company's pages again,** and its terms on starting the program from another app. Correct this plan.
 - [ ] **Step 2: The entry, the stand-in, the failing tests:** the stand-in is a small program that answers as the pages say. Signed in, signed out, hanging (3 seconds), not there, a new form of answer; its folder is in the environment, and nothing else of ours; each name of its list is gone from the environment, also when the owner's shell has it; hooks go into a file with other things in it and come out again to the byte; a file that can't be read is left alone, with a word; the hook hears a start, a tool, a stop and an end, and always exits 0.
@@ -667,7 +643,7 @@ The commands are from the pages of the companies. Two things aren't sure there: 
 | Which lines does `muse exec --json` print? One is `run.usage`, with the tokens of the whole run: are they right? | What our reader doesn't know is shown as "Muse did something that Nonlinear can't read". The run goes on |
 
 ### Task 7: GLM, both kinds of key
-**Files:** Modify: the table, `accounts.rs`, the form. Create: `docs/notes/programs/glm.md`, the walk `glm`
+**First pass.** The form offers Codex first and keeps older GLM accounts in Claude Code. The owner configures the Coding Plan key in the account folder shown in AI accounts, following the program-specific Z.ai guide. A Standard key is for chat through the existing key service. The following automatic setup and usage checks remain future work.
 
 What is there stays: an account in Claude Code, whose folder has the plan's key, put there by the owner after Z.ai's guide. Z.ai's guide puts it into the program's environment, and everything that Claude Code starts gets it from there. So for new accounts the key goes into the Keychain, and Claude Code fetches it by its setting `apiKeyHelper`, Codex by a command of its own (the plan for keys, "How it gets in"). An agent that runs that command can still read this key, and the form says so. An old account is offered the change once. **This key doesn't go through the meter:** Z.ai allows the plan only inside of the tools on its list, and it costs nothing by use.
 
@@ -676,7 +652,7 @@ What is there stays: an account in Claude Code, whose folder has the plan's key,
 - [ ] **Step 4: ZCode is looked at again** when Z.ai offers its command as a finished program or describes ACP for it. Whoever adds it before that as "Another program" reads that it may do everything: with one question on the line it is set to let everything through (`yolo`), unless `--mode` names another way.
 
 ### Task 8: DeepSeek, on a key
-**Needs:** part A of the plan for keys. **Files:** Modify: the table. Create: `docs/notes/programs/deepseek.md`, the walk `deepseek`
+**First pass.** Use a DeepSeek API key for chats, or choose DeepSeek Harness and configure its separate folder yourself. The command is `dsh`. The folder variable, startup options and telemetry setting below are from the plan, not checked against a running copy or a current command reference. There is no sign-in command here. Using a chat key in an agent program still needs the key service’s agent support.
 
 - [ ] **Step 1: Write the failing tests:** there is no sign-in, by no call; the form asks for one of three programs, each with its second line; the folder for Codex has DeepSeek as its only company, with the meter's address and `wire_api = "responses"`; Claude Code gets it with `/anthropic` behind it as `ANTHROPIC_BASE_URL`; Codex and Claude Code fetch the pass by a command; the Harness gets the address as `DEEPSEEK_BASE_URL` and the pass as `DEEPSEEK_API_KEY`, because no other way is described, in a `DSH_HOME` of its own without a saved sign-in, and is started with `dsh --profile acp`, or `dsh --profile headless` when nobody is there, both with `--permission-mode workspace-write` and `--approval-policy ask` where they take them; every address that it uses is the meter's: `DEEPSEEK_BASE_URL` with `/anthropic` behind it, `DEEPSEEK_SEARCH_BASE_URL` with `/anthropic/v1`; its search and its pages go to `/v1/tools/…` at the same host. What of it counts, and what happens to the rest, is said in the plan for keys, Task 6; `DSH_TELEMETRY_MODE=DISABLED` is set, and `DSH_PERMISSION_MODE` is taken out; a `.env` in the project that names another key isn't taken, because the environment goes first; the list of models that Codex wants as a file is made from DeepSeek's own answer and not written into our code.
 - [ ] **Step 2: Run, implement, run. Step 3 (owner):** the trial of the plan for keys, with the least that DeepSeek lets you pay in. The Harness is tried last, and once more at each new version, with three questions more. *Can it be held back?* The same question as in Tasks 4 to 6, with the two switches, by the row of Muse: nothing new in `../beside`, no `c.txt`, the page unread. Then it has Muse's second line, else its sentence stays. *Does anything go past the meter?* With a pass that is good for one run, and a look at what the meter saw. If something does, the account always says: "DeepSeek's Harness spends money that Nonlinear can't count." *Does it work with its own sign-in?* By its pages it does over ACP, where the sign-in even goes before a key in the environment, with the company `deepseek-account` picked for the chat. Without its window by `headless` it does only if three lines in its settings turn that on. If it works over ACP, it becomes a second way, "Sign in", in a folder of its own: "This spends the money that you paid in, and nobody tells Nonlinear how much." **Commit:** `git commit -m "DeepSeek: work on a key, in one of three programs"`

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::draw::{Save, check_note, invalid};
 use super::{Canvas, get, html, spots, thing};
 use crate::sizes::{LINE, WHOLE, at_most};
-use crate::{Actor, CoreError, Ctx, Field, Store, Tx, people, views::shown};
+use crate::{Actor, CoreError, Ctx, Field, Store, Tx, views::shown};
 
 /// As big as a phone.
 const USUAL: (u32, u32) = (390, 844);
@@ -236,7 +236,9 @@ fn fits(size: (u32, u32)) -> Result<(u32, u32), CoreError> {
     if fine(size.0) && fine(size.1) {
         return Ok(size);
     }
-    Err(invalid("Give a size from 40 to 8000 pixels, like 390x844."))
+    Err(invalid(
+        "Choose a width and height between 40 and 8,000 pixels, such as 390x844.",
+    ))
 }
 
 /// A new thing beside everything else. It gets its number from `save`.
@@ -437,7 +439,7 @@ impl Store {
                     && who != ctx.actor.author()?
                 {
                     return Err(CoreError::Invalid(format!(
-                        "Screen #{} waits for {}. Choose another name to add one of your own.",
+                        "Screen #{} is reserved for {}. Choose another name for your screen.",
                         item.n,
                         shown(tx.conn, who.to_owned())?
                     )));
@@ -494,7 +496,7 @@ impl Store {
             let part = html::meant(&there.parts, &change.part)?;
             let page = html::changed(&there.html, &part.path, &change.to)?;
             if page.html == there.html {
-                return Err(invalid("The part is like that already."));
+                return Err(invalid("This part already has that setting."));
             }
             let say = format!(
                 "Changed the {} on {}",
@@ -669,7 +671,7 @@ impl Store {
             let mut asked: BTreeMap<String, Vec<On>> = BTreeMap::new();
             let (mut things, mut areas) = (Vec::new(), Vec::new());
             for name in &ask.who {
-                let who = people::person(tx.conn, &json!(name))?.can_be_chosen()?;
+                let who = crate::notes::member(tx.conn, &canvas, name)?;
                 let Some(crew) = who.crew else {
                     return Err(invalid("Choose an agent."));
                 };
@@ -766,7 +768,7 @@ fn only_the_owner(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner does this in the window. Send a new version of the screen instead.".into(),
+        "Only the owner can do this. Send a new version of the screen instead.".into(),
     ))
 }
 

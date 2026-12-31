@@ -6,13 +6,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { finishes } from '../issues/flags.ts'
 
-/** An issue with what the core will say about its beginning. Until it does, these are left out. */
-export type PlannedRow = IssueRow & {
-  /** The day on which somebody plans to begin, such as `2026-12-31`. */
-  starts_on?: string | null
-  /** When somebody did begin. */
-  began_at?: number | null
-}
+export type PlannedRow = IssueRow
 
 export interface Move {
   /** All of them go in one step. */
@@ -24,6 +18,8 @@ export interface Move {
   early: { row: PlannedRow; starts_on: string; due: string }[]
   /** The same edits, with a new start for each of those. */
   withStarts: Edit[]
+  /** The same edits, clearing the start date of each of those so only the due date stays. */
+  withoutStarts: Edit[]
   /** The day of the one that is held, or `null` if the dates were taken away. */
   day: string | null
   /** By how many days the dates move, if they had any before. */
@@ -36,9 +32,9 @@ export interface Move {
 export function toDay(rows: readonly PlannedRow[], held: PlannedRow, day: string | null): Move {
   const by = day === null || held.due_on === null ? null : daysTo(day, held.due_on)
   const outAs = held.due_on === null ? 'has one' : 'has none'
-  const move: Move = { edits: [], out: [], outAs, early: [], withStarts: [], day, by }
+  const move: Move = { edits: [], out: [], outAs, early: [], withStarts: [], withoutStarts: [], day, by }
   for (const row of rows) {
-    const { due_on, starts_on = null } = row
+    const { due_on, starts_on } = row
     let due: string | null = null
     if (day !== null) {
       if ((due_on === null) !== (held.due_on === null)) {
@@ -53,12 +49,14 @@ export function toDay(rows: readonly PlannedRow[], held: PlannedRow, day: string
     move.edits.push(edit(change))
     if (due === null || starts_on === null || due >= starts_on) {
       move.withStarts.push(edit(change))
+      move.withoutStarts.push(edit(change))
       continue
     }
     move.early.push({ row, starts_on, due })
     const start = by === null ? due : later(starts_on, { days: by })
     // First the start. The other way around the end would be before it for a moment.
     move.withStarts.push(edit({ field: 'starts_on', from: starts_on, to: start > due ? due : start }, change))
+    move.withoutStarts.push(edit({ field: 'starts_on', from: starts_on, to: null }, change))
   }
   return move
 }
@@ -71,14 +69,14 @@ export function moveSaid({ edits, out, outAs, day, by }: Move, today: string): s
   const [is, has] = ids.length === 1 ? ['is', 'has'] : ['are', 'have']
   const days = by === null ? '' : `${String(Math.abs(by))} ${Math.abs(by) === 1 ? 'day' : 'days'}`
   let said: string
-  if (ids.length === 0) said = 'Nothing was moved.'
-  else if (day === null) said = `${who} ${has} no due date now.`
-  else if (ids.length > 1 && by !== null) said = `${who} ${is} due ${days} ${by > 0 ? 'later' : 'earlier'} now.`
-  else said = `${who} ${is} due ${dayInWords(day, today, 'date')} now.`
+  if (ids.length === 0) said = 'Nothing moved.'
+  else if (day === null) said = `${who} no longer ${has} a due date.`
+  else if (ids.length > 1 && by !== null) said = `${who} ${is} now due ${days} ${by > 0 ? 'later' : 'earlier'}.`
+  else said = `${who} ${is} now due ${dayInWords(day, today, 'date')}.`
   if (out.length === 0) return said
   const alone = out.length === 1
-  const why = outAs === 'has one' ? `${alone ? 'has a date' : 'have dates'} already` : `${alone ? 'has' : 'have'} no date`
-  return `${said} ${few(out)} ${why}, so ${alone ? 'it stayed as it was' : 'they stayed as they were'}.`
+  const why = outAs === 'has one' ? `already ${alone ? 'has a due date' : 'have due dates'}` : alone ? 'has no due date' : 'have no due dates'
+  return `${said} ${few(out)} ${why} and didn’t move.`
 }
 
 /** Agents go on working while somebody holds an issue or looks for a day. If one of these is
@@ -103,13 +101,13 @@ export function changedMeanwhile(
   const unseen = seen ? before.flatMap(({ id }) => (!told.has(id) && !seen.inView.has(id) ? [id] : [])) : []
   const unchosen = seen?.chosen ? before.flatMap(({ id }) => (!told.has(id) && seen.inView.has(id) && !seen.chosen?.has(id) ? [id] : [])) : []
   const reasons = [
-    finished.length > 0 && `${were(finished, 'was', 'were')} finished meanwhile`,
-    gone.length > 0 && `${were(gone, 'isn’t', 'aren’t')} here any more`,
-    unseen.length > 0 && `${were(unseen, 'isn’t', 'aren’t')} in sight any more`,
-    unchosen.length > 0 && `${were(unchosen, 'isn’t', 'aren’t')} chosen any more`,
-    moved.length > 0 && `somebody else changed the dates of ${few(moved)} meanwhile`,
+    finished.length > 0 && `${were(finished, 'is', 'are')} now closed`,
+    gone.length > 0 && `${were(gone, 'is', 'are')} no longer available`,
+    unseen.length > 0 && `${were(unseen, 'is', 'are')} no longer in this view`,
+    unchosen.length > 0 && `${were(unchosen, 'is', 'are')} no longer selected`,
+    moved.length > 0 && `the dates changed for ${few(moved)}`,
   ].filter((one) => one !== false)
   if (reasons.length === 0) return null
-  const said = `${listed(reasons)}, so nothing was moved.`
+  const said = `${listed(reasons)}. Nothing moved.`
   return `${said.charAt(0).toUpperCase()}${said.slice(1)}`
 }

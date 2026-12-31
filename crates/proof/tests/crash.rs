@@ -60,7 +60,7 @@ const CHANGES: [&str; 13] = [
 ];
 
 /// How `non` ends a sentence about an issue that is there.
-const IN_THE_TRASH: &str = " is in the trash.";
+const IN_THE_TRASH: &str = " is in Trash.";
 
 // ---- What somebody wants, and what came of it ----
 

@@ -1,6 +1,6 @@
 //! How the screens of a project look. Every value has a name, and a screen uses it by that name, so
 //! another color changes all screens at once. It is a field of the project like any other.
-use nonlinear_wire::{Look, LookValue};
+use nonlinear_wire::{LookValue, ProjectLook};
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 
@@ -41,13 +41,13 @@ fn is_a_font(value: &str) -> bool {
 
 type IsFine = fn(&str) -> bool;
 
-pub(crate) fn check(look: &Look) -> Result<(), CoreError> {
+pub(crate) fn check(look: &ProjectLook) -> Result<(), CoreError> {
     let wrong = |what: String| Err(CoreError::Invalid(what));
     let one = |name: &str, seen: &mut HashSet<String>| {
         if !is_a_name(name) {
             return wrong(format!(
-                "Name each value with small letters, digits and hyphens, like accent-soft. This \
-                 one can’t be used\n{}",
+                "Start the name with a lowercase letter. Use up to 40 lowercase letters, digits, \
+                 or hyphens, as in accent-soft. Rename this value\n{}",
                 nonlinear_wire::quoted("", name)
             ));
         }
@@ -85,19 +85,25 @@ pub(crate) fn check(look: &Look) -> Result<(), CoreError> {
     }
     let count = look.colors.len() + look.fonts.len() + look.sizes.len() + look.corners.len();
     if count > MOST {
-        return wrong(format!("A look can have {MOST} values at most."));
+        return wrong(format!(
+            "Use up to {MOST} values for this project’s screen styles."
+        ));
     }
     Ok(())
 }
 
 impl Store {
     /// The look that the screens of a canvas go by.
-    pub fn canvas_look(&self, actor: Actor, canvas: i64) -> Result<Option<Look>, CoreError> {
+    pub fn canvas_look(&self, actor: Actor, canvas: i64) -> Result<Option<ProjectLook>, CoreError> {
         self.read(|conn| of_canvas(conn, actor, canvas))
     }
 }
 
-fn of_canvas(conn: &Connection, actor: Actor, canvas: i64) -> Result<Option<Look>, CoreError> {
+fn of_canvas(
+    conn: &Connection,
+    actor: Actor,
+    canvas: i64,
+) -> Result<Option<ProjectLook>, CoreError> {
     let Some(project) = get(conn, actor, canvas)?.project else {
         return Ok(None);
     };

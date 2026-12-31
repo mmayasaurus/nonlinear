@@ -633,21 +633,15 @@ pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, C
 /// What a message is given, checked without the database: the name of each file. Words
 /// that say nothing have been made none before.
 fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
-    at_most(
-        MESSAGE,
-        words,
-        "A message",
-        "Put the rest in a file and send that along.",
-    )?;
+    at_most(MESSAGE, words, "A message", "Attach the rest as a file.")?;
     if files.len() > CHAT_FILES {
         return Err(CoreError::Invalid(format!(
-            "At most {CHAT_FILES} files can go along with a message. Send the others with the \
-             next one."
+            "Attach up to {CHAT_FILES} files per message. Send the rest with the next message."
         )));
     }
     if words.is_empty() && files.is_empty() {
         return Err(CoreError::Invalid(
-            "A message needs words or a file.".into(),
+            "Enter a message or attach a file.".into(),
         ));
     }
     files.iter().map(|file| file_name(&file.name)).collect()
@@ -769,6 +763,11 @@ fn end_answer(
     if ended == 0 {
         return Ok(false);
     }
+    // When a process died before its final count, keep what was reserved as an estimate.
+    tx.conn.execute(
+        "UPDATE key_holds SET settled=1,cost=held WHERE said=?1 AND settled=0",
+        [said],
+    )?;
     let sql = "SELECT chat_id, words FROM chat_said WHERE id = ?1";
     let (chat, words): (i64, String) = tx
         .conn
@@ -799,8 +798,9 @@ pub(crate) fn said_before(
     before: Option<i64>,
 ) -> Result<(Vec<ChatSaid>, bool), CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, said_by, state, failed, model, at, words FROM chat_said
-         WHERE chat_id = ?1 AND id < ?2 ORDER BY id DESC",
+        "SELECT s.id,s.said_by,s.state,s.failed,s.model,s.at,s.words,h.key_id,h.input,h.output,h.cost,h.reported
+         FROM chat_said s LEFT JOIN key_holds h ON h.said=s.id AND h.settled=1
+         WHERE s.chat_id = ?1 AND s.id < ?2 ORDER BY s.id DESC",
     )?;
     let mut rows = statement.query(params![chat, before.unwrap_or(i64::MAX)])?;
     let (mut said, mut bytes) = (Vec::new(), 0);
@@ -813,6 +813,22 @@ pub(crate) fn said_before(
         let words: String = row.get(6)?;
         bytes += words.len();
         said.push(ChatSaid {
+            bill: if let Some(key_id) = row.get(7)? {
+                use nonlinear_wire::{ChatBill, KeyCost};
+                let number = |i: usize| row.get::<_, Option<i64>>(i).map(|n| n.map(|n| n as u64));
+                Some(ChatBill {
+                    key_id,
+                    input: number(8)?,
+                    output: number(9)?,
+                    cost: match number(10)? {
+                        Some(n) if row.get(11)? => KeyCost::Reported(n),
+                        Some(n) => KeyCost::Estimated(n),
+                        None => KeyCost::Unknown,
+                    },
+                })
+            } else {
+                None
+            },
             id: row.get(0)?,
             by: match &*by {
                 "owner" => SaidBy::Owner,

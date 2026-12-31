@@ -92,7 +92,7 @@ function What({ rows, team, known }: { rows: readonly IssueRow[]; team: TeamView
   )
   return (
     <ul className="move-what">
-      {line('link', isOne ? `It gets a new number there. ${first?.id ?? ''} still leads to it, also in branches and pull requests.` : 'They get new numbers there. The old ones still lead to them, also in branches and pull requests.')}
+      {line('link', isOne ? `The issue gets a new ID. ${first?.id ?? ''} still works, including in branches and pull requests.` : 'The issues get new IDs. Their old IDs still work, including in branches and pull requests.')}
       {projects.length > 0 && line('folder', <Words>{`${isOne ? 'It leaves' : 'They leave'} the ${projects.length === 1 ? 'project' : 'projects'} ${listed(projects)}, which ${projects.length === 1 ? 'stays' : 'stay'} in ${whereFrom(rows, known)}.`}</Words>)}
       {labels.length > 0 && line('tag', <Words>{`${team.name} has no ${labels.length === 1 ? 'label' : 'labels'} ${listed(labels.map((name) => `“${name}”`))}, so ${labels.length === 1 ? 'it comes' : 'they come'} off.`}</Words>)}
       {ends.length > 0 && line('person', <Words>{`${listed(ends)} can’t work in ${team.name}, so ${ends.length === 1 ? 'its claim ends' : 'their claims end'}.`}</Words>)}

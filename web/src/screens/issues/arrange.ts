@@ -1,7 +1,25 @@
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { dayAt, daysTo, later } from '../../parts/days.ts'
 import { finishes, flagsOf } from './flags.ts'
-import { nothingKnown, type Condition, type Due, type Known, type Value, type View } from './view.ts'
+import { isOwn, type OwnBy, nothingKnown, type Condition, type Due, type Known, type Value, type View } from './view.ts'
+
+export function rowsBySnooze(rows: readonly IssueRow[], mode: View['snoozed'], asleep?: ReadonlyMap<string, unknown>) {
+  if (!asleep || mode === 'show') return rows
+  return rows.filter(({ id }) => asleep.has(id) === (mode === 'only'))
+}
+
+function ownValues(row: IssueRow, by: OwnBy) {
+  const value = row.fields?.[by.slice(4)]
+  if (value === undefined) return []
+  if (Array.isArray(value)) return value
+  return [typeof value === 'boolean' ? String(value) : value]
+}
+
+export function ownName(known: Known, by: OwnBy, value: string | number) {
+  const field = known.fields?.find((f) => f.id === Number(by.slice(4)))
+  if (field?.kind === 'yes_no') return value === 'true' ? 'Yes' : 'No'
+  return field?.choices.find((c) => c.id === value)?.name ?? String(value)
+}
 
 /** What the issues of a group have in common. `null` is "has none". */
 export type GroupOf =
@@ -12,6 +30,7 @@ export type GroupOf =
   | { by: 'project'; project: number | null }
   | { by: 'priority'; level: number }
   | { by: 'labels'; label: number | null }
+  | { by: 'own'; name: string }
   | { by: 'area'; area: string | null }
   | { by: 'parent'; parent: string | null }
   | { by: 'nothing' }
@@ -84,6 +103,7 @@ function holds(row: IssueRow, { by, is, any }: Condition, today: string): boolea
 
 /** What an issue has of something. Nothing at all is "has none". */
 export function valuesOf(row: IssueRow, by: Condition['by'], today: string): Exclude<Value, null>[] {
+  if (isOwn(by)) return ownValues(row, by)
   const all = (...values: Value[]) => values.filter((one) => one !== null)
   switch (by) {
     case 'flag': return flagsOf(row, today)
@@ -166,7 +186,7 @@ export function withHidden(known: Known, isShown: (column: string) => boolean): 
 }
 
 function statusGroups({ teams }: Known, layout: View['layout']) {
-  const order = kindOrder[layout]
+  const order = layout === 'board' ? kindOrder.board : kindOrder.list
   const kindRank = (kind: string) => (order.includes(kind) ? order.indexOf(kind) : order.length)
   const groups = new Map<string, Place<OfStatus>>()
   const byNumber = new Map<number, Place<OfStatus>>()
@@ -206,9 +226,15 @@ const noGroups = (): Place => ({ id: 'nothing', of: { by: 'nothing' }, rank: [0]
 /** Where an issue goes. */
 function groupsBy(
   by: Exclude<View['groupBy'], 'nothing'>,
-  { projects, labels }: Known,
+  known: Known,
   statuses: ReturnType<typeof statusGroups>,
 ): (row: IssueRow) => Place {
+  const { projects, labels } = known
+  if (isOwn(by)) return (row) => {
+    const [value] = ownValues(row, by)
+    const name = value === undefined ? 'No value' : ownName(known, by, value)
+    return { id: `${by} ${String(value)}`, of: { by: 'own', name }, rank: [value ?? LAST] }
+  }
   /** Its name says where it stands, and those without one are at the end. */
   const place = (of: GroupOf, value: string | number | null, name: string | null = null): Place => ({
     id: value === null ? of.by : `${of.by} ${String(value)}`,
@@ -266,5 +292,8 @@ function inOrder(sortBy: View['sortBy'], statusRank: (row: IssueRow) => Rank): C
     },
     title: (one, other) => words.compare(one.title, other.title),
   }
-  return (one, other) => first[sortBy](one, other) || byHand(one, other) || byId(one, other)
+  const compare: Compare = isOwn(sortBy)
+    ? (one, other) => byRank([ownValues(one, sortBy)[0] ?? LAST], [ownValues(other, sortBy)[0] ?? LAST])
+    : first[sortBy]
+  return (one, other) => compare(one, other) || byHand(one, other) || byId(one, other)
 }

@@ -1,6 +1,6 @@
 //! The files of the window: one page, and what it is made of. They hold nothing about
 //! anybody, so they need no key. Whatever the page shows it asks for afterwards, apart from
-//! which of our own themes and fonts it wears.
+//! how it looks: see `look.rs`.
 
 use std::borrow::Cow;
 
@@ -81,6 +81,12 @@ pub(crate) fn frame() -> Response {
         .headers_mut()
         .insert(CONTENT_SECURITY_POLICY, policy);
     response
+}
+
+/// The part of the look that can't stand in the page itself.
+pub(crate) fn look(look: &Look) -> Response {
+    let sheet = look.sheet().into_bytes();
+    file(StatusCode::OK, "text/css; charset=utf-8", sheet.into())
 }
 
 fn page_of(files: Files, look: Look) -> Response {

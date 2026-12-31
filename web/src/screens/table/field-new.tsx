@@ -19,6 +19,7 @@ import type { FieldKind, NewOwnField } from './own.ts'
 import './field-new.css'
 
 const kinds: { id: FieldKind; name: string; icon: IconName }[] = [
+  { id: 'person', name: 'Person', icon: 'person' },
   { id: 'text', name: 'Text', icon: 'text' }, { id: 'number', name: 'Number', icon: 'number' }, { id: 'date', name: 'Date', icon: 'calendar' },
   { id: 'yes_no', name: 'Yes or no', icon: 'todo' }, { id: 'one_of', name: 'One choice', icon: 'tag' },
   { id: 'some_of', name: 'Several choices', icon: 'several' }, { id: 'link', name: 'Link', icon: 'link' },
@@ -27,6 +28,7 @@ const kinds: { id: FieldKind; name: string; icon: IconName }[] = [
 export interface FieldNewProps {
   /** The name of the team whose issues get it. */
   team: string
+  chooseTeam?: boolean
   isOpen: boolean
   /** "Cancel" and Esc too. What was written stays in `draft`. */
   onClose: () => void
@@ -44,7 +46,7 @@ export interface FieldNewProps {
 }
 
 /** The small window that makes a field of the owner's own. */
-export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, isSaving = false, refused, off, returnTo }: FieldNewProps) {
+export function FieldNew({ team, chooseTeam, isOpen, onClose, draft, onDraft, taken, onAdd, isSaving = false, refused, off, returnTo }: FieldNewProps) {
   const now = finished(draft, taken)
   const wrong = 'missing' in now ? now.missing : null
   const isTwice = 'twice' in now
@@ -53,8 +55,8 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
   }
   return (
     <Dialog
-      title="A field of your own"
-      sub={<>Every issue of <Words>{team}</Words> gets it. It shows on the issue, in filters and in the table.</>}
+      title="New custom field"
+      sub={<>Show this field on issues {draft.allTeams ? 'in all teams' : <>in <Words>{team}</Words></>}, in filters and in the table.</>}
       width={600}
       isOpen={isOpen}
       onClose={() => {
@@ -64,7 +66,7 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
       actions={
         <>
           <Button isDisabled={isSaving} onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={!('field' in now)} isPending={isSaving} off={off} onPress={add}>Add the field</Button>
+          <Button look="primary" isDisabled={!('field' in now)} isPending={isSaving} off={off} onPress={add}>Add field</Button>
         </>
       }
     >
@@ -77,14 +79,14 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
           }}
         >
           <Field
-            label="What is it called?" autoFocus value={draft.name} {...(isTwice && wrong !== null && { error: wrong })}
+            label="Field name" autoFocus value={draft.name} {...(isTwice && wrong !== null && { error: wrong })}
             onChange={(name) => {
               onDraft({ ...draft, name })
             }}
           />
         </div>
         <div>
-          <p className="field-new-label" id="field-new-kind">What goes in it?</p>
+          <p className="field-new-label" id="field-new-kind">Field type</p>
           <ToggleButtonGroup
             aria-labelledby="field-new-kind" className="field-new-kinds" selectionMode="single" disallowEmptySelection selectedKeys={[draft.kind]}
             onSelectionChange={(keys) => {
@@ -101,13 +103,21 @@ export function FieldNew({ team, isOpen, onClose, draft, onDraft, taken, onAdd, 
         </div>
         {hasChoices(draft.kind) && <ChoiceLines draft={draft} onDraft={onDraft} />}
         {!isTwice && wrong !== null && <p className="field-new-wrong" role="alert">{wrong}</p>}
+        {chooseTeam && (
+          <div className="field-new-agents">
+            <strong>Use in all teams</strong>
+            <Switch label="Use in all teams" isSelected={draft.allTeams ?? false} onChange={(allTeams) => { onDraft({ ...draft, allTeams }) }}>
+              {draft.allTeams ? 'On' : 'Off'}
+            </Switch>
+          </div>
+        )}
         <div className="field-new-agents">
           <span>
-            <strong>Agents may fill this in</strong>
-            <span>Never over something you picked yourself.</span>
+            <strong>Allow agents to set this field</strong>
+            <span>Agents can’t replace a value you chose.</span>
           </span>
           <Switch
-            label="Agents may fill this in" isSelected={draft.agents}
+            label="Allow agents to set this field" isSelected={draft.agents}
             onChange={(agents) => {
               onDraft({ ...draft, agents })
             }}
@@ -141,7 +151,7 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
   }
   return (
     <div>
-      <p className="field-new-label" id="field-new-choices">The choices, best first</p>
+      <p className="field-new-label" id="field-new-choices">Choices in order of preference</p>
       <div className="field-new-choices">
         <GridList aria-labelledby="field-new-choices" items={choices} {...moving}>
           {({ key, name, color }) => {
@@ -167,10 +177,10 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
                     if (name.trim() !== '') another()
                   }}
                 >
-                  <Field label="Name of the choice" hideLabel look="bare" autoFocus={key === newest} placeholder="Name it" value={name} onChange={(to) => { change(key, { name: to }) }} />
+                  <Field label="Choice name" hideLabel look="bare" autoFocus={key === newest} placeholder="Name it" value={name} onChange={(to) => { change(key, { name: to }) }} />
                 </div>
                 <IconButton
-                  icon="close" size={26} iconSize={14} label={`Take ${called} away`}
+                  icon="close" size={26} iconSize={14} label={`Remove ${called}`}
                   onPress={() => {
                     onDraft({ ...draft, choices: choices.filter((one) => one.key !== key) })
                   }}
@@ -179,7 +189,7 @@ function ChoiceLines({ draft, onDraft }: Pick<FieldNewProps, 'draft' | 'onDraft'
             )
           }}
         </GridList>
-        <div className="field-new-more"><Button look="quiet" icon="plus" again onPress={another}>Another choice</Button></div>
+        <div className="field-new-more"><Button look="quiet" icon="plus" again onPress={another}>Add choice</Button></div>
       </div>
     </div>
   )

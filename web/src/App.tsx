@@ -26,10 +26,10 @@ function NoKey() {
   return (
     <main>
       <h1>Nonlinear</h1>
-      <p>This page only opens inside the Nonlinear app. Open the app, and you see your issues there.</p>
+      <p>Open the Nonlinear app to see your issues. This page only works in the app.</p>
       <p>
-        If you test Nonlinear in a browser: open the whole address that it printed when it started, with
-        everything behind the #. It has to be opened again each time, also after a reload.
+        Testing in a browser? Open the full address printed at startup, including everything after #.
+        Reopen that address every time, even after a reload.
       </p>
     </main>
   )

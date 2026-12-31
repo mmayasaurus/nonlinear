@@ -2,8 +2,8 @@
 use std::path::Path;
 
 use nonlinear_wire::{
-    Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, Found, Look,
-    NewCanvas, NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, PutPicture, PutScreen,
+    Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, Found, NewCanvas,
+    NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, ProjectLook, PutPicture, PutScreen,
     Saved, ScreenPart, ScreenSaved, ScreenView, Spot, counted, hex, quoted,
 };
 use serde_json::{Value, json};
@@ -266,16 +266,15 @@ fn is_newer(mut error: Failed, read: &str) -> Failed {
     ) {
         let by = quoted("", now["by"].as_str().unwrap_or_default());
         error.message = format!(
-            "#{n} was changed since. Nothing was saved. {read}, then use --seen {change}. It was \
-             changed by\n{by}"
+            "#{n} has changed. Nothing was saved. {read}, then use --seen {change}. Last edit by\n{by}"
         );
     }
     error
 }
 
-fn look(look: Option<&Look>) -> String {
+fn look(look: Option<&ProjectLook>) -> String {
     let Some(look) = look else {
-        return "This project has no look yet, so choose colors and fonts yourself.".into();
+        return "This project has no screen styles yet. Choose your own colors and fonts.".into();
     };
     let mut text = "Use these by name, and a later change reaches your screen too.".to_owned();
     for color in &look.colors {
@@ -313,7 +312,7 @@ impl Ready {
     ) -> Result<Done, Failed> {
         match what {
             None => {
-                let id = id.ok_or_else(|| Failed::new("Give a canvas number."))?;
+                let id = id.ok_or_else(|| Failed::new("Enter a canvas number."))?;
                 let notes = self.before(command, Op::Notes(NotesOf::Canvas(id)))?;
                 self.look(command, Op::Canvas { id, at: None }, |_, view| {
                     sketch(view, notes)
@@ -324,7 +323,7 @@ impl Ready {
                 Op::CanvasList(of.as_deref().map_or(CanvasOf::All, parent)),
                 |_, rows: Vec<CanvasRow>| {
                     if rows.is_empty() {
-                        "No canvases here.".into()
+                        "No canvases found.".into()
                     } else {
                         rows.iter().map(row).collect::<Vec<_>>().join("\n")
                     }
@@ -470,11 +469,11 @@ impl Ready {
                         is_newer(error, &format!("Look at it with non canvas {canvas}"))
                     })
             }
-            Some(CanvasCommand::Look { canvas }) => {
-                self.look(command, Op::CanvasLook(*canvas), |_, its: Option<Look>| {
-                    look(its.as_ref())
-                })
-            }
+            Some(CanvasCommand::Look { canvas }) => self.look(
+                command,
+                Op::CanvasLook(*canvas),
+                |_, its: Option<ProjectLook>| look(its.as_ref()),
+            ),
             Some(CanvasCommand::Undo { canvas }) => self.change(
                 command,
                 Op::CanvasUndo {
@@ -497,7 +496,7 @@ impl Ready {
             Op::Notes(canvas.map_or(NotesOf::All, NotesOf::Canvas)),
             |_, notes: Vec<NoteView>| {
                 if notes.is_empty() {
-                    "No notes here.".into()
+                    "No notes found.".into()
                 } else {
                     notes.iter().map(thread).collect::<Vec<_>>().join("\n")
                 }

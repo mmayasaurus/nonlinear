@@ -29,3 +29,18 @@ export function byName(all: readonly Emoji[], typed: string): Emoji[] {
   const [first, others] = [found.filter(({ name }) => fits(name)), found.filter(({ name }) => !fits(name))]
   return [...first, ...others].slice(0, MOST)
 }
+
+export const emoji: readonly Emoji[] = [
+  { emoji: '🐑', name: 'Ewe', words: ['sheep', 'wool', 'animal'] },
+  { emoji: '🐏', name: 'Ram', words: ['sheep', 'horns', 'animal'] },
+  { emoji: '🚀', name: 'Rocket', words: ['ship', 'fast', 'space'] },
+  { emoji: '🧶', name: 'Yarn', words: ['wool', 'knit', 'ball'] },
+  { emoji: '🧵', name: 'Thread', words: ['sew', 'needle'] },
+  { emoji: '🎂', name: 'Birthday cake', words: ['party', 'sweet'] },
+  { emoji: '✨', name: 'Sparkles', words: ['shiny', 'new', 'star'] },
+  { emoji: '🤔', name: 'Thinking face', words: ['hmm', 'wonder'] },
+  { emoji: '💯', name: 'Hundred points', words: ['100', 'perfect'] },
+  { emoji: '🐢', name: 'Turtle', words: ['slow', 'animal'] },
+  { emoji: '🔥', name: 'Fire', words: ['hot', 'flame'] },
+  { emoji: '👏', name: 'Clapping hands', words: ['applause', 'bravo'] },
+]

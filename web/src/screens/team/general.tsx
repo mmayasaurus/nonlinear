@@ -7,6 +7,7 @@ import type { FromStore } from '../panes/store.ts'
 import { isBeingSaved } from './name-in-place.tsx'
 
 export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved' | 'edit'> {
+  planning?: React.ReactNode
   team: TeamView
   /** Asks first. */
   onTrash: () => void
@@ -14,23 +15,23 @@ export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved' 
 }
 
 /** A team's name, what its issues begin with, and the way into the trash. */
-export function General({ team, onTrash, off, useField, useUnsaved, edit }: GeneralProps) {
+export function General({ planning, team, onTrash, off, useField, useUnsaved, edit }: GeneralProps) {
   const what = { team: team.prefix }
   const name = useField(what, 'name', team.name)
   const isSaving = isBeingSaved(useUnsaved(what))
   return (
     <div className="project-settings">
-      <Settings label={`Settings of ${team.name}`} place="team-general">
+      <Settings label={`${team.name} settings`} place="team-general">
         <SettingsLine name="Name">
-          <SavedText label="Name" writing={name} must="A team needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
+          <SavedText label="Name" writing={name} must="Enter a team name. The previous name stays until you do." width={300} off={off} isSaving={isSaving} />
         </SettingsLine>
-        <SettingsLine name="Its issues begin with">
+        <SettingsLine name="Issue ID prefix">
           <div><span className="team-begins">{team.prefix}</span></div>
-          <p className="opened-note">This can’t be changed: issues, branches and pull requests already have these letters in their names.</p>
+          <p className="opened-note">This prefix is permanent. Issues, branches, and pull requests already use it.</p>
         </SettingsLine>
-        <SettingsLine name="Ties">
+        <SettingsLine name="Issue links">
           <Switch
-            label="Issues that name each other count as tied"
+            label="Treat issue mentions as links"
             isSelected={team.related_by_name}
             off={off}
             onChange={(to) => {
@@ -39,11 +40,12 @@ export function General({ team, onTrash, off, useField, useUnsaved, edit }: Gene
               })
             }}
           />
-          <p className="opened-note">Off, they only stand under “Named in” on the issue’s page.</p>
+          <p className="opened-note">When off, mentions appear only under “Mentioned in” on the issue.</p>
         </SettingsLine>
+        {planning}
         <SettingsLine name="Trash">
-          <div><Button icon="trash" off={off} onPress={onTrash}>Put this team in the trash…</Button></div>
-          <p className="opened-note">Its projects, issues and files go with it. You can put it back.</p>
+          <div><Button icon="trash" off={off} onPress={onTrash}>Move team to Trash…</Button></div>
+          <p className="opened-note">Its projects, issues, and files move to Trash with it. You can restore the team.</p>
         </SettingsLine>
       </Settings>
     </div>

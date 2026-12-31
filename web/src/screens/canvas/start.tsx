@@ -2,20 +2,20 @@ import { useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Problem } from '../panes/sending.tsx'
-import { versionsOf } from './ask.tsx'
+import { counts, versionsOf } from './ask.tsx'
 import { AskWhom, type Askable } from './talk.tsx'
 import { ScreenSizes, sizes, type ScreenSize } from './tools.tsx'
 
 // What stands on a canvas with nothing on it: two ways to begin, and three things to begin with. It goes
 // with the first tool that is chosen, and nothing in it takes the focus by itself.
 
-const many = [1, 2, 3, 4, 5, 6] as const
-type Many = (typeof many)[number]
+type Many = (typeof counts)[number]
 
 /** An issue to begin with. */
 export interface Begins {
@@ -38,8 +38,10 @@ const Doodle = () => (
   </svg>
 )
 
-export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
+export function Start({ drafting, returnTo, askable, who, people, issues, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
   drafting: Drafting
+  /** Where the focus goes if somebody else draws first, and this goes while it has the focus. */
+  returnTo: ReturnTo
   askable: readonly Askable[]
   who: string | null
   people: People
@@ -53,19 +55,21 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
   problem: string | undefined
   off: string | undefined
 }) {
-  const text = drafting.drafts['ask']?.text ?? ''
+  // The same words as in "Talk": they are still there when an agent draws first, and this goes.
+  const text = drafting.drafts['talk']?.text ?? ''
+  const box = useGoesAway<HTMLDivElement>(returnTo)
   const [count, setCount] = useState<Many>(3)
   const [size, setSize] = useState('Phone')
   const its = askable.find(({ name }) => name === who)
   const wanted = sizes.find(({ name }) => name === size)
   return (
-    <div className="canvas-start">
+    <div className="canvas-start" ref={box}>
       <div className="canvas-start-inside">
         <p className="canvas-start-title">What should it look like?</p>
         <div className="canvas-start-cards">
           <section aria-labelledby="canvas-start-draw">
             <h2 id="canvas-start-draw">Draw it yourself</h2>
-            <p>It doesn’t have to be pretty. Your agents get the idea.</p>
+            <p>Start with a rough sketch. Your agents can build on it.</p>
             <div className="canvas-start-doodle"><Doodle /></div>
             <Button icon="write" size="tall" onPress={onDraw}>Start drawing</Button>
           </section>
@@ -73,13 +77,13 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
             <h2 id="canvas-start-ask">Ask an agent</h2>
             <p>Describe what you’d like to see. You can change it together afterward.</p>
             {askable.length === 0
-              ? <p>No agent works in this team yet. Add one in Crew and accounts.</p>
+              ? <p>This team has no agents yet. Add one in Crew and accounts.</p>
               : (
                 <>
-                  <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('ask', to) }} off={off} />
+                  <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('talk', to) }} off={off} />
                   <div className="canvas-start-who">
                     <AskWhom label="Agent" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
-                    <Picker label="Versions" none="Versions" icon="mock" caret choices={many.map((id) => ({ id, name: versionsOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
+                    <Picker label="Versions" none="Versions" icon="mock" caret choices={counts.map((id) => ({ id, name: versionsOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
                     <Picker label="Size" none="Size" caret choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={size} onChange={setSize} />
                   </div>
                   <p className="canvas-start-says">{its ? <Words>{its.says}</Words> : 'Choose who should draw it.'}</p>
@@ -90,13 +94,13 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
           </section>
         </div>
         <div className="canvas-start-with">
-          <span>Or begin with</span>
-          <Button icon="proof" onPress={onPicture}>A picture…</Button>
-          <Menu label="An empty screen" side="top" width={210} button={<Button icon="mock">An empty screen</Button>}>
+          <span>Or</span>
+          <Button icon="proof" onPress={onPicture}>Add a picture…</Button>
+          <Menu label="Add a blank screen" side="top" width={210} button={<Button icon="mock">Add a blank screen</Button>}>
             <ScreenSizes onScreen={onScreen} />
           </Menu>
           {issues.length > 0 && (
-            <Menu label="Begin with an issue" side="top" width={360} search="Find an issue" nothing="No issue matches." button={<Button icon="todo">An issue…</Button>}>
+            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" nothing="No issue matches." button={<Button icon="todo">Start from an issue…</Button>}>
               {issues.map((issue) => <MenuItem key={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
             </Menu>
           )}

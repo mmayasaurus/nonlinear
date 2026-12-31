@@ -1,5 +1,5 @@
 import type { Area } from '../../wire/Area.ts'
-import type { Look } from '../../wire/Look.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { clean } from './clean.ts'
 
@@ -10,7 +10,7 @@ import { clean } from './clean.ts'
 export const FRAME = '/frame'
 
 /** The mode and the look as CSS. Everything in the look was checked by the server when it was saved. */
-export function cssOf(look: Look | null | undefined, isDark: boolean): string {
+export function cssOf(look: ProjectLook | null | undefined, isDark: boolean): string {
   const lines = [`color-scheme:${isDark ? 'dark' : 'light'}`]
   if (look) lines.push(
     ...look.colors.map(({ name, light, dark }) => `--${name}:${isDark ? dark : light}`),

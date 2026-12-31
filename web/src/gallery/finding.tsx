@@ -60,10 +60,10 @@ export function Finding() {
           width={460}
           head="TST-14 has to do with…"
           search="Find an issue"
-          searchNote="Number or words"
+          searchNote="Issue ID or text"
           filter={false}
           onSearch={setTyped}
-          nothing={isSearching ? 'Searching…' : 'No issue has this number or these words.'}
+          nothing={isSearching ? 'Searching…' : 'No issues match that number or text.'}
           button={<Button look="quiet" icon="plus">Add another</Button>}
         >
           {found.map((one) => (
@@ -72,7 +72,7 @@ export function Finding() {
               id={one.id}
               text={one.title}
               icon={<StatusMark kind={one.kind} silent />}
-              right={'tied' in one ? 'Tied already' : undefined}
+              right={'tied' in one ? 'Already linked' : undefined}
               isDisabled={'tied' in one}
               onAction={() => {
                 say(`Tied to ${one.id}`)
@@ -117,7 +117,7 @@ export function Finding() {
         >
           <MenuLines
             label="Commands"
-            search="Find an issue, or say what to do"
+            search="Find an issue or a command"
             searchNote={<Keys press={['Esc']} />}
             filter={false}
             onSearch={setAsked}
@@ -165,10 +165,10 @@ export function Finding() {
       </Row>
       <Row name="Links">
         <span>
-          Belongs to <TextLink href="#TST-2">TST-2, One agent for each issue</TextLink>
+          Sub-issue of <TextLink href="#TST-2">TST-2, One agent for each issue</TextLink>
         </span>
         <TextLink href="#accounts" look="words">
-          Look at AI accounts
+          View AI accounts
         </TextLink>
         <TextLink href="https://example.com/pull/33">Pull request 33</TextLink>
         <Button href="https://example.com/sign-in">Sign in with your plan</Button>

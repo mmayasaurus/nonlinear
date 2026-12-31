@@ -14,4 +14,8 @@ who: Array<string>,
 /**
  * Only in a list too: how many things are on it.
  */
-things: number, picked: CanvasPick | null, };
+things: number, picked: CanvasPick | null, 
+/**
+ * The issue that was made of the picked design.
+ */
+picked_issue: string | null, };

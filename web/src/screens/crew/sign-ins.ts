@@ -3,6 +3,7 @@ import { toast } from '../../parts/toast.tsx'
 import { useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import { programs } from './words.ts'
 import { stateOf } from './account-state.tsx'
 
 // The sign-ins that are open in Terminal. They belong to the window and not to a page: whoever
@@ -40,6 +41,8 @@ class SignIns {
     this.#last = { accounts, unknown: accounts === last ? before : unknown }
     const isOver = (one: AccountView) => {
       const { is } = stateOf(one)
+      if (one.folder_problem) return true
+      if (is === 'unknown' && !programs[one.program].who) return false
       return is === 'unknown' ? accounts !== last && before.has(keyOf(one)) : is !== 'paid' && is !== 'out'
     }
     this.end(accounts.filter(isOver).map(keyOf))

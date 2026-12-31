@@ -23,7 +23,7 @@ export function TeamStep({ team, tabs, name, width, said, kept, children }: Team
   const [first] = tabs
   return (
     <div className="team-step">
-      <PageHead title={`Settings of ${team.name}`} tabs={tabs} {...(first && { page: first.id })} />
+      <PageHead title={`${team.name} settings`} tabs={tabs} {...(first && { page: first.id })} />
       <Scroller label={name} className="team-step-scroll">
         <div style={{ width }}>
           <div className="team-step-way">

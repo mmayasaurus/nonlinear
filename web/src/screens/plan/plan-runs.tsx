@@ -62,9 +62,9 @@ export function RunButtons({ goal: { state, stopped }, pieces, saving, off, onPa
           else onPause()
         }}
       >
-        {isHeld ? 'Go on…' : 'Pause'}
+        {isHeld ? 'Resume…' : 'Pause'}
       </Button>
-      <Button icon={<Stop />} isPending={saving[STOP]?.isSaving ?? false} off={off ?? isOver ?? (hasStopped ? 'Everything is stopped already' : undefined)} onPress={() => { if (state !== 'stopped' || !isTooSoon()) onStop() }}>Stop everything</Button>
+      <Button icon={<Stop />} isPending={saving[STOP]?.isSaving ?? false} off={off ?? isOver ?? (hasStopped ? 'All work has already stopped' : undefined)} onPress={() => { if (state !== 'stopped' || !isTooSoon()) onStop() }}>Stop everything</Button>
     </>
   )
 }
@@ -94,7 +94,7 @@ function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, on
     <Sheet>
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{leadsInWords(lead, state)}</Words>} title={goal.text}>
         <span className="lead-top-acts">
-          <Button icon="write" onPress={() => { onWrite('Change the plan: ') }}>Change it</Button>
+          <Button icon="write" onPress={() => { onWrite('Change the plan: ') }}>Edit plan</Button>
           <RunButtons {...{ goal, pieces, saving, off, onPause, onGoOn, onStop }} />
         </span>
       </SheetHead>
@@ -130,14 +130,14 @@ function WhyHeld({ goal: { state, paused_at: pausedAt, stopped } }: { goal: Goal
   if (state === 'paused') {
     return (
       <Tell mark={<Icon name="pause" size={22} color="acc" />}>
-        <strong>{`You paused this${time}.`}</strong> Whoever works now finishes their step. <span>Nothing new starts, and nothing is merged.</span>
+        <strong>{`You paused this${time}.`}</strong> Agents finish their current step. <span>Nothing new starts, and nothing is merged.</span>
       </Tell>
     )
   }
   if (state === 'stopped') {
     return (
       <Tell mark={<Stop size={16} />}>
-        <strong>{`You stopped everything${time}.`}</strong> Nothing starts until you say so, also when the Mac starts again.
+        <strong>{`You stopped everything${time}.`}</strong> Nothing starts without your approval, even after your Mac restarts.
       </Tell>
     )
   }
@@ -161,7 +161,7 @@ function NotEnded({ stopped: { sent_already: sent, not_ours: asked }, crew, owne
           at={[i === 0, i === sent.length - 1]}
           mark={<Icon name="pr" size={19} color="check" />}
           title={`Pull request ${String(pull)}${issue === null ? '' : `, for ${issue},`} was merged ${times[i] ?? ''}`}
-          sub="GitHub had it already, so it couldn’t be called back."
+          sub="GitHub had already received the request, so it couldn’t be canceled."
         />
       ))}
       {asked.length > 0 && <GroupHead title="Asked to stop, because you opened them yourself" />}
@@ -191,7 +191,7 @@ function Heard({ asked: { heard_at: at, has_stopped: hasStopped } }: { asked: As
   return (
     <span className="lead-piece-state lead-heard-it" data-loud={isWaiting || undefined} role="status" style={{ color: `var(--${isWaiting ? 'prog' : 'mut'})` }}>
       {hasStopped ? <Stop isQuiet size={9} /> : <Icon name={isWaiting ? 'away' : 'check'} size={15} />}
-      <span>{hasStopped ? 'Stopped' : isWaiting ? 'Hasn’t heard it yet' : `Heard it ${time}`}</span>
+      <span>{hasStopped ? 'Stopped' : isWaiting ? 'Stop request pending' : `Received stop request ${time}`}</span>
     </span>
   )
 }

@@ -1,0 +1,987 @@
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Button } from '../../parts/button.tsx'
+import { restAfter, type Sending } from '../../parts/drafts.ts'
+import { Empty } from '../../parts/empty.tsx'
+import { useAnswer, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { prefOf } from '../../store/ops.ts'
+import type { ChatList } from '../../wire/ChatList.ts'
+import type { ChatNews } from '../../wire/ChatNews.ts'
+import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { ChatRow } from '../../wire/ChatRow.ts'
+import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
+import type { EngineView } from '../../wire/EngineView.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
+import type { KnownAllowances } from '../../wire/KnownAllowances.ts'
+import type { KnownLimits } from '../../wire/KnownLimits.ts'
+import type { MacModelView } from '../../wire/MacModelView.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import type { Op } from '../../wire/Op.ts'
+import type { CommandGroup } from '../command/commands.tsx'
+import { programs } from '../crew/words.ts'
+import { useSignIns } from '../crew/sign-ins.ts'
+import { useLook, useSettled } from '../find/look.ts'
+import { priceLookupKey, type KeyModelPriceInfo, type KeyModelPrices } from '../keys/chat-keys.ts'
+import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/live-keys.tsx'
+import { fileLine } from '../new/kept.ts'
+import { useNewIssues } from '../new/live.tsx'
+import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
+import { useGo } from '../shell/router.tsx'
+import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { limitOf } from '../usage/from-server.ts'
+import { Chat } from './chat.tsx'
+import type { KeptPage } from './keeping.ts'
+import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
+import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
+import { OwnWindow } from './own-window.tsx'
+import { BY_CHATS, LIST_OP, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
+import { chatName, modelOf, type ChatAccount } from './words.ts'
+
+// Live Chats screens connected to the Nonlinear store:
+// - `ChatsScreen` (`/chats`): side-by-side panes, tabs, floating chats, picker, search, and empty state.
+// - `OwnChatScreen` (`/chat/:chat`): one chat in its own 620x640 window.
+
+const PAGE_PREF = 'chats.page'
+const BROKEN_PREF = 'chats.page.broken'
+/** Draft name for files waiting to go with the next message. Ends in `.picks` so core keeps their blobs. */
+const PICKS = 'picks'
+
+const MODELS_OP = { window: { chats: 'models' } } as const
+const ACCOUNTS_OP = { window: 'accounts' } as const
+const LIMITS_OP = { window: 'limits' } as const
+const MAC_MODELS_OP = { window: { chats: 'mac_models' } } as const
+const MAC_ENGINES_OP = { window: { chats: 'mac_engines' } } as const
+
+const BY_MODELS = { parts: ['chats', 'crew'] as const }
+const BY_ACCOUNTS = { parts: ['crew'] as const }
+const BY_LIMITS = { parts: ['usage', 'crew'] as const }
+const BY_MAC = { parts: ['chats'] as const }
+
+const EMPTY_LIST: ChatList = { chats: [], in_trash: 0 }
+const EMPTY_MODELS: readonly ModelView[] = []
+
+/** Commands for the currently active chat pane, read by `LiveCommandMenu` when ⌘K opens. */
+let activeCommands: (() => CommandGroup | undefined) | undefined
+export const chatCommandsNow = (): CommandGroup | undefined => activeCommands?.()
+
+// ---------------------------------------------------------------- Shared live data
+
+function useKeptChatsPage(off: string | undefined): KeptPage {
+  const store = useStore()
+  const page = useSyncExternalStore(store.subscribe, () => store.pref(PAGE_PREF))
+  const unsaved = useUnsaved()
+  const isWaiting = unsaved.some(({ op, needsYou }) => !needsYou && prefOf(op)?.key === PAGE_PREF)
+  return useMemo<KeptPage>(
+    () => ({
+      page,
+      isWaiting,
+      onKeep: (next) => {
+        if (off === undefined) store.setPref(PAGE_PREF, next)
+      },
+      onSetAside: (broken) => {
+        if (off === undefined) store.setPref(BROKEN_PREF, broken)
+      },
+    }),
+    [page, isWaiting, off, store],
+  )
+}
+
+function runsAtOf(mac: MacModelView, engine: EngineView | undefined): RunsAt | undefined {
+  if (mac.runs === 'maybe_elsewhere') return { is: 'maybe_elsewhere' }
+  if (mac.runs === 'ollamas_cloud') return { is: 'at_company', company: 'Ollama' }
+  if (typeof mac.runs === 'object' && 'computer' in mac.runs) {
+    return { is: 'on_computer', computer: mac.runs.computer.name }
+  }
+  if (!engine) return undefined
+  if (engine.is_ours) return mac.opened.length === 0 ? { is: 'shut_in' } : undefined
+  return { is: 'in_program', program: engine.name }
+}
+
+function macStateNote(mac: MacModelView, engine: EngineView | undefined): string | undefined {
+  const state =
+    typeof mac.state === 'object' && 'running' in mac.state
+      ? mac.state.running.asleep === true
+        ? 'Asleep'
+        : 'Running'
+      : typeof mac.state === 'object' && 'starting' in mac.state
+        ? 'Starting'
+        : undefined
+  const text = [engine?.name, state].filter(Boolean).join(' · ')
+  return text === '' ? undefined : text
+}
+
+function knownLimitsOf(known: KnownAllowances | null): KnownLimits | null {
+  if (!known) return null
+  const limits = known.allowances.flatMap((allowance) => {
+    const { name, used, full_again, runs_out } = limitOf(allowance)
+    return used === null ? [] : [{ name, used, full_again, runs_out }]
+  })
+  return { at: known.at, limits }
+}
+
+function useSharedChatsData() {
+  const store = useStore()
+  const go = useGo()
+  const isBuilt = useIsBuilt()
+  const { answer: modelsAnswer } = useAnswer(MODELS_OP, BY_MODELS)
+  const { answer: accountsAnswer } = useAnswer(ACCOUNTS_OP, BY_ACCOUNTS)
+  const { answer: limitsAnswer } = useAnswer(LIMITS_OP, BY_LIMITS)
+  const { answer: macModelsAnswer } = useAnswer(MAC_MODELS_OP, BY_MAC)
+  const { answer: macEnginesAnswer } = useAnswer(MAC_ENGINES_OP, BY_MAC)
+  const { answer: companyKeys } = useCompanyKeys()
+  const { signIn } = useSignIns(accountsAnswer?.accounts)
+
+  // Read cached model prices (local only, no network) for saved keys so the picker shows prices.
+  const [keyPrices, setKeyPrices] = useState<KeyModelPrices>(() => new Map())
+  const savedKeys = useMemo(
+    () => (companyKeys?.keys ?? []).filter(({ state }) => state === 'saved'),
+    [companyKeys],
+  )
+  const savedKeyStamp = JSON.stringify(savedKeys.map(({ id, models_at }) => [id, models_at]))
+  useEffect(() => {
+    let cancelled = false
+    Promise.all(
+      savedKeys.map(({ id }) =>
+        store
+          .call({ window: { key_models: { id, refresh: false } } })
+          .then((res) => ({ id, models: res.models }))
+          .catch(() => ({ id, models: [] })),
+      ),
+    )
+      .then((results) => {
+        if (cancelled) return
+        const next = new Map<string, KeyModelPriceInfo>()
+        for (const { id, models: list } of results) {
+          for (const one of list) next.set(priceLookupKey(id, one.name), { price: one.price, is_from: one.is_from })
+        }
+        setKeyPrices(next)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, savedKeyStamp])
+
+  const models = modelsAnswer ?? EMPTY_MODELS
+  const accounts = useMemo<ChatAccount[]>(() => {
+    const byKey = new Map((limitsAnswer ?? []).map((one) => [`${one.program}:${String(one.account)}`, knownLimitsOf(one.known)]))
+    return (accountsAnswer?.accounts ?? []).map((account) => ({
+      account,
+      limits: byKey.get(`${account.program}:${String(account.id)}`) ?? null,
+    }))
+  }, [accountsAnswer, limitsAnswer])
+
+  const { more, startTookByModel } = useMemo(() => {
+    const macById = new Map((macModelsAnswer?.models ?? []).map((one) => [one.id, one]))
+    const engineById = new Map((macEnginesAnswer ?? []).map((one) => [one.id, one]))
+    const built: Record<number, MoreOfModel> = {}
+    const took = new Map<number, number>()
+    for (const model of models) {
+      if ('account' in model.place) {
+        built[model.id] = { money: programs[model.place.account.program].chat === 'codex' ? ['ultrafast'] : [] }
+        continue
+      }
+      if (!('mac' in model.place)) continue
+      const mac = macById.get(model.place.mac.model)
+      if (!mac) continue
+      const engine = engineById.get(mac.engine)
+      const runs = runsAtOf(mac, engine)
+      const note = macStateNote(mac, engine)
+      if (runs !== undefined || note !== undefined) {
+        built[model.id] = { ...(runs !== undefined && { runs }), ...(note !== undefined && { note }) }
+      }
+      if (mac.last_start_secs !== null) took.set(mac.id, mac.last_start_secs)
+    }
+    return { more: built, startTookByModel: took }
+  }, [models, macModelsAnswer, macEnginesAnswer])
+
+  const accountsHref = isBuilt('/crew/:page?', 'accounts') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined
+  const onSignIn = useCallback(
+    (place: ChatPlace) => {
+      if ('account' in place) {
+        const found = accountsAnswer?.accounts.find(
+          (one) => one.program === place.account.program && one.id === place.account.account,
+        )
+        if (found) {
+          signIn(found)
+          return
+        }
+      }
+      if (accountsHref !== undefined) go.to(accountsHref)
+    },
+    [accountsAnswer, signIn, accountsHref, go],
+  )
+
+  const onManageKeys = useCallback(() => {
+    if (accountsHref !== undefined) go.to(accountsHref)
+  }, [accountsHref, go])
+
+  return {
+    models,
+    accounts,
+    companyKeys,
+    keyPrices,
+    more,
+    startTookByModel,
+    accountsHref,
+    isLoading: modelsAnswer === undefined || accountsAnswer === undefined,
+    onSignIn,
+    onManageKeys,
+  }
+}
+
+// ---------------------------------------------------------------- Draft files (`picks`)
+
+interface ReadyFile {
+  sha: string
+  name: string
+  size: number
+}
+
+const PICTURE_EXT = /\.(?:png|jpe?g|gif|webp|avif|heic|heif|bmp|svg)$/i
+const isPictureName = (name: string) => PICTURE_EXT.test(name)
+
+export function parseChatFiles(text: string): ReadyFile[] {
+  const sizes = new Map<string, number>()
+  const raw: { sha: string; name: string }[] = []
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    const sizeMatch = /^size ([0-9a-f]{64}) (\d+)$/i.exec(trimmed)
+    if (sizeMatch?.[1] !== undefined && sizeMatch[2] !== undefined) {
+      sizes.set(sizeMatch[1].toLowerCase(), Number(sizeMatch[2]))
+      continue
+    }
+    const fileMatch = /^file ([0-9a-f]{64}) (.+)$/i.exec(trimmed)
+    if (fileMatch?.[1] !== undefined && fileMatch[2] !== undefined) {
+      raw.push({ sha: fileMatch[1].toLowerCase(), name: fileMatch[2] })
+    }
+  }
+  const seen = new Set<string>()
+  return raw.flatMap(({ sha, name }) => {
+    const id = `${sha}\0${name}`
+    if (seen.has(id)) return []
+    seen.add(id)
+    return [{ sha, name, size: sizes.get(sha) ?? 0 }]
+  })
+}
+
+export function formatChatFiles(files: readonly ReadyFile[]): string | null {
+  if (files.length === 0) return null
+  return files
+    .flatMap(({ sha, name, size }) => [fileLine({ sha, name }), ...(size > 0 ? [`size ${sha} ${String(size)}`] : [])])
+    .join('\n')
+}
+
+const readyKey = ({ sha, name }: Pick<ReadyFile, 'sha' | 'name'>) => `ready:${sha}:${name}`
+
+// ---------------------------------------------------------------- Queued sender for tune & model
+
+function useQueuedSend() {
+  const store = useStore()
+  const [keys, setKeys] = useState<readonly number[]>([])
+  const [pending, setPending] = useState(0)
+  const [refused, setRefused] = useState<string>()
+
+  useLayoutEffect(
+    () => (keys.length === 0 ? undefined : store.showsItself((one) => keys.includes(one.key) && one.needsYou && one.state !== 'changed')),
+    [store, keys],
+  )
+
+  const send = useCallback(
+    (op: Op, then?: () => void) => {
+      setRefused(undefined)
+      const { key, answer } = store.send(op, () => { then?.() })
+      setPending((count) => count + 1)
+      if (key !== undefined) setKeys((now) => [...now, key])
+      answer.then(
+        () => {
+          setPending((count) => Math.max(0, count - 1))
+          if (key !== undefined) setKeys((now) => now.filter((one) => one !== key))
+        },
+        (why: unknown) => {
+          setPending((count) => Math.max(0, count - 1))
+          if (key !== undefined) setKeys((now) => now.filter((one) => one !== key))
+          setRefused(why instanceof Error ? why.message : String(why))
+        },
+      )
+    },
+    [store],
+  )
+
+  const sending: Sending = useMemo(() => ({ isSaving: pending > 0, refused }), [pending, refused])
+  return { send, sending }
+}
+
+// ---------------------------------------------------------------- Streaming words overlay
+
+interface StreamOverlay {
+  chat: number
+  data: number
+  state?: ChatRow['state'] | undefined
+  words?: { said: number; piece: number; text: string } | undefined
+}
+
+function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: readonly ModelView[]) {
+  const store = useStore()
+  const data = useWhichData()
+  const openOp = useMemo(() => ({ window: { chats: { open: { chat, before: null } } } }), [chat])
+  const { answer: serverPage, isGone, problem } = useAnswer(openOp, BY_CHATS)
+
+  const [older, setOlder] = useState<{ chat: number; data: number; said: readonly ChatSaid[]; more: boolean | undefined }>({
+    chat,
+    data,
+    said: [],
+    more: undefined,
+  })
+  if (older.chat !== chat || older.data !== data) {
+    setOlder({ chat, data, said: [], more: undefined })
+  }
+
+  const [overlay, setOverlay] = useState<StreamOverlay>({ chat, data })
+  if (overlay.chat !== chat || overlay.data !== data) {
+    setOverlay({ chat, data })
+  }
+
+  // Clear SSE state override only when `serverPage.chat.state` itself advances to a new state.
+  const [seenState, setSeenState] = useState<{ chat: number; data: number; state: string | undefined }>({
+    chat,
+    data,
+    state: undefined,
+  })
+  const serverStateKey = serverPage ? JSON.stringify(serverPage.chat.state) : undefined
+  if (seenState.chat !== chat || seenState.data !== data) {
+    setSeenState({ chat, data, state: serverStateKey })
+  } else if (serverStateKey !== undefined && serverStateKey !== seenState.state) {
+    setSeenState({ chat, data, state: serverStateKey })
+    if (overlay.state !== undefined) setOverlay((now) => ({ ...now, state: undefined }))
+  }
+
+  const askedSaid = useRef<Set<number>>(new Set())
+  const wordsRef = useRef<{ chat: number; data: number; said: number; piece: number; text: string } | undefined>(undefined)
+  useEffect(() => {
+    askedSaid.current.clear()
+    wordsRef.current = undefined
+  }, [chat, data])
+
+  const knownSaidIds = useMemo(() => new Set((serverPage?.said ?? []).map(({ id }) => id)), [serverPage])
+  const knownSaidRef = useRef(knownSaidIds)
+  useLayoutEffect(() => { knownSaidRef.current = knownSaidIds })
+
+  const askOpen = useCallback(() => {
+    store.askAgain(openOp).catch(() => undefined)
+  }, [store, openOp])
+
+  const onNews = useEffectEvent((news: ChatNews) => {
+    if (news.chat !== chat) return
+    if ('state' in news) {
+      setOverlay((now) => ({ ...now, chat, data, state: news.state }))
+      if (news.state === 'quiet' || typeof news.state === 'object') askOpen()
+      return
+    }
+    const prev = wordsRef.current?.chat === chat && wordsRef.current.data === data ? wordsRef.current : undefined
+    let next: { chat: number; data: number; said: number; piece: number; text: string } | undefined
+    if (news.whole) {
+      next = { chat, data, said: news.said, piece: news.piece, text: news.words }
+    } else if (prev && prev.said === news.said && news.piece === prev.piece + 1) {
+      next = { chat, data, said: news.said, piece: news.piece, text: prev.text + news.words }
+    }
+    if (!next) {
+      askOpen()
+      return
+    }
+    wordsRef.current = next
+    setOverlay((now) => ({ ...now, chat, data, words: { said: next.said, piece: next.piece, text: next.text } }))
+    if (!knownSaidRef.current.has(news.said) && !askedSaid.current.has(news.said)) {
+      askedSaid.current.add(news.said)
+      askOpen()
+    }
+  })
+
+  useEffect(() => store.followWords(chat, (news) => { onNews(news) }), [store, chat])
+
+  const page = useMemo<ChatPage | undefined>(() => {
+    const base: ChatPage | undefined =
+      serverPage ??
+      (fallback
+        ? {
+            chat: fallback,
+            tuning: modelOf(fallback, models)?.usual ?? {},
+            instructions: '',
+            said: [],
+            more: false,
+            limit: null,
+          }
+        : undefined)
+    if (!base) return undefined
+
+    const newestIds = new Set(base.said.map(({ id }) => id))
+    const merged: ChatSaid[] = [...older.said.filter(({ id }) => !newestIds.has(id)), ...base.said]
+    const state = overlay.state ?? base.chat.state
+
+    if (overlay.words) {
+      const { said: saidId, text } = overlay.words
+      const at = merged.findLastIndex(({ id }) => id === saidId)
+      const existing = at >= 0 ? merged[at] : undefined
+      if (existing) {
+        if (existing.state === 'coming' && text.length >= existing.words.length) {
+          merged[at] = { ...existing, words: text }
+        }
+      } else if (saidId > (merged.at(-1)?.id ?? 0)) {
+        // Server took the waiting owner message and began answering before `Open` refreshed.
+        for (let i = 0; i < merged.length; i++) {
+          const item = merged[i]
+          if (item?.by === 'owner' && item.state === 'waits') merged[i] = { ...item, state: 'whole' }
+        }
+        merged.push({
+          id: saidId,
+          by: 'model',
+          words: text,
+          files: [],
+          state: 'coming',
+          model: base.chat.model,
+          at: base.chat.used_at,
+        })
+      }
+    }
+
+    return {
+      ...base,
+      chat: { ...base.chat, state },
+      said: merged,
+      more: older.more ?? base.more,
+    }
+  }, [serverPage, fallback, models, older, overlay])
+
+  const addOlder = useCallback(
+    (prev: ChatPage) => {
+      setOlder((now) => {
+        const seen = new Set(now.said.map(({ id }) => id))
+        const fresh = prev.said.filter(({ id }) => !seen.has(id))
+        return { chat, data, said: [...fresh, ...now.said], more: prev.more }
+      })
+    },
+    [chat, data],
+  )
+
+  return { page, isGone, problem, addOlder }
+}
+
+// ---------------------------------------------------------------- One live chat
+
+interface LiveChatProps {
+  isLoading: boolean
+  chat: number
+  fallback?: ChatRow | undefined
+  models: readonly ModelView[]
+  accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  keyPrices?: KeyModelPrices | undefined
+  accountsHref?: string | undefined
+  onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
+  onAddKey?: ((company: string) => void) | undefined
+  onManageKeys?: (() => void) | undefined
+  more: MoreOfModels
+  startTookByModel: ReadonlyMap<number, number>
+  off: string | undefined
+  onSignIn: (place: ChatPlace) => void
+  onTrashed?: (() => void) | undefined
+  standing?: Partial<Standing> | undefined
+}
+
+interface UploadingFile {
+  key: string
+  name: string
+  size: number
+  isPicture: boolean
+  state: 'sending' | { refused: string }
+}
+
+function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+  const store = useStore()
+  const go = useGo()
+  const isBuilt = useIsBuilt()
+  const undoing = useUndoing()
+  const newIssues = useNewIssues()
+  const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
+
+  const draftAbout = `chat-${String(chat)}`
+  const rawDrafts = useDrafts(draftAbout)
+  const writing: ChatWriting = useMemo(
+    () => ({
+      ...rawDrafts,
+      takeOut: (name, sent) => {
+        store.write(draftAbout, name, restAfter(store.drafts(draftAbout).drafts[name], sent)?.text ?? null)
+      },
+    }),
+    [rawDrafts, store, draftAbout],
+  )
+
+  // Files attached to the next message: uploaded ones stay in `draft.chat-<id>.picks`.
+  const readyFiles = useMemo(() => parseChatFiles(rawDrafts.drafts[PICKS]?.text ?? ''), [rawDrafts.drafts])
+  const [uploading, setUploading] = useState<readonly UploadingFile[]>([])
+  const uploadSeq = useRef(0)
+  const cancelledUploads = useRef(new Set<string>())
+  const files: GoingAlong[] = useMemo(
+    () => [
+      ...readyFiles.map((file): GoingAlong => ({
+        key: readyKey(file),
+        name: file.name,
+        size: file.size,
+        isPicture: isPictureName(file.name),
+        state: 'here',
+      })),
+      ...uploading,
+    ],
+    [readyFiles, uploading],
+  )
+
+  const saySend = useSend()
+  const stopSend = useSend()
+  const goOnSend = useSend()
+  const askAgainSend = useSend()
+  const olderSend = useSend()
+  const renameSend = useSend()
+  const trashSend = useSend(undoing.sent)
+  const usualSend = useSend()
+  const startModelSend = useSend()
+  const tuneQueued = useQueuedSend()
+  const modelQueued = useQueuedSend()
+  const [moneyRefused, setMoneyRefused] = useState<string>()
+
+  // Clear stale stop/go-on/ask-again refusals when a new answer begins.
+  const isWriting = page?.chat.state === 'writes'
+  const clearTurnNos = () => {
+    stopSend.forget()
+    goOnSend.forget()
+    askAgainSend.forget()
+    startModelSend.forget()
+  }
+  const onWritingStart = useEffectEvent(clearTurnNos)
+  useEffect(() => {
+    if (isWriting) onWritingStart()
+  }, [isWriting])
+
+  if (!page) {
+    if (isGone) {
+      return (
+        <div className="chat-elsewhere">
+          <Empty
+            icon="comment"
+            title="This chat isn’t here"
+            actions={
+              <>
+                {isBuilt('/chats') && <Button look="primary" href="/chats">Open Chats</Button>}
+                {isBuilt('/trash') && <Button href="/trash">Open Trash</Button>}
+              </>
+            }
+          >
+            It may be in the trash, or there is no chat with this number.
+          </Empty>
+        </div>
+      )
+    }
+    if (problem !== undefined) {
+      return (
+        <div className="chat-elsewhere">
+          <Empty icon="blocked" title="This chat couldn’t be opened">{problem}</Empty>
+        </div>
+      )
+    }
+    return <section className="chat" aria-label="Chat" aria-busy="true" />
+  }
+
+  const currentModel = modelOf(page.chat, models)
+  const moreOfChat: MoreOfChat | undefined =
+    'mac' in page.chat.place && startTookByModel.has(page.chat.place.mac.model)
+      ? { startTook: startTookByModel.get(page.chat.place.mac.model) }
+      : undefined
+
+  const saving: ChatSaving = {
+    say: saySend,
+    stop: stopSend,
+    go_on: goOnSend,
+    ask_again: askAgainSend,
+    older: olderSend,
+    rename: renameSend,
+    trash: trashSend,
+    tune: tuneQueued.sending,
+    usual: usualSend,
+    money: { isSaving: false, refused: moneyRefused },
+    model: modelQueued.sending,
+    start_model: startModelSend,
+  }
+
+  const writePicks = (next: readonly ReadyFile[]) => {
+    store.write(draftAbout, PICKS, formatChatFiles(next))
+  }
+
+  const does: ChatDoes = {
+    onSay: (words, then) => {
+      const sent = readyFiles
+      return saySend.send(
+        {
+          window: {
+            chats: {
+              say: {
+                chat,
+                words,
+                files: sent.map(({ name, sha }) => ({ name, sha })),
+              },
+            },
+          },
+        },
+        () => {
+          then()
+          if (sent.length > 0) {
+            const sentKeys = new Set(sent.map(readyKey))
+            const latest = parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '')
+            writePicks(latest.filter((one) => !sentKeys.has(readyKey(one))))
+          }
+          clearTurnNos()
+        },
+      )
+    },
+    onStop: () => {
+      stopSend.send({ window: { chats: { stop: { chat } } } })
+    },
+    onGoOn: () => {
+      goOnSend.send({ window: { chats: { go_on: { chat } } } })
+    },
+    onAskAgain: () => {
+      askAgainSend.send({ window: { chats: { ask_again: { chat } } } })
+    },
+    onOlder: () => {
+      const earliest = page.said[0]?.id
+      if (earliest === undefined) return
+      olderSend.send({ window: { chats: { open: { chat, before: earliest } } } }, (prev) => {
+        if (prev) addOlder(prev)
+      })
+    },
+    onAddFiles: (chosen) => {
+      for (const file of chosen) {
+        const key = `up:${String(++uploadSeq.current)}`
+        const isPicture = file.type.startsWith('image/') || isPictureName(file.name)
+        setUploading((now) => [...now, { key, name: file.name, size: file.size, isPicture, state: 'sending' }])
+        store.sendFile(file).then(
+          ({ sha, size }) => {
+            setUploading((now) => now.filter((one) => one.key !== key))
+            if (cancelledUploads.current.delete(key)) return
+            const latest = parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '')
+            writePicks([...latest, { sha, name: file.name, size }])
+          },
+          (why: unknown) => {
+            if (cancelledUploads.current.delete(key)) {
+              setUploading((now) => now.filter((one) => one.key !== key))
+              return
+            }
+            const refused = why instanceof Error ? why.message : String(why)
+            setUploading((now) => now.map((one) => (one.key === key ? { ...one, state: { refused } } : one)))
+          },
+        )
+      }
+    },
+    onLeaveOut: (key) => {
+      if (key.startsWith('up:')) {
+        cancelledUploads.current.add(key)
+        setUploading((now) => now.filter((one) => one.key !== key))
+        return
+      }
+      const latest = parseChatFiles(store.drafts(draftAbout).drafts[PICKS]?.text ?? '')
+      writePicks(latest.filter((one) => readyKey(one) !== key))
+    },
+    onRename: (name, then) => {
+      renameSend.send({ window: { chats: { rename: { chat, name } } } }, () => { then() })
+    },
+    onTune: (tuning, instructions, then) => {
+      tuneQueued.send({ window: { chats: { tune: { chat, tuning, instructions } } } }, then)
+    },
+    onUsual: (tuning, then) => {
+      if (!currentModel) return
+      usualSend.send({ window: { chats: { usual: { model: currentModel.id, tuning } } } }, () => { then() })
+    },
+    onMoney: () => {
+      setMoneyRefused('Paid switches can’t be changed here yet.')
+    },
+    onOtherModel: (model, then) => {
+      modelQueued.send({ window: { chats: { model: { chat, model: model.id } } } }, then)
+    },
+    onMakeIssue: ({ title, description }) => {
+      newIssues.begin(title, undefined, description)
+      if (isBuilt('/new')) go.to('/new')
+    },
+    onTrash: () => {
+      const name = chatName(page.chat)
+      trashSend.send({ owner: { trash: [{ kind: 'chat', id: String(chat) }] } }, (events) => {
+        undoing.changed(`“${name}” is in the trash.`, events ?? [], [])
+        onTrashed?.()
+      })
+    },
+    onSignIn,
+    onStartModel: (model) => {
+      startModelSend.send({ window: { chats: { mac_start: { model } } } }, () => {
+        goOnSend.send({ window: { chats: { go_on: { chat } } } })
+      })
+    },
+  }
+
+  return (
+    <Chat
+      isLoading={isLoading}
+      textOnly={'account' in page.chat.place}
+      page={page}
+      models={models}
+      accounts={accounts}
+      companyKeys={companyKeys}
+      keyPrices={keyPrices}
+      accountsHref={accountsHref}
+      onBrowseKeyModels={onBrowseKeyModels}
+      onManageKeys={onManageKeys}
+      onAddKey={onAddKey}
+      more={more}
+      moreOfChat={moreOfChat}
+      writing={writing}
+      files={files}
+      saving={saving}
+      does={does}
+      off={off}
+      {...standing}
+    />
+  )
+}
+
+// ---------------------------------------------------------------- Main screen (`/chats`)
+
+export function ChatsScreen() {
+  const store = useStore()
+  const off = useNotNow()
+  const data = useWhichData()
+  const isBuilt = useIsBuilt()
+  const kept = useKeptChatsPage(off)
+  const { answer: listAnswer } = useAnswer(LIST_OP, BY_CHATS)
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
+  const [addingKey, setAddingKey] = useState<string | boolean>(false)
+  const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
+  const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
+    setBrowsingKey({ row, onPicked })
+  }, [])
+
+  // Newly created chats appear in `list` right away so `ManyChats` can open and focus them without waiting.
+  const [pendingNew, setPendingNew] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
+    data,
+    rows: {},
+  })
+  if (pendingNew.data !== data) setPendingNew({ data, rows: {} })
+
+  const list = useMemo<ChatList>(() => {
+    const base = listAnswer ?? EMPTY_LIST
+    const known = new Set(base.chats.map(({ id }) => id))
+    const extra = Object.values(pendingNew.rows).filter(({ id }) => !known.has(id))
+    return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats] }
+  }, [listAnswer, pendingNew.rows])
+
+  // Search inside "All chats".
+  const [typed, setTyped] = useState('')
+  const settled = useSettled(typed)
+  const query = typed.trim() === '' ? '' : settled.trim()
+  const searchOp = useMemo(
+    () => (query === '' ? undefined : ({ window: { chats: { list: { words: query, limit: 0 } } } } as const)),
+    [query],
+  )
+  const searched = useLook(searchOp, BY_CHATS)
+  const [lastFound, setLastFound] = useState<{ words: string; list: ChatList }>({ words: '', list: EMPTY_LIST })
+  if (query !== '' && searched?.answer && (lastFound.words !== query || lastFound.list !== searched.answer)) {
+    setLastFound({ words: query, list: searched.answer })
+  }
+  const found = query === '' ? { words: '', list } : lastFound
+  const noSearch = query !== '' && searched?.problem !== undefined ? { words: query, says: searched.problem } : undefined
+
+  const starting = useSend()
+  const opening = useSend()
+  const many = useRef<ManyChatsRef>(null)
+
+  useEffect(() => {
+    const read = () => many.current?.commands()
+    activeCommands = read
+    return () => {
+      if (activeCommands === read) activeCommands = undefined
+    }
+  }, [])
+
+  useScreenKeys(() => 'chat', () => false)
+
+  const trash = isBuilt('/trash') ? addressOf('/trash') : '/trash'
+
+  return (
+    <>
+    <ManyChats
+      ref={many}
+      list={list}
+      models={models}
+      accounts={accounts}
+      companyKeys={companyKeys}
+      keyPrices={keyPrices}
+      more={more}
+      kept={kept}
+      starting={starting}
+      opening={opening}
+      found={found}
+      noSearch={noSearch}
+      onSearch={setTyped}
+      onSignIn={onSignIn}
+      onAddKey={(company) => { setAddingKey(company ?? true) }}
+      onBrowseKeyModels={browseKeyModels}
+      onManageKeys={onManageKeys}
+      trash={trash}
+      accountsHref={accountsHref}
+      isLoading={isLoading}
+      off={off}
+      onNew={(model, tuning, then) => {
+        starting.send({ window: { chats: { new: { model: model.id } } } }, (chatId) => {
+          if (typeof chatId !== 'number') return
+          if (tuning && Object.keys(tuning).length > 0) {
+            store.send({ window: { chats: { tune: { chat: chatId, tuning, instructions: null } } } }).answer.catch(() => undefined)
+          }
+          const created: ChatRow = {
+            id: chatId,
+            name: '',
+            place: model.place,
+            model: model.name,
+            used_at: Date.now(),
+            state: 'quiet',
+            found: null,
+          }
+          setPendingNew((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
+          store.askAgain(LIST_OP).catch(() => undefined)
+          then(chatId)
+        })
+      }}
+      onOwnWindow={(chat, then) => {
+        opening.send({ window: { new_window: { address: addressOf('/chat/:chat', { chat }) } } }, () => { then() })
+      }}
+    >
+      {(chat, standing: Standing): ReactNode => (
+        <LiveChat
+          isLoading={isLoading}
+          key={chat}
+          chat={chat}
+          fallback={pendingNew.rows[chat]}
+          models={models}
+          accounts={accounts}
+          companyKeys={companyKeys}
+          keyPrices={keyPrices}
+          accountsHref={accountsHref}
+          onBrowseKeyModels={browseKeyModels}
+          onManageKeys={onManageKeys}
+          onAddKey={setAddingKey}
+          more={more}
+          startTookByModel={startTookByModel}
+          off={off}
+          onSignIn={onSignIn}
+          standing={standing}
+          onTrashed={() => {
+            setPendingNew((now) => {
+              if (!(chat in now.rows)) return now
+              const rows = Object.fromEntries(Object.entries(now.rows).filter(([id]) => Number(id) !== chat))
+              return { ...now, rows }
+            })
+          }}
+        />
+      )}
+    </ManyChats>
+    {addingKey && <LiveAddKeyDialog data={companyKeys} {...(typeof addingKey === 'string' && { company: addingKey })} onClose={() => { setAddingKey(false) }} />}
+    {browsingKey && (
+      <LiveKeyModelsDialog
+        key={browsingKey.row.id}
+        row={browsingKey.row}
+        company={companyKeys?.companies.find((one) => one.id === browsingKey.row.settings.company)}
+        pickVerb="Use model"
+        onPicked={(picked) => {
+          const done = browsingKey.onPicked
+          setBrowsingKey(null)
+          done(picked)
+        }}
+        onClose={() => { setBrowsingKey(null) }}
+      />
+    )}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- Own window (`/chat/:chat`)
+
+export function OwnChatScreen({ words }: ScreenProps) {
+  const off = useNotNow()
+  const isBuilt = useIsBuilt()
+  const kept = useKeptChatsPage(off)
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
+  const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
+  const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
+    setBrowsingKey({ row, onPicked })
+  }, [])
+  const [addingKey, setAddingKey] = useState<string>()
+  const raw = words['chat'] ?? ''
+  const valid = /^[1-9]\d{0,15}$/.test(raw)
+  const chat = valid ? Number(raw) : 0
+
+  if (!valid) {
+    return (
+      <div className="chat-own">
+        <h1 className="unseen">Chat</h1>
+        <div className="chat-elsewhere">
+          <Empty
+            icon="comment"
+            title="There is no such chat"
+            actions={isBuilt('/chats') ? <Button look="primary" href="/chats">Open Chats</Button> : undefined}
+          >
+            Check the address, or open Chats to see all your chats.
+          </Empty>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <h1 className="unseen">Chat</h1>
+      <OwnWindow chat={chat} kept={kept} off={off}>
+        {(panes) => (
+          <LiveChat
+            isLoading={isLoading}
+            chat={chat}
+            models={models}
+            accounts={accounts}
+            companyKeys={companyKeys}
+            keyPrices={keyPrices}
+            accountsHref={accountsHref}
+            onBrowseKeyModels={browseKeyModels}
+            onManageKeys={onManageKeys}
+            onAddKey={setAddingKey}
+            more={more}
+            startTookByModel={startTookByModel}
+            off={off}
+            onSignIn={onSignIn}
+            standing={{ panes, isNow: false }}
+          />
+        )}
+      </OwnWindow>
+      {addingKey && <LiveAddKeyDialog data={companyKeys} company={addingKey} onClose={() => { setAddingKey(undefined) }} />}
+      {browsingKey && (
+        <LiveKeyModelsDialog
+          key={browsingKey.row.id}
+          row={browsingKey.row}
+          company={companyKeys?.companies.find((one) => one.id === browsingKey.row.settings.company)}
+          pickVerb="Use model"
+          onPicked={(picked) => {
+            const done = browsingKey.onPicked
+            setBrowsingKey(null)
+            done(picked)
+          }}
+          onClose={() => { setBrowsingKey(null) }}
+        />
+      )}
+    </>
+  )
+}

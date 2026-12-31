@@ -48,19 +48,20 @@ export interface WriteProps {
   field: RefObject<HTMLTextAreaElement | null>
   small: boolean
   onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => unknown
-  onAddFiles: (files: File[]) => void
-  onLeaveOut: (key: string) => void
+  onAddFiles?: ((files: File[]) => void) | undefined
+  onLeaveOut?: ((key: string) => void) | undefined
 }
 
 /** What the field is called, by the kind of the room. */
 function calledFor(room: RoomHere['room']): string {
   if (room === 'everyone') return 'Write to everybody'
+  if ('one' in room) return 'Write a direct message'
   if ('project' in room) return 'Write to everybody who works here'
   return 'issue' in room ? 'Write to everybody in this room' : 'Write to both'
 }
 
 /** The same in the field itself where there is less space. VoiceOver hears all of it anyway. */
-const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && 'pair' in room ? 'Write to both' : 'Write to everybody')
+const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && ('pair' in room || 'one' in room) ? calledFor(room) : 'Write to everybody')
 
 /** The line to write in, the list of names behind an @, and who hears it. */
 export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
@@ -88,6 +89,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   } })
   const pasted = useRef(false)
   const keep = (now: string, counts: readonly Mention[]) => {
+    saying.changed?.()
     if (now === '') writing.throwAway(WORDS)
     else writing.write(WORDS, now)
     const was = textOf(writing, NAMES)
@@ -153,7 +155,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
         icon={<Marked pieces={named} field={field} />}
         end={
           <>
-            <AddFile onAdd={onAddFiles} off={off} />
+            {onAddFiles && <AddFile onAdd={onAddFiles} off={off} />}
             <Button look="primary" label="Send" icon="send" isDisabled={isEmpty && why === undefined && around === undefined} isPending={saying.isSaving} off={why} onPress={send}>
               {null}
             </Button>
@@ -440,7 +442,7 @@ function Along({ files, onLeaveOut }: Pick<WriteProps, 'files' | 'onLeaveOut'>) 
             {state === 'sending' && ' On its way…'}
             {typeof state === 'object' && <> <Words>{state.refused}</Words></>}
           </span>
-          <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />
+          {onLeaveOut && <IconButton icon="close" iconSize={12} label={`Leave out ${name}`} size={26} onPress={() => { onLeaveOut(key) }} />}
         </li>
       ))}
     </ul>

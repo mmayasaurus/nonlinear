@@ -298,6 +298,7 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
         .create_issue(
             &owner_ctx(),
             NewIssue {
+                fields: Vec::new(),
                 team: Some("TST".into()),
                 title: "Held".into(),
                 description: String::new(),
@@ -310,6 +311,7 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
                 labels: Vec::new(),
                 outside: false,
                 owners: Vec::new(),
+                starts_on: None,
                 due_on: None,
                 touches: Vec::new(),
                 done_means: Vec::new(),

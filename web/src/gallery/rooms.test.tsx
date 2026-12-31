@@ -163,7 +163,7 @@ test('files selected in one room do not appear in another, and a send clears onl
   expect(latestRoom?.here.name).toBe('Everyone')
 
   // Add file A in Everyone.
-  latestRoom?.onAddFiles([new File(['a'], 'a.txt')])
+  latestRoom?.onAddFiles?.([new File(['a'], 'a.txt')])
   draw()
   expect(latestRoom?.files.map(({ name }) => name)).toEqual(['a.txt'])
   const keyA = latestRoom?.files[0]?.key ?? ''
@@ -180,12 +180,12 @@ test('files selected in one room do not appear in another, and a send clears onl
   draw()
   // While waiting for the server, file A stays in "Goes along".
   expect(latestRoom?.files.map(({ name }) => name)).toEqual(['a.txt'])
-  latestRoom?.onAddFiles([new File(['c'], 'c.txt')])
+  latestRoom?.onAddFiles?.([new File(['c'], 'c.txt')])
   draw()
   expect(latestRoom?.files.map(({ name }) => name)).toEqual(['a.txt', 'c.txt'])
 
   goTo('room-project-1')
-  latestRoom?.onAddFiles([new File(['b'], 'b.txt')])
+  latestRoom?.onAddFiles?.([new File(['b'], 'b.txt')])
   draw()
   expect(latestRoom?.files.map(({ name }) => name)).toEqual(['b.txt'])
 
@@ -203,7 +203,7 @@ test('files selected in one room do not appear in another, and a send clears onl
 
 test('a file-only message keeps its file until answered and stands with the file afterwards', async () => {
   draw()
-  latestRoom?.onAddFiles([new File(['img'], 'shot.png')])
+  latestRoom?.onAddFiles?.([new File(['img'], 'shot.png')])
   draw()
   const key = latestRoom?.files[0]?.key ?? ''
 
@@ -224,7 +224,7 @@ test('a file-only message keeps its file until answered and stands with the file
 test('hiding settled talks is kept per room and does not hide them in other rooms', () => {
   goTo('room-project-1')
   expect(latestRoom?.hidesSettled).toBe(false)
-  latestRoom?.onHideSettled(true)
+  latestRoom?.onHideSettled?.(true)
   draw()
   expect(latestRoom?.hidesSettled).toBe(true)
 

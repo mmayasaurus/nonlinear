@@ -41,7 +41,7 @@ const LATE: About = About {
 
 const BACKUP: About = About {
     what: "The last backup stopped because of a mistake in Nonlinear.",
-    advice: "It is tried again every hour.",
+    advice: "Nonlinear retries every hour.",
     quiet: Some(DAY),
 };
 
@@ -101,7 +101,7 @@ const GITHUB_PROGRAM: About = About {
 };
 
 /// Whatever is wrong with it.
-const EMPTYING_AGAIN: &str = "It is tried again by itself, at least once an hour.";
+const EMPTYING_AGAIN: &str = "Nonlinear retries automatically at least once an hour.";
 
 impl Trouble {
     fn about(self) -> &'static About {

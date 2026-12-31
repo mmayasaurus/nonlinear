@@ -174,7 +174,7 @@ export function Long({ id, children }: { id?: string | undefined; children: stri
     itself has the focus. It stands in a paragraph, so it may be no block. */
 function ShowAll({ text, onPress }: { text: RefObject<HTMLElement | null>; onPress: () => void }) {
   const box = useGoesAway<HTMLSpanElement>(() => text.current?.closest<HTMLElement>('.chat-said') ?? text.current)
-  return <span ref={box}><Button look="text" onPress={onPress}>Show all of it</Button></span>
+  return <span ref={box}><Button look="text" onPress={onPress}>Show more</Button></span>
 }
 
 /** A question of its own. The answers stand side by side, and none is pushed: an answer allows
@@ -286,7 +286,7 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
           </div>
         )
       )}
-      {!isAll && answers.some(({ answer, why }) => cut(answer, ANSWER) !== answer || cut(why, TEXT) !== why) && <More onPress={() => { setAll(true) }}>Show all of it</More>}
+      {!isAll && answers.some(({ answer, why }) => cut(answer, ANSWER) !== answer || cut(why, TEXT) !== why) && <More onPress={() => { setAll(true) }}>Show more</More>}
       <OwnAnswer
         hasChoices={answers.length > 0}
         value={text}
@@ -302,7 +302,7 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
         inputRef={field}
       />
       <Refused isKept={text.trim() !== ''}>{sending?.refused}</Refused>
-      <p className="lead-card-foot">An answer is only an answer. It starts nothing and changes nothing.</p>
+      <p className="lead-card-foot">Replying won’t start work or change anything.</p>
     </section>
   )
 }

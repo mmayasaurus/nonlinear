@@ -83,7 +83,7 @@ impl Keys for LinearKeys {
     }
 }
 
-fn keychain(error: NoSafe) -> Refusal {
+pub(crate) fn keychain(error: NoSafe) -> Refusal {
     let kind = match error {
         NoSafe::Silent => "keychain_silent",
         NoSafe::Refused => "keychain_refused",
@@ -126,7 +126,8 @@ fn check_failed((error, theirs): (Error, Option<String>)) -> Refusal {
         {
             return refused(
                 "not_allowed",
-                "Personal keys are off in this workspace. Ask whoever runs it to allow them, then try again.",
+                "Personal keys are disabled in this workspace. Ask a workspace administrator to \
+                 enable them, then try again.",
                 theirs,
             );
         }
@@ -145,7 +146,7 @@ fn check_failed((error, theirs): (Error, Option<String>)) -> Refusal {
 pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Result<Value, Refusal> {
     if app.linear_keys().is_none() {
         return Err(Refusal::forbidden(
-            "Use the everyday window to manage your Linear key.",
+            "Manage your Linear key in your regular Nonlinear window.",
         ));
     }
     let turn = match op {
@@ -162,8 +163,9 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
         let check = blocking(move || {
             let field = desk.ask_secret(&AskFor {
                 title: "Paste your Linear key".into(),
-                why: "Only to fill Practice. Nonlinear only ever reads with it.".into(),
-                below: "Goes straight to the Keychain. No page or agent ever sees it.".into(),
+                why: "Only used to copy data into Practice. Nonlinear only reads from Linear."
+                    .into(),
+                below: "Saved directly in Keychain. No page or agent ever sees the key.".into(),
                 button: "Save and check",
             });
             let typed = match field {
@@ -250,7 +252,7 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
 }
 
 pub(crate) fn no_linear() -> Refusal {
-    Refusal::invalid("This test copy can't contact Linear. Use the everyday window.")
+    Refusal::invalid("This test copy can't contact Linear. Use your regular Nonlinear window.")
 }
 
 #[cfg(test)]

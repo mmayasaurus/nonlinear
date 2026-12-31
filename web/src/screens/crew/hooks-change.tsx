@@ -39,7 +39,7 @@ export interface HooksChangeProps {
 }
 
 /** What is lost where no right hooks are left. */
-const lost = 'After a while without a sign, somebody else may be given its issue.'
+const lost = 'Without activity updates, the agent’s claim may expire and another agent may get the issue.'
 
 /** The question before the settings of a program are changed: the file, the exact lines, and
     what they do. */
@@ -67,16 +67,16 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
       stays
       width={800}
       onClose={close}
-      title={isAdd ? `Add hooks to ${name}?` : `Take the hooks away from ${name}?`}
+      title={isAdd ? `Add hooks to ${name}?` : `Remove hooks from ${name}?`}
       sub={isAdd
         ? `${where} will then run one small command of Nonlinear at these moments:`
         : place.outdated ? `This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.${place.added ? ` Until then, ${where} doesn’t tell Nonlinear that an agent is busy. ${lost}` : ''}`
         : `${where} then doesn’t tell Nonlinear any more that an agent is busy. ${lost}`}
-      note={hasNo ? <No>{refused}</No> : 'A copy of the file as it is now is kept beside it.'}
+      note={hasNo ? <No>{refused}</No> : 'A copy of the current file will be saved in the same folder.'}
       actions={
         <>
           <Button onPress={close}>Not now</Button>
-          {(change === null || hasNo) && <Button onPress={onLookAgain} off={off}>Look again</Button>}
+          {(change === null || hasNo) && <Button onPress={onLookAgain} off={off}>Check again</Button>}
           {(change !== null || !hasNo) && (
             <Button
               look="primary"
@@ -88,7 +88,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
                 if (change && isStill()) onYes(place, change)
               }}
             >
-              {change === null ? 'One moment' : count === 0 ? 'Nothing to do' : `${isAdd ? 'Add' : 'Take away'} ${theLines}`}
+              {change === null ? 'One moment' : count === 0 ? 'Nothing to do' : `${isAdd ? 'Add' : 'Remove'} ${theLines}`}
             </Button>
           )}
         </>
@@ -97,9 +97,9 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
       <div className="hooks-change">
         {isAdd && (
           <dl className="hooks-when">
-            <When at="A session starts">Nonlinear knows who is there, and tells the agent what waits for it</When>
+            <When at="A session starts">{place.program === 'claude' || place.program === 'codex' ? 'Nonlinear tells the agent what’s waiting' : 'Nonlinear marks the agent as active'}</When>
             <When at="A step is finished">The agent keeps its issue, however long the work takes</When>
-            <When at="The agent stops">It is asked to write down how far it got</When>
+            {(place.program === 'claude' || place.program === 'codex') && <When at="The agent stops">Nonlinear asks the agent to record its progress</When>}
             <When at="The session ends">Nonlinear knows that it has left{place.program === 'codex' && ', if Codex says so'}</When>
           </dl>
         )}
@@ -107,8 +107,8 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
           <p className="hooks-left">
             <StatusMark kind="todo" silent />
             <span>
-              <strong>Old hooks are in its settings.</strong> They are of another Nonlinear, or of this one from before it was moved.
-              {writesOver && ' Adding these writes over them.'}
+              <strong>Old hooks are in its settings.</strong> They belong to another copy of Nonlinear or point to this app’s old location.
+              {writesOver && ' Adding these hooks replaces them.'}
             </span>
           </p>
         )}
@@ -133,15 +133,15 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
             </div>
           </section>
         ) : hasNo ? (
-          <p>Its settings couldn’t be looked at. Nothing in them was changed.</p>
+          <p>Couldn’t read the settings. Nothing changed.</p>
         ) : (
-          <p role="status">Looking at its settings…</p>
+          <p role="status">Reading settings…</p>
         )}
         {moves > 0 && place.program === 'codex' && (
           <p className="hooks-left">
             <StatusMark kind="todo" silent />
             <span>
-              <strong>One thing is left for you afterwards:</strong>{' '}
+              <strong>Afterward, you’ll need to approve hooks again.</strong>{' '}
               Codex has to approve the {moves === 1 ? 'hook' : `${inWords(moves)} hooks`} after them again:{' '}
               {place.in === 'app'
                 ? <>open <strong>Settings</strong>, then <strong>Hooks</strong> in the Codex app.</>
@@ -153,7 +153,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
           <p className="hooks-left">
             <StatusMark kind="todo" silent />
             <span>
-              <strong>One thing is left for you afterwards:</strong>{' '}
+              <strong>Afterward, you’ll need to approve hooks again.</strong>{' '}
               {place.in === 'app'
                 ? <>open <strong>Settings</strong>, then <strong>Hooks</strong> in the Codex app</>
                 : <>type <code>/hooks</code> in Codex</>}{' '}

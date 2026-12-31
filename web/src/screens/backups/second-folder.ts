@@ -18,7 +18,7 @@ export function useChooseSecond(from: string | null) {
     isOpen.current = true
     setChoosing(true)
     store
-      .call({ window: { pick_folder: { why: 'Choose where a second copy of your backups goes' } } })
+      .call({ window: { pick_folder: { why: 'Choose a folder for a second copy of your backups' } } })
       .then((folder) => {
         if (folder === null) return
         // Waited for, so that a folder chosen after this one is also saved after it.
@@ -53,7 +53,7 @@ export function sayStopped(store: Store, before: SecondPlace, place: string, onB
   const deafen = store.subscribe(look)
   const close = toast({
     text: `Stopped copying backups to ${place}.`,
-    note: 'The copies that are there stay.',
+    note: 'Existing copies stay in this folder.',
     onlyWayBack: true,
     onGone: () => {
       deafen()

@@ -51,7 +51,7 @@ declare global {
 }
 
 const from = new URLSearchParams(window.location.search)
-const off = from.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+const off = from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : undefined
 const scope = (of: Scope) => Object.entries(of).map(([what, id]) => `${what} ${String(id)}`).join()
 const onShow = (of: Scope, which: string, day: string | null) => { called('onShow', scope(of), which, day ?? 'now') }
 const onShowIssues = (issues: string[], title: string) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }

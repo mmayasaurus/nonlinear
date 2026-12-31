@@ -1,6 +1,7 @@
 import type { Basics } from '../wire/Basics.ts'
 import type { Call } from '../wire/Call.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { ChatNews } from '../wire/ChatNews.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
@@ -24,7 +25,7 @@ export function row(id: string, more: Partial<IssueRow> = {}): IssueRow {
     id, team: id.replace(/-\d+$/, ''), title: `The issue ${id}`, status: 1, status_kind: 'todo',
     priority: 0, type: 'feature', area: null, project: null, parent: null, labels: [], owners: [],
     claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
-    comments: 0, due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_by: 'owner', created_at: 0, updated_at: 0,
+    comments: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_by: 'owner', created_at: 0, updated_at: 0,
     status_since: 0, finished_at: null, ...more,
   }
 }
@@ -69,6 +70,12 @@ interface Stream {
   at: number
 }
 
+interface WordStream {
+  chats: readonly number[]
+  heard: (said: Reply | null) => void
+  end: (why?: Error) => void
+}
+
 export class Listed implements Carrier {
   /** Another one at each start of the server. */
   life = 'one'
@@ -96,6 +103,7 @@ export class Listed implements Carrier {
   /** By the number of the request: what was asked, and its first answer. */
   #first = new Map<string, { op: string; ok: JsonValue }>()
   #streams = new Set<Stream>()
+  #wordStreams = new Set<WordStream>()
 
   constructor(rows: readonly IssueRow[], basics: Partial<Basics> = {}) {
     this.rows = new Map(rows.map((one) => [one.id, one]))
@@ -122,9 +130,19 @@ export class Listed implements Carrier {
     this.#event({ issues: [], parts: ['drafts'], draft: key })
   }
 
+  /** Sends streamed chat words or state to any window watching that chat. */
+  sayNews(news: ChatNews) {
+    for (const stream of this.#wordStreams) {
+      if (stream.chats.includes(news.chat)) {
+        stream.heard({ ok: news as unknown as JsonValue, notice: null, life: this.life, newest: null })
+      }
+    }
+  }
+
   /** The stream breaks, and the server is still there. */
   cut() {
     for (const stream of [...this.#streams]) stream.end()
+    for (const stream of [...this.#wordStreams]) stream.end()
   }
 
   goAway() {
@@ -161,6 +179,11 @@ export class Listed implements Carrier {
 
   get streams(): number {
     return this.#streams.size
+  }
+
+  /** Which chats are being followed on `/v1/words` streams right now. */
+  get wordStreams(): readonly (readonly number[])[] {
+    return [...this.#wordStreams].map(({ chats }) => chats)
   }
 
   /** So many signs of life. */
@@ -239,6 +262,30 @@ export class Listed implements Carrier {
       this.#streams.add(stream)
       until.addEventListener('abort', () => { stream.end() })
       this.#tell(stream)
+    })
+
+  words = (chats: readonly number[], heard: (said: Reply | null) => void, until: AbortSignal): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (this.isGone) {
+        reject(new Lost('gone'))
+        return
+      }
+      if (this.isOver) {
+        reject(new Refused(401, { message: 'Nonlinear was started again.', detail: null, life: null }))
+        return
+      }
+      const stream: WordStream = {
+        chats: [...chats],
+        heard,
+        end: (why) => {
+          this.#wordStreams.delete(stream)
+          if (why) reject(why)
+          else resolve()
+        },
+      }
+      this.#wordStreams.add(stream)
+      until.addEventListener('abort', () => { stream.end() })
+      heard(null)
     })
 
   file: Carrier['file'] = {
@@ -335,7 +382,7 @@ export class Listed implements Carrier {
         // What is there already is no change, whatever anybody believes.
         if (JSON.stringify(now) === JSON.stringify(value)) return this.#remember(call, null)
         if (textOf(now) !== there || (copied_to && textOf(this.drafts.get(copied_to[0])?.value) !== copied_to[1])) {
-          throw this.#no(409, 'That draft says something else by now, so nothing was saved. Look at what is there now, then decide.', { draft: key, now })
+          throw this.#no(409, 'The draft changed. Nothing was saved. Review the current value before deciding.', { draft: key, now })
         }
         if (value === null) this.drafts.delete(key)
         else this.drafts.set(key, { key, value, at: this.when + this.at })
@@ -371,7 +418,7 @@ export class Listed implements Carrier {
     while (this.#events[event - 1]?.draft !== undefined) event--
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      by_person: false, imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
+      by_person: false, imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be undone.',
     }
     return event < 1 ? [] : [line]
   }
@@ -389,7 +436,7 @@ export class Listed implements Carrier {
         const nothing = (value: JsonValue) => value === null || value === ''
         const same = (value: JsonValue) => now === value || (nothing(now) && nothing(value))
         if (!same(from) && !same(to)) {
-          const message = `${id} has another ${field} by now, so nothing was saved.`
+          const message = `${id} now has a different ${field}. Nothing was saved. Review the current value before deciding.`
           throw new Refused(409, { message, detail: { what: id, field, now, changed: what }, life: this.life })
         }
         one = { ...one, [field]: to }

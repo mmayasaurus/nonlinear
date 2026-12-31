@@ -91,7 +91,7 @@ test('all of both texts can be reached, and what differs is marked further down 
   const other = page.getByRole('group', { name: 'Other, the text' })
   await expect(one).toContainText('Line 1000 of a log.')
   await expect(one).not.toContainText('Line 2999 of a log.')
-  await expect(one).toContainText('This is only the beginning. More of it differs further down.')
+  await expect(one).toContainText('This is only the beginning. There are more differences below.')
   await expect(page.locator('mark')).toHaveCount(0)
   const more = one.getByRole('button', { name: /^Show the other [\d,]+ characters$/ })
   await more.focus()

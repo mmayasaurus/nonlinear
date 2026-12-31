@@ -58,7 +58,7 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
 
   // Another name is there after a new start too.
   await page.getByRole('heading', { level: 1 }).getByRole('button').click()
-  await page.getByRole('textbox', { name: 'Name of this canvas' }).fill('Lock screen')
+  await page.getByRole('textbox', { name: 'Canvas name' }).fill('Lock screen')
   // The keys rest for a moment after the title has made way for the field.
   await page.waitForTimeout(500)
   await page.keyboard.press('Enter')

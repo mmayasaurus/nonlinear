@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Asks } from './nonlinear.ts'
 
-// "Lately" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
+// "Recent" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
 // across windows, persisted in lately.json, and never written in a read-only backup copy.
 
 const asks = (title: string): NewIssue => ({
@@ -13,7 +13,7 @@ const asks = (title: string): NewIssue => ({
 })
 const file = (call: Asks['call'], title: string) => call({ create: { issue: asks(title), anyway: true } })
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu' })
-const latelyGroup = (page: Page) => menu(page).getByRole('group', { name: 'Lately' })
+const latelyGroup = (page: Page) => menu(page).getByRole('group', { name: 'Recent' })
 const at = (page: Page) => new URL(page.url())
 
 test('⌘K shows up to 8 places opened lately with live names, shares them across windows, and ignores quick pass-throughs', { tag: '@clock' }, async ({ browser, nonlinear, openWindow }) => {

@@ -7,7 +7,7 @@ import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import type { Look } from '../../wire/Look.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { Problem } from '../panes/sending.tsx'
@@ -26,7 +26,7 @@ export interface PartDoes {
   onAround: (() => void) | undefined
   onCopy: () => void
   /** A small change without an agent. */
-  onTo: (to: PartTo) => Promise<unknown>
+  onTo: (to: PartTo, saved?: () => void) => void
 }
 
 type Small = 'text' | 'color' | null
@@ -36,7 +36,7 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
   does: PartDoes
   /** Its new text, which is a draft until the server has it. */
   writing: { text: string; onChange: (text: string) => void; onSaved: (text: string) => void }
-  look: Look | null
+  look: ProjectLook | null
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
   returnTo?: ReturnTo
@@ -50,13 +50,13 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
   const button = useRef<HTMLSpanElement>(null)
   const hangs = { anchor: button, side: 'right top' } as const
   const { text } = writing
-  const no = readOnly ?? off
+  const no = readOnly ?? off ?? (isSending ? 'Saving…' : undefined)
   const title = lower(titledPart(part))
   const save = () => {
-    does.onTo({ text }).then(() => {
+    does.onTo({ text }, () => {
       writing.onSaved(text)
       setSmall(null)
-    }, () => undefined) // It says below what went wrong, and the words stay in the field.
+    })
   }
   const back = returnTo ? { returnTo } : {}
   return (
@@ -66,17 +66,17 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
         <MenuItem icon="comment" off={readOnly} right={<Keys press={['N']} />} onAction={does.onNote}>Add a note</MenuItem>
         <MenuItem icon="write" off={readOnly} onAction={does.onDraw}>Draw on it</MenuItem>
         <MenuItem icon="crew" off={no} onAction={does.onChange}>Change this…</MenuItem>
-        <MenuItem icon="mock" off={no} onAction={does.onVersions}>Make versions of this part…</MenuItem>
+        <MenuItem icon="mock" off={no} onAction={does.onVersions}>Ask for versions of this part…</MenuItem>
         <MenuRule />
         <MenuItem icon="text" off={no} onAction={() => { setSmall('text') }}>Edit text…</MenuItem>
         <MenuItem icon="brush" off={no} onAction={() => { setSmall('color') }}>Change color…</MenuItem>
-        <MenuItem icon="nobody" off={no} onAction={() => { does.onTo({ hidden: !part.hidden }).catch(() => undefined) /* A message says what went wrong. */ }}>{part.hidden ? 'Show' : 'Hide'}</MenuItem>
+        <MenuItem icon="nobody" off={no} onAction={() => { does.onTo({ hidden: !part.hidden }) }}>{part.hidden ? 'Show' : 'Hide'}</MenuItem>
         <MenuRule />
-        <MenuItem icon="point" off={does.onAround ? undefined : 'Nothing is around it'} right={<Keys press={['⌥', '↑']} />} onAction={() => { does.onAround?.() }}>Select the part around it</MenuItem>
-        <MenuItem icon="docs" onAction={does.onCopy}>Copy its HTML</MenuItem>
+        <MenuItem icon="point" off={does.onAround ? undefined : 'There’s no larger part to select.'} right={<Keys press={['⌥', '↑']} />} onAction={() => { does.onAround?.() }}>Select the part around it</MenuItem>
+        <MenuItem icon="docs" onAction={does.onCopy}>Copy HTML</MenuItem>
       </Menu>
       {small !== null && (
-        <Popup label={small === 'text' ? `Text of ${title}` : `Colors of ${title}`} {...hangs} isOpen width={300} onOpenChange={(open) => { if (!open) setSmall(null) }} {...back}>
+        <Popup label={small === 'text' ? `Text of ${title}` : `Colors of ${title}`} {...hangs} isOpen width={300} onOpenChange={(open) => { if (!open && !isSending) setSmall(null) }} {...back}>
           <div className="canvas-ask canvas-small">
             {small === 'text' && (
               <>
@@ -105,20 +105,20 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
   )
 }
 
-function Colors({ look, onTo, off }: { look: Look | null; onTo: PartDoes['onTo']; off: string | undefined }) {
+function Colors({ look, onTo, off }: { look: ProjectLook | null; onTo: PartDoes['onTo']; off: string | undefined }) {
   const [own, setOwn] = useState('')
   const [of, setOf] = useState<'text_color' | 'background'>('text_color')
   const choices = look && look.colors.length > 0
     ? look.colors.map(({ name, light }) => ({ id: `var(--${name})`, name, show: <span className="canvas-swatch" style={{ background: light }} /> }))
     : usual.map((color) => ({ id: color, name: color, show: <span className="canvas-swatch" style={{ background: color }} /> }))
-  const to = (color: string | null) => { onTo(of === 'text_color' ? { text_color: color } : { background: color }).catch(() => undefined) /* It says below what went wrong. */ }
+  const to = (color: string | null) => { onTo(of === 'text_color' ? { text_color: color } : { background: color }) }
   return (
     <>
-      <Segments label="What gets the color" choices={[{ id: 'text_color', name: 'Text' }, { id: 'background', name: 'Background' }]} value={of} onChange={setOf} size="medium" />
-      <Swatches label={look && look.colors.length > 0 ? 'Colors of this project' : 'Colors'} choices={choices} value={null} onChange={to} off={off} />
+      <Segments label="Apply color to" choices={[{ id: 'text_color', name: 'Text' }, { id: 'background', name: 'Background' }]} value={of} onChange={setOf} size="medium" />
+      <Swatches label={look && look.colors.length > 0 ? 'Project colors' : 'Colors'} choices={choices} value={null} onChange={to} off={off} />
       <div className="canvas-small-row">
-        <Field label="Another color" look="medium" placeholder={EXAMPLE} value={own} onChange={setOwn} off={off} onKeyDown={(event) => { if (event.key !== 'Enter') event.continuePropagation(); else if (own.trim() !== '') to(own.trim()) }} />
-        <Button isDisabled={own.trim() === ''} off={off} onPress={() => { to(own.trim()) }}>Use</Button>
+        <Field label="Another color" look="medium" placeholder={EXAMPLE} value={own} onChange={setOwn} off={off} onKeyDown={(event) => { if (event.key !== 'Enter') event.continuePropagation(); else if (off === undefined && own.trim() !== '') to(own.trim()) }} />
+        <Button isDisabled={own.trim() === ''} off={off} onPress={() => { to(own.trim()) }}>Use color</Button>
       </div>
       <Button look="text" off={off} onPress={() => { to(null) }}>Remove this color</Button>
     </>

@@ -52,8 +52,7 @@ impl Store {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner joins labels. Leave a comment on an issue if two of them mean \
-                 the same."
+                "Only the owner can merge labels. Leave a comment if two labels mean the same thing."
                     .into(),
             ));
         }
@@ -184,12 +183,12 @@ impl Plan {
         let (from, into) = (Known::find(conn, from)?, Known::find(conn, into)?);
         let refuse = |why: String| Err(CoreError::Invalid(why));
         if from.id == into.id {
-            return refuse("A label can't be joined with itself. Name two labels.".into());
+            return refuse("Choose two different labels to merge.".into());
         }
         if from.is_own_look() || into.is_own_look() {
             return refuse(format!(
                 "The label \"{OWNER_CHECKS}\" means that you check the work in person, so it \
-                 can't be joined with another one."
+                 can't be merged with another one."
             ));
         }
         // Everything that has the first has to be able to have the second.
@@ -209,7 +208,7 @@ impl Plan {
             (Some(_), Some(_)) => {
                 return refuse(format!(
                     "{} and {second} are labels of two teams, so no issue can have \
-                     both. Nothing was joined.",
+                     both. No labels were merged.",
                     begin(&first)
                 ));
             }
@@ -428,7 +427,7 @@ pub(crate) fn worn_again(tx: &Tx, event: &Event) -> Result<Option<ChangedSince>,
         "Some labels can't come back together. Their group allows only one, so only the last would come back."
     };
     Ok(Some(ChangedSince {
-        also: Some(format!("{what} is in the trash. {why}")),
+        also: Some(format!("{what} is in Trash. {why}")),
         what,
         field: Some(Field::Labels),
         called: Field::Labels.called().into(),
@@ -468,7 +467,7 @@ pub(crate) fn turned_around(
         ),
         _ => (
             JOIN,
-            format!("{} is joined into {second} again.", begin(&first)),
+            format!("{} is merged into {second} again.", begin(&first)),
         ),
     };
     tx.event(
@@ -581,12 +580,12 @@ pub(crate) fn current_join(
     at: i64,
 ) -> Result<(i64, bool), CoreError> {
     let first = original_step(conn, event.id)?
-        .ok_or_else(|| CoreError::Invalid("This join can't be found.".into()))?;
+        .ok_or_else(|| CoreError::Invalid("Couldn't find this label merge.".into()))?;
     let Some((latest, holds)) =
         last_about(conn, first, at, None)?.filter(|(_, holds)| *holds == (event.kind == JOIN))
     else {
         return Err(CoreError::Invalid(
-            "This was taken back already, so nothing changed.".into(),
+            "This was already undone. Nothing changed.".into(),
         ));
     };
     let from = event.before["label"].as_i64();
@@ -634,34 +633,35 @@ pub(crate) fn current_join(
         }
         if is_gone {
             return Err(CoreError::Invalid(
-                "A later join used a label that was removed for good. Neither join can be taken back.".into(),
+                "A later merge used a permanently removed label. Neither merge can be undone."
+                    .into(),
             ));
         }
         let next = if in_trash {
-            "Take that back first, then this.".into()
+            "Undo that merge first, then this one.".into()
         } else {
-            format!("Put {left} in the trash again, then take that join back first.")
+            format!("Move {left} to Trash again, then undo that merge first.")
         };
         return Err(CoreError::Invalid(format!(
-            "The label {left} was joined into {right} since then. {next}"
+            "The label {left} was merged into {right} since then. {next}"
         )));
     }
     if holds {
         let (second, trashed, gone) = label(into)?;
         if gone {
             return Err(CoreError::Invalid(
-                "The second label was removed for good. This join can't be taken back.".into(),
+                "The second label was permanently removed. This merge can't be undone.".into(),
             ));
         }
         let (left, in_trash, _) = label(from)?;
         if !in_trash {
             return Err(CoreError::Invalid(format!(
-                "Put the label {left} in the trash again, then take this join back."
+                "Move the label {left} to Trash again, then undo this merge."
             )));
         }
         if trashed {
             return Err(CoreError::Invalid(format!(
-                "The label {second} is in the trash. Put it back first, then take this back."
+                "The label {second} is in Trash. Restore it first, then undo this change."
             )));
         }
     }

@@ -112,7 +112,12 @@ impl Translated {
         };
         for key in object.keys() {
             if key != "id" && !used.split_ascii_whitespace().any(|s| s == key) {
-                self.note(kind, id, key, "Only the original record holds this field.");
+                self.note(
+                    kind,
+                    id,
+                    key,
+                    "This field is available only in the original record.",
+                );
             }
         }
     }
@@ -132,7 +137,7 @@ impl Translated {
                 kind,
                 id,
                 field,
-                "This needed a shorter, readable line. See the original for the exact text.",
+                "The text was shortened for readability. See the original for the exact wording.",
             );
         }
         line
@@ -588,7 +593,7 @@ pub fn translate_until(
                 kind,
                 &id,
                 "records",
-                "There is no place for these yet. See the original records.",
+                "Nonlinear can't display these yet. See the original records.",
             );
         }
     }
@@ -771,7 +776,7 @@ impl Copy<'_> {
                         kind,
                         &id,
                         "parent",
-                        "The label group is missing. The label stands on its own.",
+                        "The label group is missing. The label is ungrouped.",
                         true,
                     );
                 }
@@ -910,7 +915,7 @@ impl Copy<'_> {
                     kind,
                     &id,
                     "no copied teams",
-                    "No team of this project was copied. Check the selection.",
+                    "None of this project's teams were copied. Check your selection.",
                 );
                 continue;
             }
@@ -1704,7 +1709,7 @@ impl Copy<'_> {
                             kind,
                             &id,
                             key,
-                            "Only the original history holds this field.",
+                            "This field is available only in the original history.",
                         );
                         continue;
                     }

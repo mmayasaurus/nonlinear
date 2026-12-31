@@ -20,6 +20,7 @@ import { Rename } from './rename.tsx'
 import './fields.css'
 
 const kindIcons: Record<FieldKind, IconName> = {
+  person: 'person',
   text: 'text', number: 'number', date: 'calendar', yes_no: 'todo', one_of: 'tag', some_of: 'several', link: 'link',
 }
 
@@ -50,7 +51,7 @@ export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFields
   const add = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <PageHead title={`Settings of ${team}`} tabs={tabs} page={page} />
+      <PageHead title={`${team} settings`} tabs={tabs} page={page} />
       <div className="settings">
         <div>
           <p className="settings-intro">
@@ -59,7 +60,7 @@ export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFields
             Every issue of <Words>{team}</Words> gets them, and they show in filters and in the table.
           </p>
           <div className="fields-all">
-            {list.fields.length > 0 && <p className="fields-may" aria-hidden="true">Agents may fill it in</p>}
+            {list.fields.length > 0 && <p className="fields-may" aria-hidden="true">Agents may fill this in</p>}
             <div className="settings-list">
               <Lines {...list} add={add} off={off} />
               <div className="fields-add">
@@ -68,9 +69,9 @@ export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFields
             </div>
           </div>
           <p className="settings-foot">
-            An agent never writes over something that you filled in.
+            Agents never overwrite values you enter.
             <br />
-            A field keeps its kind: if you want another kind, add a new field.
+            To use another field type, add a new field. Existing fields keep their type.
           </p>
         </div>
       </div>
@@ -113,14 +114,14 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
     <>
       <GridList
         ref={list}
-        aria-label="Own fields"
+        aria-label="Custom fields"
         className="fields-list"
         items={fields}
         dependencies={[renames, off, used, issuesOf]}
         dragAndDropHooks={dragAndDropHooks}
         // What stands in a line keeps the arrows and the letters. Tab goes from one to the next.
         keyboardNavigationBehavior="tab"
-        renderEmptyState={() => <p className="fields-none">There is no field of your own yet.</p>}
+        renderEmptyState={() => <p className="fields-none">No custom fields yet.</p>}
         {...lettersAreShortcuts}
       >
         {(field) => {
@@ -135,7 +136,7 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
                 <Rename
                   name={name}
                   taken={fields.filter((one) => one.id !== id).map((one) => one.name)}
-                  what="A field"
+                  what="Custom field"
                   off={off}
                   onName={(to, was) => {
                     onName(id, to, was)
@@ -172,7 +173,7 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
                 returnTo={() => lineOf(id) ?? add.current}
                 button={<IconButton icon="more" iconSize={18} size={32} label={`More about ${name}`} off={off} />}
               >
-                <MenuItem icon="write" onAction={() => { setRenames(id) }}>Change its name</MenuItem>
+                <MenuItem icon="write" onAction={() => { setRenames(id) }}>Rename field</MenuItem>
                 <MenuItem
                   icon="trash"
                   onAction={() => {
@@ -180,13 +181,13 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
                     const at = fields.findIndex((one) => one.id === id)
                     const next = fields[at + 1] ?? fields[at - 1]
                     onTrash(field)
-                    setSays(`${name} is in the trash`)
+                    setSays(`${name} is in Trash`)
                     requestAnimationFrame(() => {
                       ;(next ? lineOf(next.id) : add.current)?.focus()
                     })
                   }}
                 >
-                  Put it in the trash
+                  Move to Trash
                 </MenuItem>
               </Menu>
             </GridListItem>

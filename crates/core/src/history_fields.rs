@@ -64,7 +64,7 @@ pub(crate) fn field_words(
         Field::Project => match value.as_i64() {
             Some(id) => one(
                 conn,
-                "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+                "SELECT iif(emptied_at IS NULL, name, 'a project that was permanently removed')
                  FROM projects WHERE id = ?1",
                 id,
             )?,
@@ -117,7 +117,7 @@ pub(crate) fn field_words(
         Field::WhoChecks => who_checks_words(conn, value)?,
         Field::PickOne => either("One label at most", "Any number of labels"),
         // The status has its name beside it, and a place in a column says nothing.
-        Field::Status | Field::Order => None,
+        Field::Own | Field::Status | Field::Order => None,
     })
 }
 
@@ -131,7 +131,7 @@ fn who_checks_words(conn: &Connection, line: &Value) -> Result<Option<String>, C
     let project = match line["project"].as_i64() {
         Some(id) => one(
             conn,
-            "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+            "SELECT iif(emptied_at IS NULL, name, 'a project that was permanently removed')
              FROM projects WHERE id = ?1",
             id,
         )?,

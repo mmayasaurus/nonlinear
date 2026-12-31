@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const OTHER_PAGE: &str = "Nonlinear doesn't answer web pages other than its own";
-const ONLY_THE_WINDOW: &str = "Only Nonlinear's own window can do that.";
+const ONLY_THE_WINDOW: &str = "Only Nonlinear's own window can do this.";
 
 // ---- The key ----
 
@@ -738,8 +738,8 @@ fn a_page_whose_key_is_from_before_hears_what_to_do() {
     let why = got.refused(401);
     // In that order: whoever closes it first loses what is only in it.
     let (copy, close) = (
-        why.find("Copy what isn’t saved"),
-        why.find("close the window"),
+        why.find("Copy your unsaved work"),
+        why.find("close this window"),
     );
     assert!(copy.is_some() && copy < close, "{why}");
     assert!(why.contains("open a new one"), "{why}");
@@ -839,8 +839,7 @@ fn a_window_that_saves_a_draft_over_another_windows_text_is_told_what_is_there()
     assert_eq!(refused.status, 409, "{}", refused.json());
     assert_eq!(
         refused.json()["message"],
-        "That draft says something else by now, so nothing was saved. Look at what is there \
-         now, then decide."
+        "The draft changed. Nothing was saved. Review the current value before deciding."
     );
     assert_eq!(
         refused.json()["detail"],
@@ -1062,7 +1061,7 @@ fn a_new_window_shows_only_our_own_page() {
             .asks(&json!({ "new_window": { "address": address } }))
             .refused(400);
         assert!(
-            why.contains("a page of Nonlinear's own"),
+            why.contains("only show Nonlinear pages"),
             "{address}: {why}"
         );
     }
@@ -1272,7 +1271,10 @@ fn the_stand_in_writes_over_nothing_and_leaves_nothing_half_done() {
     });
     for name in ["there.txt", "folder", "link.txt"] {
         let why = desk.save_as(name, &from).unwrap_err();
-        assert!(why.contains("There is already something"), "{name}: {why}");
+        assert!(
+            why.contains("already exists in that folder"),
+            "{name}: {why}"
+        );
         assert!(why.contains(name), "{why}");
     }
     let there = fs::read_to_string(folder.join("there.txt")).unwrap();
@@ -1439,7 +1441,7 @@ fn a_dialog_that_waits_for_the_owner_holds_up_nobody_else() {
     until("the dialog", || dialogs(&s) == 1);
     // A second one says so at once, and isn't a second dialog.
     let why = got(&mut pick(&s)).0.refused(429);
-    assert!(why.contains("a dialog of Nonlinear's"), "{why}");
+    assert!(why.contains("a Nonlinear dialog"), "{why}");
     // Everything else goes on, also other things for the Mac, and more calls than there is
     // room for at once.
     s.asks(&link("https://example.com")).ok();
@@ -1606,7 +1608,7 @@ fn only_what_shows_a_dialog_speaks_of_one() {
             let first = scope.spawn(|| s.asks(&op));
             until("the Mac to be busy", || desk.is_busy());
             let why = s.asks(&op).refused(429);
-            assert!(why.contains("still busy"), "{op}: {why}");
+            assert!(why.contains("still handling"), "{op}: {why}");
             assert_eq!(why.contains("dialog"), dialog, "{op}: {why}");
             hold(false);
             first.join().unwrap().ok();
@@ -1677,7 +1679,12 @@ fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
     let ai = |program: &str, account: Value| {
         sign_in(json!({ "ai": { "program": program, "account": account } }))
     };
-    for program in ["claude", "codex", "antigravity"] {
+    for one in AiProgram::ALL {
+        let program = one.word();
+        if one.facts().sign_in.is_none() {
+            ai(program, Value::Null).refused(400);
+            continue;
+        }
         ai(program, Value::Null).ok();
         // A number that nobody knows. `tests/programs.rs` has some that are known.
         ai(program, json!(7)).refused(404);
@@ -1685,6 +1692,7 @@ fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
     sign_in(json!("github")).ok();
     let all: Vec<_> = AiProgram::ALL
         .into_iter()
+        .filter(|program| program.facts().sign_in.is_some())
         .map(|program| SignInTo::Ai {
             program,
             account: None,
@@ -1961,6 +1969,10 @@ fn lately_keeps_our_pages_filters_whats_gone_and_never_touches_a_backup() {
         s.asks(&json!("lately")).ok(),
         json!([format!("/issue/{keep}")])
     );
+
+    let hidden = s.window(&json!({ "view": { "id": moved } }));
+    hidden.refused(404);
+    assert_eq!(hidden.json()["detail"]["issue"], "OTH-1");
 
     // A broken file reads empty and isn't overwritten until the next keep.
     let path = s.store.dir().join("lately.json");

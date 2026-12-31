@@ -4,6 +4,7 @@ import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatSetting } from '../../wire/ChatSetting.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import { keyPickerSection } from '../keys/chat-keys.ts'
 import {
   asNumber, besidesMoney, inPicker, inSmallWindow, issueFrom, modelOf, numberTrouble, onlyMoney, setOf, stepOf, tuningWords, whatIsLeft, whereItRuns, withNews,
   type ChatAccount,
@@ -20,6 +21,7 @@ const account = (label: string, program: AccountView['program'], some: Partial<A
 })
 const accounts = [
   account('Gemini, in Antigravity', 'antigravity', { signed_in: 'no' }),
+  account('Work plan', 'codex', { signed_in: 'no', id: 3 }),
   account('Claude, account 1', 'claude'),
   account('Claude, account 2', 'claude', { id: 7 }),
   account('Codex', 'codex'),
@@ -27,6 +29,7 @@ const accounts = [
 const models = [
   model(1, 'Model A', at('claude')), model(2, 'Model A', at('claude', 7)), model(3, 'Model B', at('codex')),
   model(4, 'Small One', { mac: { model: 1 } }), model(5, 'Big One', { mac: { model: 2 } }),
+  model(6, 'Unavailable', at('antigravity')), model(7, 'Model A', { key: { id: 1 } }),
 ]
 const more = { 5: { runs: { is: 'on_computer', computer: 'box-a' } } } as const
 const shown = (typed: string) => {
@@ -35,14 +38,15 @@ const shown = (typed: string) => {
 }
 
 test('the picker has the models by account, then this Mac, then other computers, and whoever isn’t signed in last', () => {
-  expect(shown('')).toEqual(['Claude, account 1: 1', 'Claude, account 2: 2', 'Codex: 3', 'On this Mac: 4', 'box-a: 5', 'sign_in: Gemini, in Antigravity'])
+  expect(keyPickerSection(models, undefined, undefined, '').models.map(({ model }) => model.id)).toEqual([7])
+  expect(shown('')).toEqual(['Claude, account 1: 1', 'Claude, account 2: 2', 'Codex: 3', 'On this Mac: 4', 'box-a: 5', 'sign_in: Work plan'])
 })
 
 test('typing finds by model, account and company', () => {
   expect(shown('model a claude')).toEqual(['Claude, account 1: 1', 'Claude, account 2: 2'])
   expect(shown('account 2')).toEqual(['Claude, account 2: 2'])
-  expect(shown('OPENAI')).toEqual(['Codex: 3'])
-  expect(shown('google')).toEqual(['sign_in: Gemini, in Antigravity'])
+  expect(shown('OPENAI')).toEqual(['Codex: 3', 'sign_in: Work plan'])
+  expect(shown('google')).toEqual([])
   expect(shown('box')).toEqual(['box-a: 5'])
   expect(shown('nothing like it')).toEqual([])
 })
@@ -63,12 +67,13 @@ test('what costs money, what may and what doesn’t never stand in one group, al
   expect(new Set(groups.map(({ id }) => id)).size).toBe(4)
 })
 
-test('an account with a paid key has no models here, and one with a key of the owner’s own has', () => {
+test('program accounts with keys never offer plan models', () => {
   const off = (some: Partial<AccountView>) => inPicker(models, [account('Codex', 'codex', some)], {}, 'codex').off.map(({ why }) => why)
   expect(off({ signed_in: 'paid_key' })).toEqual(['paid_key'])
-  expect(off({ signed_in: 'paid_key', own_key: true })).toEqual([])
+  expect(off({ signed_in: 'paid_key', own_key: true })).toEqual(['own_key'])
   expect(off({ signed_in: 'no', installed: false })).toEqual(['no_program'])
-  expect(off({ signed_in: { unknown: 'It didn’t say.' } })).toEqual([])
+  expect(off({ signed_in: { unknown: 'It didn’t say.' } })).toEqual(['unknown'])
+  expect(inPicker([], [account('Codex', 'codex')], {}, '').off.map(({ why }) => why)).toEqual(['unavailable'])
 })
 
 test('what is left of a plan: the tightest first, and nothing that nobody knows', () => {

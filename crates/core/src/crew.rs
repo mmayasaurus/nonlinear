@@ -599,7 +599,12 @@ impl Store {
                     "UPDATE sessions SET companion_key = (
                          SELECT id FROM crew_keys WHERE crew_id = ?1 AND revoked_at IS NULL
                      ), account = iif(?3 OR account IS NULL, ?4, account) WHERE id = ?2",
-                    params![crew, session, at.settings.is_some(), account],
+                    params![
+                        crew,
+                        session,
+                        at.settings.is_some() && account.is_some(),
+                        account
+                    ],
                 )?;
             }
             crate::runs::tie(tx, &session, at, Sign::Command)?;
@@ -814,7 +819,7 @@ fn owner(ctx: &Ctx) -> Result<(), CoreError> {
     match ctx.actor {
         Actor::Owner => Ok(()),
         _ => Err(CoreError::Forbidden(
-            "Only the owner can add or rename crew.".into(),
+            "Only the owner can add or rename crew members.".into(),
         )),
     }
 }
@@ -833,7 +838,9 @@ pub(crate) fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
 pub(crate) fn clean_name(name: &str) -> Result<String, CoreError> {
     let name = readable_name(name)?;
     // So that nobody can pass for the owner or for Nonlinear itself.
-    if ["owner", "system"].map(name_key).contains(&name_key(&name))
+    if ["owner", "the owner", "system"]
+        .map(name_key)
+        .contains(&name_key(&name))
         || name_key(&name).ends_with(&name_key("(from outside)"))
     {
         return Err(CoreError::Invalid(format!(
@@ -853,7 +860,7 @@ pub(crate) fn readable_name(name: &str) -> Result<String, CoreError> {
         return refuse("A name can't be empty.");
     }
     if name.chars().count() > NAME_LIMIT {
-        return refuse("A name can be 100 characters at most.");
+        return refuse("Use up to 100 characters for the name.");
     }
     // The last two are line breaks that don't count as control characters.
     if name
@@ -910,7 +917,7 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
             message.push_str(if trashed { ", who is retired." } else { "." });
             // Unless capitals play no part in why they are the same.
             if as_seen(&held) != as_seen(name) {
-                message.push_str(" Capital letters don't make a name different.");
+                message.push_str(" Names are case-insensitive.");
             }
             Err(CoreError::Invalid(message))
         }
@@ -934,8 +941,8 @@ pub(crate) fn teams_once(given: &[String]) -> Result<Vec<&str>, CoreError> {
     teams.retain(|team| seen.insert(team.to_ascii_lowercase()));
     if teams.len() > TEAMS {
         return Err(CoreError::Invalid(format!(
-            "A crew member can be limited to {TEAMS} teams at most. Name none at all, and it can \
-             work in every team."
+            "Choose up to {TEAMS} teams for a crew member. Leave the list empty to allow work on \
+             every team."
         )));
     }
     Ok(teams)
@@ -1009,9 +1016,7 @@ fn real_path(path: &Path) -> Result<String, CoreError> {
         return Err(not_text(path));
     }
     if !path.is_absolute() {
-        return Err(refused(
-            "This isn't a whole path. Give all of it, starting with \"/\".",
-        ));
+        return Err(refused("Enter the full path, starting with \"/\"."));
     }
     let unreadable = || {
         refused(
@@ -1765,8 +1770,8 @@ fn name_in_use(
              you go on with. {frees_itself}{counts_too}"
         ),
         Whose::Here if session.cleared_at.is_some() => format!(
-            "After /clear, \"{name}\" is still on shift in the folder below.{has} Please wait for \
-             the new conversation to start, then try again. {frees_itself}{counts_too} If this \
+            "After /clear, \"{name}\" is still on shift in the folder below.{has} Wait for the new \
+             conversation to start, then try again. {frees_itself}{counts_too} If this \
              is your shift and the start was missed, you can take over and claim again."
         ),
         // It can also be a helper of the one that is there. Nobody can tell, but it can.

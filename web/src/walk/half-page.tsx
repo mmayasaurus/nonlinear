@@ -27,11 +27,11 @@ export function HalfPage(props: WalkProps) {
       foot={
         <Foot note={`Starting over clears what is done here${company === null ? '.' : `, and touches nothing at ${company}.`}`} onLater={onLater}>
           <Button size="tall" isPending={saving?.what === 'over'} onPress={onStartOver} off={offFor('over')}>Start over</Button>
-          <Button look="primary" size="tall" onPress={() => { onPage({ on: 'step', step: step.id }) }} off={saving?.what === 'over' ? SAVING : undefined}>{`Go on from step ${number}`}</Button>
+          <Button look="primary" size="tall" onPress={() => { onPage({ on: 'step', step: step.id }) }} off={saving?.what === 'over' ? SAVING : undefined}>{`Resume at step ${number}`}</Button>
         </Foot>
       }
     >
-      <Head over={<Pill tone="prog">{`Half done · Stopped at step ${number}`}</Pill>} name={walk.title} action={<KnowHow onPage={onPage} />}>
+      <Head over={<Pill tone="prog">{`Setup paused at step ${number}`}</Pill>} name={walk.title} action={<KnowHow onPage={onPage} />}>
         <p className="walk-lead" data-quiet>
           You stopped at step {number}{stopped?.at !== undefined && <> on <When at={stopped.at} form="plain" /></>}. <strong>Nothing in Nonlinear uses it yet.</strong>
         </p>
@@ -52,7 +52,7 @@ export function HalfPage(props: WalkProps) {
           <Icon name="away" color="prog" />
           <div>
             <strong>{number}. <Say>{nameOf(step.does)}</Say></strong>
-            {isGone && <p>Paste a key again. Nonlinear didn’t keep the last one.</p>}
+            {isGone && <p>Paste a key again. Nonlinear didn’t save the previous key.</p>}
           </div>
           <span>Stopped here</span>
         </li>
@@ -71,8 +71,8 @@ export function HalfPage(props: WalkProps) {
                 The key you made on <When at={leftThere.madeAt} form="plain" /> may still work{company !== null && ` at ${company}`}
               </h2>
               <p>
-                If you kept no copy, delete it there and make a new one when you go on.{' '}
-                {leftThere.endsAt === null ? 'It never ends by itself.' : <>Otherwise it ends on <When at={leftThere.endsAt} form="plain" />.</>}
+                If you didn’t keep a copy, delete the key there and create a new one when you resume.{' '}
+                {leftThere.endsAt === null ? 'It never expires.' : <>Otherwise it expires on <When at={leftThere.endsAt} form="plain" />.</>}
               </p>
               <div className="walk-still-do">
                 {page && <GoButton go={page.go} says={page.go_says} company={company} look="text" onOpenMac={onOpenMac} />}
@@ -84,7 +84,7 @@ export function HalfPage(props: WalkProps) {
         </Goes>
       )}
       <Refused what="Not saved.">{saving || !refused ? undefined : <Say>{refused.says}</Say>}</Refused>
-      <p className="walk-small">When you go on, Nonlinear looks again at every step that it can check, in case something changed meanwhile.</p>
+      <p className="walk-small">When you resume, Nonlinear rechecks every step it can in case anything changed.</p>
     </Page>
   )
 }

@@ -145,3 +145,25 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect(page.locator('canvas.interactive')).toBeVisible()
   expect(said).toEqual([])
 })
+
+test('an agent draws first while somebody describes what they’d like: the words go on beside the canvas', async ({ page }) => {
+  const said = await open(page, { has: 'empty' })
+  await page.getByRole('textbox', { name: 'What would you like to see?' }).pressSequentially('Two big bu')
+  await page.evaluate(() => { window.canvased.server.save('agent-a', 0, 'Added a box', [{ add: { type: 'rectangle', id: 'a', x: 300, y: 100, width: 160, height: 80 } }]) })
+  const message = page.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(message).toHaveValue('Two big bu')
+  await expect(message).toBeFocused()
+  expect(said).toEqual([])
+})
+
+test('the name can be written right after “Rename” in the menu, and its field stays', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'More', exact: true }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Rename' }).press('Enter')
+  const name = page.getByRole('textbox', { name: 'Canvas name' })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(name).toBeFocused()
+  await name.fill('Lock screen')
+  await expect(name).toHaveValue('Lock screen')
+  await expect(name).toBeFocused()
+})

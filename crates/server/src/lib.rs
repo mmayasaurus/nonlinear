@@ -9,6 +9,7 @@ mod call;
 pub mod carry;
 mod chat_folders;
 mod chats;
+mod code;
 mod copies;
 mod desk;
 mod door;
@@ -21,6 +22,7 @@ mod hooks;
 mod inside;
 mod jobs;
 mod keyring;
+mod keys;
 mod kinds;
 mod lately;
 mod linear_key;
@@ -275,7 +277,7 @@ pub async fn serve_until(
     let _ = finish.send(());
     let finished = async {
         if !matches!(ending_chats.await, Ok(Ok(()))) {
-            log.line("A chat couldn't be closed. Check its last words when you open it again.");
+            log.line("Couldn't close a chat. Check the last messages when you reopen it.");
         }
         if !serving.is_finished() {
             let _ = serving.await;

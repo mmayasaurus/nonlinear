@@ -1,12 +1,12 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../../icons/icon.tsx'
-import { StatusMark } from '../../icons/marks.tsx'
+import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { restKeys } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
-import { Leads } from '../../parts/link.tsx'
+import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import { Goes } from '../goes.tsx'
@@ -33,11 +33,17 @@ export interface FilesProps {
   onAgain: (key: string) => void
   /** Takes away the line of one that wasn't attached. */
   onTakeAway: (key: string) => void
+  /** Show large side-by-side preview cards instead of compact chips (used while awaiting check). */
+  large?: boolean | undefined
+  /** Picture object URL for a preview card. */
+  picture?: ((file: FileView) => string | undefined) | undefined
+  /** Inline video/audio player for a preview card. */
+  player?: ((file: FileView) => ReactNode) | undefined
   off?: string | undefined
 }
 
 /** What "Try again" does first if the file whose version it is lies in the trash. */
-export const againName = (inTrash: boolean) => (inTrash ? 'Put it back and try again' : 'Try again')
+export const againName = (inTrash: boolean) => (inTrash ? 'Restore and retry' : 'Try again')
 
 const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
 
@@ -55,7 +61,7 @@ export function howMany(going: readonly Going[]): string {
 }
 
 /** The files of an issue, and those on their way to it. */
-export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, off }: FilesProps) {
+export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, large = false, picture, player, off }: FilesProps) {
   const isGoing = going.some(({ state }) => state === 'going' || state === 'next')
   const chooser = useRef<HTMLInputElement>(null)
   // The button at the top is one button with two meanings. When it gets the other one, a key that
@@ -93,20 +99,58 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
             }
           }}
         >
-          {isGoing ? 'Stop all of them' : 'Attach'}
+          {isGoing ? 'Stop all' : 'Attach'}
         </Button>
         <FileTrigger ref={chooser} allowsMultiple onSelect={(chosen) => { if (chosen && chosen.length > 0) onAttach([...chosen]) }} />
       </div>
       <GoingFiles going={going} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />
       {files.length > 0 && (
-        <ul className="files-there">
-          {files.map((file) => <li key={file.id}><FileChip file={file} href={fileHref(file)} /></li>)}
-        </ul>
+        large ? (
+          <ul className="files-proofs">
+            {files.map((file) => (
+              <li key={file.id}>
+                <FilePreview file={file} href={fileHref(file)} picture={picture?.(file)} player={player?.(file)} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="files-there">
+            {files.map((file) => <li key={file.id}><FileChip file={file} href={fileHref(file)} /></li>)}
+          </ul>
+        )
       )}
       {files.length === 0 && going.length === 0 && (
-        <p className="files-none">Nothing is attached yet. Drop files anywhere on this page, or paste them.</p>
+        <p className="files-none">No attachments yet. Drop files anywhere on this page or paste them here.</p>
       )}
     </section>
+  )
+}
+
+/** A file as a large proof preview card, matching `WaitingCheck` and `IssueCheck`. */
+function FilePreview({ file, href, picture, player }: { file: FileView; href: string; picture: string | undefined; player: ReactNode }) {
+  const [failed, setFailed] = useState<string>()
+  const src = picture !== undefined && failed !== picture ? picture : undefined
+  return (
+    <div className="files-proof-card">
+      <div className="proof-picture">
+        {player ?? (src === undefined ? (
+          <Icon name={fileIcon(file.name)} size={34} color="mut" />
+        ) : (
+          <img
+            src={src}
+            alt=""
+            onError={() => {
+              setFailed(picture)
+            }}
+          />
+        ))}
+      </div>
+      <div className="files-proof-name">
+        <Icon name={fileIcon(file.name)} size={18} color="acc" />
+        <TextLink href={href}><Words>{file.name}</Words></TextLink>
+        {file.outside && <FromOutside />}
+      </div>
+    </div>
   )
 }
 
@@ -171,7 +215,7 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
             </Button>
           )}
           {isLeft
-            ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
+            ? <IconButton icon="close" iconSize={15} size={28} label={`Dismiss ${name}`} onPress={() => { onTakeAway(key) }} />
             : <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>}
         </Goes>
       )}
@@ -186,13 +230,13 @@ function saysOf(file: Going): string {
     case 'going':
       return sentOf(file.sent, file.size)
     case 'next':
-      if (file.isHeld) return 'Waits, because the version before it wasn’t attached. Try that one again, or take it away'
-      return file.version === null ? 'Comes next' : `Comes next, as version ${String(file.version)}`
+      if (file.isHeld) return 'Waiting for the previous version to attach. Retry it or remove it.'
+      return file.version === null ? 'Queued' : `Queued as version ${String(file.version)}`
     case 'too_big':
       return tooBig(file.size)
     case 'refused':
       return file.why
     case 'stopped':
-      return `Stopped, so it isn’t attached${file.isBack ? '. The file itself is back from the trash' : ''}`
+      return `Stopped, so it isn’t attached${file.isBack ? '. The file was restored from Trash' : ''}`
   }
 }

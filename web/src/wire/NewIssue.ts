@@ -6,6 +6,10 @@ import type { NewFile } from "./NewFile.ts";
  */
 export type NewIssue = { 
 /**
+ * Field name and value, separated by the first equals sign.
+ */
+fields?: Array<string>, 
+/**
  * The team's prefix. Without one, the only team that whoever asks can work
  * in, and refused if there are several.
  */
@@ -38,7 +42,7 @@ status: number | null,
 /**
  * Who owns it from the start: crew members' names, or `owner`.
  */
-owners: Array<string>, 
+owners: Array<string>, starts_on?: string, 
 /**
  * A day such as `2026-12-31`.
  */

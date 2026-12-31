@@ -1,8 +1,7 @@
 //! What `non` says of what came of a command, and which command helps.
 
 use nonlinear_wire::{
-    AskView, CRASHED, ClaimReply, HeldIssue, Me, NameCounts, Outcome, Role, for_a_shell, quoted,
-    quoted_from,
+    AskView, ClaimReply, HeldIssue, Me, NameCounts, Outcome, Role, for_a_shell, quoted, quoted_from,
 };
 use serde_json::Value;
 
@@ -21,14 +20,14 @@ pub(crate) const NOT_RUNNING: &str =
 pub(crate) const NO_ANSWER: &str =
     "Nonlinear doesn't answer. Carry on with your work and try again later.";
 
-pub(crate) const FOLDER_CHANGED: &str = "Nonlinear's data folder changed. If Nonlinear went back \
-    to a backup, look at what is there before you go on.";
+pub(crate) const FOLDER_CHANGED: &str = "Nonlinear's data folder changed. If a backup was \
+                                         restored, check the current data before continuing.";
 
-pub(crate) const WHO: &str = "I don't know which agent you are.";
+pub(crate) const WHO: &str = "Nonlinear couldn't identify your agent.";
 
 pub(crate) fn nobody() -> Failed {
     Failed::new(format!(
-        "{WHO}\nSay it in one of these ways. The first that is there counts:\n\
+        "{WHO}\nSet your name using one of these sources, in order of precedence:\n\
          - the option --agent NAME\n\
          - the environment variable NONLINEAR_AGENT\n\
          - the environment variable FLEET_AGENT\n\
@@ -42,9 +41,9 @@ pub(crate) fn nobody() -> Failed {
 /// set a variable, so it names what can be done from there.
 pub(crate) fn nobody_by_a_tool() -> Failed {
     Failed::new(format!(
-        "{WHO}\nA tool takes no name. One of these says it:\n\
-         - `folder`: the whole path of a folder that has a file called .fleet-agent, with your \
-         name in it, in it or above it\n\
+        "{WHO}\nTools don’t accept a name directly. Use one of these options:\n\
+         - `folder`: the full path to a folder with your name in .fleet-agent there or in a parent \
+         folder\n\
          - the command instead of the tool, typed in the folder you work in, with the option \
          --agent NAME\n\
          - the owner, who can start the tools with your name in the settings of your program: \
@@ -165,8 +164,7 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
             nobody()
         };
         let mut lines = vec![
-            "You didn't say who you are, or nobody in the crew is called that, so you can only \
-             read."
+            "Read-only access. You didn't supply a name or the crew doesn't include that name."
                 .into(),
             ways.message,
         ];
@@ -180,8 +178,8 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
     lines.push(match (me.teams.as_slice(), me.teams_in_trash.as_slice()) {
         ([], []) => "You can work in every team.".into(),
         ([], gone) => format!(
-            "You can't work anywhere now: {} is in the trash, and you are in no other team. Ask \
-             the owner for one.",
+            "All your teams are in Trash ({}). Ask the owner to assign you to an active team \
+             before working.",
             gone.join(", ")
         ),
         (teams, _) => format!("You can work in: {}.", teams.join(", ")),
@@ -192,7 +190,7 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
         Some(shift) => {
             let here = shift.worktree.as_ref().unwrap_or(&shift.folder);
             format!(
-                "You're on shift since {}, here:\n{}\nWhat you have: non mine",
+                "You've been on shift since {} in this folder:\n{}\nWhat you have: non mine",
                 show.at(shift.since),
                 quoted("", &here.to_string_lossy())
             )
@@ -298,14 +296,13 @@ pub(crate) fn held_for_owner(
 
 pub(crate) fn nothing_next(in_an_area: bool) -> String {
     let first = if in_an_area {
-        "There is nothing in that area that you could claim now. Anywhere: non next"
+        "No work to claim in that area right now. Run non next to check all areas."
     } else {
-        "There is nothing that you could claim now."
+        "No work to claim right now."
     };
     format!(
-        "{first}\nIssues that others have, that are blocked, stuck or in the backlog, that wait for \
-         an answer, or that belong to a project that the owner has paused aren't offered. To see \
-         every open one: non list"
+        "{first}\nThis list excludes issues claimed by others, blocked, stuck, in the backlog, \
+         waiting for an answer or in a project the owner paused. List all open issues with non list"
     )
 }
 
@@ -314,13 +311,16 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     let check = reply.kind == "check";
     let mut lines = vec![match (reply.already_yours, check) {
         (true, false) => format!("{id} is already yours. To read it: non brief {id}"),
-        (true, true) => format!("{id} is already yours to check."),
+        (true, true) => format!("You already claimed the review of {id}."),
         (false, false) => format!("{id} is yours. To read it: non brief {id}"),
-        (false, true) => format!("{id} is yours to check. Nobody else can take it now."),
+        (false, true) => format!("You claimed the review of {id}. Nobody else can claim it now."),
     }];
     if reply.pass_waits {
-        lines
-            .push("This is the same run that did the work. A pass will wait for the owner.".into());
+        lines.push(
+            "This run also did the work. A passing review still needs the owner's \
+                   approval."
+                .into(),
+        );
     }
     if check {
         lines.push(format!(
@@ -330,7 +330,7 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
     }
     for overlap in &reply.overlaps {
         lines.push(format!(
-            "Take care: {} is being worked on at the moment, and it changes the same files:\n{}",
+            "Take care: {} is in progress and affects the same files:\n{}",
             overlap.issue,
             quoted_from(&overlap.files.join("\n"), overlap.outside)
         ));
@@ -366,16 +366,16 @@ pub(crate) fn summed_up(taken: &[&str], unsure: &[&str], untried: &[&str]) -> St
     let mut said = Vec::new();
     match (taken, unsure) {
         // Only if that is known.
-        ([], []) => said.push("You got none of them.".into()),
+        ([], []) => said.push("You didn't claim any issues.".into()),
         ([], _) => {}
-        (taken, _) => said.push(format!("You got {}.", taken.join(", "))),
+        (taken, _) => said.push(format!("You claimed {}.", taken.join(", "))),
     }
     if !unsure.is_empty() {
         let unsure = unsure.join(", ");
-        said.push(format!("It isn't known whether you got {unsure}."));
+        said.push(format!("Claim status unknown for {unsure}."));
     }
     if !untried.is_empty() {
-        said.push(format!("These weren't tried: {}.", untried.join(", ")));
+        said.push(format!("Not attempted: {}.", untried.join(", ")));
     }
     said.join(" ")
 }
@@ -389,7 +389,7 @@ pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
         asks.join("\n\n")
     };
     let mut said = if questions.is_empty() {
-        "No question waits for the owner.".into()
+        "No questions are waiting for the owner.".into()
     } else {
         format!(
             "{}\n\nIf the owner answered one in chat, pass that on: non ask answered NUMBER ANSWER",
@@ -407,18 +407,18 @@ pub(crate) fn open_questions(show: &Show, asks: &[AskView]) -> String {
 }
 
 pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
-    let next = "What you could do now: non next";
+    let next = "Find work with non next";
     match outcome {
-        Outcome::Done => format!("{id} is done, and nobody has to check it. {next}"),
+        Outcome::Done => format!("{id} is done. No review required. {next}"),
         Outcome::NeedsCheck { level } => {
             let who = if level == "owner" {
-                "the owner checks it. Only they can do that"
+                "the owner reviews it. Only the owner can do this"
             } else {
-                "another agent checks it"
+                "another agent reviews it"
             };
             format!(
-                "Your part of {id} is done, and it isn't yours any more. It waits until {who}. If \
-                 you have more that shows that it works: non prove {id} TEXT\n{next}"
+                "Your work on {id} is done. Your claim has ended. The issue stays open until \
+                 {who}. To add more proof: non prove {id} TEXT\n{next}"
             )
         }
         Outcome::SentBack => format!("{id} is back in To do. {next}"),
@@ -426,16 +426,17 @@ pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
 }
 
 pub(crate) fn checked(id: &str, outcome: &Outcome) -> String {
-    let next = "What you could do now: non next";
+    let next = "Find work with non next";
     match outcome {
-        Outcome::Done => format!("{id} passed, and it is done. {next}"),
+        Outcome::Done => format!("{id} passed review and is done. {next}"),
         Outcome::NeedsCheck { .. } => {
             format!(
-                "Your verdict is on {id}. It came from the same run as the work, so it waits for the owner. {next}"
+                "Review recorded on {id}. The same run did the work, so the owner must approve it. \
+                 {next}"
             )
         }
         Outcome::SentBack => format!(
-            "{id} didn't pass, so it is open again. Whoever takes it next finds what you wrote. \
+            "{id} failed review and is open again. The next person to claim it can read your feedback. \
              {next}"
         ),
     }
@@ -484,7 +485,7 @@ pub(crate) fn before_the_start(failed: &Failed) -> String {
 pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
     let hint = match (failed.stand_down.as_deref()?, command) {
-        ("name_in_use", _) if failed.message.contains("--take-over") => return None,
+        ("name_in_use", Command::SignOff) if !same_place(failed) => return None,
         // There is nothing else for it to do.
         (nonlinear_wire::RETIRED | "waits_for_me", _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
@@ -545,6 +546,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
 pub(crate) fn id_of(command: &Command) -> Option<&str> {
     match command {
         Command::Unclaim { id, .. }
+        | Command::Set { id, .. }
+        | Command::React { id, .. }
         | Command::Comment { id, .. }
         | Command::Resolve { id, .. }
         | Command::Done { id, .. }
@@ -565,10 +568,7 @@ pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String
     let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
-    if !body.nothing_done
-        || body.message == CRASHED
-        || text.iter().all(|word| word.trim().is_empty())
-    {
+    if !body.nothing_done || text.iter().all(|word| word.trim().is_empty()) {
         return None;
     }
     // Whoever lost the issue can still comment on it, but not in the trash.
@@ -591,7 +591,7 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
             (None, Command::Ask { .. }) => "non ask list".into(),
             _ => "non search, with words from it".into(),
         };
-        format!("It isn't known whether that was done. Look before you repeat it: {look}")
+        format!("The outcome is unknown. Before retrying, check the result using {look}")
     };
     let changes = changes(command);
     match error {
@@ -606,14 +606,12 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
                     let s = if seconds == 1.0 { "" } else { "s" };
                     format!("Nonlinear hasn't answered for {seconds} second{s}.")
                 }
-                _ => {
-                    "The connection to Nonlinear broke each time before there was an answer.".into()
-                }
+                _ => "The connection to Nonlinear closed before each reply.".into(),
             };
             let then = if changes {
                 unsure()
             } else {
-                "This only looks, so nothing was changed. Try again in a moment.".into()
+                "This was a read-only request. Nothing changed. Try again in a moment.".into()
             };
             Failed::new(format!("{what}\n{then}"))
         }
@@ -642,7 +640,7 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         }
         ClientError::Refused(body) => {
             let mut hint = None;
-            if body.stand_down.is_none() && body.message.contains("Sign on first") {
+            if body.detail["sign_on_required"] == true {
                 hint = Some("To sign on: non sign-on".into());
             }
             Failed {

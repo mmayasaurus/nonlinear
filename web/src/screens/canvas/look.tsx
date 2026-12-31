@@ -3,7 +3,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
-import type { Look } from '../../wire/Look.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import { Problem } from '../panes/sending.tsx'
 import { beginning, EXAMPLE, EXAMPLE_DARK } from './palette.ts'
 
@@ -19,43 +19,43 @@ const lists = [
 const isColor = (color: string) => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)
 const Swatch = ({ color }: { color: string }) => <span className="canvas-swatch" style={isColor(color) ? { background: color } : undefined} />
 
-function readLook(text: string | undefined): Look | null {
+function readLook(text: string | undefined): ProjectLook | null {
   if (text === undefined || text === '') return null
   try {
-    return JSON.parse(text) as Look
+    return JSON.parse(text) as ProjectLook
   } catch {
     return null
   }
 }
 
 export function LookDialog({ look, project, drafting, onSave, onClose, returnTo, isSending, problem, off }: {
-  look: Look | null
+  look: ProjectLook | null
   project: string
   /** What is being changed is the draft `look`, until the server has it. */
   drafting: Drafting
-  onSave: (to: Look | null) => void
+  onSave: (to: ProjectLook | null) => void
   isSending: boolean
   problem: string | undefined
   off: string | undefined
 } & Pick<ComponentProps<typeof Dialog>, 'onClose' | 'returnTo'>) {
   const written = readLook(drafting.drafts['look']?.text)
   const now = written ?? look ?? beginning
-  const write = (to: Look) => { drafting.write('look', JSON.stringify(to), undefined, 'choice') }
+  const write = (to: ProjectLook) => { drafting.write('look', JSON.stringify(to), undefined, 'choice') }
   const count = now.colors.length + now.fonts.length + now.sizes.length + now.corners.length
   return (
     <Dialog
-      title={`Look of ${project}`}
-      sub="Screens use these by name. Save a change here, and every screen that uses it changes too."
+      title={`Screen styles for ${project}`}
+      sub="Changes apply to every screen in this project that uses these styles."
       isOpen
       width={600}
-      stays={written !== null}
-      onClose={onClose}
+      stays={written !== null || isSending}
+      onClose={() => { if (!isSending) onClose() }}
       {...(returnTo && { returnTo })}
-      note={written !== null && look !== null && <Button look="text" onPress={() => { drafting.throwAway('look') }}>Discard changes</Button>}
+      note={written !== null && look !== null && <Button look="text" isDisabled={isSending} onPress={() => { drafting.throwAway('look') }}>Discard changes</Button>}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isPending={isSending} isDisabled={look !== null && written === null} off={off} onPress={() => { onSave(count === 0 ? null : now) }}>Save look</Button>
+          <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
+          <Button look="primary" isPending={isSending} isDisabled={look !== null && written === null} off={off} onPress={() => { onSave(count === 0 ? null : now) }}>Save styles</Button>
         </>
       }
     >

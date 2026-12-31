@@ -10,7 +10,7 @@ const offered = (now: number) => untilChoices(now).map(({ name, note }) => `${na
 describe('how long something is paused', () => {
   it('says each time as the clock on the wall will', () => {
     expect(offered(at(14, 55))).toEqual([
-      'For 1 hour Until 3:55 PM', 'Until this evening 6:00 PM', 'Until tomorrow morning 9:00 AM', 'Until a time of my own', 'Until I say “Go on”',
+      'For 1 hour Until 3:55 PM', 'Until this evening 6:00 PM', 'Until tomorrow morning 9:00 AM', 'Until a specific time', 'Until I resume new work',
     ])
     expect(untilChoices(at(14, 55)).map((one) => one.at)).toEqual([at(15, 55), at(18), at(9, 0, 30), undefined, null])
   })
@@ -42,7 +42,7 @@ describe('how long something is paused', () => {
 
   it('says the end so that it fits behind “until”', () => {
     expect([untilSaid(at(18), at(14)), untilSaid(at(9, 0, 30), at(14)), untilSaid(at(9, 0, 31), at(14)), untilSaid(null, at(14))]).toEqual([
-      '6:00 PM', 'tomorrow at 9:00 AM', 'Thursday at 9:00 AM', 'you say “Go on”',
+      '6:00 PM', 'tomorrow at 9:00 AM', 'Thursday at 9:00 AM', 'you resume new work',
     ])
   })
 })
@@ -85,7 +85,7 @@ describe('a time of one’s own', () => {
   it('says what is wrong', () => {
     expect(read('2:00', 'ahead')).toEqual({ wrong: 'That is over already. Choose a later time.' })
     expect(read('5 pm', 'behind')).toEqual({ wrong: 'That is still to come. Choose an earlier time.' })
-    expect(read('later', 'behind')).toEqual({ wrong: 'That isn’t a time. Try “6:30 PM” or “18:30”.' })
+    expect(read('later', 'behind')).toEqual({ wrong: 'Enter a valid time. Try “6:30 PM” or “18:30”.' })
   })
 })
 

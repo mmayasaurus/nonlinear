@@ -169,7 +169,7 @@ fn non_run_says_what_to_do_after_a_claim_by_hand() {
         said.err,
         "This agent has no AI account, so claude starts on the usual sign-in of Claude. The owner \
          can choose an account for it on the page of the crew.\n\
-         Claude Code won't see saved Anthropic profiles. To use one, add --keep-env \
+         Claude Code can't see saved Anthropic profiles. To use a profile, add --keep-env \
          ANTHROPIC_CONFIG_DIR before --. Each request can cost money.\n"
     );
     assert!(mark.exists());
@@ -241,7 +241,7 @@ fn a_helper_that_starts_after_a_command_named_the_program_gets_nothing() {
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
     assert_eq!(fs::read_to_string(a.folder.join("helper.txt")).unwrap(), "");
     assert!(
-        said.out.contains(&format!("Your comment is on {id}.")),
+        said.out.contains(&format!("Comment added to {id}.")),
         "{said:?}"
     );
     assert!(
@@ -249,7 +249,7 @@ fn a_helper_that_starts_after_a_command_named_the_program_gets_nothing() {
         "{said:?}"
     );
     assert!(
-        said.out.contains(&format!("Your part of {id} is done")),
+        said.out.contains(&format!("Your work on {id} is done")),
         "{said:?}"
     );
 }
@@ -343,7 +343,7 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     let helper = codex("helper");
     let said = hook(&a, helper, &helper.starts(&a.folder, "startup")).unwrap();
     assert!(said.contains(&format!("You have:\n{id}:")), "{said}");
-    let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let on_it = format!("Comment added to {id}. Read all comments with non comments {id}\n");
     // As long as it has the issue, a comment says nothing more.
     assert_eq!(a.does(&["comment", &id, "Hello"]), on_it);
     hook(&a, helper, &helper.ends(&a.folder, "other"));
@@ -352,7 +352,7 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     let why = format!(
         "Your claim on {id} ended less than a minute ago: the run that had it ended, and nobody \
          went on there in time. That can have been a program that you started, which had your \
-         place. Nobody has it now. If you're still working on it, claim it again"
+         place. The issue is unclaimed. If you're still working on it, claim it again"
     );
     assert_eq!(
         a.does(&["comment", &id, "More"]),
@@ -370,7 +370,8 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     // Somebody who never had it reads nothing about a claim.
     let b = agent(&team, "agent-b");
     let other = team.issue("Two");
-    let on_other = format!("Your comment is on {other}. Everything on it: non comments {other}\n");
+    let on_other =
+        format!("Comment added to {other}. Read all comments with non comments {other}\n");
     assert_eq!(b.does(&["comment", &other, "Hello"]), on_other);
 }
 
@@ -386,7 +387,7 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
     later(&a, &["expires_at"], 121);
     assert_eq!(who_has(&a, &id), Value::Null);
     b.does(&["claim", &id]);
-    let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let on_it = format!("Comment added to {id}. Read all comments with non comments {id}\n");
     let who = format!(
         "Your claim on {id} ended less than a minute ago: nothing was heard from you for too \
          long. \"agent-b\" has it now, claimed less than a minute ago and last heard from \
@@ -568,7 +569,7 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
     let end = json!({ "id": id, "move_to": crew, "had": had });
     team.owner(json!({ "owner": { "end_claim": end } }));
     assert_eq!(who_has(&a, &id), "agent-b");
-    let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let on_it = format!("Comment added to {id}. Read all comments with non comments {id}\n");
     let who = format!(
         "Your claim on {id} ended less than a minute ago: the owner gave the issue to someone \
          else. \"agent-b\" has it now, claimed less than a minute ago and last heard from less \
@@ -681,11 +682,12 @@ fn an_agent_reads_once_that_it_lost_its_claim() {
     let team = Team::new();
     let a = agent(&team, "agent-a");
     let (one, two, three) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
-    let on = |id: &str| format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let on =
+        |id: &str| format!("Comment added to {id}. Read all comments with non comments {id}\n");
     let why = |id: &str| {
         format!(
-            "Your claim on {id} ended less than a minute ago: the owner ended it. Nobody has it \
-             now. To go on, ask the owner first."
+            "Your claim on {id} ended less than a minute ago: the owner ended it. The issue is \
+             unclaimed. Ask the owner before continuing."
         )
     };
     let ends = |id: &str| {

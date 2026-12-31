@@ -25,7 +25,7 @@ interface Asking {
   returnTo: ComponentProps<typeof Dialog>['returnTo']
 }
 
-const counts = [1, 2, 3, 4, 5, 6] as const
+export const counts = [1, 2, 3, 4, 5, 6] as const
 type Count = (typeof counts)[number]
 export const versionsOf = (n: number) => (n === 1 ? '1 version' : `${String(n)} versions`)
 
@@ -58,7 +58,8 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
   onAsk: (text: string, who: string[], size: ScreenSize) => void
 }) {
   const { askable, people, isSending, problem, off, onClose, returnTo } = its
-  const text = drafting.drafts['ask']?.text ?? ''
+  const key = of === null ? 'talk' : 'ask'
+  const text = drafting.drafts[key]?.text ?? ''
   const [who, setWho] = useState<readonly string[]>(its.who === null ? [] : [its.who])
   const [count, setCount] = useState<Count>(of === null ? 1 : 3)
   const [chosen, setChosen] = useState('Phone')
@@ -72,23 +73,24 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
       sub="An empty screen appears for each version. It fills in when the agent is done."
       isOpen
       width={520}
-      onClose={onClose}
+      stays={isSending}
+      onClose={() => { if (!isSending) onClose() }}
       returnTo={returnTo}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isPending={isSending} isDisabled={text.trim() === '' || who.length === 0 || !wanted || least > 6} off={off} onPress={() => { if (wanted) onAsk(text.trim(), inTurn(who, least), wanted) }}>{`Ask for ${versionsOf(least)}`}</Button>
+          <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
+          <Button look="primary" isPending={isSending} isDisabled={text.trim() === '' || who.length === 0 || !wanted || least > counts.length} off={off} onPress={() => { if (wanted) onAsk(text.trim(), inTurn(who, least), wanted) }}>{`Ask for ${versionsOf(least)}`}</Button>
         </>
       }
     >
       <div className="canvas-form">
-        <Field label={of === null ? 'What would you like to see?' : 'What should be different?'} lines={3} look="medium" autoFocus value={text} onChange={(to) => { drafting.write('ask', to) }} off={off} />
-        {askable.length === 0 ? <p>No agent works in this team yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
+        <Field label={of === null ? 'What would you like to see?' : 'What should be different?'} lines={3} look="medium" autoFocus value={text} onChange={(to) => { drafting.write(key, to) }} off={off} />
+        {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
         <div className="canvas-form-row">
           <Picker label="Versions" showLabel look="field" size="medium" none="Versions" choices={counts.map((id) => ({ id, name: versionsOf(id) }))} value={count} onChange={setCount} />
           {size === null && <Picker label="Size" showLabel look="field" size="medium" none="Size" choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={chosen} onChange={setChosen} />}
         </div>
-        <p className="canvas-form-says">{who.length > 1 ? 'The versions are divided among these agents. ' : ''}Agents use their own AI plans for this.</p>
+        <p className="canvas-form-says">{who.length > 1 ? 'The agents split the work. ' : ''}Agents use their usual accounts.</p>
         <Problem>{problem}</Problem>
       </div>
     </Dialog>
@@ -122,22 +124,23 @@ export function AskOpinions({ of, onAsk, ...its }: Asking & { of: string; onAsk:
       sub="Agents add notes to the parts they would change. The screen stays as it is."
       isOpen
       width={480}
-      onClose={onClose}
+      stays={isSending}
+      onClose={() => { if (!isSending) onClose() }}
       returnTo={returnTo}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
+          <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
           <Button look="primary" isPending={isSending} isDisabled={who.length === 0 || all.length === 0} off={off} onPress={() => { onAsk(all) }}>Ask for opinions</Button>
         </>
       }
     >
       <div className="canvas-form">
-        {askable.length === 0 ? <p>No agent works in this team yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
+        {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
         <fieldset>
           <legend>Points of view</legend>
           {views.map(({ id, name }) => <Tick key={id} label={name} isSelected={chosen.includes(id)} onChange={(isOn) => { setChosen(isOn ? [...chosen, id] : chosen.filter((one) => one !== id)) }} />)}
         </fieldset>
-        <p className="canvas-form-says">Agents use their own AI plans for this.</p>
+        <p className="canvas-form-says">Agents use their usual accounts.</p>
         <Problem>{problem}</Problem>
       </div>
     </Dialog>

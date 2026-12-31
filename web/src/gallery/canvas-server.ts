@@ -32,12 +32,17 @@ export class CanvasServer {
   readonly #hear: () => void
 
   constructor(title: string, hear: () => void) {
-    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null }
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, picked_issue: null }
     this.#hear = hear
   }
 
   pick(picked: CanvasRow['picked']) {
     this.row.picked = picked
+    this.row.picked_issue = null
+    this.#hear()
+  }
+  pickBecomes(issue: string) {
+    this.row.picked_issue = issue
     this.#hear()
   }
 
@@ -137,8 +142,16 @@ export class CanvasServer {
     for (const name of who) {
       const all = [...this.things.values()].filter(({ gone }) => !gone)
       const id = `asked ${String(this.#last + 1)}`
-      const x = Math.max(-80, ...all.map(({ body }) => { const { x: left, width } = body as Record<string, number>; return (left ?? 0) + (width ?? 0) })) + 80
-      this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Version ${String(this.#last + 1)}`, x, y: 60, width: w, height: h } }])
+      let x = 0
+      const taken = new Set<string>()
+      for (const thing of all) {
+        const { x: left, width } = thing.body as Record<string, number>
+        x = Math.max(x, (left ?? 0) + (width ?? 0) + 80)
+        taken.add(thing.name.trim().toLowerCase())
+      }
+      let version = 1
+      while (taken.has(`version ${String(version)}`)) version++
+      this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Version ${String(version)}`, x, y: 60, width: w, height: h } }])
       const thing = this.things.get(id)
       if (thing) this.things.set(id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: name } })
     }

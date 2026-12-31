@@ -6,7 +6,7 @@ import { Menu, MenuItem, MenuRule, SubMenu } from '../../parts/menu.tsx'
 import { Face, type People } from '../../parts/notes/notes.tsx'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import type { Look } from '../../wire/Look.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
@@ -43,7 +43,7 @@ export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown
 export function Screens({ places, view, look, getScreen, onShown }: {
   places: readonly Place[]
   view: { x: number; y: number; zoom: number }
-  look: Look | null
+  look: ProjectLook | null
   getScreen: (thing: number) => Promise<ScreenView>
   onShown: (id: string, shown: Shown | null) => void
 }) {
@@ -65,7 +65,7 @@ export function Screens({ places, view, look, getScreen, onShown }: {
   )
 }
 
-function Page({ id, n, html, look, isDark: dark, getScreen, onShown }: { id: string; n: number; html: number; look: Look | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'getScreen' | 'onShown'>) {
+function Page({ id, n, html, look, isDark: dark, getScreen, onShown }: { id: string; n: number; html: number; look: ProjectLook | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'getScreen' | 'onShown'>) {
   const frame = useRef<HTMLIFrameElement>(null)
   /** How often the frame came with its empty page: a frame that is moved within the page begins anew. */
   const [loads, setLoads] = useState(0)
@@ -126,7 +126,7 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
     // On a screen that is far away there is only room for one button, so the menu has it then.
     const hasRoom = w >= 230
     const mark = thing.screen
-    const name = nameOf(thing)
+    const { name } = nameOf(thing)
     const older = versions.get(thing.id)?.view.versions.filter(({ version }) => version !== mark?.version).toReversed() ?? []
     const by = mark?.waits_for ?? mark?.by ?? null
     // What agents wrote on it by themselves, in one line. Each note leads to its spot in "Notes".

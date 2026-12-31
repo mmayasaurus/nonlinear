@@ -83,16 +83,16 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
   const nameOf = (day: string) => `${dayInWords(day, today, 'date')}${day === today ? ', today' : ''}`
   const says = (i: number) => table.map(({ id, name, at: numbers }) => {
     const n = numbers[i]
-    return n === null || n === undefined ? { id, n: 'Not known', name } : { id, n: number(n), name }
+    return n === null || n === undefined ? { id, n: 'Unknown', name } : { id, n: number(n), name }
   })
   const words = (i: number) => {
     const day = days[i]
-    return day === undefined ? '' : `${nameOf(day)}: ${says(i).map(({ n, name }) => (n === 'Not known' ? `not known: ${name}` : `${n} ${name}`)).join(', ')}`
+    return day === undefined ? '' : `${nameOf(day)}: ${says(i).map(({ n, name }) => (n === 'Unknown' ? `unknown: ${name}` : `${n} ${name}`)).join(', ')}`
   }
   const notKnown = unknown && days.some((day) => day < unknown.before) && (
     <p className="graph-key">
       {!asTable && <svg aria-hidden="true"><line x1="4" x2="4" y1="0" y2="100%" /></svg>}
-      <span>Not known before {dayInWords(unknown.before, today, 'plain')}: <AnyWords>{unknown.what}</AnyWords>.</span>
+      <span>Unknown before {dayInWords(unknown.before, today, 'plain')}: <AnyWords>{unknown.what}</AnyWords>.</span>
     </p>
   )
 
@@ -108,7 +108,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
                   const n = numbers[i]
                   return (
                     <td key={id} data-number>
-                      {n === null || n === undefined ? <span className="graph-unknown">Not known</span>
+                      {n === null || n === undefined ? <span className="graph-unknown">Unknown</span>
                         : n === 0 ? 0
                           : <Opens label={`${number(n)} ${name}, ${nameOf(day)}: show the issues`} off={off} onPress={() => { onPick(day, id) }}>{number(n)}</Opens>}
                     </td>
@@ -236,7 +236,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
               <>
                 <span className="graph-at" aria-hidden="true" style={{ left: percent(places[looked] ?? 0) }} />
                 <div className="graph-says" aria-hidden="true" style={(places[looked] ?? 0) < 0.5 ? { left: `calc(${percent(places[looked] ?? 0)} + 10px)` } : { right: `calc(${percent(1 - (places[looked] ?? 0))} + 10px)` }}>
-                  {says(looked).map(({ id, n, name }) => <div key={id}><strong>{n}</strong>{n === 'Not known' ? ': ' : ' '}<AnyWords>{name}</AnyWords></div>)}
+                  {says(looked).map(({ id, n, name }) => <div key={id}><strong>{n}</strong>{n === 'Unknown' ? ': ' : ' '}<AnyWords>{name}</AnyWords></div>)}
                   <small>{nameOf(days[looked] ?? '')}</small>
                 </div>
               </>
@@ -244,7 +244,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
           </Plot>
           {lines.map(({ id, name, says: n }, i) => (
             <span key={id} className="graph-name" aria-hidden="true" style={{ left: `calc(${wide(end)} + 5px)`, bottom: Math.round((beside[i] ?? 0) + LOW - NAME / 2) }}>
-              {n === null ? 'Not known:' : <strong>{number(n)}</strong>} <AnyWords>{name}</AnyWords>
+              {n === null ? 'Unknown:' : <strong>{number(n)}</strong>} <AnyWords>{name}</AnyWords>
             </span>
           ))}
         </div>

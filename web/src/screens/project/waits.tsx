@@ -51,7 +51,7 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
         <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It is to begin on {dayInWords(starts, today, 'plain')}, but the other one ends {whenIn(ends, other.due_by, today)}.</p>
         <div className="waits-note-ways">
           <Button off={off} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Move it by {long}</Button>
-          <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>It doesn’t have to wait</Button>
+          <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>Remove dependency</Button>
           <span className="plan-quiet">Nothing else moves along.</span>
         </div>
       </div>

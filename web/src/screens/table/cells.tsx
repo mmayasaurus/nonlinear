@@ -1,15 +1,19 @@
-import { use, type ReactNode } from 'react'
+import { createContext, use, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { LabelDot, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Day, When } from '../../parts/ago.tsx'
+import { IconButton } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { isOverdue } from '../issues/flags.ts'
 import { Look } from '../issues/row.tsx'
 import { marksIn } from '../issues/search.ts'
-import { Face, statusOf, whoName } from '../issues/words.tsx'
+import { Face, statusOf, waited, whoName } from '../issues/words.tsx'
 import type { CellProps } from './columns.ts'
 import { ownValue } from './own.ts'
+
+/** Opens inline title editing for a row, provided by `IssueTable`. */
+export const RenameTitle = createContext<((id: string) => void) | null>(null)
 
 // What stands in a cell while nobody changes it. Each is one line, and ends with "…" if there
 // is no room for all of it.
@@ -31,7 +35,32 @@ export function IdCell({ row: { id } }: CellProps) {
 
 export function TitleCell({ row }: CellProps) {
   const { words = '' } = use(Look)
-  return <span className="table-title"><Title lines={1} found={marksIn(row.title, words)}>{row.title}</Title></span>
+  const onRename = use(RenameTitle)
+  const titleRef = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    // Keep the rowheader's accessible name to the title itself, excluding the inline Rename button.
+    titleRef.current?.closest('[role="rowheader"]')?.setAttribute('aria-label', row.title)
+  }, [row.title])
+  return (
+    <>
+      <span ref={titleRef} className="table-title"><Title lines={1} found={marksIn(row.title, words)}>{row.title}</Title></span>
+      {onRename && (
+        <span
+          className="table-rename"
+          onPointerDown={(event) => { event.stopPropagation() }}
+          onClick={(event) => { event.stopPropagation() }}
+        >
+          <IconButton
+            icon="write"
+            size={26}
+            iconSize={13}
+            label={`Rename ${row.id}`}
+            onPress={() => { onRename(row.id) }}
+          />
+        </span>
+      )}
+    </>
+  )
 }
 
 /** One that is stuck says so here: it stands with the others of its status. */
@@ -48,16 +77,16 @@ export function StatusCell({ row }: CellProps) {
 
 export function WhoCell({ row: { claim } }: CellProps) {
   const { known } = use(Look)
-  if (!claim) return <None>Nobody yet</None>
+  if (!claim) return <None>Unclaimed</None>
   return <Marked mark={<Face name={claim.crew} known={known} />}><Words>{whoName(claim.crew)}</Words></Marked>
 }
 
-/** A day: when it is due, or a day of the owner's own field. */
-export function DayCell({ row, column: { own } }: CellProps) {
+/** A start or due date, or a day of the owner's own field. */
+export function DayCell({ row, column: { own, id } }: CellProps) {
   const { today } = use(Look)
-  const day = own ? (ownValue(row, own) as string | null) : row.due_on
+  const day = own ? (ownValue(row, own) as string | null) : id === 'start' ? row.starts_on : row.due_on
   if (day === null) return own ? null : <None>None</None>
-  const isLate = !own && isOverdue(row, today)
+  const isLate = id === 'due' && isOverdue(row, today)
   return <span className={isLate ? 'table-words table-late' : 'table-words'}><Day on={day} form="short" />{isLate && <span className="unseen">, overdue</span>}</span>
 }
 
@@ -90,7 +119,7 @@ export function ProjectCell({ row: { project } }: CellProps) {
 export function NamesCell({ row: { owners } }: CellProps) {
   const { known } = use(Look)
   const [first, ...others] = owners
-  if (first === undefined) return <None>Nobody</None>
+  if (first === undefined) return <None>No owner</None>
   return (
     <Marked mark={<Face name={first} known={known} />}>
       <Words>{whoName(first)}</Words>
@@ -130,4 +159,9 @@ export function DoneCell({ row: { done_means: [met, of] } }: CellProps) {
 
 export function WhenCell({ row, column: { id } }: CellProps) {
   return <span className="table-words"><When at={id === 'created' ? row.created_at : row.updated_at} form="day" /></span>
+}
+
+export function WaitedCell({ row: { status_since } }: CellProps) {
+  const { today } = use(Look)
+  return <span className="table-words">{waited(status_since, today)}</span>
 }

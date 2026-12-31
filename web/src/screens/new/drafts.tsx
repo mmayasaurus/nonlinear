@@ -82,8 +82,8 @@ export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, 
                 isOther.current = false
               }}
             />
-            <h3>Kept for later</h3>
-            {drafts.length === 0 && <p>No draft is left.</p>}
+            <h3>Saved for later</h3>
+            {drafts.length === 0 && <p>No drafts left.</p>}
             <ul ref={list} tabIndex={-1}>
               {drafts.map((one) => (
                 <li key={one.id} data-key={one.id} tabIndex={-1} aria-label={nameOf(one)} aria-current={one.id === now || undefined}>
@@ -106,7 +106,7 @@ export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, 
                   </Pressed>
                   <IconButton
                     icon="trash"
-                    label={`Throw this draft away: ${nameOf(one)}`}
+                    label={`Discard draft: ${nameOf(one)}`}
                     size={28}
                     onPress={() => {
                       throwAway({ id: one.id, name: nameOf(one) })
@@ -149,7 +149,7 @@ function Leaving({ onGone }: { onGone: () => void }) {
 
 function nameOf({ title, lost }: DraftLine): string {
   if (lost) return `Your text for ${lost.issue}`
-  return title.trim() || 'No title yet'
+  return title.trim() || 'Untitled'
 }
 
 function Note({ draft: { savedAt, lost, refused, isUnclear, project, title, begins }, isNow }: { draft: DraftLine; isNow: boolean }) {

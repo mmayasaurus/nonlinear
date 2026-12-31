@@ -12,7 +12,7 @@ import { Switch, Tick } from '../parts/tick.tsx'
 import { toast } from '../parts/toast.tsx'
 import { Part, Row } from './part.tsx'
 
-const words = 'Not while Nonlinear doesn’t answer'
+const words = 'Unavailable while Nonlinear isn’t responding'
 const sizes = [
   { id: 'roomy', name: 'Roomy' },
   { id: 'compact', name: 'Compact' },
@@ -100,7 +100,7 @@ export function Off() {
         <Menu label="More" side="bottom start" width={270} button={<Button icon="more">What is behind it</Button>}>
           <MenuItem icon="link">Copy the link</MenuItem>
           <MenuItem icon="trash" off={off} onAction={pressed}>
-            Put it in the trash
+            Move to Trash
           </MenuItem>
           <SubMenu icon="crew" label="Give it to" off={off}>
             <MenuItem>agent-a</MenuItem>
@@ -111,9 +111,9 @@ export function Off() {
         </Menu>
       </Row>
       <Row name="To tick">
-        <Tick label="Shown to work" isSelected={ticked} onChange={setTicked} off={off} />
+        <Tick label="Marked as met" isSelected={ticked} onChange={setTicked} off={off} />
         <Switch label="Pause the work" isSelected={ticked} onChange={setTicked} off={off} />
-        <Segments label="Height of a row" choices={sizes} value={size} onChange={setSize} off={off} />
+        <Segments label="Row height" choices={sizes} value={size} onChange={setSize} off={off} />
       </Row>
       <Row name="To drag">
         <div style={{ display: 'flex', width: 220 }}>
@@ -128,7 +128,7 @@ export function Off() {
             toast({ text: 'It was sent' })
           }}
         >
-          <Field label="Say it your way" hideLabel placeholder="Or say it your way" value={way} onChange={setWay} off={off} hint="Whoever asked reads it" />
+          <Field label="Say it your way" hideLabel placeholder="Or write your own answer" value={way} onChange={setWay} off={off} hint="Whoever asked reads it" />
         </form>
         <Field label="What it is about" lines={2} value={text} onChange={setText} off={off} />
         <Field label="Its old name" value={text} onChange={setText} off={off && 'Not while it is retired'} />

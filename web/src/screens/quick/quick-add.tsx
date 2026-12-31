@@ -81,7 +81,7 @@ export function QuickAdd(props: QuickAddProps) {
             <StatusMark kind="done" size={30} silent />
             <p>
               <strong>{added.id} is added</strong>
-              <span><Words>{added.title}</Words>{/[.!?…]$/.test(added.title) ? '' : '.'}{!added.hasOwner && ' Nobody has it yet.'}</span>
+              <span><Words>{added.title}</Words>{/[.!?…]$/.test(added.title) ? '' : '.'}{!added.hasOwner && ' Unclaimed.'}</span>
             </p>
           </div>
         )}
@@ -191,10 +191,10 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
       <div className="quick-words">
         <OurPortrait size={34} silent />
         <Field
-          label="What is it about?"
+          label="Issue title"
           hideLabel
           look="bare"
-          placeholder="What is it about?"
+          placeholder="Issue title"
           inputRef={words}
           isReadOnly={isCreating}
           value={title}
@@ -225,11 +225,11 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
       >
         <Picks draft={draft} set={set} onInto={changeTo} basics={basics} back={back} off={isCreating ? 'It is being added' : undefined} />
       </div>
-      <p role="status" className="unseen">{found.length > 0 ? `Is it one of these? ${String(found.length)} found` : ''}</p>
+      <p role="status" className="unseen">{found.length > 0 ? `Possible matches (${String(found.length)})` : ''}</p>
       {found.length > 0 && (
         <div className="quick-found">
-          <p aria-hidden="true">Is it one of these?</p>
-          <div role="listbox" id={list} aria-label="Is it one of these?">
+          <p aria-hidden="true">Possible matches</p>
+          <div role="listbox" id={list} aria-label="Possible matches">
             {found.map((issue) => (
               <Line
                 key={issue.id}
@@ -248,12 +248,12 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           <div className="quick-refused">
             <StatusMark kind="stuck" size={20} silent />
             <p>
-              <strong>This isn’t saved yet.</strong>
+              <strong>Unsaved changes</strong>
               <br />
-              <Words>{refused}</Words> Your words stay here.
+              <Words>{refused}</Words> Your text stays here.
               {copied?.worked === false && ' They couldn’t be copied. Select them, and press ⌘C.'}
             </p>
-            <Button onPress={copy} label={isCopied ? 'Copied' : 'Copy it'}>{isCopied ? 'Copied' : 'Copy it'}</Button>
+            <Button onPress={copy} label={isCopied ? 'Copied' : 'Copy draft'}>{isCopied ? 'Copied' : 'Copy draft'}</Button>
             <Button look="primary" isPending={isCreating} onPress={() => { send(opens) }}>Try again</Button>
           </div>
         )}
@@ -265,20 +265,20 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           ) : mark ? (
             <>
               <Does keys={['Enter']}>Open {mark.id}</Does>
-              {at === 0 && <Does keys={['↑']}>Back to your words</Does>}
+              {at === 0 && <Does keys={['↑']}>Back to draft</Does>}
             </>
           ) : hasWords ? (
             <>
-              {isInWords && <Does keys={['Enter']}>Add it</Does>}
-              <Does keys={capsFor('send')}>Add and open it</Does>
-              {isInWords && found.length > 0 && <Does keys={['↓']}>Open one of these</Does>}
+              {isInWords && <Does keys={['Enter']}>Create issue</Does>}
+              <Does keys={capsFor('send')}>Create and open</Does>
+              {isInWords && found.length > 0 && <Does keys={['↓']}>Open a matching issue</Does>}
             </>
           ) : null}
           {hasWords ? (
-            <Does keys={['Esc']} isLast>Keep it for later</Does>
+            <Does keys={['Esc']} isLast>Save draft</Does>
           ) : (
             <>
-              <Does keys={['Esc']}>Close it</Does>
+              <Does keys={['Esc']}>Close</Does>
               {keys && <Does keys={keys} isLast>Opens and closes it</Does>}
             </>
           )}
@@ -339,7 +339,7 @@ function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
         {...back}
         off={off}
         label="Owner"
-        none="Nobody yet"
+        none="Unassigned"
         icon="nobody"
         several
         choices={ownerChoices(basics.crew, team)}

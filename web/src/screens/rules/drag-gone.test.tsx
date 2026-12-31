@@ -166,19 +166,19 @@ test('when the rule held by the keyboard disappears, virtual drag ends at once, 
   // Middle rule disappears -> focuses the next rule (id 3).
   const middle = runVanish(sampleRules, 2, sampleRules.filter((one) => one.id !== 2))
   expect(middle.escapes).toEqual([{ key: 'Escape', bubbles: true, cancelable: true }])
-  expect(middle.said).toBe('The rule “Database work” isn’t there any more, so nothing was moved.')
+  expect(middle.said).toBe('The rule “Database work” is gone. Nothing moved.')
   expect(middle.focused).toEqual(['row-3'])
 
   // Last rule disappears -> focuses the rule before it (id 3).
   const last = runVanish(sampleRules, 4, sampleRules.filter((one) => one.id !== 4))
   expect(last.escapes).toEqual([{ key: 'Escape', bubbles: true, cancelable: true }])
-  expect(last.said).toBe('The rule “Texts can wait” isn’t there any more, so nothing was moved.')
+  expect(last.said).toBe('The rule “Texts can wait” is gone. Nothing moved.')
   expect(last.focused).toEqual(['row-3'])
 
   // Only rule disappears -> focuses the "Add a rule" button.
   const only = runVanish(sampleRules.slice(1, 2), 2, [])
   expect(only.escapes).toEqual([{ key: 'Escape', bubbles: true, cancelable: true }])
-  expect(only.said).toBe('The rule “Database work” isn’t there any more, so nothing was moved.')
+  expect(only.said).toBe('The rule “Database work” is gone. Nothing moved.')
   expect(only.focused).toEqual(['.rules-add'])
 })
 

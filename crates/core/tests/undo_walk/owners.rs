@@ -79,7 +79,7 @@ fn walk(order: [usize; 3], leave: usize, finish: bool, turns: &[(usize, usize)])
                 let result = undo(&b, choice.line);
                 if on && away[who] && !done {
                     assert!(
-                        matches!(result, Err(CoreError::Invalid(ref why)) if why.ends_with("Bring it back first, or choose the owners yourself."))
+                        matches!(result, Err(CoreError::Invalid(ref why)) if why.ends_with("Reinstate the agent first or choose the owners yourself."))
                     );
                     continue;
                 }

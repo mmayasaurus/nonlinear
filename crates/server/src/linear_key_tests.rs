@@ -233,3 +233,194 @@ async fn the_window_checks_before_it_replaces_a_key() {
         }
     }
 }
+
+#[cfg(debug_assertions)]
+#[path = "../examples/support/companies.rs"]
+mod companies;
+
+#[cfg(debug_assertions)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
+    use crate::keys::companies::ALL;
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+    use std::time::Duration;
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let record = sent.clone();
+    let port = companies::start(move |path, headers, body| {
+        let key = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+        if path.ends_with("/endpoints/zdr") {
+            assert!(!headers.contains_key("authorization"));
+        } else if path == "/v1beta/models" {
+            assert!(key("x-goog-api-key") == Some(BAD));
+        } else if path == "/v1/messages"
+            || (path == "/v1/models" && headers.contains_key("anthropic-version"))
+        {
+            assert!(key("x-api-key") == Some(BAD));
+            assert!(key("anthropic-version").is_some());
+        } else {
+            assert!(
+                key("authorization") == Some(format!("Bearer {BAD}").as_str()),
+                "expected bearer header for {path}"
+            );
+        }
+        if !body.is_null() {
+            assert_eq!(body["stream"], true);
+            assert!(
+                body[if path.ends_with("/responses") {
+                    "input"
+                } else {
+                    "messages"
+                }]
+                .is_array()
+            );
+            if path.starts_with("/api/v1/") {
+                assert_eq!(body["provider"]["only"], json!(["host-a"]));
+                assert_eq!(body["provider"]["data_collection"], "deny");
+            }
+            record.lock().unwrap().push(path.to_owned());
+        }
+    })
+    .await;
+    let bench = nonlinear_core::testing::Bench::quick();
+    let dir = bench.dir;
+    let desk = Arc::new(StandIn::default());
+    desk.prepare(crate::Answers {
+        yes: true,
+        ..Default::default()
+    });
+    let mut window = Window::new(desk.clone(), CopyKind::Test).unwrap();
+    window.company_port = Some(port);
+    let settings = Settings {
+        window: Some(window),
+        log: crate::Log::new(|line| no_key(line.as_bytes())),
+        ..Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(bench.store), 1, settings).unwrap());
+    let (_, refused) = call(&app, json!({"ask_company_key":{"id":BAD}})).await;
+    assert!(refused.get("ok").is_none());
+    let ok = async |op: Value| {
+        let (status, reply) = call(&app, op).await;
+        assert_eq!(status, 200, "{reply}");
+        reply["ok"].clone()
+    };
+    let seen = |id| app.store.company_key(id).unwrap().row.changed_at;
+    let paths = [
+        "/v1beta/openai/chat/completions",
+        "/v1/responses",
+        "/v1/chat/completions",
+        "/api/paas/v4/chat/completions",
+        "/chat/completions",
+        "/v1/chat/completions",
+        "/api/v1/chat/completions",
+        "/v1/messages",
+        "/v1/responses",
+        "/v1/chat/completions",
+    ];
+    assert_eq!(paths.len(), ALL.len());
+    for (row, path) in ALL.iter().zip(paths) {
+        let service = row.host.is_empty().then(|| {
+            json!({"address":"http://127.0.0.1:9000/v1","form":"chat","needs_key":true,"price":null})
+        });
+        let hosts = row
+            .strict_hosts
+            .map(|_| json!({"which":"keep_nothing","only":[],"order":[],"allow_fallbacks":true}));
+        let settings = json!({"company":row.id,"name":"Personal","service":service,"hosts":hosts,"retry_seconds":0,
+            "limits":{"day":"no","month":"no","month_day":31}});
+        let id = ok(json!({"save_company_key":{"settings":settings}}))
+            .await
+            .as_i64()
+            .unwrap();
+        desk.type_secret(crate::Secret::new(BAD.as_bytes().to_vec()));
+        ok(json!({"ask_company_key":{"id":id,"seen":seen(id)}})).await;
+        if !app.store.has_a_backup() {
+            let snapshot = app.store.back_up().unwrap();
+            no_key(&std::fs::read(snapshot.dir.join("nonlinear.db")).unwrap());
+        }
+        if row.list.is_some() {
+            let list = ok(json!({"key_models":{"id":id,"refresh":true}})).await;
+            assert_eq!(list["models"].as_array().unwrap().len(), 1, "{list}");
+            assert_eq!(
+                list,
+                ok(json!({"key_models":{"id":id,"refresh":false}})).await
+            );
+        }
+        let models: &[&str] = if row.host.is_empty() {
+            &["plain", "broken", "stop", "refused", "busy", "forget"]
+        } else {
+            &["model-a"]
+        };
+        for &name in models {
+            let choice = ok(json!({"pick_key_model":{"id":id,"name":name}})).await;
+            let chat = ok(json!({"chats":{"new":{"model":choice["id"]}}})).await;
+            assert!(sent.lock().unwrap().is_empty());
+            ok(json!({"chats":{"say":{"chat":chat,"words":"Question","files":[]}}})).await;
+            let mut stopped = false;
+            let message = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let page = ok(json!({"chats":{"open":{"chat":chat,"before":null}}})).await;
+                    if let Some(said) = page["said"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|s| s["by"] == "model")
+                    {
+                        if said["state"] != "coming" {
+                            break said.clone();
+                        }
+                        if matches!(name, "stop" | "forget")
+                            && !stopped
+                            && said["words"]
+                                .as_str()
+                                .is_some_and(|s| s.starts_with("Hell"))
+                        {
+                            if name == "forget" {
+                                ok(json!({"forget_company_key":{"id":id,"seen":seen(id)}})).await;
+                            } else {
+                                ok(json!({"chats":{"stop":{"chat":chat}}})).await;
+                            }
+                            stopped = true;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(*sent.lock().unwrap(), [path]);
+            sent.lock().unwrap().clear();
+            if matches!(name, "busy" | "refused") {
+                assert!(message["state"]["failed"].is_string(), "{message}");
+                assert!(message["bill"].is_null());
+                continue;
+            }
+            assert!(
+                message["words"].as_str().unwrap().starts_with("Hello"),
+                "{message}"
+            );
+            assert_eq!(message["bill"]["input"], 7, "{message}");
+            assert_eq!(message["bill"]["output"], 2);
+            if matches!(name, "broken" | "stop" | "plain") {
+                assert_eq!(message["bill"]["cost"]["reported"], 3000);
+            }
+            match name {
+                "broken" => assert!(message["state"]["failed"].is_string()),
+                "stop" | "forget" => assert_eq!(message["state"], "stopped"),
+                _ => assert_eq!(message["state"], "whole"),
+            }
+        }
+        let key = app.store.company_key(id).unwrap();
+        if key.row.state != nonlinear_wire::KeyState::Removed {
+            ok(json!({"forget_company_key":{"id":id,"seen":seen(id)}})).await;
+        }
+        assert!(app.safe.get(&key.item).unwrap().is_none());
+        assert!(crate::keys::service(&app, &key).is_err());
+    }
+    ok(json!("company_keys")).await;
+    for entry in std::fs::read_dir(dir.path()).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            no_key(&std::fs::read(path).unwrap());
+        }
+    }
+}

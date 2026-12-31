@@ -148,7 +148,7 @@ fn a_change_names_one_line_that_the_team_can_have() {
     let Err(CoreError::NotFound(message)) = binned else {
         panic!("{binned:?}");
     };
-    assert_eq!(message, "The project \"Website\" is in the trash.");
+    assert_eq!(message, "The project \"Website\" is in Trash.");
     assert_eq!(newest_event(&b), at + 1);
     assert_eq!(rows_in(&b, "who_checks"), 0);
 
@@ -219,7 +219,10 @@ fn the_way_back_is_about_one_line_too() {
     assert_eq!(said.len(), 1, "{said:?}");
     assert_eq!(said[0].what, "team.who_checks");
     assert_eq!(said[0].before.as_deref(), Some("Only me"));
-    assert_eq!(said[0].after.as_deref(), Some("Another kind of model"));
+    assert_eq!(
+        said[0].after.as_deref(),
+        Some("Different model if available")
+    );
 
     // A line that was changed again since isn't written over silently: the owner is asked.
     let Err(CoreError::ChangedSince { changed, .. }) = undo(&b, second) else {
@@ -311,8 +314,8 @@ fn a_project_takes_its_lines_into_the_trash_and_brings_them_back() {
         about,
         [
             "Another one: Any other agent",
-            "bug in a project that was removed for good: Nobody",
-            "a project that was removed for good: Only me",
+            "bug in a project that was permanently removed: No review",
+            "a project that was permanently removed: Only me",
         ]
     );
 }
@@ -350,7 +353,7 @@ fn a_line_of_a_project_in_the_trash_counts_for_nothing() {
     trash(&b, TrashKind::Project, website);
     assert_eq!(asked(), (WhoChecks::OtherKind, From::Team));
     let alone = b.store.put_back(&owner_ctx(), TrashKind::Issue, &id);
-    assert!(invalid(alone).contains("can't come back alone"));
+    assert!(invalid(alone).contains("Restore it before restoring"));
     put_back(&b, TrashKind::Project, website);
     assert_eq!(asked(), (WhoChecks::Owner, From::Project));
     put_back(&b, TrashKind::Issue, &id);
@@ -481,14 +484,14 @@ fn the_page_gets_the_lines_in_one_order_and_the_history_in_words() {
     assert_eq!(
         said,
         [
-            to("docs in zebra: Nobody"),
+            to("docs in zebra: No review"),
             to("zebra: Only me"),
             to("docs: Any other agent"),
             to("bug in Apple: Only me"),
-            to("bug: Nobody"),
+            to("bug: No review"),
             (
-                Some("Another kind of model".into()),
-                Some("Only me, pull requests: Nobody".into())
+                Some("Different model if available".into()),
+                Some("Only me, pull requests: No review".into())
             ),
         ]
     );

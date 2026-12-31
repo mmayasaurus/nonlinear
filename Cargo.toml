@@ -42,7 +42,7 @@ clap = { version = "4.6", default-features = false, features = [
     "suggestions",
     "usage",
 ] }
-# Only Linear turns on TLS. Its native-tls-no-default feature needs this exact version.
+# Linear and company chats turn on TLS. Its native-tls-no-default feature needs this exact version.
 ureq = { version = "=3.6.0", default-features = false }
 # Already used by ureq. Its trace output includes the bytes on the wire.
 log = "0.4"
@@ -112,6 +112,8 @@ comrak = { version = "1.4", default-features = false }
 # Reads the HTML of a screen on a canvas as a browser does. It comes with Tauri too.
 dom_query = { version = "0.30", default-features = false }
 # Compares the pieces of two texts. Only its algorithms.
+# Reads the name and the weights of a font that the owner adds. It draws nothing here.
+skrifa = { version = "0.49", default-features = false, features = ["std"] }
 similar = { version = "3.3", default-features = false, features = ["std"] }
 tempfile = "3.27"
 

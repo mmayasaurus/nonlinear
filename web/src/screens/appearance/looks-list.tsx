@@ -48,7 +48,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
         setRenames(null)
       }}
       button={
-        <Button label={`${name}, your look`}>
+        <Button data-setting="saved-looks" label={`${name}, your look`}>
           <Title lines={1}>{name}</Title>
           <span className="looks-caret"><Icon name="chevron" size={14} /></span>
         </Button>
@@ -109,7 +109,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
                         })
                       }}
                     >
-                      Put it in the trash
+                      Move to Trash
                     </MenuItem>
                   </Menu>
                 </>
@@ -118,7 +118,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
           ))}
         </ul>
         {saved.length === 0 && <p className="looks-saved-none">You have saved none yet.</p>}
-        <p className="looks-saved-foot">A look keeps your colors, fonts, icons and the height of a row together.</p>
+        <p className="looks-saved-foot">A saved look includes your colors, fonts, icons and row height.</p>
         {save && <div className="looks-saved-save">{save}</div>}
       </div>
     </Popup>
@@ -146,11 +146,15 @@ interface SaveLookProps {
   onSave: (name: string, then: () => void) => void
   isSaving: boolean
   refused?: string | undefined
+  /** Another name is written: what was refused is about the one before. */
+  onChanged?: (() => void) | undefined
+  /** It is closed. What is still on its way, or was refused, is the window's to tell of from now on. */
+  onClosed?: (() => void) | undefined
   off?: string | undefined
 }
 
 /** "Save this look…" with the question what it is called. */
-export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }: SaveLookProps) {
+export function SaveLook({ name, onType, taken, onSave, isSaving, refused, onChanged, onClosed, off }: SaveLookProps) {
   const [isOpen, setOpen] = useState(false)
   const now = name.trim()
   const isTwice = taken.some((one) => one.trim().toLowerCase() === now.toLowerCase())
@@ -168,7 +172,10 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }
       side="bottom end"
       width={300}
       isOpen={isOpen}
-      onOpenChange={setOpen}
+      onOpenChange={(to) => {
+        setOpen(to)
+        if (!to) onClosed?.()
+      }}
       button={<Button icon="plus" off={off}>Save this look…</Button>}
       answers={(close) => (
         <>
@@ -190,7 +197,10 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }
           look="medium"
           autoFocus
           value={name}
-          onChange={(to) => { onType(() => to) }}
+          onChange={(to) => {
+            onType(() => to)
+            onChanged?.()
+          }}
           {...(isTwice && now !== '' && { error: 'Another look is called that already.' })}
         />
         <Refused what="Not saved." isKept>{refused}</Refused>

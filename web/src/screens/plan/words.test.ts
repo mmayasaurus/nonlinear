@@ -32,7 +32,7 @@ test('an issue that it speaks of says how it really is', () => {
 
 test('who has an issue, or that nobody has', () => {
   expect(calledIn(issue('TST-21'))).toBe('TST-21, agent-c')
-  expect(calledIn(issue('TST-23'))).toBe('TST-23, nobody has it')
+  expect(calledIn(issue('TST-23'))).toBe('TST-23, unclaimed')
   expect(calledIn(issue('TST-40'))).toBe('TST-40')
 })
 
@@ -85,7 +85,7 @@ test('what one call did goes back together, so it has one button', () => {
   const [one, two, alone, never] = [line(1, { step: 1 }), line(2, { step: 1 }), line(3, {}), line(4, { can_undo: false })] as const
   const all = [one, two, alone, never]
   expect(undoOf(one, all)).toEqual({ button: 'Undo both', asks: false, isCut: false })
-  expect(undoOf(two, all)).toEqual({ why: 'Goes back with the lines beside it' })
+  expect(undoOf(two, all)).toEqual({ why: 'Undone with the adjacent changes' })
   expect(undoOf(alone, all)).toEqual({ button: 'Undo', asks: false, isCut: false })
   expect(undoOf(never, all)).toEqual({ why: 'Can’t be undone' })
   // Nobody knows which call it was.
@@ -121,7 +121,7 @@ test('a title that somebody wrote stands on an offer in quotation marks, and is 
 
 test('what became of an offer', () => {
   const nameOf = (crew: number) => `agent-${String(crew)}`
-  expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: 'taken' }, nameOf)).toBe('You put TST-19 in the trash')
+  expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: 'taken' }, nameOf)).toBe('You moved TST-19 to Trash')
   expect(tookInWords({ what: { give_to: { issue: 'TST-19', crew: 2 } }, state: 'taken' }, nameOf)).toBe('You gave TST-19 to agent-2')
   expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: 'left' }, nameOf)).toBe('You left it as it is')
   expect(tookInWords({ what: { trash: { issue: 'TST-19' } }, state: { over: 'It is in the trash already.' } }, nameOf)).toBe('This isn’t offered any more')
@@ -161,12 +161,12 @@ test('every state of a run has words, and what is loud has a mark or a word of i
   expect(runInWords({ works: { since: 1 } })).toEqual({ words: 'Working', since: 1, color: 'mut' })
   expect(runInWords({ stuck: { since: 1, says: null } })).toEqual({ words: 'Stuck', since: 1, color: 'stuck' })
   expect(runInWords({ stuck: { since: 1, says: 'Asked its room for help' } })).toEqual({ words: 'Asked its room for help', color: 'stuck' })
-  expect(runInWords({ being_checked: { since: 1 } }).words).toBe('Being checked')
+  expect(runInWords({ being_checked: { since: 1 } }).words).toBe('In review')
   expect(runInWords({ rests: { until: 5 } })).toMatchObject({ words: 'Rests until', until: 5 })
   expect(runInWords({ rests: { until: null } }).words).toBe('Rests')
   expect(runInWords('waits_for_main').words).toBe('Waits for the main branch')
   expect(runInWords({ stopped: { doing: 'writing a test' } })).toEqual({ words: 'Stopped', color: 'mut', icon: 'stopped' })
-  expect(runInWords('waits_for_merge').words).toBe('Waits for your merge')
+  expect(runInWords('waits_for_merge').words).toBe('Waiting for you to merge')
   expect(runInWords({ next: { blocked_by: ['TST-1', 'TST-2'] } }).words).toBe('Blocked by 2 issues')
   expect(runInWords({ next: { blocked_by: [] } }).words).toBe('Comes next')
   expect(runInWords({ proven: { at: 1 } })).toMatchObject({ words: 'Proven', at: 1 })

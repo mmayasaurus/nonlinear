@@ -20,7 +20,7 @@ pub(crate) fn at(one: &Opened) -> AtDoor {
 fn need(kit: &Kit, parts: &[CarrierPart], places: u64, lines: u64) -> Seen {
     let about = kit.carrier.about(&kit.home)?;
     if !parts.iter().all(|p| about.parts.contains(p)) {
-        return not_looked_at("it doesn't offer all the parts this needs");
+        return not_looked_at("the carrier lacks features needed for this check");
     }
     if parts.contains(&CarrierPart::Room) && about.limits.piece.is_some_and(|n| n < 256) {
         return not_looked_at("the live frames need a piece of at least 256 bytes");
@@ -35,7 +35,7 @@ fn need(kit: &Kit, parts: &[CarrierPart], places: u64, lines: u64) -> Seen {
 
 fn next(line: &mut dyn Line) -> Result<(News, Vec<Frame>), Stop> {
     line.receive(Duration::from_secs(3))?
-        .ok_or_else(|| Stop::Wrong("Nothing came on the line.".into()))
+        .ok_or_else(|| Stop::Wrong("The line received no data.".into()))
 }
 
 // A pace names an interval, not when the carrier started counting it.

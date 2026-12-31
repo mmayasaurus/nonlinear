@@ -4,7 +4,7 @@ import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import type { On } from '../../wire/On.ts'
 import { lower, titledPart } from './called.ts'
-import { insideOf, kindOf, nameOf, titled } from './said.ts'
+import { kindOf, nameOf, titled } from './said.ts'
 import type { Shape } from './sync.ts'
 
 // Where a note is: a spot, an area, a loop or some strokes, and which things it lies on.
@@ -17,9 +17,19 @@ export function areaOf(mark: CanvasMark): Area {
   if ('point' in mark) return { ...mark.point, w: 0, h: 0 }
   if ('box' in mark) return mark.box
   const all = 'loop' in mark ? mark.loop : mark.strokes.flat()
-  const [xs, ys] = [all.map(([x]) => x), all.map(([, y]) => y)]
-  const [x, y] = [Math.min(...xs), Math.min(...ys)]
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
+  return around(all.map(([x, y]) => ({ x, y, w: 0, h: 0 })))
+}
+
+/** What lies around all of them. Not with `Math.min(...all)`: that breaks with very many. */
+export function around(all: readonly Area[]): Area {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const { x, y, w, h } of all) {
+    left = Math.min(left, x)
+    top = Math.min(top, y)
+    right = Math.max(right, x + w)
+    bottom = Math.max(bottom, y + h)
+  }
+  return { x: left, y: top, w: right - left, h: bottom - top }
 }
 
 const number = (one: unknown) => (typeof one === 'number' ? one : 0)
@@ -52,8 +62,8 @@ export function liesOn(mark: CanvasMark, shapes: readonly Shape[], things: Reado
     // The words in a box aren't what somebody points at, but the box.
     return shape.isDeleted || !thing || (shape['containerId'] ?? null) !== null ? [] : [{ thing, at: placeOf(shape) }]
   })
-  const around = all.filter(({ at }) => holds(at, area)).sort((one, other) => one.at.w * one.at.h - other.at.w * other.at.h)
-  const those = around[0] ? [around[0]] : all.filter(({ at }) => covered(at, area) > 0.5).slice(0, MOST)
+  const under = all.filter(({ at }) => holds(at, area)).sort((one, other) => one.at.w * one.at.h - other.at.w * other.at.h)
+  const those = under[0] ? [under[0]] : all.filter(({ at }) => covered(at, area) > 0.5).slice(0, MOST)
   return those.flatMap(({ thing, at }) => {
     const its = within(area, at)
     return its ? [{ thing: thing.n, within: its }] : []
@@ -85,9 +95,8 @@ export function markNow({ pin, found }: NoteView, shapes: ReadonlyMap<number, Sh
   }
   if (places.length === 0 || places.includes(null)) return mark
   const parts = places.filter((one) => one !== null).map(({ at, its }) => ({ x: at.x + at.w * its.x, y: at.y + at.h * its.y, w: at.w * its.w, h: at.h * its.h }))
-  const [x, y] = [Math.min(...parts.map((one) => one.x)), Math.min(...parts.map((one) => one.y))]
-  const now = { x, y, w: Math.max(...parts.map((one) => one.x + one.w)) - x, h: Math.max(...parts.map((one) => one.y + one.h)) - y }
-  if ('point' in mark) return { point: { x, y } }
+  const now = around(parts)
+  if ('point' in mark) return { point: { x: now.x, y: now.y } }
   if ('box' in mark) return { box: now }
   const was = areaOf(mark)
   const on1 = (at: number, from: number, size: number, to: number, wide: number) => (size === 0 ? to : to + ((at - from) / size) * wide)
@@ -101,7 +110,12 @@ export function whereIs(mark: CanvasMark, on: readonly On[], things: readonly Ca
   if (first && on.length > 1) return `on ${String(on.length)} things`
   const thing = first && things.find(({ n }) => n === first.thing)
   if (thing && first.part) return `on ${lower(titledPart(first.part))}`
-  if (thing) return thing.name !== '' || nameOf(thing).startsWith('“') ? `on ${nameOf(thing)}` : `on ${/^[aeiou]/.test(kindOf(thing)) ? 'an' : 'a'} ${kindOf(thing)}`
+  if (thing) {
+    const { name, isNamed } = nameOf(thing)
+    if (isNamed) return `on ${name}`
+    const kind = kindOf(thing)
+    return `on ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`
+  }
   return 'point' in mark ? 'on a spot' : 'on an area'
 }
 
@@ -124,14 +138,15 @@ export interface PartAt {
   /** The path of the part, if it is one of a screen that is HTML. */
   path?: string
 }
-/** The smallest thing at a spot, so what is on a screen comes before the screen. */
-export function partAt({ x, y }: { x: number; y: number }, shapes: readonly Shape[], things: ReadonlyMap<string, CanvasThing>): PartAt | null {
+/** The smallest thing at a spot, so what is on a screen comes before the screen. `inside`: the words in
+    the boxes, as in `insideOf`. */
+export function partAt({ x, y }: { x: number; y: number }, shapes: readonly Shape[], things: ReadonlyMap<string, CanvasThing>, inside: ReadonlyMap<string, string>): PartAt | null {
   const [on] = liesOn({ point: { x, y } }, shapes, things)
-  return on ? partOf([...things.values()].find(({ n }) => n === on.thing), shapes, things) : null
+  return on ? partOf([...things.values()].find(({ n }) => n === on.thing), shapes, inside) : null
 }
-export function partOf(thing: CanvasThing | undefined, shapes: readonly Shape[], things: ReadonlyMap<string, CanvasThing>): PartAt | null {
+export function partOf(thing: CanvasThing | undefined, shapes: readonly Shape[], inside: ReadonlyMap<string, string>): PartAt | null {
   const shape = thing && shapes.find(({ id }) => id === thing.id)
-  return shape && !shape.isDeleted ? { id: thing.id, area: placeOf(shape), name: titled(thing, insideOf([...things.values()]).get(thing.id)) } : null
+  return shape && !shape.isDeleted ? { id: thing.id, area: placeOf(shape), name: titled(thing, inside.get(thing.id)) } : null
 }
 
 /** A drag around something: a box if the hand went straight to the other corner, and a loop if it

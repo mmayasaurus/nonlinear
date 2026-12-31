@@ -6,7 +6,7 @@ import { anywhere, anywhereAmong, arrange, canDo, fromTheGuide, lineOfIssue, mar
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
-  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
+  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null,
   order: 1, outside: false, created_at: 0, status_since: 0, updated_at: 0, created_by: 'owner', finished_at: null, ...more,
 })
 const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, running_quiet: false, ends_at: 0 })
@@ -24,18 +24,18 @@ test('a line says whose claim ends and which way the flag goes, and hands on jus
   end?.onDo()
   expect(did).toHaveBeenLastCalledWith({ what: 'end-claim', issue: 'TST-14', whose: 'agent-a' })
 
-  const on = commands.find(({ words }) => words === 'Put your flag on it')
+  const on = commands.find(({ words }) => words === 'Flag issue')
   expect(on?.id).toBe('flag on of TST-14')
   on?.onDo()
   expect(did).toHaveBeenLastCalledWith({ what: 'flag', issue: 'TST-14', on: true })
-  const off = onIssue({ ...claimed, flags: ['flagged'] }, [], did).commands.find(({ words }) => words === 'Take your flag off')
+  const off = onIssue({ ...claimed, flags: ['flagged'] }, [], did).commands.find(({ words }) => words === 'Remove flag')
   expect(off?.id).toBe('flag off of TST-14')
   off?.onDo()
   expect(did).toHaveBeenLastCalledWith({ what: 'flag', issue: 'TST-14', on: false })
   // Nobody has it: there is no claim to end.
   expect(onIssue(row('TST-35', 'Compare both sides'), [], did).commands.map(({ words }) => words)).not.toContain('End agent-a’s claim')
 
-  const trash = commands.find(({ words }) => words === 'Put it in the trash…')
+  const trash = commands.find(({ words }) => words === 'Move to Trash…')
   trash?.onDo()
   expect(did).toHaveBeenLastCalledWith({ what: 'trash', issue: 'TST-14' })
   commands.find(({ words }) => words === 'Copy as Markdown')?.onDo()
@@ -44,13 +44,13 @@ test('a line says whose claim ends and which way the flag goes, and hands on jus
 
 test('what changes something at once says so, and what only opens a choice doesn’t', () => {
   const changing = all().flatMap(({ commands }) => commands).filter(({ changes }) => changes).map(({ words }) => words)
-  expect(changing).toEqual(['End agent-a’s claim', 'Put your flag on it', 'Put it in the trash…', 'Undo the last change'])
+  expect(changing).toEqual(['End agent-a’s claim', 'Flag issue', 'Move to Trash…', 'Undo last change'])
 })
 
 test('while the server is away, everything that changes an issue is off, and the rest isn’t', () => {
   const away = all(undefined, claimed, 'Not now').flatMap(({ commands }) => commands)
   expect(away.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual([
-    'Show the history', 'Copy as Markdown', 'Copy a name for its branch', 'New issue', 'Search everything', 'Open the guide for this screen', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
+    'Show history', 'Copy as Markdown', 'Copy branch name', 'New issue', 'Search everything', 'Open guide for this screen', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
   ])
 })
 
@@ -66,19 +66,19 @@ test('once the menu is open, a line that means something else by now is gone, an
   const left = other.flatMap(({ commands }) => commands.map(({ words }) => words))
   expect(left).not.toContain('End agent-a’s claim')
   expect(left).not.toContain('End agent-b’s claim')
-  expect(left).not.toContain('Put your flag on it')
-  expect(left).not.toContain('Take your flag off')
-  expect(left).toContain('Put it in the trash…')
+  expect(left).not.toContain('Flag issue')
+  expect(left).not.toContain('Remove flag')
+  expect(left).toContain('Move to Trash…')
 
   // The page shows another issue now: nothing about an issue is left.
   const next = stillTrue(opened, all(undefined, row('TST-99', 'Another one')))
   expect(arrange(next, [], '').map(({ title }) => title)).toEqual(['Anywhere', 'Go to'])
 })
 
-test('“Undo the last change” says which one, takes back only that, and goes when a newer one comes', () => {
+test('“Undo last change” says which one, takes back only that, and goes when a newer one comes', () => {
   const did = vi.fn()
   const undoOf = (last: LastChange | null, off?: string) => {
-    const undo = anywhere(did, last, off).flatMap(({ commands }) => commands).find(({ words }) => words === 'Undo the last change')
+    const undo = anywhere(did, last, off).flatMap(({ commands }) => commands).find(({ words }) => words === 'Undo last change')
     if (!undo) throw new Error('The line is missing.')
     return undo
   }
@@ -88,9 +88,9 @@ test('“Undo the last change” says which one, takes back only that, and goes 
   expect(did).toHaveBeenLastCalledWith({ what: 'undo', event: 7 })
   const last: LastChange = { event: 8, words: 'TST-14, title', values: ['One', 'Two'] }
   expect(words(arrange(stillTrue(anywhere(did, { ...last, event: 7 }), anywhere(did, last)), [], 'undo'))).toEqual([])
-  expect(words(arrange(stillTrue(anywhere(did, last), anywhere(did, last)), [], 'undo'))).toEqual(['Undo the last change'])
+  expect(words(arrange(stillTrue(anywhere(did, last), anywhere(did, last)), [], 'undo'))).toEqual(['Undo last change'])
   // It wasn't known yet when the menu opened.
-  expect(words(arrange(stillTrue(anywhere(did, null), anywhere(did, last)), [], 'undo'))).toEqual(['Undo the last change'])
+  expect(words(arrange(stillTrue(anywhere(did, null), anywhere(did, last)), [], 'undo'))).toEqual(['Undo last change'])
   // Each side is shortened by itself, or a long old title would push the new one out of sight.
   const long = undoOf({ event: 9, words: 'TST-14, title', values: ['Old one. '.repeat(30), `New one. ${'🐑'.repeat(80)}`] }).note as string
   expect(long).toMatch(/^TST-14, title: Old one\. [^→]*… → New one\. 🐑+…$/u)
@@ -98,7 +98,7 @@ test('“Undo the last change” says which one, takes back only that, and goes 
   // Some changes have no two values.
   expect(undoOf({ event: 10, words: 'TST-14, put in the trash' }).note).toBe('TST-14, put in the trash')
   // There is none.
-  expect(undoOf(null).off).toBe('There is nothing to undo')
+  expect(undoOf(null).off).toBe('Nothing to undo')
   expect(undoOf(null, 'Not now').off).toBe('Not now')
 })
 
@@ -114,11 +114,11 @@ test('new work can be paused from anywhere, and that opens a choice', () => {
 
 test('what begins with the typed words stands first, whatever it is', () => {
   // The place, and not what puts an issue there.
-  expect(words(arrange(all(), [], 'trash'))).toEqual(['Trash', 'Put it in the trash…'])
+  expect(words(arrange(all(), [], 'trash'))).toEqual(['Trash', 'Move to Trash…'])
   expect(marksFirst(arrange(all(), [], 'trash'))).toBe(true)
   // An issue too, once it is found.
   const found = [row('TST-21', 'Bring issues over'), row('TST-7', 'Change the way that claims end')]
-  expect(words(arrange(all(), found, 'change the')).slice(0, 5)).toEqual(['Change the status', 'Change the priority', 'Change the project', 'Change the owner', 'TST-7'])
+  expect(words(arrange(all(), found, 'change the')).slice(0, 5)).toEqual(['TST-7', 'Change status', 'Change priority', 'Change project', 'Change owner'])
   expect(words(arrange(all(), found, 'tst-2'))).toEqual(['TST-21', 'TST-7'])
   // Without anything typed there are no issues, and the order is as it was given.
   expect(arrange(all(), found, '').map(({ title }) => title)).toEqual(['TST-14, Two agents can’t claim the same issue', 'Anywhere', 'Go to'])
@@ -140,10 +140,11 @@ test('typing never marks a line that changes something at once', () => {
 })
 
 test('Enter does the marked line only, and one that changes something only after somebody went to it', () => {
-  const [status, , , , , end] = arrange(all(), [], '')[0]?.lines ?? []
+  const lines = arrange(all(), [], '')[0]?.lines ?? []
+  const [status] = lines
+  const end = lines.find(({ command }) => command?.words === 'End agent-a’s claim')
   const issue: Line = { id: lineOfIssue('TST-21'), issue: row('TST-21', 'Bring issues over') }
   if (!status || !end) throw new Error('The lines are missing.')
-  expect(end.command?.words).toBe('End agent-a’s claim')
   const enter = { byPointer: false, isMarked: true, wentTo: undefined }
   expect(mayChoose(status, enter)).toBe(true)
   expect(mayChoose(issue, enter)).toBe(true)
@@ -167,13 +168,13 @@ test('for several selected issues it offers what their bar offers, and says who 
   const group = onSeveral(rows, did)
   expect(group.title).toBe('3 issues selected: TST-14, TST-21 and TST-35')
   expect(group.commands.map(({ words }) => words)).toEqual([
-    'Change the status', 'Change the priority', 'Add a label', 'Change the project', 'Change the owner',
-    'Put them in the trash', 'Move them to another team…', 'Put your flag on them', 'Copy as Markdown', 'Select none',
+    'Change status', 'Change priority', 'Add a label', 'Change project', 'Change owner',
+    'Set start date…', 'Set due date…', 'Move them to Trash…', 'Move them to another team…', 'Flag them', 'Copy as Markdown', 'Deselect all',
   ])
-  const trash = group.commands.find(({ words }) => words === 'Put them in the trash')
+  const trash = group.commands.find(({ words }) => words === 'Move them to Trash…')
   expect(trash?.note).toBe('agent-a has TST-14 and agent-b has TST-21. You’re asked before a claim ends.')
   // The bar asks, so the line itself changes nothing yet. Only the flag does.
-  expect(group.commands.filter(({ changes }) => changes).map(({ words }) => words)).toEqual(['Put your flag on them'])
+  expect(group.commands.filter(({ changes }) => changes).map(({ words }) => words)).toEqual(['Flag them'])
   trash?.onDo()
   expect(did).toHaveBeenLastCalledWith('trash', ['TST-14', 'TST-21', 'TST-35'])
   group.commands[2]?.onDo()
@@ -183,26 +184,26 @@ test('for several selected issues it offers what their bar offers, and says who 
   // Other issues are other lines: they go when the selection changes while the menu is open.
   const fewer = onSeveral(rows.slice(1), did)
   expect(stillTrue([group], [fewer])[0]?.commands).toEqual([])
-  expect(onSeveral([row('TST-35', 'Compare both sides')], did).commands.find(({ words }) => words === 'Put it in the trash')?.note).toBe('You’re asked first.')
+  expect(onSeveral([row('TST-35', 'Compare both sides')], did).commands.find(({ words }) => words === 'Move it to Trash…')?.note).toBe('You’re asked first.')
   // All of them have the flag: offers taking it off. Only some have it: puts it on first.
   const allFlagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did)
-  const takeOff = allFlagged.commands.find(({ words }) => words === 'Take your flag off')
+  const takeOff = allFlagged.commands.find(({ words }) => words === 'Remove flag')
   expect(takeOff?.off).toBeUndefined()
   takeOff?.onDo()
   expect(did).toHaveBeenLastCalledWith('flag-off', ['TST-35'])
   // When the flag changes while the menu is open, the old line goes away.
-  expect(stillTrue([allFlagged], [onSeveral([row('TST-35', 'Compare')], did)])[0]?.commands.map(({ words }) => words)).not.toContain('Take your flag off')
+  expect(stillTrue([allFlagged], [onSeveral([row('TST-35', 'Compare')], did)])[0]?.commands.map(({ words }) => words)).not.toContain('Remove flag')
   const mixed = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] }), row('TST-36', 'Other')], did)
-  expect(mixed.commands.find(({ words }) => words === 'Put your flag on them')?.off).toBeUndefined()
-  expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Select none'])
+  expect(mixed.commands.find(({ words }) => words === 'Flag them')?.off).toBeUndefined()
+  expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Deselect all'])
 })
 
 test('the guide is always in Anywhere, and “From the guide” stands last and opens its article', () => {
   const did = vi.fn()
   const [group] = anywhereAmong({ makes: [], places: [] }, did, null)
-  expect(group?.commands.map(({ words }) => words)).toEqual(['Undo the last change', 'Open the guide for this screen'])
+  expect(group?.commands.map(({ words }) => words)).toEqual(['Undo last change', 'Open guide for this screen'])
   const open = group?.commands.find(({ id }) => id === 'guide')
-  expect(open).toMatchObject({ words: 'Open the guide for this screen', caps: ['⌘', '?'] })
+  expect(open).toMatchObject({ words: 'Open guide for this screen', caps: ['⌘', '?'] })
   expect(open?.off).toBeUndefined()
   open?.onDo()
   expect(did).toHaveBeenCalledWith({ what: 'guide' })
@@ -217,8 +218,9 @@ test('the guide is always in Anywhere, and “From the guide” stands last and 
   expect(marksFirst(sections)).toBe(false)
   sections.at(-1)?.lines[0]?.command?.onDo()
   expect(openArticle).toHaveBeenCalledWith('claims')
-  const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
-  expect(elsewhere?.note).toBe('Called “sprint” in other apps')
+  const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, otherName: true, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
+  expect(elsewhere?.right).toBe('Called “sprint” in other apps')
+  expect(elsewhere?.note).toBeUndefined()
   // At most 4 articles stand in “From the guide”.
   const many = Array.from({ length: 6 }, (_, i) => ({ article: { id: `art-${String(i)}`, title: `Article ${String(i)}` }, why: 'In the title' }))
   expect(fromTheGuide(many, openArticle)).toHaveLength(4)

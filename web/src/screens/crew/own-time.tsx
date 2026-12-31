@@ -24,7 +24,7 @@ export function readOwnTime({ day, text }: OwnTimeValue, side: 'ahead' | 'behind
   if (text.trim() === '') return { asks: false }
   if (beginsTime(text)) return { asks: true }
   const all = atTyped(day, text)
-  if (all.length === 0) return { wrong: 'That isn’t a time. Try “6:30 PM” or “18:30”.' }
+  if (all.length === 0) return { wrong: 'Enter a valid time. Try “6:30 PM” or “18:30”.' }
   const [at, other] = all.filter((one) => (side === 'ahead' ? one > now : one <= now))
   if (at === undefined) return { wrong: side === 'ahead' ? 'That is over already. Choose a later time.' : 'That is still to come. Choose an earlier time.' }
   return other === undefined ? { at } : { asks: true }

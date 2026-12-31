@@ -470,7 +470,8 @@
     min-width: 0;
     min-height: 0;
 
-    > .nothing {
+    > .nothing,
+    > .canvas-talk-loads {
       flex: 1;
       margin: 20px 16px;
     }
@@ -562,6 +563,10 @@
     }
   }
 
+  .canvas-into-filed {
+    margin: 0 0 6px;
+    color: var(--mut);
+  }
   .canvas-into {
     margin: 0;
     padding: 0;
@@ -817,6 +822,7 @@
     }
   }
   .canvas-changes {
+    font-family: var(--font-list);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -872,6 +878,7 @@
     }
   }
   .canvas-things-list {
+    font-family: var(--font-list);
     flex: 1;
     min-height: 90px;
     overflow: auto;

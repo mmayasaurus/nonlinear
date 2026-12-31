@@ -12,7 +12,8 @@ import { useUndoing } from './undoing.tsx'
 
 interface GoneIssueProps {
   id: string
-  /** Why it isn't there, as the server says it: "TST-14 is in the trash." */
+  current: string
+  /** Why it isn't there, as the server says it: "TST-14 is in Trash." */
   says: string
   /** Where the window begins, and what that is called. */
   home: { address: string; name: string } | undefined
@@ -21,13 +22,13 @@ interface GoneIssueProps {
 /** What stands in the place of an issue that has none: it is in the trash, was removed for good, or
     never was. One in the trash can be put back from here. Whatever somebody was writing for it is
     still a draft, and no page shows its fields, so it stands here. */
-export function GoneIssue({ id, says, home }: GoneIssueProps) {
+export function GoneIssue({ id, current, says, home }: GoneIssueProps) {
   const store = useStore()
   const undoing = useUndoing()
   const off = useNotNow()
   const { answer: trash } = useAnswer({ window: 'trash' }, { parts: ['trash'] })
   // The server names it as it was called last, and that can be another ID than the one asked for.
-  const item = trash?.items.find((one) => one.kind === 'issue' && says.startsWith(`${one.id} `))
+  const item = trash?.items.find((one) => one.kind === 'issue' && one.id === current)
   const writing = useDrafts(id)
   const isWriting = Object.values(writing.drafts).some(({ text }) => text.trim() !== '')
   const [isGoing, setGoing] = useState(false)
@@ -49,7 +50,7 @@ export function GoneIssue({ id, says, home }: GoneIssueProps) {
       (why: unknown) => {
         setGoing(false)
         store.unsaved().find((one) => one.first === key && one.needsYou)?.drop()
-        toast({ text: `${it} wasn’t put back.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+        toast({ text: `Couldn’t restore ${it}.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       },
     )
   }
@@ -63,13 +64,13 @@ export function GoneIssue({ id, says, home }: GoneIssueProps) {
           title={says.replace(/\.$/, '')}
           actions={
             <>
-              {item && <Button look="primary" icon="undo" off={off} isPending={isGoing} onPress={() => { putBack(item.id) }}>Put it back</Button>}
+              {item && <Button look="primary" icon="undo" off={off} isPending={isGoing} onPress={() => { putBack(item.id) }}>Restore</Button>}
               {toHome}
             </>
           }
         >
           {item && <>{whoName(item.by)} put it there, <Ago at={item.at} />. </>}
-          {isWriting && 'Your words are kept as a draft.'}
+          {isWriting && 'Your text is saved as a draft.'}
         </Empty>
         <YouWereWriting {...writing} gone={placeInWords} />
       </div>

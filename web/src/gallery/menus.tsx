@@ -38,7 +38,7 @@ const labels: PickerChoice<number>[] = [
   { id: 2, name: 'Screens', group: 'Area', right: 14 },
   { id: 3, name: 'Small', group: 'Size', right: 12 },
   { id: 4, name: 'Big', group: 'Size', right: 5 },
-  { id: 5, name: 'Old idea', group: 'In no group', right: 11, isDisabled: true, note: 'It is in the trash' },
+  { id: 5, name: 'Old idea', group: 'Ungrouped', right: 11, isDisabled: true, note: 'It’s in Trash' },
 ]
 const crew: PickerChoice<string>[] = [
   { id: 'a', name: 'agent-a', icon: <Portrait name="agent-a" face="sheep-white" size={20} silent /> },
@@ -63,31 +63,31 @@ export function Menus() {
       <Part name="Menus">
         <Row name="Things to do">
           <Menu label="Old idea" side="bottom start" width={248} button={<IconButton icon="more" label="More" />}>
-            <MenuItem icon="write">Change its name</MenuItem>
-            <MenuItem icon="brush">Change its color</MenuItem>
-            <SubMenu icon="folder" label="Move it to a group">
+            <MenuItem icon="write">Rename</MenuItem>
+            <MenuItem icon="brush">Change color</MenuItem>
+            <SubMenu icon="folder" label="Move to group">
               <MenuItem>Area</MenuItem>
               <MenuItem>Size</MenuItem>
             </SubMenu>
-            <MenuItem icon="same">Join it with another label…</MenuItem>
+            <MenuItem icon="same">Merge labels…</MenuItem>
             <MenuItem icon="crew" isDisabled note="It has only one place already">
               Give it to a team
             </MenuItem>
             <MenuRule />
-            <MenuItem icon="trash">Put it in the trash</MenuItem>
+            <MenuItem icon="trash">Move to Trash</MenuItem>
           </Menu>
           <Menu label="This issue" side="bottom start" width={300} button={<Button>With keys</Button>}>
             <MenuSection title="On this issue">
               <MenuItem icon={<StatusMark kind="progress" size={17} silent />} right={<Keys press={['S']} />}>
-                Change the status
+                Change status
               </MenuItem>
               <MenuItem icon={<PriorityMark level={2} silent />} right={<Keys press={['P']} />}>
-                Change the priority
+                Change priority
               </MenuItem>
             </MenuSection>
             <MenuSection title="Anywhere">
               <MenuItem icon="undo" right={<Keys press={['⌘', 'Z']} />}>
-                Undo the last change
+                Undo last change
               </MenuItem>
             </MenuSection>
           </Menu>

@@ -1,8 +1,8 @@
 /* eslint-disable no-restricted-syntax -- these are colors of somebody's own designs, and none of the window */
-import type { Look } from '../../wire/Look.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 
 /** What a look begins with. Nothing of it counts before it is saved. */
-export const beginning: Look = {
+export const beginning: ProjectLook = {
   colors: [
     { name: 'accent', light: '#2c4a86', dark: '#8fb0ff' },
     { name: 'text', light: '#1f2328', dark: '#eef0f3' },

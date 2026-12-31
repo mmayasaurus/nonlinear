@@ -79,15 +79,15 @@ impl Store {
                 return Ok(());
             }
             let about = match place {
-                ChatPlace::Account { program, .. } => {
+                place @ (ChatPlace::Account { .. } | ChatPlace::Key { .. }) => {
                     tx.conn.execute(
                         "INSERT INTO tuning_usual(program, model, tuning, updated_at)
                          VALUES(?1, ?2, ?3, ?4)
                          ON CONFLICT(program, model) DO UPDATE SET tuning = excluded.tuning,
                              updated_at = excluded.updated_at",
-                        params![program_name(*program), model, text, tx.now],
+                        params![tuning_name(place), model, text, tx.now],
                     )?;
-                    json!({ "program": program })
+                    json!({ "program": tuning_name(place) })
                 }
                 ChatPlace::Mac { model } => {
                     let sql = "UPDATE mac_models SET usual = ?1 WHERE id = ?2";
@@ -107,6 +107,14 @@ impl Store {
     }
 }
 
+pub(crate) fn tuning_name(place: &ChatPlace) -> String {
+    match place {
+        ChatPlace::Key { id } => format!("key:{id}"),
+        ChatPlace::Account { program, .. } => program_name(*program),
+        ChatPlace::Mac { .. } => unreachable!(),
+    }
+}
+
 /// How a program is written down.
 pub(crate) fn program_name(program: AiProgram) -> String {
     match json!(program) {
@@ -121,13 +129,13 @@ pub(crate) fn as_text(tuning: &Tuning) -> Result<String, CoreError> {
     let text = serde_json::to_string(tuning)?;
     if text.len() > TUNING {
         return Err(CoreError::Invalid(
-            "The settings of a chat can be 20,000 bytes at most. Leave some of them out.".into(),
+            "Chat settings can use up to 20,000 bytes. Remove some settings and try again.".into(),
         ));
     }
     let mut all = tuning.0.iter();
     if all.any(|(name, value)| is_called_like_a_key(name) || has_a_key(value)) {
         return Err(CoreError::Invalid(
-            "A key, a token or a password is never kept among the settings of a model.".into(),
+            "Nonlinear never stores keys, tokens or passwords in model settings.".into(),
         ));
     }
     Ok(text)
@@ -165,10 +173,10 @@ pub(crate) fn usual_of(
     model: &str,
 ) -> Result<Tuning, CoreError> {
     let kept: Option<String> = match place {
-        ChatPlace::Account { program, .. } => conn
+        ChatPlace::Account { .. } | ChatPlace::Key { .. } => conn
             .query_row(
                 "SELECT tuning FROM tuning_usual WHERE program = ?1 AND model = ?2",
-                params![program_name(*program), model],
+                params![tuning_name(place), model],
                 |r| r.get(0),
             )
             .optional()?,

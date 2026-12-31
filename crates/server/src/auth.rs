@@ -59,6 +59,7 @@ pub(crate) enum Address<'a> {
     FetchFile(&'a str),
     /// What changed, as it happens.
     Changes,
+    Folder(&'a str),
     Words,
     /// The page. Every screen has an address of its own, and the same file is there.
     Page,
@@ -83,6 +84,15 @@ impl<'a> Address<'a> {
         }
         if let Some(sha) = path.strip_prefix("/v1/blobs/") {
             return Address::FetchFile(sha);
+        }
+        if has_window
+            && let Some(n) = path
+                .strip_prefix("/v1/folders/")
+                .and_then(|p| p.strip_suffix("/live"))
+            && n.len() == 64
+            && n.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Address::Folder(n);
         }
         if !has_window || path == "/v1" || path.starts_with("/v1/") {
             return match path {
@@ -109,6 +119,7 @@ impl<'a> Address<'a> {
             Address::SaveFile => "save file",
             Address::FetchFile(_) => "fetch file",
             Address::Changes => "changes",
+            Address::Folder(_) => "folder changes",
             Address::Words => "chat words",
             Address::Page => "page",
             Address::Frame => "frame of a screen",
@@ -125,6 +136,7 @@ impl<'a> Address<'a> {
             Address::Health
             | Address::FetchFile(_)
             | Address::Changes
+            | Address::Folder(_)
             | Address::Words
             | Address::Page
             | Address::Frame
@@ -141,7 +153,7 @@ impl<'a> Address<'a> {
         match self {
             Address::SaveFile => Some(Needs::Works),
             Address::FetchFile(_) => Some(Needs::Looks),
-            Address::Changes | Address::Words => Some(Needs::Shows),
+            Address::Changes | Address::Words | Address::Folder(_) => Some(Needs::Shows),
             Address::Call => None,
             Address::Health | Address::Page | Address::Frame | Address::Asset(_) => None,
             Address::NoCall | Address::NoPage => None,
@@ -160,6 +172,7 @@ impl<'a> Address<'a> {
             | Address::SaveFile
             | Address::FetchFile(_)
             | Address::Changes
+            | Address::Folder(_)
             | Address::Words
             | Address::NoCall => true,
         }
@@ -199,7 +212,8 @@ pub(crate) enum No {
 /// what the call itself needs.
 pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Result<(), No> {
     use Address::{
-        Asset, Call, Changes, FetchFile, Frame, Health, NoCall, NoPage, Page, SaveFile, Words,
+        Asset, Call, Changes, FetchFile, Folder, Frame, Health, NoCall, NoPage, Page, SaveFile,
+        Words,
     };
     use Source::{Elsewhere, OurPage, Program, Typed};
     match (address, from, who) {
@@ -228,10 +242,12 @@ pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Resu
         (Call | SaveFile | FetchFile(_), OurPage, Some(Caller::Window)) => Ok(()),
         (Call | SaveFile | FetchFile(_), Program, Some(_)) => Ok(()),
 
-        (Changes | Words, OurPage | Program, Some(Caller::Window)) => Ok(()),
-        (Changes | Words, Program, Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_))) => {
-            Err(No::OnlyTheWindow)
-        }
+        (Changes | Words | Folder(_), OurPage | Program, Some(Caller::Window)) => Ok(()),
+        (
+            Changes | Words | Folder(_),
+            Program,
+            Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_)),
+        ) => Err(No::OnlyTheWindow),
 
         (NoCall, OurPage | Program, Some(_)) => Err(No::Nothing),
     }
@@ -304,9 +320,8 @@ pub(crate) fn unknown_key(from: Source) -> Refusal {
         StatusCode::UNAUTHORIZED,
         match from {
             Source::OurPage => {
-                "Nonlinear was started again since this window was opened, so nothing can be \
-                 saved from it any more. Copy what isn’t saved, then close the window and open a \
-                 new one."
+                "Nonlinear restarted. This window can no longer save changes. Copy your unsaved \
+                 work, then close this window and open a new one."
             }
             Source::Program | Source::Typed | Source::Elsewhere => UNKNOWN_KEY,
         },

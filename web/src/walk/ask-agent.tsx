@@ -42,7 +42,7 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
       <header>
         <Icon name="rooms" size={17} color="mut" />
         <h2>Ask an agent</h2>
-        <span>· Talks only, presses nothing</span>
+        <span>· Answers questions only</span>
         <IconButton ref={close} icon="close" label="Close the chat" size={28} iconSize={15} onPress={onClose} />
       </header>
       <Scroller label="The chat" className="walk-ask-scroll">
@@ -50,18 +50,18 @@ export function AskAgent({ asking, onCopy, off }: { asking: Asking; onCopy: () =
           <section className="walk-sent" aria-labelledby="walk-sent">
             <header>
               <Icon name="seal" size={15} color="done" />
-              <h3 id="walk-sent">{talk === undefined ? 'This goes with your question' : 'Sent with your question'}</h3>
-              <Goes key={first} returnTo={inChat}><Copies onCopy={onCopy} look="text">Copy for somebody</Copies></Goes>
+              <h3 id="walk-sent">{talk === undefined ? 'Included with your question' : 'Sent with your question'}</h3>
+              <Goes key={first} returnTo={inChat}><Copies onCopy={onCopy} look="text">Copy text</Copies></Goes>
             </header>
             <pre><Words>{withNumbers(first)}</Words></pre>
-            <p>This is all of it. Your key, your name, your mail address and your account are left out.</p>
+            <p>This is the full message. It excludes your key, name, email address, and account.</p>
           </section>
           {talk}
         </div>
       </Scroller>
       <footer>
         {missing !== undefined ? (
-          <p role="status"><Say>{missing}</Say> You can copy the text above for somebody who knows.</p>
+          <p role="status"><Say>{missing}</Say> Copy the text above to ask someone for help.</p>
         ) : (
           <Goes returnTo={inChat}>
             <form onSubmit={(event) => { event.preventDefault(); send() }}>

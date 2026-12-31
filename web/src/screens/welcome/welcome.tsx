@@ -14,7 +14,9 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { TickBox } from '../../parts/tick.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { AccountLines, type AccountsPageProps } from '../crew/accounts-page.tsx'
-import { accountChoice, stateOf } from '../crew/account-state.tsx'
+import { programIds, programs } from '../crew/words.ts'
+import type { AiProgram } from '../../wire/AiProgram.ts'
+import { accountChoice, accountChoices, isListed, stateOf } from '../crew/account-state.tsx'
 import { firstAccount } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
@@ -37,7 +39,7 @@ export function StartYou({ name, onName, onGo, ...rest }: StartYouProps) {
       {...rest}
       at={0}
       title="Welcome to Nonlinear"
-      text="It keeps track of what you and your agents are working on, so that no two of them do the same work. It costs nothing, and everything stays on this Mac unless you say otherwise."
+      text="Nonlinear tracks work so you and your agents can avoid doing the same task twice. It’s free. Everything stays on this Mac unless you choose otherwise."
       go="Continue"
       isWaiting={name.trim() === ''}
       onGo={() => {
@@ -73,14 +75,14 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
   // without a word about why.
   const isMissing = prefix === '' && name.trim() !== ''
   const saving = rest.isGoing ? SAVING : undefined
-  const rule = 'It takes 1 to 7 letters or digits, and starts with a letter.'
+  const rule = 'Use 1 to 7 letters (A–Z) or digits (0–9), starting with a letter. You can’t change the prefix after creating the team.'
   return (
     <Step
       {...rest}
       at={1}
       title="Your first team"
-      text="One is enough to start with."
-      about={<About what="What a team is">A team holds projects and issues that belong together.</About>}
+      text="You only need one team to get started."
+      about={<About what="What a team is">A team groups related projects and issues.</About>}
       go="Continue"
       isWaiting={name.trim() === '' || !isPrefix(prefix)}
       onGo={() => {
@@ -88,9 +90,9 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
       }}
     >
       <div className="start-fields">
-        <Field label="What is it called?" width={300} value={name} onChange={onName} off={saving} />
+        <Field label="Team name" width={300} value={name} onChange={onName} off={saving} />
         <Field
-          label="What do its issues begin with?"
+          label="Issue ID prefix"
           width={300}
           value={prefix}
           inputRef={begins}
@@ -106,8 +108,8 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
           }}
           autoComplete="off"
           spellCheck="false"
-          hint={isPrefix(prefix) ? `The first one will be called ${prefix}-1. ${rule}` : rule}
-          error={isOdd ? `That can’t be used. ${rule}` : isMissing ? `Write what its issues begin with. ${rule}` : undefined}
+          hint={isPrefix(prefix) ? `Your first issue will be ${prefix}-1. ${rule}` : rule}
+          error={isOdd ? `That can’t be used. ${rule}` : isMissing ? `Enter an issue ID prefix. ${rule}` : undefined}
           off={saving}
         />
       </div>
@@ -149,7 +151,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
     <Step
       {...rest}
       at={2}
-      title="A second backup folder"
+      title="Second backup folder"
       text="Nonlinear makes a backup on this Mac every hour. With a second folder somewhere else, your work is safe even if this Mac is lost."
       go={isCloud ? 'Use iCloud Drive' : checking ? 'Checking the folder…' : folder ? 'Use this folder' : 'Choose a folder…'}
       isChecking={checking}
@@ -170,7 +172,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
       }}
     >
       <Choices
-        label="A second backup folder"
+        label="Second backup folder"
         hideLabel
         value={isCloud ? 'cloud' : 'folder'}
         onChange={(value) => {
@@ -185,7 +187,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
                 {
                   id: 'cloud' as const,
                   name: 'iCloud Drive',
-                  note: cloud === 'off' ? 'It is turned off on this Mac' : 'Copied to the internet by itself',
+                  note: cloud === 'off' ? 'It is turned off on this Mac' : 'Automatically uploads backups to iCloud over the internet',
                   icon: 'cloud' as const,
                   isDisabled: cloud === 'off',
                 },
@@ -193,19 +195,19 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
           {
             id: 'folder',
             name: 'Another folder',
-            note: folder ? <Words>{folder.path}</Words> : 'Best on another disk. You choose it.',
+            note: folder ? <Words>{folder.path}</Words> : 'Choose a folder, preferably on another disk.',
             icon: 'folder',
           },
         ]}
       />
       {!isCloud && folder?.isSameDisk && (
         <p className="start-note start-note-soon" role="status">
-          This folder is on the same disk as the first one. If that disk breaks, both are gone.
+          Both backup folders are on the same disk. If it fails, you’ll lose both copies.
         </p>
       )}
       <p className="start-note">
-        Nonlinear makes a folder of its own there and touches nothing else. The copies aren’t locked: whoever can open
-        that folder can read them.
+        Nonlinear creates its own folder here and leaves everything else alone. The copies are unlocked. Anyone who
+        can open the folder can read them.
       </p>
       {!isCloud && folder && (
         <Button look="text" onPress={onChooseFolder} off={rest.isGoing ? SAVING : rest.off}>
@@ -218,8 +220,12 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
 
 interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signingIn' | 'onSignIn' | 'onNeverMind' | 'onAdd' | 'onAskAgain' | 'isAsking'> {
   accounts: readonly AccountView[] | undefined
+  found?: readonly AiProgram[] | undefined
+  onChoose?: (program: AiProgram) => void
   addOff?: string | undefined
   isWriting?: boolean
+  hasKey?: boolean
+  onUseKey?: (() => void) | undefined
   onGo: () => void
   onLater: () => void
 }
@@ -231,25 +237,26 @@ export function firstToTry(accounts: readonly AccountView[]) {
   return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
 }
 
-export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, ...rest }: StartAccountsProps) {
+export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, onUseKey, ...rest }: StartAccountsProps) {
   const list = useNextLine()
-  const text = accounts === undefined ? 'Your agents run on these.'
-    : accounts.some((one) => one.installed) ? 'Your agents run on these. This is what Nonlinear found on this Mac.'
-    : 'Your agents run on these. Nonlinear found none on this Mac yet.'
+  const installed = accounts?.filter(isListed)
+  const more = found.filter((one) => !installed?.some((account) => account.program === one))
+  const others = programIds.filter((one) => one !== 'other' && !found.includes(one) && !installed?.some((account) => account.program === one))
+  const text = 'Choose a program for your agents or add an API key for chats. You can do both later.'
   return (
     <Step
       {...rest}
       at={3}
       title="Your AI accounts"
       text={text}
-      go={accounts && firstToTry(accounts) ? 'Continue' : undefined}
+      go={(accounts && firstToTry(accounts)) || hasKey ? 'Continue' : undefined}
     >
       {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
-      {accounts && accounts.length > 0 && (
+      {installed && installed.length > 0 && (
         <Scroller className="start-accounts" label="AI accounts">
           <ul className="settings-list" aria-label="AI accounts" ref={list}>
             <AccountLines
-              accounts={accounts}
+              accounts={installed}
               signingIn={signingIn}
               onSignIn={onSignIn}
               onNeverMind={onNeverMind}
@@ -260,8 +267,22 @@ export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind,
           </ul>
         </Scroller>
       )}
+      {accounts && (
+        <div className="start-note">
+          {more.length > 0 && (
+            <div className="start-found">Also on this Mac · {more.map((one) => onChoose && !isWriting
+              ? <Button key={one} look="text" size="small" off={offToWrite(addOff)} onPress={() => { onChoose(one) }}>Add {programs[one].name}…</Button>
+              : <span key={one}>{programs[one].name} </span>)}</div>
+          )}
+          <div>Other options · {[...others.map((one) => programs[one].family), 'GLM', 'OpenRouter', 'another program or service'].join(', ')}</div>
+        </div>
+      )}
       <div className="start-add">
-        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Go on writing' : 'Add another account…'}</Button>
+        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Resume draft' : 'Add another account…'}</Button>
+        {onUseKey && (
+          <Button look="text" onPress={onUseKey} off={offToWrite(rest.off)}>Use an API key instead</Button>
+        )}
+        <Button look="text" onPress={onAskAgain} isPending={isAsking} off={rest.off}>Check again</Button>
       </div>
     </Step>
   )
@@ -303,7 +324,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
   const found = accounts.find((one) => one.label === picked) ?? first
     ?? (works ? undefined : accounts[0])
   const account = found?.label ?? null
-  const hint = found && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
+  const hint = found && found.program !== 'other' && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
     ? found.signed_in.unknown
     : found && (accountChoice(found).note ?? stateOf(found).words)
   const saving = rest.isGoing ? SAVING : undefined
@@ -314,8 +335,8 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
       {...rest}
       at={4}
       title="Your first agent"
-      text="Give it a name, and you always see who did what."
-      about={<About what="What an agent is">An agent is an AI that works for you, such as Claude or Codex.</About>}
+      text="Name your agent so you can see who did what."
+      about={<About what="What an agent is">An agent uses the account you choose to work on your issues.</About>}
       go={called === '' || called.length > 24 ? 'Add this agent' : `Add ${called}`}
       isWaiting={called === '' || account === null}
       onGo={() => {
@@ -335,7 +356,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
           }))}
         />
         <Field
-          label="And a name"
+          label="Agent name"
           width={300}
           value={name}
           onChange={onName}
@@ -345,14 +366,14 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
         />
         <div className="start-program">
           <Picker
-            label="Which account does it run on?"
+            label="Account"
             showLabel
             look="field"
             none="Choose an account"
             value={account}
             onChange={setPicked}
             off={saving}
-            choices={accounts.map(accountChoice)}
+            choices={accountChoices(accounts)}
             hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)
               : !works ? 'None of your accounts can run an agent yet. You can do this later.'
               : !found ? 'None of your accounts is signed in with a plan. Choose one, or do this later.'
@@ -390,7 +411,7 @@ function LinkNon({ at, isOn, onChange, off }: LinkNonProps) {
           <>
             <TickBox on={isSelected} />
             <span>
-              <strong>Let your agents find Nonlinear</strong>
+              <strong>Link non</strong>
               <span>
                 This puts a link to the command <b>non</b> at <code>{at}</code>, and changes nothing else.
               </span>

@@ -156,9 +156,10 @@ pub(crate) fn refresh_issue(conn: &Connection, issue: i64) -> Result<(), CoreErr
     )?;
     let mut statement =
         conn.prepare("SELECT text FROM done_means WHERE issue_id = ?1 ORDER BY position, id")?;
-    let lines: Vec<String> = statement
+    let mut lines: Vec<String> = statement
         .query_map([issue], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
+    lines.extend(crate::own_fields::search_words(conn, issue)?);
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     change_row(conn, Of::Issues, issue, &title, &description)?;
     set_lines(conn, issue, &lines)

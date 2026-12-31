@@ -20,6 +20,20 @@ fn missing() -> CoreError {
     CoreError::NotFound("This note isn’t available. Check the list of notes.".into())
 }
 
+pub(crate) fn member(
+    conn: &Connection,
+    place: &canvas::Canvas,
+    name: &str,
+) -> Result<people::Person, CoreError> {
+    let person = people::person(conn, &json!(name))?.can_be_chosen()?;
+    if let Some(id) = person.crew
+        && !claims::may_work_in(conn, id, place.team)?
+    {
+        return Err(CoreError::Invalid("Choose a member of this team.".into()));
+    }
+    Ok(person)
+}
+
 fn recipient(
     conn: &Connection,
     place: &canvas::Canvas,
@@ -28,12 +42,7 @@ fn recipient(
     author: &str,
 ) -> Result<Option<String>, CoreError> {
     if let Some(name) = explicit {
-        let person = people::person(conn, &json!(name))?.can_be_chosen()?;
-        if let Some(id) = person.crew
-            && !claims::may_work_in(conn, id, place.team)?
-        {
-            return Err(CoreError::Invalid("Choose someone on this team.".into()));
-        }
+        let person = member(conn, place, name)?;
         return Ok(Some(
             person.crew.map_or(Actor::Owner, Actor::Crew).author()?,
         ));
@@ -79,24 +88,19 @@ fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<canvas::Canvas
     canvas::get(conn, actor, canvas)
 }
 
-/// The issue that was made of a note, unless that is in the trash by now.
-fn issue_of(conn: &Connection, note: i64) -> Result<Option<String>, CoreError> {
+/// The issue that was made of a note, for whoever may see it.
+fn issue_of(conn: &Connection, actor: Actor, note: i64) -> Result<Option<String>, CoreError> {
     let made: Option<i64> = conn
-        .prepare_cached(
-            "SELECT i.id FROM notes n JOIN issues i ON i.id=n.made_issue
-             WHERE n.id=?1 AND i.trashed_at IS NULL",
-        )?
-        .query_row([note], |r| r.get(0))
-        .optional()?;
-    made.map(|id| crate::issues::issue_name(conn, id))
-        .transpose()
+        .prepare_cached("SELECT made_issue FROM notes WHERE id=?1")?
+        .query_row([note], |r| r.get(0))?;
+    crate::access::visible_issue_id(conn, actor, made)
 }
 
 pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
     let place = place_of(tx.conn, tx.ctx.actor, note)?;
-    if let Some(there) = issue_of(tx.conn, note)? {
+    if let Some(there) = issue_of(tx.conn, Actor::Owner, note)? {
         return Err(CoreError::Invalid(format!(
-            "Note {note} is already issue {there}. Add to that one instead."
+            "Note {note} already has an issue. Add your changes to {there}."
         )));
     }
     tx.conn
@@ -181,7 +185,7 @@ impl Store {
             if !hashes.is_empty() {
                 if ctx.actor != Actor::Owner {
                     return Err(CoreError::Forbidden(
-                        "Only the window can attach a picture to a note.".into(),
+                        "Open the canvas in Nonlinear to attach a picture to a note.".into(),
                     ));
                 }
                 tx.conn.execute(
@@ -249,7 +253,7 @@ impl Store {
                     to_fill,
                     replies: vec![],
                     seen_by: vec![],
-                    issue: issue_of(conn, id)?,
+                    issue: issue_of(conn, actor, id)?,
                 };
                 let mut stmt = conn.prepare_cached("SELECT id,author,body,change_ref,at FROM note_replies WHERE note_id=?1 AND trashed_at IS NULL ORDER BY id")?;
                 let mut replies = stmt.query([id])?;
@@ -356,7 +360,7 @@ impl Store {
             let Some(after) = after else { return Ok(news) };
             let mut stmt = conn.prepare(
                 "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1
-                AND kind IN ('canvas.change','note.add','note.answer','note.settle') AND actor<>?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
+                AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor<>?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
                 AND after ->> 'canvas' IS NOT NULL ORDER BY id",
             )?;
             let mut rows = stmt.query(params![after, actor.author()?, canvas])?;

@@ -106,6 +106,7 @@ export const plain = {
   type: 'type',
   area: 'area',
   priority: 'priority',
+  starts_on: 'starts_on',
   due_on: 'due_on',
   project: 'project',
   parent: 'parent',

@@ -75,6 +75,7 @@ const isUndo = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 function eventsIn(answer: JsonValue | undefined): readonly number[] {
   if (typeof answer === 'object' && answer !== null && 'event' in answer && typeof answer['event'] === 'number') return [answer['event']]
   const events = typeof answer === 'object' && answer !== null && 'events' in answer ? answer['events'] : answer
+  if (Array.isArray(events) && Array.isArray(events[1])) return events[1].filter((event) => typeof event === 'number')
   return Array.isArray(events) ? events.filter((one) => typeof one === 'number') : []
 }
 const issuesIn = (op: Op) => (typeof op === 'object' && 'edit' in op ? op.edit.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])) : [])
@@ -215,7 +216,7 @@ function linesNow(store: Store, needsMore: (here: Here) => boolean): Promise<Her
     return more.length > 0 && lines.length >= (limit ?? 0) && needsMore(here) ? ask(more) : here
   }
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { reject(new Error('It took too long.')) }, WAITS)
+    const timer = setTimeout(() => { reject(new Error('The request timed out.')) }, WAITS)
     ask(LINES).then(resolve, reject).finally(() => { clearTimeout(timer) })
   })
 }
@@ -244,7 +245,7 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const { last, needsMore } = useMemo(() => lines
     ? decide(madeIn(store, its), lines, takenIn(store, over, unsaved))
     : { last: null, needsMore: false }, [store, its, over, unsaved, lines])
-  const none = !lines ? words.noAnswerToThis : lines.lookedTo === null ? 'There is nothing to undo' : 'None of your last 1,000 changes can go back. Look in the history.'
+  const none = !lines ? words.noAnswerToThis : lines.lookedTo === null ? 'Nothing to undo' : 'You can’t undo any of your last 1,000 changes. Check History.'
   // With fewer lines than asked for, the server has looked at all that it ever looks at.
   if (answer && needsMore && answer.lines.length >= limit && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
@@ -288,12 +289,12 @@ const closeOld = (data: number) => (all: Asked[]) => {
     by the window: one that was held back, and that somebody sent again from there. */
 const waited = new Set<number | undefined>()
 
-const isInOtherData = { text: 'It wasn’t taken back.', note: words.notInThisData, wrong: true } as const
+const isInOtherData = { text: 'Couldn’t undo this change.', note: words.notInThisData, wrong: true } as const
 
 /** Says why nothing can be taken back now, if so. */
 function isNotNow(store: Store): boolean {
   const why = store.notNow()
-  if (why !== undefined) toast({ text: 'It wasn’t taken back.', note: why, wrong: true })
+  if (why !== undefined) toast({ text: 'Couldn’t undo this change.', note: why, wrong: true })
   return why !== undefined
 }
 
@@ -327,7 +328,7 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
       toast({
         text: message,
         ...(needsAccount !== undefined && { note: needsAccount }),
-        ...(again !== undefined && { action: { name: 'Do it again', onPress: () => {
+        ...(again !== undefined && { action: { name: 'Redo', onPress: () => {
           if (isNotNow(store)) return
           // What was noted here is noted once more when it is done again, by its new event. Else it
           // is found in the history, under the old one.
@@ -353,7 +354,7 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
       waited.delete(key)
       const now = sinceIn(why, event, data)
       setSince(answered(asked, now && { ...now, then, one, isAgain, isOpen: true, isGoing: false }))
-      if (!now) toast({ text: 'It wasn’t taken back.', note: why.message, wrong: true })
+      if (!now) toast({ text: 'Couldn’t undo this change.', note: why.message, wrong: true })
     },
   )
 }
@@ -367,7 +368,7 @@ function saysNo(store: Store, last: Mine) {
   const other = mine.findLast((one) => one.data === last.data && says(one) !== why)
   const since = other ? mine.indexOf(other) : -1
   forget((one) => one.data === last.data && mine.indexOf(one) > since)
-  toast({ text: 'It wasn’t taken back.', ...(why !== undefined && { note: why }), wrong: true })
+  toast({ text: 'Couldn’t undo this change.', ...(why !== undefined && { note: why }), wrong: true })
 }
 
 export function UndoingProvider({ children }: { children: ReactNode }) {
@@ -452,7 +453,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   const undoing = useMemo<Undoing>(() => {
     const undo = (event: number, others = 0, then?: Then, data = store.whichData()) => {
       if (isNotNow(store)) return
-      if (others > 0) setAsking({ event, data, then, title: ALL, sub: `They were made in one go, so they go back together: here, and on ${counted(others, 'other issue')}.`, yes: 'Undo all', isOpen: true })
+      if (others > 0) setAsking({ event, data, then, title: ALL, sub: `Undo reverses these changes together, here and on ${counted(others, 'other issue')}.`, yes: 'Undo all', isOpen: true })
       else send({ event, data, then })
     }
     const noted = ([event]: readonly number[], issues: readonly string[], text?: string) => {
@@ -494,12 +495,12 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           if (store.whichData() !== data) toast(isInOtherData)
           else takeLast(which(lines).last, data, here)
         }, () => {
-          toast({ text: 'It wasn’t taken back.', note: words.lastUnknown, wrong: true })
+          toast({ text: 'Couldn’t undo this change.', note: words.lastUnknown, wrong: true })
         })
         return true
       }
       if (lines.current?.data !== data) {
-        toast({ text: 'It wasn’t taken back.', note: words.noAnswerToThis, wrong: true })
+        toast({ text: 'Couldn’t undo this change.', note: words.noAnswerToThis, wrong: true })
         return true
       }
       return takeLast(decide(madeIn(store, mine), lines.current, takenIn(store, takenBack)).last, data, here)
@@ -509,10 +510,10 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
       const isNow = store.notNow() === undefined
       const { event, issues, isMine } = last
       const about = issues.length > 0 ? `on ${few(issues)}.` : `on no issue${last.text === undefined ? '.' : `: ${last.text}`}`
-      const sub = isMine ? `The last change of this window was ${about}` : `Your last change was this: ${last.words}.`
+      const sub = isMine ? `The last change of this window was ${about}` : `Your last change was “${last.words}”.`
       if (!isNow) undo(event)
       // Nobody sees it go: it was made somewhere else.
-      else if (here !== undefined && !issues.includes(here)) setAsking({ event, data, title: 'Undo a change that isn’t on this page?', sub, yes: 'Undo it', isOpen: true })
+      else if (here !== undefined && !issues.includes(here)) setAsking({ event, data, title: 'Undo a change that isn’t on this page?', sub, yes: 'Undo', isOpen: true })
       // On a list, whoever changed several of its issues in this window did it there.
       else if (isMine) undo(event, here === undefined ? 0 : last.others, undefined, data)
       else if (here === undefined && last.others > 0) setAsking({ event, data, title: ALL, sub, yes: 'Undo all', isOpen: true })
@@ -567,7 +568,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
             </>
           }
         >
-          <p>All of it stays in the history.</p>
+          <p>All changes stay in History.</p>
         </Dialog>
       )}
       {since && (

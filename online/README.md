@@ -1,17 +1,11 @@
 # Online copy
 
-One Cloudflare Worker with one SQLite Durable Object, speaking `carry/1` for boxes (`box`, `app`, `wait`).
-It has no logs, lines or rooms. `about` doesn't name them, `carry-kit` says "not looked at" for
-them, and whoever reads asks with `after` instead.
+A single Cloudflare Worker uses one SQLite Durable Object to support `carry/1` boxes (`box`, `app`, `wait`).
+It doesn't support logs, lines or rooms. `about` omits them and `carry-kit` reports them as "not looked at". Use `after` to read messages.
 
-Cloudflare lets an idle object sleep after about ten seconds and says nothing before. So the object
-saves its counts after every 100 calls (1,000 times a day at most), and else stays awake for up to
-a minute until they are saved. The home's own calls alone keep nothing awake, so a sleep can forget
-those that came after the last save. It also stays awake for the 30 seconds in which a look counts.
+Cloudflare can put an idle object to sleep without warning after about ten seconds. The object saves its counts every 100 calls (up to 1,000 such saves a day). Otherwise, it stays awake for up to a minute to save the counts. Calls from the home alone don’t keep it awake, so it may lose those counts if it sleeps before the next save. It also stays awake for the 30 seconds a look remains valid.
 
-The Worker turns away a bad path, a missing or malformed key and a wrong home key by itself. That
-doesn't wake the object, so they aren't in `strangers`. `MAC_DOOR` is the fingerprint (SHA-256) of
-the home's key, not the key: with the key itself in there, the home gets the 404 too.
+The Worker rejects invalid paths, missing or malformed keys and incorrect home keys. These requests don't wake the object or count toward `strangers`. Set `MAC_DOOR` to the SHA-256 fingerprint of the home’s key. If you use the key itself, even the home receives a 404.
 
 ## Tests
 
@@ -22,7 +16,7 @@ npm test
 
 ## Run the kit against wrangler dev
 
-Run `online/test/kit.sh` from the repository root, or start `wrangler dev` and run `carry-kit` by hand:
+Run `online/test/kit.sh` from the repository root, or start `wrangler dev` and run `carry-kit` manually.
 
 ```sh
 (cd online && npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var "MAC_DOOR:$FINGERPRINT")

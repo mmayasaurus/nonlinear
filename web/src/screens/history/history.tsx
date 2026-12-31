@@ -130,7 +130,7 @@ export function useHistoryUndo({ lines, data = 0, issueOf, togetherOf, onUndo, o
   if (asking?.isOpen && asking.data !== data) {
     // In other data the same number can be another change.
     setAsking({ ...asking, issues, isOpen: false })
-    setOver({ text: 'It wasn’t taken back.', note: words.notInThisData, wrong: true })
+    setOver({ text: 'Couldn’t undo this change.', note: words.notInThisData, wrong: true })
   } else if (asking?.isOpen && asked?.undone) {
     setAsking({ ...asking, issues, isOpen: false })
     setOver({ text: takenBackBy(asked) })
@@ -200,7 +200,7 @@ export function History(props: HistoryProps) {
       {/* Not in the list: whoever pressed far down in it would never see it. */}
       {error !== null && (
         <div className="past-error">
-          <Refused what="It wasn’t taken back.">{error}</Refused>
+          <Refused what="Couldn’t undo this change.">{error}</Refused>
         </div>
       )}
       <Scroller label="History" className="past-scroll" place="history">
@@ -252,16 +252,16 @@ export function History(props: HistoryProps) {
             </p>
           )}
           {shown.length === 0 && problem !== undefined && (
-            <Empty title="The history can’t be shown">
+            <Empty title="Can’t show History">
               <Words>{problem}</Words>
             </Empty>
           )}
           {shown.length === 0 && !isLoading && problem === undefined && (
-            <Empty title={hasMore ? 'Nothing in what is shown so far' : 'Nothing here'}>
+            <Empty title={hasMore ? 'No matches so far' : 'Nothing here'}>
               {hasMore ? `${notYet[whose]} Show earlier ones to look further back.` : nobody[whose]}
             </Empty>
           )}
-          {shown.length > 0 && problem !== undefined && <Refused what="The history couldn’t be read just now.">{problem}</Refused>}
+          {shown.length > 0 && problem !== undefined && <Refused what="Couldn’t load History.">{problem}</Refused>}
           {hasMore && <More last={shown.at(-1)?.event} onMore={onMore} isLoading={isLoading} />}
           {whyNotUndone(shown).map((reason) => (
             <p key={reason} className="past-why">
@@ -296,7 +296,7 @@ function More({ last, onMore, isLoading }: { last: number | undefined; onMore: (
         isPending={isLoading}
         again
       >
-        Show earlier ones
+        Show earlier activity
       </Button>
     </div>
   )
@@ -332,14 +332,14 @@ interface UndoAllProps {
 export function UndoAll({ isOpen, line, goes: { others, isAll }, issues, isWhole, isOfOne, onClose, onUndo, off, returnTo = () => pastLine(line.event), isPlain = false }: UndoAllProps) {
   const all = isAll ? `all ${String(others + 1)}` : 'all'
   const unsure = isOfOne && !isAll
-  const more = isAll ? '' : 'There may be more of them than this page shows.'
+  const more = isAll ? '' : 'There may be more changes than this page shows.'
   const which = issues === undefined ? '' : whichIssues(issues.length, { isWhole, isOfOne })
   return (
     <Dialog
       title={unsure ? 'Undo this action?' : isAll ? `Undo ${all} changes?` : 'Undo all of these changes?'}
       sub={unsure
-        ? 'The same action may have changed other issues too. Undo takes back everything it changed. All of it stays in the history.'
-        : `${whoDid(line.by)} made them in one go, so they go back together. All of it stays in the history.`}
+        ? 'This action may have changed other issues. Undo reverses the entire action. All changes stay in History.'
+        : `${whoDid(line.by)} made these changes together. Undo reverses them all. They stay in History.`}
       width={480}
       isOpen={isOpen}
       onClose={onClose}
@@ -358,7 +358,7 @@ export function UndoAll({ isOpen, line, goes: { others, isAll }, issues, isWhole
       {!unsure && (more !== '' || which !== '') && <p>{[more, which].filter((one) => one !== '').join(' ')}</p>}
       {issues === undefined && (
         <p>
-          <strong>Looking up which issues they are about…</strong>
+          <strong>Finding affected issues…</strong>
         </p>
       )}
       {!isOfOne && issues !== undefined && issues.length > 0 && (
@@ -376,7 +376,7 @@ export function UndoAll({ isOpen, line, goes: { others, isAll }, issues, isWhole
 }
 
 const nobody: Record<Whose, string> = {
-  everyone: 'Nobody has changed anything.',
+  everyone: 'No changes yet.',
   agents: 'No agent has changed anything.',
   you: 'You haven’t changed anything.',
 }
@@ -480,7 +480,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerNa
             Taken back{undone_by !== null && <Words>{` by ${undone_by === 'owner' ? 'you' : whoDid(undone_by)}`}</Words>}
           </span>
         ) : can_undo && !hasUndo ? (
-          <span className="unseen">Goes back with the lines beside it</span>
+          <span className="unseen">Undone with the adjacent changes</span>
         ) : can_undo ? (
           <Undo
             line={line}

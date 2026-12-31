@@ -21,6 +21,7 @@ pub enum Entry {
     Open,
     NewIssue,
     Waiting,
+    BuiltInLook,
     Guide,
     Licenses,
     LinkToNon,
@@ -28,10 +29,11 @@ pub enum Entry {
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 6] = [
+    const ALL: [Entry; 7] = [
         Entry::Open,
         Entry::NewIssue,
         Entry::Waiting,
+        Entry::BuiltInLook,
         Entry::Guide,
         Entry::Licenses,
         Entry::LinkToNon,
@@ -42,6 +44,7 @@ impl Entry {
             Entry::Open => "open",
             Entry::NewIssue => "new-issue",
             Entry::Waiting => "waiting",
+            Entry::BuiltInLook => "built-in-look",
             Entry::Guide => "guide",
             Entry::Licenses => "licenses",
             Entry::LinkToNon => "link-to-non",
@@ -53,6 +56,7 @@ impl Entry {
             "open" => Entry::Open,
             "new-issue" => Entry::NewIssue,
             "waiting" => Entry::Waiting,
+            "built-in-look" => Entry::BuiltInLook,
             "guide" => Entry::Guide,
             "licenses" => Entry::Licenses,
             "link-to-non" => Entry::LinkToNon,
@@ -104,7 +108,7 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .about_with_text("About Nonlinear", Some(about))
         .text(Entry::Licenses.id(), "Licenses")
         .separator()
-        .text(Entry::LinkToNon.id(), "Let your agents find Nonlinear…")
+        .text(Entry::LinkToNon.id(), "Link non…")
         .separator()
         .hide_with_text("Hide Nonlinear")
         .hide_others_with_text("Hide others")
@@ -129,6 +133,9 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let view = SubmenuBuilder::new(app, "View")
         .text(Entry::Waiting.id(), "Waiting on you")
         .separator()
+        // Here and not only on the page: with colors of one's own nobody may be able to read that.
+        .text(Entry::BuiltInLook.id(), "Use the built-in look")
+        .separator()
         .fullscreen_with_text("Full screen")
         .build()?;
     let window = SubmenuBuilder::with_id(app, WINDOW_SUBMENU_ID, "Window")
@@ -139,7 +146,7 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()?;
     // Its key is ⌘?, which Tauri 2.13 can't say: see `mac::help_has_its_key`.
     let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, HELP)
-        .text(Entry::Guide.id(), "Open the guide")
+        .text(Entry::Guide.id(), "Open guide")
         .build()?;
     MenuBuilder::new(app)
         .items(&[&first, &file, &edit, &view, &window, &help])
@@ -186,7 +193,7 @@ impl Bar {
             .tooltip(if is_everyday {
                 "Nonlinear"
             } else {
-                "Nonlinear, a copy for tests"
+                "Nonlinear, test copy"
             })
             .menu(&menu)
             .on_tray_icon_event(move |_, event| {
@@ -221,7 +228,7 @@ fn working(at_work: AtWork) -> String {
         AtWork::Agents(0) => "No agent is working".into(),
         AtWork::Agents(1) => "1 agent is working".into(),
         AtWork::Agents(many) => format!("{many} agents are working"),
-        AtWork::Unknown => "Who is working isn’t known".into(),
+        AtWork::Unknown => "Agent activity unavailable".into(),
     }
 }
 

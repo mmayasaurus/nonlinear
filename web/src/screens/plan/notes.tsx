@@ -63,27 +63,27 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
     <Sheet
       bar={
         <Bar
-          no={<Refused what="Nothing was made." isKept>{sending?.refused}</Refused>}
+          no={<Refused what="No issues created." isKept>{sending?.refused}</Refused>}
           actions={
             <>
               <Button isDisabled={isBusy} onPress={onNotNow}>Not now</Button>
               <Button look="primary" icon="check" isDisabled={count === 0} isPending={isBusy} off={off} onPress={make}>
-                {count === 0 ? 'Make them' : count === 1 ? 'Make this one' : `Make these ${String(count)}`}
+                {count === 0 ? 'Create issues' : count === 1 ? 'Create issue' : `Create ${String(count)} issues`}
               </Button>
             </>
           }
         >
           <p>
-            <strong>Nothing is filed yet.</strong>{' '}
-            {count === 0 ? 'Tick what you want to have as an issue.' : <Words>{`${count === 1 ? 'It goes' : `All ${String(count)} go`} to ${status} in ${project}.`}</Words>}
+            <strong>No issues created yet.</strong>{' '}
+            {count === 0 ? 'Select the notes to turn into issues.' : <Words>{`${count === 1 ? 'It goes' : `All ${String(count)} go`} to ${status} in ${project}.`}</Words>}
           </p>
-          {count > 0 && <p>{count === 1 ? 'One undo takes it back.' : 'One undo takes all of them back.'}</p>}
+          {count > 0 && <p>{count === 1 ? 'Undo reverses this change.' : 'Undo reverses all these changes together.'}</p>}
         </Bar>
       }
     >
       <SheetHead {...{ lead, face, onTalk }} over="From your notes" title={foundInWords(found)} />
       <p className="lead-intro">
-        Below each title is the sentence it comes from. Change a title, or untick what you don’t want.
+        The original sentence appears below each title. Edit the titles or deselect any issues you don’t want.
         {leftOut > 0 && ` ${String(leftOut)} more ${leftOut === 1 ? 'was' : 'were'} found. Make these first, and then ask for the rest.`}
       </p>
       <ul ref={list} className="lead-lines lead-notes" aria-label="What was found">

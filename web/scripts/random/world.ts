@@ -225,7 +225,7 @@ export class World {
       const said = this.#say(flight)
       this.#fate(flight, said instanceof Error ? 'refused' : 'done, answer lost', said instanceof Error ? said.message : undefined)
     } else this.#fate(flight, 'lost on the way')
-    this.#fail(flight, this.#no(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'))
+    this.#fail(flight, this.#no(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.'))
   }
 
   #fate(flight: Flight, fate: World['fates'][number]['fate'], says?: string) {
@@ -470,7 +470,7 @@ export class World {
       const row = this.data.rows.get(id)
       if (!row) throw this.#no(404, `There is no ${id}.`)
       if (row.status !== from && row.status !== status) {
-        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status, changed: { issue: op.owner.place.id } })
+        throw this.#no(409, `${id} now has a different status. Nothing was saved. Review the current value before deciding.`, { what: id, field: 'status', now: row.status, changed: { issue: op.owner.place.id } })
       }
       // Of the three columns in a course only To do ends a claim.
       const ends = status === 1 && status !== row.status && row.claim
@@ -502,7 +502,7 @@ export class World {
       if (JSON.stringify(now) === JSON.stringify(value)) return null
       // Another window was first. Nothing is written over.
       if (textOf(now) !== there || (copied_to && textOf(this.data.drafts.get(copied_to[0])?.value) !== copied_to[1])) {
-        throw this.#no(409, 'That draft says something else by now, so nothing was saved.', { draft: key, now })
+        throw this.#no(409, 'The draft changed. Nothing was saved. Review the current value before deciding.', { draft: key, now })
       }
       if (value === null) this.data.drafts.delete(key)
       else this.data.drafts.set(key, { key, value, at: clock.now() })
@@ -579,7 +579,7 @@ export class World {
         if (field === 'touches') now = this.data.files.get(id) ?? []
         if (field === 'done_means') now = (this.data.lines.get(id) ?? []).map(({ id, text }) => ({ id, text, met: null }))
         if (shown(now) !== shown(from) && shown(now) !== shown(to)) {
-          throw this.#no(409, `${id} has another ${field} by now, so nothing was saved.`, { what: id, field, now, changed: what })
+          throw this.#no(409, `${id} now has a different ${field}. Nothing was saved. Review the current value before deciding.`, { what: id, field, now, changed: what })
         }
       }
     }
@@ -618,7 +618,7 @@ export class World {
     return {
       status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
-      type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
+      type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, starts_on: row.starts_on, began_at: row.began_at, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
       proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, waiting_check_by: null, outside: row.outside, handoffs: [], asks: [],
       who_checks: { who: 'other_kind', from: 'team', set_for: `the team ${row.team}` },

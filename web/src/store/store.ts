@@ -3,6 +3,7 @@ import { leftOf, type DraftKind } from '../parts/drafts.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { ChatNews } from '../wire/ChatNews.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
@@ -76,6 +77,7 @@ export interface Answered<T> {
   problem: string | undefined
   /** There is no such thing, or not any more. */
   isGone: boolean
+  goneIssue?: string
 }
 const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined, isGone: false }
 
@@ -200,7 +202,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'name' | 'goal' | 'color' | 'lead' | 'starts_on' | 'health' | 'agreement' | 'orchestrator'
+  | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look'
@@ -220,6 +222,8 @@ const issueValues = {
   },
   priority: (view) => view.priority,
   estimate: (view) => view.estimate,
+  own: (view) => Object.fromEntries(Object.entries(view.fields ?? {}).map(([id, item]) => [id, item.value])),
+  starts_on: (view) => view.starts_on,
   due_on: (view) => view.due_on,
   project: (view) => view.project,
   parent: (view) => view.parent,
@@ -356,6 +360,12 @@ export class Store {
   readonly #ends: (() => void)[] = []
   /** The next try of following the changes, after one that broke. */
   #again: ReturnType<typeof setTimeout> | undefined
+  /** One `/v1/words` stream for every open chat in this window. */
+  readonly #wordWatchers = new Map<number, Set<(news: ChatNews) => void>>()
+  #wordChats = ''
+  #wordStream: AbortController | undefined
+  #wordAgain: ReturnType<typeof setTimeout> | undefined
+  #lastWordsHeard = Date.now()
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
       do the tests. */
@@ -530,8 +540,92 @@ export class Store {
     for (const asked of this.#asked.values()) clearTimeout(asked.retry)
     for (const end of this.#ends.splice(0)) end()
     clearTimeout(this.#again)
+    clearTimeout(this.#wordAgain)
     this.#stream?.abort()
+    this.#wordStream?.abort()
     this.#wake?.()
+  }
+
+  /** Follows streamed words and state updates for one chat over the window's shared `/v1/words`
+      stream. Returns an unsubscribe function. */
+  readonly followWords = (chat: number, heard: (news: ChatNews) => void): (() => void) => {
+    let set = this.#wordWatchers.get(chat)
+    if (!set) {
+      set = new Set()
+      this.#wordWatchers.set(chat, set)
+    }
+    set.add(heard)
+    this.#syncWords(false)
+    return () => {
+      const current = this.#wordWatchers.get(chat)
+      if (!current) return
+      current.delete(heard)
+      if (current.size === 0) this.#wordWatchers.delete(chat)
+      this.#syncWords(false)
+    }
+  }
+
+  #syncWords(restart: boolean) {
+    const ids = [...this.#wordWatchers.keys()].filter((id) => Number.isInteger(id) && id > 0).sort((a, b) => a - b)
+    const key = ids.join(',')
+    if (!restart && key === this.#wordChats) return
+    this.#wordChats = key
+    clearTimeout(this.#wordAgain)
+    this.#wordAgain = undefined
+    this.#wordStream?.abort()
+    this.#wordStream = undefined
+    if (ids.length === 0 || this.#closed || this.#standing.is === 'over' || !this.#carrier.words) return
+    this.#runWords(ids, key, 0)
+  }
+
+  #runWords(ids: readonly number[], key: string, tries: number) {
+    const follow = this.#carrier.words
+    if (!follow || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
+    const stream = new AbortController()
+    this.#wordStream = stream
+    this.#lastWordsHeard = Date.now()
+    let gotAny = false
+    follow(
+      ids,
+      (said) => {
+        this.#lastWordsHeard = Date.now()
+        gotAny = true
+        if (!said || stream.signal.aborted) return
+        // If the server restarted, wait for `#listen` to settle the new life and restart us.
+        if (said.life != null && this.#life !== undefined && said.life !== this.#life) {
+          stream.abort()
+          return
+        }
+        const news = said.ok as unknown as ChatNews
+        const listeners = this.#wordWatchers.get(news.chat)
+        if (!listeners) return
+        for (const tell of [...listeners]) tell(news)
+      },
+      stream.signal,
+    ).then(
+      () => {
+        this.#afterWords(stream, ids, key, gotAny ? 0 : tries)
+      },
+      (why: unknown) => {
+        if (why instanceof Refused && why.status === 401) {
+          if (this.#wordStream === stream) this.#wordStream = undefined
+          return
+        }
+        this.#afterWords(stream, ids, key, gotAny ? 0 : tries)
+      },
+    )
+  }
+
+  #afterWords(stream: AbortController, ids: readonly number[], key: string, tries: number) {
+    if (this.#wordStream === stream) this.#wordStream = undefined
+    if (stream.signal.aborted || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
+    clearTimeout(this.#wordAgain)
+    this.#wordAgain = setTimeout(() => {
+      this.#wordAgain = undefined
+      if (this.#wordChats === key && !this.#closed && this.#standing.is !== 'over') {
+        this.#runWords(ids, key, tries + 1)
+      }
+    }, this.#pauseAfter(tries))
   }
 
   readonly subscribe = (tell: () => void): (() => void) => {
@@ -553,12 +647,13 @@ export class Store {
   readonly #onClock = () => {
     const now = Date.now()
     if (now - this.#lastHeard > this.#patience.silence) this.#stream?.abort()
+    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#wordStream.abort()
     if (Math.abs(now - this.#refreshed) < REFRESH || this.#standing.is !== 'here') return
     // Nobody sees this window. It is told once it is seen again, and then this comes at once.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     this.#refreshed = now
     for (const row of this.#rows.values()) {
-      if (row.claim) this.#isOld({ issues: [row.id] })
+      if (row.claim) this.#isOld({ issues: [row.id], clock: true })
       if (isCurrent(row, now)) continue
       this.#rows.delete(row.id)
       this.#isOfLongAgo(row)
@@ -679,6 +774,7 @@ export class Store {
       this.#set({ is: 'here' })
       this.#line.send()
       for (const old of [...this.#unnamed.keys()]) this.#askWhatItIsCalled(old)
+      if (this.#wordChats !== '') this.#syncWords(true)
     }
     let last = Promise.resolve()
     const breaks = (why: unknown) => {
@@ -719,7 +815,7 @@ export class Store {
   }
 
   /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
-  #isOld({ issues = [], parts = [], drafts = [] }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[] }) {
+  #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
     this.#mayBeCalledAnew(issues)
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
@@ -728,6 +824,8 @@ export class Store {
     const changed = new Set(issues.map((id) => this.#calledNow(id)))
     const touches = (id: string) => changed.has(this.#calledNow(id))
     for (const asked of this.#asked.values()) {
+      // A claim’s age changes on the clock. Rooms follow the claim events themselves.
+      if (clock && (asked.op === 'rooms' || callName(asked.op) === 'room_page')) continue
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
       asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues.length > 0, parts)
     }
@@ -1091,6 +1189,10 @@ export class Store {
         return
       }
       said = { answer: undefined, problem: no.message, isGone: no.status === 404 }
+      const detail = no.detail
+      if (said.isGone && typeof detail === 'object' && detail !== null && 'issue' in detail && typeof detail.issue === 'string') {
+        said.goneIssue = detail.issue
+      }
     }
     // Else a newer answer is here already.
     if (asked.asked === number) {
@@ -1196,6 +1298,9 @@ export class Store {
     })).answer
   readonly place = (to: Place, then?: (events: readonly number[]) => void): Promise<number[]> =>
     this.send({ owner: { place: to } }, then && ((events) => { then(events ?? []) })).answer
+  readonly followFolder = (id: string, n: string, changed: () => void, until: AbortSignal) =>
+    this.#carrier.folder?.(id, n, changed, until)
+
   readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
   /** While a file is on its way, the window has something that isn't saved: whoever sent it
       attaches it once it is there, and that never happens if the window goes before. */
@@ -1962,7 +2067,9 @@ export class Store {
     this.#saveForClose()
     this.#previous = undefined
     this.#line.hold()
+    clearTimeout(this.#wordAgain)
     this.#stream?.abort()
+    this.#wordStream?.abort()
     this.#wake?.()
     this.#draw()
   }
@@ -2038,6 +2145,11 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     // A text that lost its last mention no longer names this issue on the server.
     if (view?.named_in?.some(({ id }) => touches(id))) return true
     if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
+  }
+  // A listed issue can change its title or leave the list when it closes.
+  if (any && op === 'rooms') {
+    const rooms = said.answer as AnswerTo<'rooms'> | undefined
+    if (rooms?.some(({ room }) => typeof room === 'object' && 'issue' in room && touches(room.issue))) return true
   }
   // A source that just lost its last mention is only in the previous answer.
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'named_in' in op.window) {

@@ -60,6 +60,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .issue-tabs {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+  .issue-head:has(.issue-tabs) .issue-crumb {
+    max-width: 25%;
+  }
+  .issue-head h1.issue-head-title {
+    font-size: 15px;
+  }
   .issue-head-more {
     flex: none;
     display: flex;
@@ -326,15 +337,68 @@
     margin-top: 0;
   }
   .issue-line {
+    position: relative;
     display: flex;
     gap: 11px;
     padding: 7px 0 8px;
     border-top: 1px solid var(--line);
     line-height: 1.4;
+    outline-offset: -2px;
 
+    &[data-dragging] {
+      opacity: 0.45;
+    }
+    &[data-drop='before']::before,
+    &[data-drop='after']::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      left: 0;
+      height: 2px;
+      background: var(--acc);
+      pointer-events: none;
+    }
+    &[data-drop='before']::before {
+      top: -1px;
+    }
+    &[data-drop='after']::after {
+      bottom: -1px;
+    }
     > .icon-button {
       margin-top: -3px;
       color: var(--mut);
+    }
+  }
+  .issue-grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    align-self: flex-start;
+    width: 24px;
+    height: 28px;
+    margin: -3px -7px 0 -6px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--mut);
+    cursor: grab;
+    opacity: 0;
+
+    circle {
+      fill: currentcolor;
+    }
+    .issue-line:hover &,
+    .issue-line:focus-within &,
+    &[data-focus-visible],
+    &[data-hovered] {
+      opacity: 1;
+    }
+    &[data-hovered] {
+      background: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
     }
   }
   .issue-ring {
@@ -817,6 +881,54 @@
     font-weight: 500;
   }
 
+  .issue-pulls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .issue-pull-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    line-height: 1.35;
+    --ko: var(--card);
+
+    > .mark {
+      flex: none;
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .issue-pull-label {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+
+    strong {
+      font-weight: 600;
+    }
+  }
+  .issue-pull-state {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
   .issue-status-row {
     display: inline-flex;
     flex-wrap: wrap;
@@ -837,6 +949,11 @@
       font-family: inherit;
       font-size: inherit;
       font-weight: 400;
+
+      /* Already 24px tall. When the time wraps, the extra hit area reaches into Status. */
+      &::before {
+        content: none;
+      }
     }
   }
   .issue-status-comma {
@@ -927,6 +1044,11 @@
         width: 38px;
         height: 38px;
       }
+    }
+    /* Keep both claim actions on one line in the narrow sidebar. */
+    .issue-holder-acts .button {
+      padding: 0 4px;
+      font-size: 13px;
     }
     /* Its name needs all the room. */
     .issue-about[data-fact='project'] .picker-button > .mark {

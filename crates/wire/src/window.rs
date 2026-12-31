@@ -8,7 +8,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::reads::HistoryBy;
-use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashId, WhichAccount};
+use crate::{
+    AccountMove, AiProgram, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashId, WhichAccount,
+};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -22,6 +24,37 @@ use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashI
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// Answers CompanyKeys. Never contacts a service.
+    CompanyKeys,
+    /// Answers the row number. An address belongs to one row for its whole life.
+    SaveCompanyKey {
+        id: Option<i64>,
+        settings: crate::KeySettings,
+        seen: Option<crate::Ms>,
+    },
+    /// Opens the Mac's password field. Answers a sentence, or null on Cancel.
+    AskCompanyKey {
+        id: i64,
+        seen: crate::Ms,
+    },
+    ForgetCompanyKey {
+        id: i64,
+        seen: crate::Ms,
+    },
+    AllKeysLimit {
+        month: crate::KeyLimit,
+        seen: crate::Ms,
+    },
+    /// Answers KeyModels, with the last list and a problem if the service is away.
+    KeyModels {
+        id: i64,
+        refresh: bool,
+    },
+    /// Answers a ModelView for the chat picker. A name can also be typed.
+    PickKeyModel {
+        id: i64,
+        name: String,
+    },
     /// The changed things and history after this canvas change.
     CanvasSince {
         canvas: i64,
@@ -37,6 +70,18 @@ pub enum WindowOp {
         seen: i64,
         whole: Vec<Value>,
     },
+    RoomPage {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+        limit: u32,
+    },
+    SeenRoom {
+        room: crate::RoomId,
+        upto: crate::SaidId,
+    },
+    ListRoom {
+        issue: String,
+    },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
     /// Put a web link on an issue. Answers its number.
@@ -47,6 +92,9 @@ pub enum WindowOp {
     },
     /// Answers a `RowsPage`.
     Rows(Rows),
+    SavedViews,
+    Favorites,
+    Snoozed,
     /// Answers `WaitingOnYou`. Ask again when asks, crew, teams or any issue change.
     WaitingOnYou,
     /// Answers `Basics`.
@@ -169,8 +217,11 @@ pub enum WindowOp {
         from: i64,
         into: i64,
     },
+    /// Answers `Looks`: the looks that were saved, and the owner's own fonts. They change with
+    /// the part `looks`.
+    Looks,
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
-    /// draft: that is kept with `SetDraft`.
+    /// draft: that is kept with `SetDraft`. Not the look either: see `OwnerOp::SetLook`.
     SetPref {
         key: String,
         value: Value,
@@ -366,6 +417,36 @@ pub enum WindowOp {
     /// Answers `Fit` for the commit at the top of this worktree.
     Fit {
         folder: PathBuf,
+    },
+
+    /// The places where this issue was worked on, newest first. Only their IDs go back.
+    CodeFolders {
+        id: String,
+    },
+    CodeLook {
+        id: String,
+        folder: String,
+        against: crate::Against,
+    },
+    CodeFile {
+        id: String,
+        folder: String,
+        against: crate::Against,
+        path: String,
+        /// What it was called before, as the list says. Without it, git would have to go through
+        /// everything again for each file.
+        was: Option<String>,
+        /// The owner said "Show it anyway".
+        anyway: bool,
+    },
+    CodeTree {
+        id: String,
+        folder: String,
+    },
+    /// The owner chooses the app in a Mac dialog. The window names no program.
+    OpenTool {
+        id: String,
+        folder: String,
     },
 
     // ---- Usage and stats ----
@@ -735,47 +816,4 @@ pub enum SignInTo {
     },
     #[serde(rename = "github")]
     GitHub,
-}
-
-/// An AI program with a sign-in of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
-pub enum AiProgram {
-    Claude,
-    Codex,
-    Antigravity,
-}
-
-impl AiProgram {
-    pub const ALL: [AiProgram; 3] = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity];
-
-    /// The program that `non run` started, if the command tells us.
-    pub fn from_command(command: &str) -> Option<Self> {
-        match command {
-            "claude" => Some(Self::Claude),
-            "codex" => Some(Self::Codex),
-            "agy" => Some(Self::Antigravity),
-            _ => None,
-        }
-    }
-
-    /// As it is written in a call, and after `--program`.
-    pub fn word(self) -> &'static str {
-        match self {
-            AiProgram::Claude => "claude",
-            AiProgram::Codex => "codex",
-            AiProgram::Antigravity => "antigravity",
-        }
-    }
-
-    /// The variable that names a folder of settings and sign-in other than the usual one.
-    /// Antigravity keeps one sign-in for the whole Mac.
-    pub fn folder_variable(self) -> Option<&'static str> {
-        match self {
-            AiProgram::Claude => Some("CLAUDE_CONFIG_DIR"),
-            AiProgram::Codex => Some("CODEX_HOME"),
-            AiProgram::Antigravity => None,
-        }
-    }
 }

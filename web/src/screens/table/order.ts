@@ -1,6 +1,6 @@
 import { arrange, type Group } from '../issues/arrange.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import type { Known, SortBy, View } from '../issues/view.ts'
+import { isOwn, type Known, type OwnBy, type SortBy, type View } from '../issues/view.ts'
 
 // Which rows stand where, and where the keyboard goes from a cell. Nothing in here is drawn.
 
@@ -25,23 +25,26 @@ export interface Sort {
 }
 
 /** The order of a list that a heading stands for. A list has the newest first. */
-const asInAList: Record<Exclude<SortBy, 'hand' | 'in_status'>, Sort> = {
+const asInAList: Record<Exclude<SortBy, 'hand' | OwnBy>, Sort> = {
   priority: { by: 'priority', isDown: false },
   due: { by: 'due', isDown: false },
   title: { by: 'title', isDown: false },
   updated: { by: 'updated', isDown: true },
   created: { by: 'created', isDown: true },
   oldest: { by: 'created', isDown: false },
+  in_status: { by: 'in_status', isDown: true },
 }
 
 /** Which heading says that the rows go by it. */
 export function sortShown(sortBy: SortBy, { sort }: TableChoice): Sort | undefined {
-  return sort ?? (sortBy === 'hand' || sortBy === 'in_status' ? undefined : asInAList[sortBy])
+  if (sort || sortBy === 'hand') return sort
+  return isOwn(sortBy) ? { by: sortBy, isDown: false } : asInAList[sortBy]
 }
 
 /** The same order as one of a list, if there is one. It stays then when somebody goes on to
     the list or the board. */
 export function sortInAList(sort: Sort): SortBy | undefined {
+  if (isOwn(sort.by) && !sort.isDown) return sort.by
   const all = Object.entries(asInAList) as [SortBy, Sort][]
   return all.find(([, { by, isDown }]) => by === sort.by && isDown === sort.isDown)?.[0]
 }

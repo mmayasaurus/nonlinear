@@ -51,13 +51,13 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
   // It has an account, and nobody here knows it: not loaded yet, called something else now, or
   // taken out. Then no text is right. The one for an ordinary session would run on another account.
   const isUnknown = crew.account !== null && !account
-  const runs = account?.own_folder === true
+  const runs = account?.own_folder === true || (account && !programs[account.program].usual)
   const program = account && programs[account.program]
   const usual = account && accounts.find((one) => one.program === account.program && !one.own_folder)
   // With `=`, so that a name such as --json isn't taken for an option.
   const as = `non --agent=${asWord(name)}`
 
-  const start: readonly Said[] = [['', `${as} run -- ${program?.command ?? ''}`]]
+  const start: readonly Said[] = [['', `${as} run -- ${account?.program === 'other' ? asWord(account.label) : program?.command ?? ''}`]]
   const greeting: Said = [`In Nonlinear, where our issues are, your name is ${name}.`]
   const help: Said = ['For everything else: ', 'non --help']
   const message: readonly Said[] = runs
@@ -84,8 +84,8 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
       label={isNew ? `${name} is in the crew` : `How ${name} signs on`}
       onClose={onClose}
       note={copied?.worked === false
-        ? <span role="alert">It couldn’t be copied. Select the text and press ⌘C.</span>
-        : isNew && `You find this again in the menu of ${name}, under “Show how to sign on”.`}
+        ? <span role="alert">Couldn’t copy. Select the text and press ⌘C.</span>
+        : isNew && `To find this again, choose “Sign-on instructions” from ${name}’s menu.`}
       actions={hasNoAccount ? (
         onChooseAccount ? (
           <>
@@ -111,7 +111,7 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
           <div>
             <h2><Words>{isNew ? `${name} is in the crew` : `How ${name} signs on`}</Words></h2>
             <p>
-              <Words>{account ? `Runs on ${account.label}` : crew.account === null ? 'Has no account yet' : `Runs on ${crew.account}`}</Words>
+              <Words>{account ? `Account: ${account.label}` : crew.account === null ? 'No account yet' : `Account: ${crew.account}`}</Words>
             </p>
           </div>
         </header>
@@ -133,17 +133,17 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
         {hasNoAccount ? (
           <p>
             <Words>
-              {`${name} needs an account before it can sign on. Choose what it runs on first, and the text to paste appears here.${onChooseAccount ? '' : ` Open ${name}’s menu and choose “Change it”.`}`}
+              {`${name} needs an account before it can sign on. Choose what it runs on first, and the text to paste appears here.${onChooseAccount ? '' : ` Open ${name}’s menu and choose “Edit”.`}`}
             </Words>
           </p>
         ) : isUnknown ? (
           <p role="status">
-            <Words>{!known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Change it”.`}</Words>
+            <Words>{!known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Edit”.`}</Words>
           </p>
         ) : runs ? (
           <>
             <p>
-              <Words>{`An ordinary session of ${program?.name ?? ''} ${usual ? `would run on ${usual.label}` : 'wouldn’t run on this account'}. So start this one in Terminal, in the folder of your project. It signs ${name} on by itself:`}</Words>
+              <Words>{!account.own_folder ? `Start this command in your project folder in Terminal to sign on as ${name}.` : `An ordinary session of ${program?.name ?? ''} ${usual ? `would run on ${usual.label}` : 'wouldn’t run on this account'}. So start this one in Terminal, in the folder of your project. It signs ${name} on by itself:`}</Words>
             </p>
             <Text lines={start}>{copyButton(start, 'Copy the command', 'secondary')}</Text>
             <p>Then paste this as your first message:</p>

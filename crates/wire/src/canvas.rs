@@ -37,6 +37,9 @@ pub struct CanvasRow {
     pub things: u32,
     #[serde(default)]
     pub picked: Option<CanvasPick>,
+    /// The issue that was made of the picked design.
+    #[serde(default)]
+    pub picked_issue: Option<String>,
 }
 
 /// What the owner decided on. The name and the reason are those of that day.
@@ -300,7 +303,7 @@ pub struct ScreensAsked {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
-pub struct Look {
+pub struct ProjectLook {
     #[serde(default)]
     pub colors: Vec<LookColor>,
     #[serde(default)]

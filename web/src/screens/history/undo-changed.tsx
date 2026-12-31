@@ -67,7 +67,7 @@ function One({
   const time = useClock((clock) => (at === null ? '' : ` ${when(at, clock, 'at')}`))
   const who = whoDid(by)
   const more = also === null ? '' : ` ${also}`
-  const no = refused !== null && <Refused what="It wasn’t taken back.">{refused}</Refused>
+  const no = refused !== null && <Refused what="Couldn’t undo this change.">{refused}</Refused>
   const about = {
     // A question names what it is about: it also comes from the history of everything.
     title: `The ${called} of ${what} has changed since then`,
@@ -92,13 +92,13 @@ function One({
         {...about}
         sub={
           <>
-            <Words>{`Pick the one that stays. The other one is kept in the history.${more}`}</Words>
+            <Words>{`Choose which value to keep. The other stays in History.${more}`}</Words>
             {no}
           </>
         }
         texts={[
           {
-            title: 'There now',
+            title: 'Current',
             face: by === 'system' ? (
               <OurPortrait size={32} silent />
             ) : (
@@ -106,15 +106,15 @@ function One({
             ),
             note: `${who} wrote it${time}`,
             text: now ?? '',
-            press: 'Keep what’s there',
+            press: 'Keep current',
             ...keep,
           },
           {
             title: 'Before',
             face: <OurPortrait size={32} silent />,
-            note: 'What was there before the change',
+            note: 'Previous value',
             text: back ?? '',
-            press: 'Put back the old one',
+            press: 'Restore previous value',
             ...putBack,
           },
         ]}
@@ -140,7 +140,7 @@ function One({
         },
         {
           press: back === null ? 'Go back to none' : `Put back ${back}`,
-          note: 'What it was before the change.',
+          note: 'Value before the change.',
           ...markOf(field, back),
           ...putBack,
         },
@@ -181,15 +181,15 @@ function Several({
   const changed = since.filter(({ by, also }) => by !== null || also === null)
   const title =
     changed.length === 0
-      ? 'This would change more than that'
+      ? 'Undo affects more than this change'
       : changed.length === 1
         ? 'Something has changed since then'
         : `${String(changed.length)} things have changed since then`
   const [writes, ends] = [since.some(isValue), since.some(isClaim)]
   const then = writes
     ? ends
-      ? 'what is there now is written over, and a claim ends'
-      : 'what is there now is written over'
+      ? 'the current value will be overwritten and a claim will end'
+      : 'the current value will be overwritten'
     : ends
       ? 'a claim ends'
       : 'this happens as well'
@@ -199,8 +199,8 @@ function Several({
       sub={
         // Above the list, which scrolls.
         <>
-          {`Nothing was taken back yet. If you go on, ${then}. All of it stays in the history.`}
-          {refused !== null && <Refused what="It wasn’t taken back.">{refused}</Refused>}
+          {`Nothing has been undone yet. If you continue, ${then}. All changes stay in History.`}
+          {refused !== null && <Refused what="Couldn’t undo this change.">{refused}</Refused>}
         </>
       }
       isOpen={isOpen}
@@ -213,7 +213,7 @@ function Several({
       actions={
         <>
           <Button onPress={onKeep} isDisabled={isGoing}>
-            Keep what’s there
+            Keep current
           </Button>
           <Button
             onPress={() => {
@@ -222,7 +222,7 @@ function Several({
             isPending={isGoing}
             off={off}
           >
-            Put it back anyway
+            Undo anyway
           </Button>
         </>
       }

@@ -129,7 +129,7 @@ describe('how far a message got', () => {
   const one = (state: NamedView['state']) => reachOf(named(state), 'agent-a', undefined, now)
   test('each state in words, alone and among others', () => {
     expect(one({ read: at(14, 54) })).toMatchObject({ mark: 'check', state: 'Read 2:54 PM', more: null, sentence: 'agent-a read it at 2:54 PM.' })
-    expect(one({ told: at(14, 53) })).toMatchObject({ state: 'Told 2:53 PM', more: 'Hasn’t read it yet' })
+    expect(one({ told: at(14, 53) })).toMatchObject({ state: 'Told 2:53 PM', more: 'No read receipt yet' })
     expect(one({ waits: 'working' })).toMatchObject({ state: 'Not told yet', more: 'Hears it at its next step', sentence: 'agent-a gets this at its next step.' })
     expect(one({ waits: { finished: at(14, 10) } })).toMatchObject({ isFinished: true, sentence: 'agent-a finished at 2:10 PM. It hears this when it goes on.' })
     expect(one({ waits: { resting: at(16, 10) } }).sentence).toBe('agent-a gets this at 4:10 PM.')

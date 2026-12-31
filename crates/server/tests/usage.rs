@@ -302,8 +302,10 @@ fn it_says_which_folders_are_read() {
     assert_eq!(folders(&places), named(&[&usual[..], &own].concat()));
 
     // The usual ones can be elsewhere. The app of Codex stays where it was.
-    places.claude = Some(home.join("claude"));
-    places.codex = Some(home.join("codex"));
+    places
+        .folders
+        .push((AiProgram::Claude, home.join("claude")));
+    places.folders.push((AiProgram::Codex, home.join("codex")));
     let elsewhere = [
         (None, "claude/projects"),
         (None, "codex/sessions"),
@@ -313,7 +315,7 @@ fn it_says_which_folders_are_read() {
     ];
     assert_eq!(folders(&places), named(&[&elsewhere[..], &own].concat()));
     // The same folder once more isn't another one.
-    places.codex = Some(home.join(".codex"));
+    places.folders[1].1 = home.join(".codex");
     assert_eq!(folders(&places).len(), 1 + 2 + own.len());
 
     // Without any of them there is nothing to count, and that is known then.
@@ -489,7 +491,7 @@ fn the_folder_of_an_account_can_be_that_of_the_usual_sign_in_too() {
     symlink(&own, &link).unwrap();
     for claude in [own, link] {
         let mut places = Places::under(w.home.path());
-        places.claude = Some(claude);
+        places.folders.push((AiProgram::Claude, claude));
         let sources = Source::all(&places, &w.b.store.accounts().unwrap());
         let look = || {
             let look = read_session_files(&w.b.store, &sources, &TimeZone::UTC, &|| false);

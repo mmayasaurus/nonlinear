@@ -11,7 +11,7 @@ import { Face, type People } from '../../parts/notes/notes.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import type { Look } from '../../wire/Look.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
@@ -28,12 +28,12 @@ interface CanvasesProps {
   openNotes: ReadonlyMap<number, number>
   href: (id: number) => string
   people: People
-  /** What is on one of them. Asked for only once its picture is in sight. */
-  useThings: (id: number) => readonly CanvasThing[] | undefined
+  /** What is on one of them after that change. Asked for only once its picture is in sight. */
+  useThings: (id: number, change: number) => readonly CanvasThing[] | undefined
   getPicture: (sha: string) => Promise<Blob>
   /** The HTML of a screen on one of them, and how the screens here look. */
   getScreen: (canvas: number, thing: number) => Promise<ScreenView>
-  look: Look | null
+  look: ProjectLook | null
   /** Makes one, and leads to it. */
   onAdd: (title: string) => Promise<unknown>
   off: string | undefined
@@ -50,6 +50,7 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
     if (title === null || isEmpty || off !== undefined) return
     send('new', async () => { await onAdd(title.trim()) }, () => { setTitle(null) })
   }
+  const close = () => { if (!isSending) setTitle(null) }
   return (
     <span ref={opener}>
       {button(() => { setTitle('') })}
@@ -58,11 +59,12 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
           title="New canvas"
           isOpen
           width={440}
-          onClose={() => { setTitle(null) }}
+          onClose={close}
+          stays={isSending}
           returnTo={() => opener.current?.querySelector('button')}
           actions={
             <>
-              <Button onPress={() => { setTitle(null) }}>Cancel</Button>
+              <Button isDisabled={isSending} onPress={close}>Cancel</Button>
               <Button look="primary" isDisabled={isEmpty} isPending={isSending} off={off} onPress={add}>Create canvas</Button>
             </>
           }
@@ -95,12 +97,15 @@ function Preview({ canvas, ...fills }: Pick<CardProps, 'canvas'> & Fills) {
   }, [])
   return (
     <span className="canvas-preview" ref={place}>
-      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} picked={canvas.picked?.thing} {...fills} />}
+      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} change={canvas.change} picked={canvas.picked?.thing} {...fills} />}
     </span>
   )
 }
-function Seen({ id, picked, useThings, getScreen, ...fills }: { id: number; picked: number | undefined } & Fills) {
-  const things = useThings(id)
+function Seen({ id, change, picked, useThings, getScreen, ...fills }: { id: number; change: number; picked: number | undefined } & Fills) {
+  const now = useThings(id, change)
+  // The picture before stays until the new one is there.
+  const [things, setThings] = useState(now)
+  if (now && now !== things) setThings(now)
   return things && <Sketch things={things} picked={picked} getScreen={(thing) => getScreen(id, thing)} {...fills} />
 }
 
@@ -152,16 +157,16 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
     <div className="canvas-all" data-place="canvases">
       <Problem>{problem}</Problem>
       {canvases.length === 0
-        ? <Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Draw an idea, point at a spot and say what you think. Your agents see it, answer and draw along.</Empty>
+        ? <Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty>
         : (
           <>
             <div className="canvas-all-head">
-              <p>Sketch your ideas here, together with your agents.</p>
+              <p>Sketch ideas with your agents.</p>
               <Segments label="Show" choices={[{ id: 'all', name: 'All' }, { id: 'notes', name: 'With open notes' }, { id: 'picked', name: 'Picked' }]} value={shows} onChange={onShows} />
             </div>
             {shown.length === 0 && (
-              <Empty title={shows === 'notes' ? 'No canvas has open notes' : 'No design is picked yet'} actions={<Button onPress={() => { onShows('all') }}>Show all canvases</Button>}>
-                {shows === 'notes' ? 'Every note is settled.' : 'Open a canvas, choose a design under Things, and pick it.'}
+              <Empty title={shows === 'notes' ? 'No canvas has open notes' : 'No designs picked yet'} actions={<Button onPress={() => { onShows('all') }}>Show all canvases</Button>}>
+                {shows === 'notes' ? 'Open a canvas to add a note.' : 'Open a canvas and pick a design in Things.'}
               </Empty>
             )}
             {shown.length > 0 && (

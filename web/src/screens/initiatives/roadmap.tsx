@@ -59,23 +59,23 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
       {initiatives.length === 0 ? (
         <WhileHere className="roadmap-empty">
           <Empty title="No initiatives yet" icon="goal" actions={<Button off={off} onPress={onNew}>New initiative</Button>}>
-            An initiative is a goal that is bigger than one project. It pays once you have more projects than fit on one screen.
+            An initiative groups projects under a common goal. It helps when your projects no longer fit on one screen.
           </Empty>
         </WhileHere>
       ) : (
         <>
-          <Ways label="Ways to look at the roadmap" ways={everyWay.filter(({ id }) => id === 'list' || ways.includes(id))} way="list" onWay={onWay} />
+          <Ways label="Roadmap view" ways={everyWay.filter(({ id }) => id === 'list' || ways.includes(id))} way="list" onWay={onWay} />
           <div ref={watch} className="roadmap">
             <WhileHere className="road-heads road-columns">
               <span>
                 Initiative{' '}
-                <About what="What an initiative is">
-                  An initiative is a goal that is bigger than one project. It holds projects, and smaller goals below it. A project can be part of two.
+                <About what="About initiatives">
+                  An initiative groups projects and smaller goals under a larger goal. A project can belong to two initiatives.
                 </About>
               </span>
-              <span>How it is going</span>
+              <span>Progress</span>
               <span>Done</span>
-              <span>Until</span>
+              <span>End date</span>
             </WhileHere>
             <ul ref={list} aria-label="Roadmap">
               {lines.map((line) => line.project
@@ -122,21 +122,21 @@ function Line({ line: { key, deep }, kind, lead, name, named, sub, going, much: 
       <div className="road-much">
         <Progress done={done} all={all} />
         <span className="road-count">
-          {all === 0 ? <span className="plan-quiet">No issues</span> : <Opens label={`${number(done)} of ${number(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}>{number(done)} of {number(all)}</Opens>}
+          {all === 0 ? <span className="plan-quiet">No issues</span> : <Opens label={`${name}, ${number(done)} of ${number(all)} issues done. Show issues`} off={off} onPress={() => { onShow(of, 'all', null) }}>{number(done)} of {number(all)}</Opens>}
         </span>
       </div>
-      <div>{due.on !== null && <><span className="unseen">Until: </span>{dueWords(due.on, due.by, today)}</>}</div>
+      <div>{due.on !== null && <><span className="unseen">End date </span>{dueWords(due.on, due.by, today)}</>}</div>
     </li>
   )
 }
 
-const finished = <span className="road-finished"><StatusMark kind="done" size={16} silent />Finished</span>
+const finished = <span className="road-finished"><StatusMark kind="done" size={16} silent />Completed</span>
 
 /** Nobody goes on with it now, so what somebody said about it before says nothing any more. */
 const resting: Record<string, string> = { paused: 'Paused', canceled: 'Canceled' }
 
 function Going({ said, isNarrow }: { said: HealthSaid | null; isNarrow: boolean }) {
-  return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No update yet</span>
+  return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No updates yet</span>
 }
 
 function GoalLine({ line, isNarrow, onFold, ...rest }: Pick<RoadmapProps, 'onFold'> & EachLine) {
@@ -173,7 +173,7 @@ function GoalLine({ line, isNarrow, onFold, ...rest }: Pick<RoadmapProps, 'onFol
 
 function Fold({ name, isOpen, onFold }: { name: string; isOpen: boolean; onFold: () => void }) {
   const button = useGoesToItsLine<HTMLButtonElement>()
-  return <IconButton ref={button} icon="chevron" iconSize={13} size={26} again label={`What belongs to ${name}`} aria-expanded={isOpen} onPress={onFold} />
+  return <IconButton ref={button} icon="chevron" iconSize={13} size={26} again label={`Projects and goals in ${name}`} aria-expanded={isOpen} onPress={onFold} />
 }
 
 /** Whom it waits for, or else at which step it is. */
@@ -184,7 +184,7 @@ function whereItIs(planned: PlannedProject, projects: readonly PlannedProject[],
   if (first !== undefined) return `Waits for ${first}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
   if (steps.length === 0) return ''
   const at = steps.findIndex((step) => !isFinished(step))
-  return at < 0 ? `All ${many(steps.length, 'step')} finished` : `Step ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
+  return at < 0 ? `Completed all ${many(steps.length, 'step')}` : `Step ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
 }
 
 function ProjectLine({ line, project: planned, projects, projectHref, isNarrow, ...rest }: Pick<RoadmapProps, 'projects' | 'projectHref'> & EachLine & { project: PlannedProject }) {

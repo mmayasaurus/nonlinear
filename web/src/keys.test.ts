@@ -22,6 +22,7 @@ const does = (said: string, situation: Situation) => readKey(press(said), situat
 test('each key does what the list says, in the place that it belongs to', () => {
   expect(does('⌘k', at('page'))).toBe('command')
   expect(does('c', at('page'))).toBe('new')
+  expect(readKey({ ...press('ç'), code: 'KeyC', altKey: true }, at('page')).does).toBe('new-template')
   expect(does('/', at('page'))).toBe('search')
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')
@@ -116,7 +117,7 @@ test('G is nothing while somebody types, also if it was pressed just before', ()
 
 test('Caps Lock changes nothing, and Shift, Option and Control make it another key', () => {
   expect(readKey({ ...plain, key: 'C' }, at('page')).does).toBe('new')
-  for (const key of ['⇧c', '⌥c', '⌃c', '⌘c', '⇧⌘z', '⌥⌘k', '⌃⌘k', '⌃k']) {
+  for (const key of ['⇧c', '⌃c', '⌘c', '⇧⌘z', '⌥⌘k', '⌃⌘k', '⌃k']) {
     expect(readKey(press(key), at('list')), key).toEqual({})
   }
   // On many keyboards these two need Shift.
@@ -215,7 +216,7 @@ test('the caps on the screen are those that the drawings have', () => {
   const shown = (words: string) => lines.filter((line) => line.words === words).map(capsOfLine)
   expect(shown('Up and down')).toEqual([['↑', '↓', 'K', 'J']])
   expect(shown('Move a card')).toEqual([['⌥', '←', '↑', '↓', '→']])
-  expect(shown('Send, or create')).toEqual([['⌘', 'Enter']])
+  expect(shown('Send or create')).toEqual([['⌘', 'Enter']])
   expect(capsFor('waiting')).toEqual(['G', 'W'])
   expect(capsFor('undo')).toEqual(['⌘', 'Z'])
   expect(capsFor('guide')).toEqual(['⌘', '?'])
@@ -296,5 +297,5 @@ test('sendsHere follows the chosen key, only in a text box, and never while comp
   expect(sendKeyCaps('command')).toBe('⌘ Enter')
   expect(sendKeyCaps('enter')).toBe('Enter')
   expect(sendKeyHint('command')).toBe('⌘Enter sends.')
-  expect(sendKeyHint('enter')).toBe('Enter sends. ⇧Enter begins a new line.')
+  expect(sendKeyHint('enter')).toBe('Enter sends. Press ⇧Enter for a new line.')
 })

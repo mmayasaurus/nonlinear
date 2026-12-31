@@ -872,3 +872,282 @@ async fn the_window_can_time_out_while_the_worker_is_still_stuck() {
     assert_eq!(next["commit"], "");
     assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
 }
+
+/// An issue that an agent works on in a folder, and what the window asks about it.
+struct Code {
+    s: Server,
+    window: Agent,
+    agent: Agent,
+    id: String,
+    folder: Value,
+}
+
+impl Code {
+    async fn at(s: Server, window: Agent, tree: &Path) -> Code {
+        let id = s.issue("Check the files").await;
+        let agent = s.agent("agent-a").await.at(tree);
+        s.call(&agent, json!({"claim": {"id": id}})).await.ok();
+        let ask = json!({"window": {"code_folders": {"id": id}}});
+        let folders = s.call(&window, ask).await.ok();
+        assert_eq!(folders[0]["path"], json!(tree));
+        let folder = folders[0]["n"].clone();
+        Code {
+            s,
+            window,
+            agent,
+            id,
+            folder,
+        }
+    }
+
+    async fn look(&self) -> Value {
+        let look = json!({"id": self.id, "folder": self.folder, "against": "start"});
+        let ask = json!({"window": {"code_look": look}});
+        self.s.call(&self.window, ask).await.ok()
+    }
+
+    /// What is said about a file. Nothing if it isn't opened.
+    async fn file(&self, id: &str, path: &str, was: Option<&str>, anyway: bool) -> Option<Value> {
+        let file = json!({"id": id, "folder": self.folder, "against": "start",
+            "path": path, "was": was, "anyway": anyway});
+        let ask = json!({"window": {"code_file": file}});
+        let reply = self.s.call(&self.window, ask).await;
+        (reply.status == 200).then(|| reply.ok())
+    }
+}
+
+fn repository(s: &Server) -> std::path::PathBuf {
+    let tree = s.folder("code");
+    git(&tree, &["init", "-q", "-b", "main"]);
+    tree
+}
+
+#[tokio::test]
+async fn code_opens_nothing_outside_of_the_work_folder_and_nothing_for_an_agent() {
+    let (s, window, _) = talking();
+    let tree = repository(&s);
+    fs::write(tree.join(".gitignore"), "*.log\n").unwrap();
+    commit(&tree);
+    let outside = s.folder("elsewhere");
+    fs::write(outside.join("file"), "marker").unwrap();
+    fs::write(tree.join("ignored.log"), "marker").unwrap();
+    symlink(&outside, tree.join("link")).unwrap();
+    symlink(outside.join("file"), tree.join("one")).unwrap();
+    fs::hard_link(outside.join("file"), tree.join("two")).unwrap();
+    fs::create_dir(tree.join("sub")).unwrap();
+    fs::write(tree.join("sub/file"), "mine").unwrap();
+    let code = Code::at(s, window, &tree).await;
+    let id = code.id.as_str();
+
+    assert!(!code.look().await.to_string().contains("marker"));
+    assert_eq!(
+        code.file(id, "sub/file", None, false).await.unwrap()["now"],
+        "mine"
+    );
+    for path in [
+        "../elsewhere/file",
+        "/etc/passwd",
+        ".git/config",
+        ".GIT/config",
+        "link/file",
+        "one",
+        "two",
+        "ignored.log",
+    ] {
+        let found = code.file(id, path, None, true).await;
+        assert!(found.is_none(), "{path}: {found:?}");
+    }
+    // It was fine when the window looked, and leads somewhere else by now.
+    fs::rename(tree.join("sub"), tree.join("away")).unwrap();
+    symlink(&outside, tree.join("sub")).unwrap();
+    assert!(code.file(id, "sub/file", None, true).await.is_none());
+
+    // Another issue has no part in this folder, and an agent asks for none of it.
+    let other = code.s.issue("Other work").await;
+    assert!(code.file(&other, "away/file", None, true).await.is_none());
+    let folders = json!({"window": {"code_folders": {"id": id}}});
+    assert_eq!(code.s.call(&code.agent, folders).await.status, 403);
+    let n = code.folder.as_str().unwrap();
+    let live = format!("/v1/folders/{n}/live?issue={id}");
+    let request = common::request(axum::http::Method::GET, &live, Some(&code.agent.key));
+    let answer = code.s.raw(request.body(axum::body::Body::empty()).unwrap());
+    assert_eq!(answer.await.status(), 403);
+
+    // A file pointing at another repository doesn't make this a worktree of it.
+    git(&outside, &["init", "-q", "-b", "main"]);
+    commit(&outside);
+    fs::rename(tree.join(".git"), tree.join("original")).unwrap();
+    fs::write(
+        tree.join(".git"),
+        format!("gitdir: {}/.git\n", outside.display()),
+    )
+    .unwrap();
+    assert!(code.file(id, "file", None, true).await.is_none());
+}
+
+#[tokio::test]
+async fn code_starts_no_program_of_the_repository_and_changes_nothing_in_it() {
+    let (s, window, _) = talking();
+    let tree = repository(&s);
+    fs::write(tree.join("one.txt"), "before\n").unwrap();
+    fs::write(tree.join("same.txt"), "unchanged\n").unwrap();
+    fs::write(
+        tree.join(".gitattributes"),
+        "*.txt diff=outside filter=outside\n",
+    )
+    .unwrap();
+    commit(&tree);
+    fs::write(tree.join("one.txt"), "now\n").unwrap();
+    let outside = s.folder("elsewhere");
+    let trap = outside.join("program");
+    stand_in(&trap, "touch \"$(dirname \"$0\")/ran\"; cat");
+    for setting in [
+        "core.fsmonitor",
+        "core.pager",
+        "diff.external",
+        "diff.outside.textconv",
+        "filter.outside.clean",
+        "alias.diff",
+    ] {
+        git(&tree, &["config", setting, trap.to_str().unwrap()]);
+    }
+    git(
+        &tree,
+        &["config", "core.hooksPath", outside.to_str().unwrap()],
+    );
+    stand_in(
+        &outside.join("post-index-change"),
+        "touch \"$(dirname \"$0\")/ran\"",
+    );
+    // Git compares a file that looks as new as the index, and runs a clean filter for that.
+    let index = tree.join(".git/index");
+    let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1);
+    let file = fs::File::options().write(true).open(&index).unwrap();
+    file.set_modified(long_ago).unwrap();
+    let before = fs::read(&index).unwrap();
+    let code = Code::at(s, window, &tree).await;
+
+    let look = code.look().await;
+    assert_eq!(look["files"].as_array().unwrap().len(), 1, "{look}");
+    let one = code.file(&code.id, "one.txt", None, false).await.unwrap();
+    assert_eq!(
+        (&one["before"], &one["now"]),
+        (&json!("before\n"), &json!("now\n"))
+    );
+    assert!(!outside.join("ran").exists());
+    assert_eq!(fs::read(&index).unwrap(), before);
+    assert_eq!(fs::metadata(&index).unwrap().modified().unwrap(), long_ago);
+    // The trap is a real one: git itself steps into it.
+    git(&tree, &["status"]);
+    assert!(outside.join("ran").exists());
+}
+
+#[tokio::test]
+async fn a_file_that_may_hold_passwords_is_only_a_name_until_the_owner_wants_to_see_it() {
+    let (s, window, _) = talking();
+    let tree = repository(&s);
+    let key = "-----BEGIN PRIVATE KEY-----\nmarker\n";
+    fs::write(tree.join("notes"), key).unwrap();
+    fs::write(tree.join("server.key"), "marker").unwrap();
+    fs::write(tree.join("another.key"), "another marker").unwrap();
+    fs::write(tree.join("tracked"), "ordinary").unwrap();
+    commit(&tree);
+    // Another name doesn't open it.
+    git(&tree, &["mv", "server.key", "plain"]);
+    git(&tree, &["mv", "-f", "another.key", "tracked"]);
+    // What was in it before counts too.
+    fs::write(tree.join("notes"), "ordinary").unwrap();
+    fs::create_dir(tree.join("sub")).unwrap();
+    for name in [".env", "sub/.ENV.local", "server.pem"] {
+        fs::write(tree.join(name), "marker").unwrap();
+    }
+    fs::write(tree.join(".env.example"), "KEY=").unwrap();
+    let code = Code::at(s, window, &tree).await;
+
+    let look = code.look().await;
+    assert!(!look.to_string().contains("marker"));
+    let files = look["files"].as_array().unwrap();
+    for name in [".env", "sub/.ENV.local", "server.pem", "notes"] {
+        let listed = files.iter().find(|file| file["path"] == name).unwrap();
+        if name != "notes" {
+            assert_eq!(
+                *listed,
+                json!({"path": name, "was": null, "how": null, "at": null})
+            );
+        }
+        let closed = code.file(&code.id, name, None, false).await.unwrap();
+        assert_eq!(
+            closed,
+            json!({"kind": "hidden", "before": null, "now": null, "cut": false}),
+            "{name}"
+        );
+        let open = code.file(&code.id, name, None, true).await.unwrap();
+        assert!(open.to_string().contains("marker"), "{name}");
+    }
+    let renamed = files.iter().find(|file| file["path"] == "plain").unwrap();
+    assert!(renamed["how"].is_null());
+    let closed = code.file(&code.id, "plain", renamed["was"].as_str(), false);
+    assert_eq!(closed.await.unwrap()["kind"], "hidden");
+    for name in ["plain", "tracked"] {
+        let closed = code.file(&code.id, name, None, false).await.unwrap();
+        assert_eq!(closed["kind"], "hidden");
+    }
+    let example = code.file(&code.id, ".env.example", None, false).await;
+    assert_eq!(example.unwrap()["now"], "KEY=");
+    assert!(!code.s.lines.all().join("\n").contains("marker"));
+}
+
+/// Each of these once showed something wrong, and nobody would have noticed.
+#[tokio::test]
+async fn code_shows_what_this_work_changed_and_nothing_else() {
+    let (s, window, _) = talking();
+    let main = repository(&s);
+    fs::write(main.join("a"), "a\n").unwrap();
+    fs::write(main.join("touched"), "a\n").unwrap();
+    commit(&main);
+    // Somebody's work is on GitHub's main branch, and this Mac's is older.
+    git(&main, &["switch", "-qc", "theirs"]);
+    fs::write(main.join("theirs"), "a\n").unwrap();
+    let ahead = commit(&main);
+    git(&main, &["update-ref", "refs/remotes/origin/main", &ahead]);
+    let tree = main.parent().unwrap().join("code-work");
+    let place = tree.to_str().unwrap();
+    git(
+        &main,
+        &["worktree", "add", "-qb", "work", place, "origin/main"],
+    );
+
+    fs::write(tree.join("saved"), "in git").unwrap();
+    commit(&tree);
+    let touched = fs::File::options()
+        .write(true)
+        .open(tree.join("touched"))
+        .unwrap();
+    let another = std::time::UNIX_EPOCH + Duration::from_secs(1000);
+    touched.set_modified(another).unwrap();
+    git(&tree, &["mv", "a", "b"]);
+    git(&tree, &["update-index", "--split-index"]);
+    // Only on the Mac does git combine the letter and accent.
+    let accent = if cfg!(target_os = "macos") {
+        "z\u{e9}"
+    } else {
+        "ze\u{301}"
+    };
+    fs::write(tree.join("ze\u{301}"), "accent").unwrap();
+    let code = Code::at(s, window, &tree).await;
+    let found = async || {
+        let look = code.look().await;
+        let files = look["files"].as_array().unwrap().iter();
+        let words = files.map(|file| format!("{} {}", file["how"], file["path"]).replace('"', ""));
+        words.collect::<Vec<_>>()
+    };
+
+    let new = format!("new {accent}");
+    assert_eq!(found().await, ["renamed b", "new saved", &new]);
+    let opened = code.file(&code.id, accent, None, false).await;
+    assert_eq!(opened.unwrap()["now"], "accent");
+    let renamed = code.file(&code.id, "b", Some("a"), false).await.unwrap();
+    assert_eq!(renamed["before"], "a\n");
+    fs::rename(tree.join("b"), tree.join("c")).unwrap();
+    assert_eq!(found().await, ["gone a", "new c", "new saved", &new]);
+}

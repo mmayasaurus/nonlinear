@@ -8,16 +8,16 @@ import { Refused } from '../said/refused.tsx'
 import './welcome.css'
 
 const steps = [
-  { id: 'you', name: 'You' },
+  { id: 'you', name: 'Your name' },
   { id: 'team', name: 'Your first team' },
-  { id: 'backup', name: 'A second backup folder' },
+  { id: 'backup', name: 'Second backup folder' },
   { id: 'accounts', name: 'Your AI accounts' },
   { id: 'agent', name: 'Your first agent' },
 ] as const
 
 /** Why nothing of a step can be changed while it is being saved: what is typed then would be
     lost with the step, and nobody would see it go. */
-export const SAVING = 'Not while this is being saved'
+export const SAVING = 'Saving…'
 
 /** What every step of the first start has. */
 export interface StepProps {
@@ -79,7 +79,7 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
   }, [at])
   return (
     <div className="start">
-      <nav aria-label="Setting up">
+      <nav aria-label="Setup">
         <div className="start-name">
           <Logo />
           <strong>Nonlinear</strong>
@@ -96,7 +96,7 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             )
           })}
         </ol>
-        <p>You can change all of this later.</p>
+        <p>You can change most settings later. Once you create a team, its issue ID prefix is permanent.</p>
       </nav>
       {/* The window has the `<main>` around all of this. */}
       <div className="start-page" tabIndex={-1} ref={page}>

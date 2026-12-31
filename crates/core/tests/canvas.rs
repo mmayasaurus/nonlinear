@@ -32,6 +32,11 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
             .unwrap()
             .is_empty()
     );
+    let ask = json!({"canvas":id,"text":"Draw it.","who":["agent-b"],"size":[390,844]});
+    assert!(
+        s.ask_screens(&owner_ctx(), serde_json::from_value(ask).unwrap())
+            .is_err()
+    );
     let view = |at| s.canvas(Actor::Owner, id, at).unwrap();
     let first = s
         .draw(
@@ -309,7 +314,10 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert!(set(&agent, &none, &pick).is_err());
     let gone = json!({"thing":9,"name":"Nothing","why":""});
     assert!(set(&owner, &none, &gone).is_err());
+    let newest = s.newest().unwrap().event;
     let events = set(&owner, &none, &pick).unwrap();
+    let news = s.canvas_news(a.ctx().actor, Some(id), Some(newest));
+    assert_eq!(news.unwrap().canvas, Some(id));
     let row = || s.canvases(Actor::Owner, of.clone()).unwrap().remove(0);
     assert_eq!(row().picked.unwrap().thing, 1);
     assert_eq!(row().who, ["agent-a", "owner"]);
@@ -322,6 +330,62 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert_eq!(row().picked, None);
     s.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!(row().picked.unwrap().why, "Easy to hit.");
+    // It becomes one issue, and still knows which one after it was picked anew.
+    let new = || serde_json::from_value(json!({"title":"Build it","team":"TST"})).unwrap();
+    // An unknown field must stop the whole filing, leaving the design available.
+    let mut invalid: nonlinear_wire::NewIssue = new();
+    invalid.fields.push("Missing=yes".into());
+    assert!(s.pick_to_issue(&owner_ctx(), id, 1, invalid, true).is_err());
+    assert_eq!(row().picked_issue, None);
+    let filed = s.pick_to_issue(&owner_ctx(), id, 1, new(), true).unwrap();
+    let back = s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(row().picked_issue, None);
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(row().picked_issue, Some(filed.id));
+    assert!(s.pick_to_issue(&owner_ctx(), id, 1, new(), true).is_err());
+    // An agent that was retired while it waited isn't there anymore.
+    let Actor::Crew(crew) = a.ctx().actor else {
+        panic!("An agent is one of the crew.")
+    };
+    let sees = || s.who_of_these_sees(id, &[crew]).unwrap();
+    assert_eq!(sees(), ["agent-a"]);
+    common::bin::trash(&b, nonlinear_wire::TrashKind::Crew, crew);
+    assert_eq!(sees(), [""; 0]);
+}
+
+#[test]
+fn a_note_names_its_issue_only_to_those_who_may_see_it() {
+    use nonlinear_wire::{NotesOf, TrashKind};
+    let b = Bench::quick();
+    let a = common::edits::agent_in(&b, "agent-a", &["TST"]);
+    let s = &b.store;
+    s.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &b.issue("Sketch"));
+    let new = |title: &str, team: &str| {
+        serde_json::from_value(json!({"title":title,"team":team})).unwrap()
+    };
+    let named = |actor| {
+        s.notes(actor, NotesOf::Canvas(canvas)).unwrap()[0]
+            .issue
+            .clone()
+    };
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let mut outside: nonlinear_wire::NewIssue = new("Elsewhere", "OTH");
+    outside.outside = true;
+    let made = s.note_to_issue(&owner_ctx(), note, outside, true).unwrap();
+    assert!(made.in_triage);
+    assert_eq!(named(Actor::Owner), Some(made.id));
+    assert!(s.triage(&a.ctx(), None).unwrap().waiting.is_empty());
+    assert_eq!(named(a.ctx().actor), None);
+    // With its team in the trash there is no such issue, and the note can become another one.
+    s.trash(&owner_ctx(), TrashKind::Team, "OTH").unwrap();
+    assert_eq!(named(Actor::Owner), None);
+    let again = s.note_to_issue(&owner_ctx(), note, new("Here", "TST"), true);
+    assert_eq!(named(a.ctx().actor), Some(again.unwrap().id));
 }
 
 #[test]

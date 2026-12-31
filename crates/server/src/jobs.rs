@@ -544,7 +544,7 @@ fn backup_job(
                 let mut said =
                     String::from("The backup stopped because of a mistake in Nonlinear.");
                 if store.has_a_backup() {
-                    said.push_str(" Your earlier backups are still there.");
+                    said.push_str(" Your previous backups are still available.");
                 }
                 Err(CoreError::Internal(said))
             });

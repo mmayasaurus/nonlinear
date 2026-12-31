@@ -51,10 +51,10 @@ export function HowMark({ how, isHere = false, size = 18 }: { how: How; isHere?:
 
 export const howWords: Readonly<Record<How, string>> = {
   todo: '',
-  said: 'You said so',
+  said: 'Confirmed by you',
   checked: 'Checked',
-  failed: 'Didn’t pass',
-  cant_tell: 'Can’t tell',
+  failed: 'Failed',
+  cant_tell: 'Unknown',
 }
 
 export function Pill({ tone = 'mut', children }: { tone?: 'mut' | 'stuck' | 'prog' | 'acc'; children: string }) {

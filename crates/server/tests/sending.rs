@@ -389,7 +389,7 @@ fn whoever_may_only_look_saves_nothing() {
     let refused = answer(stream);
     assert_eq!(refused.status, 403);
     // By the door, before the core hears of it. That would refuse it too, in other words.
-    assert!(refused.message().starts_with("This key can only look"));
+    assert!(refused.message().starts_with("This key is read-only"));
     assert_eq!(s.kept(), (Vec::new(), 0));
 }
 
@@ -465,7 +465,7 @@ fn a_sender_that_stops_halfway_is_not_waited_for_for_ever() {
     file.write_all(&some_bytes(300_000)).unwrap();
     let refused = answer(file);
     assert_eq!(refused.status, 408);
-    assert!(refused.message().contains("Send it again"));
+    assert!(refused.message().contains("Send the request again"));
     assert_eq!(s.kept(), (Vec::new(), 0));
 
     let mut call = s.connect();
@@ -524,7 +524,11 @@ fn too_much_is_refused_in_words_that_arrive() {
     let bytes = some_bytes(2_600_000);
     let refused = s.save(&bytes);
     assert_eq!(refused.status, 413);
-    assert!(refused.message().contains("A file can be 2.5 MB at most."));
+    assert!(
+        refused
+            .message()
+            .contains("The file exceeds the 2.5 MB limit.")
+    );
     // Without saying it first, it is only found out on the way.
     let mut stream = s.put("Transfer-Encoding: chunked\r\n");
     write!(stream, "{:x}\r\n", bytes.len()).unwrap();
@@ -536,7 +540,11 @@ fn too_much_is_refused_in_words_that_arrive() {
     let long = json!({ "comment": { "id": "TST-1", "body": "x".repeat(8_000_000) } });
     let refused = s.call(&long);
     assert_eq!(refused.status, 413);
-    assert!(refused.message().contains("A call can be 1 MB at most."));
+    assert!(
+        refused
+            .message()
+            .contains("The request exceeds the 1 MB limit.")
+    );
 }
 
 #[test]
@@ -1114,8 +1122,8 @@ fn a_folder_that_does_not_answer_holds_up_only_whoever_is_in_it() {
         );
         assert_eq!(refused.status, 400);
         let why = refused.message();
-        assert!(why.contains("doesn't answer"), "{why}");
-        assert!(why.contains("nothing was done"), "{why}");
+        assert!(why.contains("didn't respond"), "{why}");
+        assert!(why.contains("Nothing was done"), "{why}");
     }
     // That stays so when the disk is back.
     let refused = || {
@@ -1424,13 +1432,13 @@ fn a_folder_is_known_only_by_a_lock_of_its_own() {
         ] {
             let said = error.to_string();
             assert!(said.contains(words), "{said}");
-            assert!(said.ends_with("then try again."), "{said}");
+            assert!(said.ends_with("and try again."), "{said}");
             assert!(!said.contains("os error"), "{said}");
         }
     };
     let second = top.path().join("second");
     fs::hard_link(&lock, &second).unwrap();
-    refused("a copy with hard links");
+    refused("shared by multiple folders");
 
     // A folder without one is no folder that a server runs on.
     fs::rename(&lock, top.path().join("first")).unwrap();
@@ -1438,15 +1446,15 @@ fn a_folder_is_known_only_by_a_lock_of_its_own() {
     let missing = FolderId::of(&folder).unwrap_err();
     assert_eq!(missing.kind(), ErrorKind::NotFound);
     symlink(&second, &lock).unwrap();
-    refused("isn't an ordinary file");
+    refused("isn't a regular file");
     fs::rename(&lock, top.path().join("link")).unwrap();
     fs::create_dir(&lock).unwrap();
-    refused("isn't an ordinary file");
+    refused("isn't a regular file");
     let mode = |mode| fs::set_permissions(&folder, Permissions::from_mode(mode)).unwrap();
     mode(0o000);
     let closed = FolderId::of(&folder).unwrap_err().to_string();
     mode(0o700);
-    assert!(closed.contains("Check that you're allowed"), "{closed}");
+    assert!(closed.contains("Check your read permissions"), "{closed}");
 }
 
 #[test]
@@ -1522,8 +1530,8 @@ fn folders_that_never_answer_leave_threads_for_everybody_else() {
     let refused = healthy();
     assert_eq!(refused.status, 400);
     let why = refused.message();
-    assert!(why.contains("isn't about your folder"), "{why}");
-    assert!(why.contains("nothing was done"), "{why}");
+    assert!(why.contains("Too many other folders"), "{why}");
+    assert!(why.contains("Nothing was done"), "{why}");
     // It stops as well, while the disk still says nothing.
     s.stop().unwrap();
     ANSWERS_AT_LAST.store(true, Ordering::SeqCst);

@@ -550,7 +550,7 @@ fn clean_choices(given: &[String]) -> Result<Vec<String>, CoreError> {
         }
         if choices.len() == CHOICES {
             return Err(CoreError::Invalid(format!(
-                "A question can have {CHOICES} choices at most. Offer the best of them."
+                "Offer up to {CHOICES} choices. Include the best options."
             )));
         }
         choices.push(choice);
@@ -612,7 +612,7 @@ pub(crate) fn for_the_owner(conn: &Connection, now: Ms) -> Result<Vec<AskView>, 
         conn,
         "(a.closed_at IS NULL OR (a.closed_at IS NOT NULL
               AND a.closed_at >= iif(a.reported_by IS NULL, ?1, ?2)))
-          AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+          AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)",
         [now - ANSWERED_STAYS, now - PASSED_ON_STAYS],
     )?;
     Ok(found.into_iter().map(|(view, _)| view).collect())
@@ -630,7 +630,7 @@ pub(crate) fn waits(conn: &Connection, issue: i64, crew: i64) -> Result<bool, Co
 
 /// The questions that fit a condition, oldest first, each with whether it is
 /// open.
-fn views(
+pub(crate) fn views(
     conn: &Connection,
     condition: &'static str,
     values: impl Params,
@@ -802,7 +802,7 @@ fn asked_here(tx: &Tx, ask: i64) -> Result<Option<Vec<AskedHere>>, CoreError> {
 /// can't land on another.
 fn meant(tx: &Tx, given: &str, crew: i64) -> Result<Question, CoreError> {
     let given = given.trim();
-    let instead = "Give a question's number or an issue's ID.";
+    let instead = "Enter a question number or an issue ID.";
     at_most(NAME, given, "The number of a question", instead)?;
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
         return find(tx, given.parse().map_err(|_| no_question(given))?);

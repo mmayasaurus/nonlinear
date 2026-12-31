@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { fewBasics } from '../../store/listed.ts'
 import type { DraftLine } from '../../store/store.ts'
+import { formatChatFiles, parseChatFiles } from '../chats/live.tsx'
 import { keptThings, saidOf } from './kept-things.ts'
 
 const draft = (about: string, name: string, text: string, at: number | null = 1): DraftLine => ({ about, name, text, from: '', at })
@@ -24,7 +25,7 @@ test('what was written in one form is one thing, and anything else stands for it
 
 test('each says what it belongs to, and where it is written on', () => {
   expect(said(draft('new-a', 'description', 'More words'), draft('new-a', 'done_means', '- It is blue'))).toEqual([
-    { title: 'A new issue without a title', words: 'More words\nIt is blue', at: { screen: '/new' } },
+    { title: 'Untitled issue', words: 'More words\nIt is blue', at: { screen: '/new' } },
   ])
   expect(said(draft('TST-1', 'title', 'Spin'), draft('TST-1', 'comment', 'So'), draft('TST-1', 'answer 4', 'Yes'), draft('TST-1', 'something', 'x')).map(({ title }) => title)).toEqual([
     'The title of TST-1', 'A comment on TST-1', 'An answer to a question about TST-1', 'Something about TST-1',
@@ -47,7 +48,7 @@ test('what was written in the first start says in which step, and leads back the
   expect(keptThings([draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'agent', 'agent-x')]).map(({ id }) => id)).toEqual(['welcome team', 'welcome agent'])
   const at = { screen: '/welcome' }
   expect(said(draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'folder', '/Volumes/Old'), draft('welcome', 'agent', 'agent-x'))).toEqual([
-    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'A second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
+    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'Second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
   ])
   // Once the first start has moved on or ended, /welcome can't show an earlier step's words.
   const atStep = (step: 'team' | 'backup' | 'agent' | 'over') =>
@@ -133,5 +134,34 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     undefined,
     undefined,
     undefined,
+  ])
+
+  expect(said(
+    draft('team-TST', 'view-name', 'Next'),
+    draft('project-7', 'view-name', 'Later'),
+    draft('saved-2', 'view-name', 'Open'),
+    draft('team-TST', 'new-field', JSON.stringify({ name: 'Size', choices: [] })),
+  ).map(({ words, at }) => [words, at])).toEqual([
+    ['Next', { screen: '/team/:team/issues', parts: { team: 'TST' } }],
+    ['Later', { screen: '/project/:project/:page?', parts: { project: 7, page: 'issues' } }],
+    ['Open', { screen: '/view/:view', parts: { view: '2' } }],
+    ['Size', { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'fields' } }],
+  ])
+
+  // Chat drafts group message text with waiting file picks (without exposing blob hashes) and lead to /chats.
+  const sha = 'a'.repeat(64)
+  const picks = formatChatFiles([{ sha, name: 'spec.md', size: 120 }]) ?? ''
+  expect(parseChatFiles(picks)).toEqual([{ sha, name: 'spec.md', size: 120 }])
+  expect(said(
+    draft('chat-4', 'words', 'Look at this'),
+    draft('chat-4', 'picks', picks),
+    draft('chat-4', 'name', 'Release notes'),
+    draft('chat-4', 'instructions', 'Be brief'),
+    draft('chat-4', 'line stop', 'End'),
+  )).toEqual([
+    { title: 'A message in a chat', words: 'Look at this\nspec.md', at: { screen: '/chats' } },
+    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats' } },
+    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats' } },
+    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats' } },
   ])
 })

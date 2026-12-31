@@ -6,7 +6,7 @@
 
 **Architecture:** Nothing here is a second truth. A look is a set of values for the color and font names that 1b already uses: 17 colors, 7 fonts, one icon set. A view is a filter plus a layout over the same rows: every layout gets its rows from 1b's `arrange` and changes them through 1b's `edit`, which takes many issues at once, each with its own values. The core learns a few new things (start dates, snooze, own fields, saved views with favorites and reactions, looks with their fonts), and every rule about them lives there. The Mac parts stay behind 1b's `Desk`, so the page still can't reach the Mac.
 
-**Tech Stack:** as in 1b, and: colorjs.io 0.7, @xyflow/react 13.1 (React Flow), @dagrejs/dagre 3.1, emojibase-data 18, global-hotkey 0.11, skrifa 0.50.
+**Tech Stack:** as in 1b, and: colorjs.io 0.7, @xyflow/react 13.1 (React Flow), @dagrejs/dagre 3.1, global-hotkey 0.11, skrifa 0.50.
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.9, 1.10, 2.1, 2.5, 2.11 and 2.13 (stage 4). It builds on `2026-12-26-stage-1b-the-window.md`, mainly its Tasks 3, 4, 5, 7, 8, 9 and 12, and on lane E in `README.md` beside this file. The look: `docs/mockups/yours.py` (being drawn since 2026-12-26; it takes the place of the Appearance page in `more.py`) and `kit.py`. Features: the rows marked 4 in `docs/linear-parity.md`.
 
@@ -36,7 +36,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 | "Your Mac's own font" | Apple's, on the Mac already | Nothing of it is shipped: the page only says `system-ui` |
 | Fonts that the owner adds | Whatever each one says | They stay in the data folder and in the backups, and go to the owner's own phone. Beside the button: "Only add fonts you may use." |
 | Pencil, Stamp, Yarn | Ours, drawn in `kit.py`, under this repository's MIT license | Nothing comes from anybody else's icon set |
-| colorjs.io 0.7.1, @xyflow/react 13.1.0, @dagrejs/dagre 3.1.5, emojibase-data 18.0.0 | MIT (npm registry, and each repository's `LICENSE`). All four are the newest | Allowed. React Flow asks for its small credit to stay visible, so it stays. The names in emojibase-data come from Unicode's CLDR (`emojibase.dev/docs/datasets`), so Unicode's license (`Unicode-3.0`, in `ships` already) comes along, in the way of `web/unicode/` |
+| colorjs.io 0.7.1, @xyflow/react 13.1.0, @dagrejs/dagre 3.1.5 | MIT (npm registry, and each repository's `LICENSE`). | Allowed. React Flow asks for its small credit to stay visible, so it stays. |
 | global-hotkey 0.11.0, skrifa 0.50.0 | MIT or Apache-2.0 (crates.io). The newest | Allowed |
 
 ## The short design
@@ -46,7 +46,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
    **Every look has a dark side too.** Whoever colors one side and saves it gets the other side worked out from it, and can change it.
 2. **The readability check.** It uses the international rules: text has a contrast of at least 4.5 to 1, marks and edges that say something at least 3 to 1, neither rounded (WCAG 2.2, 1.4.3 and 1.4.11, `w3.org/TR/WCAG22`). It goes by the same list of rules as the test for the built-in themes, `theme/rules.ts`. The first drawing looks at 14 pairs only. "Fix it for me" changes only the text and marks that can't be read, keeps their hue, and moves them as little as possible. Only if that isn't enough does it move the backgrounds, and then it says so. "Keep them" is there too.
 3. **Four more layouts** beside list and board: calendar, table, timeline, map. Filter, grouping and sorting stay as they are when you switch. *(See [One page, several plans](2026-12-28-one-page-several-plans.md): all six views sit behind the view switcher inside a project's `Issues` tab so a project header stays at most six tabs.)*
-4. **Own fields.** Text, number, date, yes or no, one choice, several choices, link. They show on the issue, in filters, in the table, in briefs and in `non`.
+4. **Own fields.** Text, number, date, checkbox, one choice, several choices, person, link. They show on the issue, in filters, in the table, in briefs and in `non`.
 5. **Snooze.** An issue is out of sight until a date, until something happens on it, or until you bring it back ("No date"). Its status stays what it was.
 6. **Saved views and favorites** in the sidebar, favorites in folders. **Tabs** in the window, each with its own way back. **Reactions** on issues and comments.
 7. **On the Mac:** the menu bar icon lists what waits for you, and a key combination opens the small window over any app.
@@ -84,7 +84,7 @@ Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on 
 | AG Grid Community 37 | Leave. MIT, and editing in cells is free. But it is 26 MB unpacked, adds its styles by code unless told otherwise, and has a look and keys of its own beside ours |
 | TanStack Table 9.3 | Leave. MIT. It sorts, filters and groups, which `arrange` does |
 | SVAR React Gantt 2.8, Frappe Gantt 1.4, vis-timeline 8.8 | Leave. All free at the core. SVAR's free part has no grouping, no tasks without dates and no today line; those cost money. Frappe and vis-timeline draw into an element of their own, outside React, so parts, keys and pickers would be built twice |
-| Frimousse 0.4 (emoji picker) | Leave: gets its data from the internet unless told otherwise. React Aria shows a picker with emojibase-data (MIT), one file of which we ship |
+| Frimousse 0.4 (emoji picker) | Leave: gets its data from the internet unless told otherwise. The existing picker searches a short list of emoji and names in the window |
 
 ### What it won't do
 - It never refuses a color. It warns, and the warning itself is always drawn in readable colors.
@@ -119,22 +119,22 @@ Those of 1b, and:
 - **A reaction is never an answer, a proof or a permission.** Agents see it as what it is.
 - **What goes from the app to the page** is one of a fixed list of words, or an address made of IDs. Never text.
 - **Nothing asks for Accessibility, Input Monitoring or "System & App Protection Override"** (its name since macOS 27.3, Apple's release notes). If something seems to need it, stop and ask the owner.
-- New pinned versions: colorjs.io `0.7.1`, @xyflow/react `13.1.0`, @dagrejs/dagre `3.1.5`, emojibase-data `18.0.0` (all MIT), global-hotkey `0.11.0`, skrifa `0.50.0` (both MIT or Apache-2.0). `@internationalized/date` (Apache-2.0, 3.12.4) is there already.
+- New pinned versions: colorjs.io `0.7.1`, @xyflow/react `13.1.0`, @dagrejs/dagre `3.1.5` (all MIT), global-hotkey `0.11.0`, skrifa `0.50.0` (both MIT or Apache-2.0). `@internationalized/date` (Apache-2.0, 3.12.4) is there already.
 
 ## Review Focus
 1. **Colors where nothing can be read,** such as a white page beside a black sidebar, or a middle gray. "Fix it for me" ends, and ends readable. Pinned in Task 7b.
 2. **A font file that is broken, huge or not a font,** and one that is in use when it is put in the trash. The app stays readable. Pinned in Tasks 6 and 8b.
 3. **Many things changed at once,** some of which moved on meanwhile: 12 issues dragged to another week while an agent finishes one. All or none, and it is named. Pinned in Tasks 3 and 11.
-4. **An agent that takes a snoozed issue, or fills in a field the owner has set.** It is told plainly, exit 2, and isn't held up. Pinned in Tasks 3 and 4.
+4. **An agent that tries to replace a field value the owner has set.** It is told plainly, exit 2, and isn't held up. Pinned in Tasks 3 and 4.
 5. **The key combination while the Mac shows something in full screen,** the disk is gone, or another app has the keys. What was typed is never lost. Pinned in Tasks 2 and 16.
 
 ## File Structure
 ```
-crates/wire/src/      view.rs (Filter, View, SavedView: new, from screens/issues/view.ts)  fields.rs  looks.rs
-crates/core/src/      snooze.rs own_fields.rs views_saved.rs view_filter.rs favorites.rs reactions.rs looks.rs fonts.rs
-crates/core/src/migrations/  NNNN_plans.sql NNNN_looks.sql NNNN_own_fields.sql NNNN_views.sql
+crates/wire/src/      yours.rs (saved views, fields, snooze, favorites and reactions)  looks.rs
+crates/core/src/      snooze.rs own_fields.rs views_saved.rs favorites.rs reactions.rs looks.rs fonts.rs
+crates/core/src/migrations/  0003_issue_starts.sql 0006_looks.sql 0007_triage.sql 0010_saved_views.sql 0011_snooze.sql 0012_reactions.sql 0013_own_fields.sql
 crates/server/src/    tabs.rs   (pages.rs: the look comes with the page)
-crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  own_fields.rs
+crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  args.rs commands.rs
 web/src/theme/        rules.ts blocks.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
 web/src/icons/        ink.tsx (one drawing, three inks)         changed: icons.ts icon.tsx
 web/src/screens/      appearance/ table/ calendar/ timeline/ map/ views/ fields/ tabs/ quick/
@@ -176,7 +176,7 @@ The core tasks wait for 1b's Task 20, because from then on tables change by numb
 | Shared place | Who else touches it | How |
 |---|---|---|
 | `migrations/`, `core/src/{rows,store}.rs`, `wire/src/{rows,call}.rs`, the generated `web/src/wire/` | 2, 3, canvas | One open pull request with a table change at a time, over all stages. The generated files are made again, never merged by hand |
-| `screens/issues/` with `view.ts` and `arrange.ts` | 3 (its marks on cards, and four filters such as "Ready to merge") | Task 5 adds own fields to the filters in `wire`, so it goes in before stage 3's screens or after them. Otherwise this stage changes only the switch between layouts. The phone has screens of its own |
+| `screens/issues/` with `view.ts` and `arrange.ts` | 3 (its marks on cards, and four filters such as "Ready to merge") | Tasks 4 and 5 extend the existing filter choices in the window and match the same fields by ID in the core. The phone has screens of its own |
 | `screens/{shell,issue,inbox,preferences}/`, `parts/`, `keys.ts`, `core/src/inbox.rs` | 2 (following, "Notices at night", its Tasks 4 and 11), canvas (its entry in the sidebar) | Tasks 3, 9 and 14 go in before or after stage 2's Tasks 4 and 11, never beside them |
 | `core/src/{claims,next,files}.rs`, `non/src/{args,commands,mcp}.rs`, `help.txt` | 3 (pausing, `start`, `pr`, the old command), canvas (its commands, the list of files in use) | Task 3 and stage 3's pausing one after the other. New commands in files of their own, one line each in the list |
 | `app/src/{menu,windows}.rs`, `server/src/desk.rs`; `wire/src/phone.rs`, `core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/` | canvas; 2 | Additions only. Task 6's Step 3 waits until 2 has merged them |
@@ -217,61 +217,20 @@ The core tasks wait for 1b's Task 20, because from then on tables change by numb
 **For every task that adds a call** (3 to 6 and 14). A new `Op`, `OwnerOp` or `WindowOp` also needs: its line in `CALLS` in `core/src/undo_rules.rs` (it can be taken back, or the sentence that says why not), its place in `server/src/call.rs`, its kind and its answer in the window's `store/calls.ts`, its case in `server/tests/common/window_ops.rs` and `carried.rs`, and the types made again (`cargo test -p nonlinear-wire --features types`). Tests hold most of these lists.
 
 ### Task 3: Core: start dates, snooze, and rows that know what they wait for
-**Files:** Create: `crates/core/src/snooze.rs`, `NNNN_plans.sql`. Modify: `crates/core/src/{rows,edit,claims,next,inbox,views,brief_parts}.rs`, `crates/wire/src/{rows,call}.rs`. Test: `crates/core/tests/plans.rs`
-**Interfaces — Produces:** `issues` gets `starts_on TEXT`. Putting away gets a table, `snoozed(whose TEXT, issue_id, until, for_all, PRIMARY KEY(whose, issue_id))`, because later somebody else may put an issue away for themselves only. The owner's is for all at first, since agents go by it. `whose` is written as an author is. `IssueRow` gets `starts_on: Option<String>`, `began_at: Option<Ms>` (the first claim to work on it), `snoozed_until: Option<Ms>`, `blocked_by: Vec<String>` (every blocker that isn't in the trash, finished ones too). `Field::StartsOn` is there for projects, and now also fits issues (`edit_forms.rs`, `edit_rules.rs`, `edit_issue.rs`). `OwnerOp::Snooze { ids: Vec<String>, until: Option<Ms>, end_claim: bool }`. `InboxKind::Woke`.
-- [ ] **Step 1: Write the failing tests:**
-```rust
-nothing_is_due_before_it_starts()                      // issues and projects; also when only one of the two changes
-twelve_issues_with_different_dates_move_together_or_not_at_all()   // each has its own `from`; the 7th moved on: none changed, it is named
-a_row_names_all_it_waits_for()                         // also from another team, and finished ones
-a_snoozed_issue_isnt_offered_by_next()
-claiming_a_snoozed_issue_is_refused_with_the_day()     // exit 2, "Put away until Monday, 4 January"; --anyway takes it and wakes it
-snoozing_an_issue_somebody_has_is_refused_unless_the_claim_ends()   // end_claim: true ends it with a handoff
-its_open_question_stays_in_waiting_on_you();  only_the_owner_snoozes();  snoozing_changes_no_status_and_can_be_undone()
-it_wakes_at_its_time_and_after_a_sleep_of_the_mac()    // by the test clock, at the next tick; one inbox line
-it_wakes_early_with_the_reason()                       // a comment by somebody else, an answer, a file, a pull request that opens or merges
-five_thousand_rows_still_come_in_under_150_ms()        // with 3,000 links
-```
-- [ ] **Step 2: Implement.** Waking is a change of its own with an event, made in `housekeeping` in `store.rs`: that runs before every change and at each `tick`, every 30 seconds. So every window hears of it, and nobody ever changes an issue that should be awake and isn't. "Tomorrow morning" is 8:00 in the Mac's time zone, worked out by the window; the core only gets a time.
-- [ ] **Step 3: Run the tests.** Expected: 12 passed, and all earlier ones. **Commit.** `git commit -m "core: add start dates and snooze, and say what an issue waits for"`
+**In place:** `crates/core/src/migrations/0003_issue_starts.sql` adds the issue start date. `rows.rs` and `views.rs` read the first work claim. `edit.rs` and `undo.rs` check the final dates of a whole step. The wire types are in `crates/wire/src/{asked,rows,views}.rs`. Use `non edit --start DAY` or `--clear start`. Checks live in the existing edit, undo, rows and server tests.
+**Implemented on yours-live.** Start dates and blockers were already present. Migration 0011 adds `until_ms` and `woke_at` to the Triage table from 0007. Triage keeps local dates and `since_event`. Timed changes use `issue.snooze_time`. `OwnerOp::Snooze(Snooze { id, until, wake, end_claim })` accepts one issue ID, an optional UTC millisecond time and the exact claim shown (`Had { crew, since }`). A missing time means until activity. Use `wake: true` to undo the snooze explicitly. `WindowOp::Snoozed` returns active IDs and times.
+
+Only the owner’s lists hide an issue. An agent can still claim it. The owner can confirm ending an existing claim, and undo never reopens it. Housekeeping and the end of a change check for wakeups. The Inbox gets a `woke` line with the reason. See `crates/core/tests/yours.rs`.
 
 ### Task 4: Core and `non`: fields of the owner's own
-**Files:** Create: `crates/core/src/own_fields.rs`, `crates/wire/src/fields.rs`, `crates/non/src/own_fields.rs`, `NNNN_own_fields.sql`. Modify: `rows.rs`, `edit.rs`, `issues.rs`, `views.rs`, `brief_parts.rs`, `search.rs`, `trash.rs`, `crates/non/src/{args,commands,show,mcp}.rs`. Test: `crates/core/tests/own_fields.rs`, `crates/non/tests/own_fields.rs`
+**Implemented on yours-live.** Migration 0013 holds field definitions, their fixed choices and issue values with authors. See `crates/core/src/own_fields.rs` and `crates/wire/src/yours.rs`. The eight kinds include person. `OwnerOp::SaveField` creates or revises a definition. `Field::Own` edits the numbered values, including additions and removals for several choices. `TrashKind::OwnField` hides the values until restoration or emptying. Moving to another team hides inapplicable fields.
 
-**Interfaces — Produces:**
-```rust
-pub enum FieldKind { Text, Number, Date, YesNo, OneOf, SomeOf, Link }
-pub struct OwnField { pub id: i64, pub team: Option<String>, pub name: String, pub kind: FieldKind, pub choices: Vec<OwnChoice>,
-  pub agents_may_set: bool, pub position: i64 }              // team None: every team. OwnChoice { id, name, color, position }
-Field::Own   // in `edit`. `Field` is a flat list of names, made by the macro `fields!`, so the number is in the value: {"7": "Large", "9": null}.
-             // Only the fields that are named change, so two who change different ones don't undo each other. SomeOf: {"7": {"add": [...], "remove": [...]}}, as labels do
-What::OwnField(i64);  OwnerOp::AddOwnField(NewOwnField);  TrashKind::OwnField;  Part::Fields;  Basics.fields: Vec<OwnField>
-Op::Fields { team: Option<String> };  Op::SetField { id: String, field: String, value: Option<String> }   // by name, as typed; None empties it
-IssueRow.fields: BTreeMap<String, Value>                     // the field's number -> its value; empty ones are left out
-ListFilter.fields: Vec<(String, String)>;  NewIssue.fields: Vec<(String, String)>
-// tables: own_fields, own_choices, issue_fields(issue_id, field_id, value, author), issue_choices(issue_id, choice_id, author)
-```
-Commands: `non fields`, `non set TST-12 "Size" "Large"`, `non set TST-12 "Size" --clear`, `non create … --field "Size=Large"`, `non list --field "Size=Large"` (several: all must fit). The same as tools in `non mcp`.
-- [ ] **Step 1: Write the failing tests:**
-```rust
-each_kind_takes_what_fits_and_says_what_does()         // table: 7 kinds; a wrong choice lists the right ones; a link is http or https
-a_name_is_used_once_for_a_team_and_for_all_teams()     // capitals don't matter; no "=" in a name
-an_agent_sets_a_field_on_an_issue_nobody_else_has()   // no claim needed; another agent's claim: exit 2, naming them
-an_agent_never_sets_over_the_owners_value()            // exit 2: "The owner set Size to Large. If that's wrong, ask them."
-an_agent_sees_the_fields_in_view_and_in_the_brief()    // only those with a value; `non fields` shows the rest
-a_field_closed_to_agents_is_read_only_for_them();  two_agents_adding_choices_both_stay()
-a_choice_in_the_trash_leaves_the_field_empty_and_comes_back();  a_field_keeps_its_kind()   // another kind is a new field
-words_in_text_fields_are_found_by_search();  undo_and_history_know_own_fields_by_name()
-moving_to_a_team_without_the_field_keeps_the_value()   // hidden there, back when it returns
-rows_with_five_fields_each_come_in_under_150_ms()
-```
-- [ ] **Step 2: Implement, run, commit.** Expected: 13 passed. `git commit -m "core, non: add fields of the owner's own"`
+Use `non fields`, `non set TST-12 Size Large`, `non set TST-12 Size --clear`, or repeated `--field Size=Large` with create and list. `Op::Fields` lists fields, `Op::SetField` sets one. NewIssue and ListFilter take a list of Name=Value strings. Issue briefs include field values and mark text from other agents. An agent cannot overwrite the owner’s value. The 5,000-row timing still needs a quiet Mac.
 
 ### Task 5: Core and `non`: saved views, favorites, reactions
-**Files:** Create: `crates/wire/src/view.rs`, `crates/core/src/{views_saved,view_filter,favorites,reactions}.rs`, `NNNN_views.sql`, `web/src/screens/issues/cases.json`. Modify: `crates/core/src/{trash,trash_list,views}.rs`, `crates/non/src/{args,show}.rs`, `web/src/screens/issues/{view,arrange}.ts`. Test: `crates/core/tests/{saved_views,favorites,reactions}.rs`
-**Interfaces — Produces:** `Filter`, `Condition { by, is, any }` and `View` in `wire`, new, in exactly the form of `web/src/screens/issues/view.ts`: views are kept as preferences (`view.<place>`) by then, and stand in addresses. `view.ts` takes its types from `web/src/wire/` afterwards. `View` has `v`, the number of its form, since 9h's Task 5 (a view without one has the first form), and it goes up by one here. It gets `layout: "list" | "board" | "table" | "calendar" | "timeline" | "map"`, `columns: [{ id, width }]`, `zoom`, `measure: "steps" | "days"`, `snoozed: "hide" | "show" | "only"`; filters, `groupBy` (one choice, yes or no) and `sortBy` take own fields. `SavedView { id, name, icon, color, team, project, view, position }`. `fits(row: &IssueRow, filter: &Filter, today: Date) -> bool`: what `holds` and `valuesOf` do in `arrange.ts`, with the flag `overdue` of `flags.ts`, which the server doesn't send. `ListFilter.view: Option<String>`. `FavoriteKind { Issue, Project, View, Label, Crew }`, folders one level deep. `OwnerOp::{SaveView, Favorite, FavoriteFolder, React, TakeBackReaction}`; `reactions(id, issue_id, comment_id, author, emoji, at, taken_back_at)`. `Part::Views`; `Basics` gets `views` and `favorites`.
-- [ ] **Step 1: Write the failing tests:** `rust_and_typescript_agree_on_every_case` (60 cases or more: rows, filter, today, and the IDs that fit; read by cargo test and by vitest); `a_view_that_says_today_moves_with_the_day`; `an_agent_lists_a_saved_view_by_name` (`non list --view "Ready to check"`; only teams it may work in; an unknown name lists the names); `a_view_whose_label_is_in_the_trash_says_so`, and shows what the rest finds; `a_view_from_a_newer_version_is_shown_and_never_saved_over`; `a_favorite_of_something_in_the_trash_hides_and_comes_back`; `a_folder_that_is_taken_away_leaves_its_favorites`; `one_reaction_of_a_kind_for_each_person`, and again takes it back; `a_reaction_answers_nothing` (a thumbs-up on a question or a check: still open; view and comments say who reacted); `only_an_emoji_is_a_reaction` (at most 40 bytes, no letters, digits, spaces or controls; joined ones such as a family pass).
-- [ ] **Step 2: Implement, run, commit.** Expected: 10 passed. Only the owner reacts in this stage; agents see it. Views, favorites and their folders get `whose` in their tables from the start, and a reaction says who as an author is written, so 9f (Tasks 7b and 8) adds people without a new table. `git commit -m "core, non: add saved views, favorites and reactions"`
+**Implemented on yours-live.** Migration 0010 keeps the window’s versioned view and table choices together. `WindowOp::SavedViews` reads them. `OwnerOp::SaveView` checks the revision. Agents use `non list --view NAME` on open issues in their teams. Compare the window and command for more filter combinations before closing this task.
+
+Favorites use ordered addresses and one level of folders in the owner’s settings. `OwnerOp::SetFavorites` compares the old list before replacing it. `WindowOp::Favorites` follows moved issues. Migration 0012 adds reactions. `Op::React` is for both owners and agents. `non react TST-12 👍` toggles a mark, with `--comment NUMBER` for a comment. History shows the last reaction in a burst by the same author on the same issue. Each gap can be at most 30 seconds. Reaction notices start off.
 
 ### Task 6: Core and server: looks and font files
 **Files:** Create: `crates/core/src/{looks,fonts}.rs`, `crates/wire/src/looks.rs`, `NNNN_looks.sql`. Modify: `crates/core/src/{files,backup_needs,sent,trash,trash_list,emptying,prefs,undo_rules}.rs`, `crates/server/src/pages.rs`, and for Step 4 `crates/wire/src/phone.rs`, `crates/core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/`. Test: `crates/core/tests/look.rs` (there is a `looks.rs` already, about something else), `crates/server/tests/pages.rs`
@@ -297,6 +256,15 @@ The look that is on stays a preference: `SetLook` checks it and keeps it under t
 - [ ] **Step 3: Implement, run.** A font is sent as every file is (`PUT /v1/blobs`, then `AddFont` with its hash) and fetched with `GET /v1/blobs/{sha}` and the key, so the door gets no new address. The server writes `data-theme`, `data-font` and `data-icons` into the page (1b's Task 8 does the first two) and hands out `/assets/look.css`, made from the look: a block for own colors, so that no wrong ones flash up. It is a file, because the page's policy refuses styles inside of the page. In it stand only names from our own list and values that are `#` and six hexadecimal digits. The history has one event for each pause of half a second, not for each step of a slider, and it says what changed.
 - [ ] **Step 4: The phone's part of this stage,** once stage 2 is in (its plan leaves it to this one): the look is in `Whole` and `Step`; a font file up to 6 MB is fetched with `Want`, as a picture is, and kept there; for a bigger one the phone takes a built-in font and says so; `PhoneOp::Snooze`, and what is snoozed is out of sight there too. Tests: `the_look_comes_along_and_a_font_over_6_mb_doesnt`, `an_issue_is_snoozed_from_the_phone`, `a_snooze_whose_time_is_over_when_the_mac_gets_it_changes_nothing`.
 - [ ] **Step 5: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
+
+**As it was built (2026-12-30).** Steps 1 to 3 and 5 are done, Step 4 (the phone) isn't. Different from above:
+- `Look` has two more fields. `on` is the saved look that was put on last. `paint` has the colors of the theme that is on as the window worked them out: the server writes them into `/assets/look.css` and never works any out, so `derive.ts` has no second copy in Rust.
+- `set_look` leaves an event `look.wear` with the whole look on both sides, so Undo, ⌘Z and the history have it as they have everything else. `set_pref` still can't be taken back.
+- Saved looks and own fonts aren't in `Basics`. `WindowOp::Looks` answers both, and `Part::Looks` says that they changed.
+- `SaveLook` only makes a new one. Another name is `RenameLook { id, name }`.
+- The question about a font above 20 MB is asked by the page before the file is sent. The core takes any size that a file may have.
+- `0006_looks.sql` adds `looks`, `fonts` and `font_files`. It rebuilds the `trashings` index for every kind of event that `trash_list.rs` looks up. `FONTS_SINCE` in `files.rs` is 6.
+- skrifa is 0.49.0, because the sandbox of the build let nothing newer in. Nothing that we call has to change for 0.50.
 
 ### Task 7a: Web: one list of rules, and more themes
 **Files:** Create: `web/src/theme/{rules,blocks}.ts`. Modify: `web/src/theme/{themes.test.ts,palettes.ts,themes.css}`, and for each new theme `THEMES` in `crates/server/src/look.rs` and `docs/mockups/kit.py`.
@@ -378,42 +346,44 @@ Light or dark goes by the page's own lightness, not by the name of the side: `co
 - [ ] **Step 2: Every check of 1b with own looks.** `openGallery` takes a whole look. `look.spec.ts` goes over the gallery with four more: random colors after `fix`, the ugliest set of 7b after `fix`, Stamp, and Yarn with a different font for each job. That is axe for contrast, the ring at each stop of Tab, and words that are cut off.
 - [ ] **Step 3: Implement, commit.** `git commit -m "web: wear own colors, a font for each part, and an icon set"`
 
+**As it was built (2026-12-30).** Most of what this asks for was in `appearance/wear.ts` already. `ChosenLook` in `appearance/chosen.tsx` puts it around the window, and `useTryOn` is how the page has the window wear what isn't saved yet.
+
 ### Task 8c: Web: the Appearance page
 **Files:** Create: `web/src/screens/appearance/`. Modify: `web/src/screens/preferences/look.tsx` (its page becomes this one), `crates/app/src/{menu,app}.rs`. Test: `web/tests/appearance.spec.ts`
-Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and rows. At the right of the head, the saved looks and "Save as a look…". The saved ones stay under **You > Appearance** once Preferences switches to its grouped left list (see [One page, several plans](2026-12-28-one-page-several-plans.md)). The saved ones also stand among the themes, with a star.
+Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and rows. At the right of the head, the saved looks and "Save this look…". In a small window the button is inside the list of saved looks. The saved ones stay under **You > Appearance** once Preferences switches to its grouped left list (see [One page, several plans](2026-12-28-one-page-several-plans.md)). The saved ones also stand among the themes, with a star.
 - [ ] **Step 1: Write the failing tests:** each of the 9 colors is changed by mouse, by keyboard and by typing `#rrggbb`, and shows at once in this window and within a second in another; the note says which color is hard to read and on what; "Keep them" keeps them, and the note stays small; "Fix it for me" shows what it changed, and one "Undo" gives back what was there; another theme and back keeps the own colors; "Back to the theme" is one step that can be undone; a look that is saved with one side colored has the other side too, and it can be read; changing the dark side while the Mac is light shows a dark preview; a look is saved, chosen, renamed and put in the trash; each of the seven jobs gets its font; "One font everywhere"; a font is added by choosing and by dropping, in several weights; with the worst look of Task 7b the note and its buttons can still be read; "Use the built-in look" in the Mac's menu works while the page is unreadable; the widest own font passes 1b's measuring of cut-off text on this page, or the page says which part will cut off.
-- [ ] **Step 2: Implement** as drawn. The page wears a change at once and sends it when the hand has rested for half a second (`onChangeEnd` of the slider, or a pause in typing). While the server doesn't answer, everything here is off, as everywhere. "Use the built-in look" is an entry in the Mac's menu that goes to an address of this page (`nonlinear:go`). It keeps the look from before, and "Undo" brings it back.
+- [ ] **Step 2: Implement** as drawn. The page wears a change at once and sends it when the hand has rested for half a second (`onChangeEnd` of the slider, or a pause in typing). If the server stops responding during a color change, keep the change even if you leave the page. When the server returns, apply just those colors to the latest look for their theme. "Use the built-in look" is an entry in the Mac's menu that goes to an address of this page (`nonlinear:go`). It keeps the look from before, and "Undo" brings it back.
 - [ ] **Step 3: Commit.** `git commit -m "web: add the Appearance page"`
 
 **For Tasks 9 to 16.** The rule of 1b's Tasks 9 to 18b holds: a drawing with a yes; its Playwright file and the helper checks passing, once with a random own look (Task 8b, Step 2); used by hand in the real app, by mouse and by keyboard alone, with a picture; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
 
 ### Task 9: Saved views, favorites, own fields, snooze and reactions in the window
-**Files:** Create: `web/src/screens/{views,fields}/`, `web/src/parts/{snooze,reactions}.tsx`. Modify: `screens/{issue,issues,shell}/`. Test: `web/tests/{views,fields,snooze}.spec.ts`
-- [ ] **Step 1: Write the failing tests:** `⌥V` saves what is on the screen as a view; a changed view says "Save" and "Save as new", and never saves by itself; a view copies as a Markdown list; the star and `⌥F` add a favorite, and dragging puts it in a folder, also by keyboard; a field is added in a team's settings, with its choices in order and "Agents may fill this in"; it shows at once on the issue, in filters, grouping and sorting; a value an agent set says so; `H` snoozes: later today, tomorrow, Monday, a date; an issue somebody has asks first; "Snoozed" is a filter, and on the issue it says until when, with "Wake it"; six reactions are one press away, all others are searched by name, and nothing is loaded from the internet.
-- [ ] **Step 2: Implement** as drawn.
+**Window on yours-live.** See `web/src/screens/yours/`, the existing issue and table editors, team settings and `web/tests/real.spec.ts`. Saved views open at `/view/:view`, in the sidebar and from the command menu. Team fields use the fields tab in team settings. The five articles are in `web/guide/articles/`. Check the live controls, keyboard focus, drafts and scrolling in WebKit.
 
 ### Task 10: Table
-**Files:** Create: `web/src/screens/table/`. Test: `web/tests/table.spec.ts`
-- [ ] **Step 1: Write the failing tests:** 5,000 issues and 25 columns open within a second and scroll with no frame over 32 ms, never with more than 80 rows in the page; every column that can be changed is changed in its cell (`Enter` opens, `Enter` saves and goes down, `Tab` saves and goes right, `Esc` gives up); a cell that an agent changed meanwhile shows both values; changing a cell of 20 chosen rows changes all, after asking, and one undo takes it back; columns are shown, hidden, moved and made wider, also by keyboard, and stay so in the view; a click on a heading sorts by it, own fields too; groups fold; the row in use stays in sight when another one moves.
-- [ ] **Step 2: Implement** with React Aria's `Table`, `TableLayout` and the pickers of the issue page. What a cell may do comes from one list, `columns.ts`, so that stage 3 adds "Checks" with one entry.
+
+Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the four screens below has a `live.tsx` beside it. The choice of layout stays in `view.<place>` and the address. Filter and search carry across layouts. `web/tests/real.spec.ts` follows the same issues through all four. Custom fields depend on Task 4.
+**Files:** `web/src/screens/table/`. Test: `web/tests/table.spec.ts`
+- **Checks in the gallery and on the live page:** 5,000 issues and 25 columns open within a second and scroll with no frame over 32 ms, never with more than 80 rows in the page; every column that can be changed is changed in its cell (`Enter` opens, `Enter` saves and goes down, `Tab` saves and goes right, `Esc` gives up); a cell that an agent changed meanwhile shows both values; changing a cell of 20 chosen rows changes all, after asking, and one undo takes it back; columns are shown, hidden, moved and made wider, also by keyboard, and stay so in the view; a click on a heading sorts by it, own fields too; groups fold; the row in use stays in sight when another one moves.
+- [x] **Implementation** with React Aria's `Table`, `TableLayout` and the pickers of the issue page. What a cell may do comes from one list, `columns.ts`, so that stage 3 adds "Checks" with one entry.
 
 ### Task 11: Calendar
-**Files:** Create: `web/src/screens/calendar/`. Test: `by-day.test.ts`, `web/tests/calendar.spec.ts`
-**Interfaces — Consumes:** `Group` of `arrange.ts`, the calculating with days in `parts/days.ts`, the region that the app says once (`I18nProvider`). **Produces:** `byDay(groups: Group[], from: string, days: number): { day, issues, more }[]`, pure; an issue stands on the day it is due.
-- [ ] **Step 1: Write the failing tests:** months with 4, 5 and 6 weeks; weeks begin as the Mac's region says, or as chosen; the change to summer time loses no day; with 5,000 issues another month shows within 100 ms; dragging to a day sets the due date, and to the side list takes it away; an issue without a date is dragged in from the side list, which can be searched; 12 chosen issues move together by the same number of days; a day before the issue's start asks whether to move the start too; `D` does the same without dragging; late ones stand at the top of the side list; "12 more" opens the whole day; projects' dates show as a thin line; an issue that an agent finishes while it is dragged is named, and nothing moves.
-- [ ] **Step 2: Implement** with `GridList` for each day, the dragging of 1b's board and `@internationalized/date`. Month and week. The words on a project's bar keep the rule of Task 7a, Step 2.
+**Files:** `web/src/screens/calendar/`. Test: `by-day.test.ts`, `web/tests/calendar.spec.ts`
+**Interfaces — Consumes:** `Group` of `arrange.ts`, the calculating with days in `parts/days.ts`, the region that the app says once (`I18nProvider`). **Produces:** `byDay(groups: readonly Group[], from: string, days: number, most = Infinity): OneDay[]`, pure; an issue stands on the day it is due.
+- **Checks in the gallery and on the live page:** months with 4, 5 and 6 weeks; weeks begin as the Mac's region says, or as chosen; the change to summer time loses no day; with 5,000 issues another month shows within 100 ms; dragging to a day sets the due date, and to the side list takes it away; an issue without a date is dragged in from the side list, which can be searched; 12 chosen issues move together by the same number of days; a day before the issue's start asks whether to move the start too; `D` does the same without dragging; late ones stand at the top of the side list; "12 more" opens the whole day; projects' dates show as a thin line; an issue that an agent finishes while it is dragged is named, and nothing moves.
+- [x] **Implementation** with `GridList` for each day, the dragging of 1b's board and `@internationalized/date`. Month and week. The words on a project's bar keep the rule of Task 7a, Step 2.
 
 ### Task 12: Timeline
-**Files:** Create: `web/src/screens/timeline/`. Test: `bars.test.ts`, `web/tests/timeline.spec.ts`
+**Files:** `web/src/screens/timeline/`. Test: `bars.test.ts`, `web/tests/timeline.spec.ts`
 **Interfaces — Produces:** `bars(groups: Group[], projects: ProjectView[], today): Bar[]`, pure. An issue's bar begins at `starts_on`, else on the day of `began_at` (drawn soft, "began"), and ends at `due_on`, or when it was finished. Without a begin there is only a mark on the due date. Without either it is counted under its project: "9 without dates".
-- [ ] **Step 1: Write the failing tests:** each of the six cases of begin and end; week, month and quarter with 32, 10 and 4 pixels a day, and the day in the middle stays there on a change; 5,000 issues open within a second and scroll with no frame over 32 ms; dragging a bar moves both dates in one change, dragging an end moves one; `⌥←` and `⌥→` move by a day, with `⇧` the end (other keys on Windows: stage 15, "Keys"); VoiceOver hears "14 to 18 January"; an end can't pass the begin; a project's bar moves only the project, and says how many of its issues now lie outside; projects fold and stay folded; today has a line; late has a word, not only a color.
-- [ ] **Step 2: Implement** in the same virtual list as the list view, with React Aria's `useMove` for the bars. A bar's color is one of the names in `palettes.ts`, never a number, and keeps the rule of Task 7a, Step 2. What waits for what is on the map, not here.
+- **Checks in the gallery and on the live page:** each of the six cases of begin and end; week, month and quarter with 32, 10 and 4 pixels a day, and the day in the middle stays there on a change; 5,000 issues open within a second and scroll with no frame over 32 ms; dragging a bar moves both dates in one change, dragging an end moves one; `⌥←` and `⌥→` move by a day, with `⇧` the end (other keys on Windows: stage 15, "Keys"); VoiceOver hears "14 to 18 January"; an end can't pass the begin; a project's bar moves only the project, and says how many of its issues now lie outside; projects fold and stay folded; today has a line; late has a word, not only a color.
+- [x] **Implementation** in the same virtual list as the list view, with React Aria's `useMove` for the bars. A bar's color is one of the names in `palettes.ts`, never a number, and keeps the rule of Task 7a, Step 2. What waits for what is on the map, not here.
 
 ### Task 13: Map of what waits for what
-**Files:** Create: `web/src/screens/map/`, `web/src/screens/map/places.worker.ts`. Test: `chain.test.ts`, `pieces.test.ts`, `web/tests/map.spec.ts`
-**Interfaces — Produces:** `pieces(shown): Row[][]` (what hangs together); `chain(all, shown, measure: "steps" | "days"): { ids: string[], length: number, undated: number }`, both pure. `shown` is what `arrange` let through. The longest chain is looked for among *all* unfinished issues that hang together with a shown one, because a chain with a hole would lie; those that the filter hides are small, faint boxes with "Not in this view". In days, an issue counts from start to due, both included, and one without both dates counts as 1 and is named. Of two chains of the same length, the one with the more urgent first issue, then the lower number.
-- [ ] **Step 1: Write the failing tests:** the longest chain of 5,000 issues with 3,000 links is found in under 50 ms, and is the same as a slow, simple search finds on 500 random small maps; a finished issue breaks no chain and is in none; a chain goes across teams, and through issues that the filter hides; a circle that came from elsewhere is shown as one, and nothing hangs (the core refuses circles, imported data might have some); 1,000 linked issues among 5,000 are on the screen within a second, and the window never stands still for 50 ms; a piece of more than 500 shows the longest chain and two steps around it, and more on request; a line drawn from one issue to another makes it wait, and a circle is refused with the core's words; a line is chosen and taken away, and one undo brings it back; every issue can be reached and opened by keyboard, along the lines.
-- [ ] **Step 2: Implement.** `nodesDraggable: false`, `deleteKeyCode: null`; an empty map explains how an issue comes to wait for another. The chain has a thicker line and the words "Longest chain, 7 steps". The credit stays, and its link leaves through `Desk`.
+**Files:** `web/src/screens/map/`, `web/src/screens/map/places.worker.ts`. Test: `chain.test.ts`, `pieces.test.ts`, `web/tests/map.spec.ts`
+**Interfaces — Produces:** `pieces(shown): LinkedRow[][]` (what hangs together); `chain(all, shown, measure: "steps" | "days"): Chain`, both pure. `shown` is what `arrange` let through. The longest chain is looked for among *all* unfinished issues that hang together with a shown one, because a chain with a hole would lie; those that the filter hides are small, faint boxes with "Not in this view". In days, an issue counts from start to due, both included, and one without both dates counts as 1 and is named. Of two chains of the same length, the one with the more urgent first issue, then the lower number.
+- **Checks in the gallery and on the live page:** the longest chain of 5,000 issues with 3,000 links is found in under 50 ms, and is the same as a slow, simple search finds on 500 random small maps; a finished issue breaks no chain and is in none; a chain goes across teams, and through issues that the filter hides; a circle that came from elsewhere is shown as one, and nothing hangs (the core refuses circles, imported data might have some); 1,000 linked issues among 5,000 are on the screen within a second, and the window never stands still for 50 ms; a piece of more than 500 shows the longest chain and two steps around it, and more on request; a line drawn from one issue to another makes it wait, and a circle is refused with the core's words; a line is chosen and taken away, and one undo brings it back; every issue can be reached and opened by keyboard, along the lines.
+- [x] **Implementation.** `nodesDraggable: false`, `deleteKeyCode: null`; an empty map explains how an issue comes to wait for another. The chain has a thicker line and the words "Longest chain, 7 steps". The credit stays, and its link leaves through `Desk`.
 
 ### Task 14: Tabs
 
@@ -453,14 +423,14 @@ Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and row
 Built as agreed: `edit` takes a list, each issue with its own `from`; `arrange` is given today's date; `--ko` is one of the color names; the seven fonts have names of their own. Different from what was agreed: `Filter` and `View` are in TypeScript only (Task 5), and two functions, not one, say which files have to stay (Task 6).
 
 ## What this plan leaves for later
-Notices about a saved view, snoozing a line in the inbox, saved views and the new layouts on the phone: when somebody misses them. Checks as a column (3). Agents that react (5). Boxes placed by hand (8, the canvas). Estimates, milestones, dependencies between projects and Linear's project graph (9a). Emoji of one's own, WOFF files and a text size for each part: when somebody misses them too.
+Notices about a saved view, snoozing a line in the inbox, saved views and the new layouts on the phone: when somebody misses them. Checks as a column (3). Boxes placed by hand (8, the canvas). Estimates, milestones, dependencies between projects and Linear's project graph (9a). Emoji of one's own, WOFF files and a text size for each part: when somebody misses them too.
 
 **Found on 2026-12-26 in Linear's own pages,** when somebody looked whether our list is still whole. None of it is in a task yet. Each needs a word of the owner, a drawing and a place:
 
 | What | Where it would go | What to think of now |
 |---|---|---|
 | Filters with "or" between conditions, also inside each other | 5, 9 | Today all conditions have to hold, and "or" is only among the values of one. Task 5 gives `View` a number for its form, so that this can come later without breaking what is saved |
-| A notice when something enters a saved view | 5, with the inbox | `fits` in Rust is what it needs. Linear has it since February 2026 |
+| A notice when something enters a saved view | 5, with the inbox | `views_saved::matching` in Rust can match open issues. Linear has it since February 2026 |
 | A reminder that leaves the issue in sight (snooze hides it) | 3, 9 | The same time and the same waking as snooze. Cheap if it is made together with it |
 | How long an issue has been in its status, to sort and filter by | 3, 5, 10 | The history has all that is needed |
 | A second grouping on the board, and groups in one's own order | 5 | `groupBy` is one value today |

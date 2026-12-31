@@ -90,13 +90,24 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AnswerNote { .. } => ("answer note", Works),
         Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
         Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
+        Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
+        Op::Rooms => ("rooms", Looks),
+        Op::Say(_) => ("say", Works),
+        Op::ReadNew => ("read new", Works),
+        Op::ReadRoom { .. } => ("read room", Works),
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
+        Op::Templates { .. } => ("templates", Looks),
+        Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
+        Op::Triage { .. } => ("triage", Looks),
+        Op::Judge { .. } => ("judge", Works),
+        Op::Submit { .. } => ("submit", Works),
+        Op::Owner(OwnerOp::TriageRule { .. }) => ("set triage rule", Owner),
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
@@ -120,6 +131,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Told { .. } => ("told", Shift),
         Op::Claim { .. } => ("claim", Works),
         Op::Unclaim { .. } => ("unclaim", Works),
+        Op::Fields { .. } => ("fields", Looks),
+        Op::SetField { .. } => ("set field", Works),
+        Op::React(_) => ("react", Works),
         Op::Comment { .. } => ("comment", Works),
         Op::Handoff { .. } => ("handoff", Works),
         Op::Attach { .. } => ("attach", Works),
@@ -142,6 +156,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
+        Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
+        Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
+        Op::Owner(OwnerOp::SaveField(_)) => ("save field", Owner),
         Op::Owner(OwnerOp::AddLabelToTeam(_)) => ("add label to team", Owner),
         Op::Owner(OwnerOp::Place { .. }) => ("place", Owner),
         Op::Owner(OwnerOp::MoveToTeam { .. }) => ("move to team", Owner),
@@ -160,6 +178,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
         Op::Owner(OwnerOp::SetWaitsForMe { .. }) => ("set waits for me", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
+        Op::Owner(OwnerOp::SetLook(_)) => ("set look", Owner),
+        Op::Owner(OwnerOp::SaveLook { .. }) => ("save look", Owner),
+        Op::Owner(OwnerOp::RenameLook { .. }) => ("rename look", Owner),
+        Op::Owner(OwnerOp::AddFont { .. }) => ("add font", Owner),
+        Op::Owner(OwnerOp::RenameFont { .. }) => ("rename font", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Chats(chat)) => match chat {
@@ -188,7 +211,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
+        Op::Window(WindowOp::RoomPage { .. }) => ("room page", Shows),
+        Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
+        Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
+        Op::Window(WindowOp::Favorites) => ("favorites", Shows),
+        Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
@@ -214,12 +243,18 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::MacNotices) => ("mac notices", Shows),
         Op::Window(WindowOp::AddLink { .. }) => ("add link", Sets),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
+        Op::Window(WindowOp::Looks) => ("looks", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Stores),
         Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Stores),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
         Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
+        Op::Window(WindowOp::CodeFolders { .. }) => ("code folders", Shows),
+        Op::Window(WindowOp::CodeLook { .. }) => ("code look", Shows),
+        Op::Window(WindowOp::CodeFile { .. }) => ("code file", Shows),
+        Op::Window(WindowOp::CodeTree { .. }) => ("code tree", Shows),
+        Op::Window(WindowOp::OpenTool { .. }) => ("open tool", Shows),
         Op::Window(WindowOp::Fit { .. }) => ("fit", Shows),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
@@ -241,6 +276,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
+        Op::Window(WindowOp::CompanyKeys) => ("company keys", Shows),
+        Op::Window(WindowOp::SaveCompanyKey { .. }) => ("save company key", Sets),
+        Op::Window(WindowOp::AskCompanyKey { .. }) => ("ask company key", Sets),
+        Op::Window(WindowOp::ForgetCompanyKey { .. }) => ("forget company key", Sets),
+        Op::Window(WindowOp::AllKeysLimit { .. }) => ("all keys limit", Sets),
+        Op::Window(WindowOp::KeyModels { refresh, .. }) => {
+            ("key models", if *refresh { Sets } else { Shows })
+        }
+        Op::Window(WindowOp::PickKeyModel { .. }) => ("pick key model", Sets),
         Op::Window(WindowOp::AskLinearKey) => ("ask linear key", Sets),
         Op::Window(WindowOp::LinearKey) => ("linear key", Shows),
         Op::Window(WindowOp::PracticeDiscard) => ("practice discard", Sets),
@@ -298,11 +342,10 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
         (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
-            "Only the owner can do that. If you need it, ask the owner.",
+            "Only the owner can do this. Ask the owner if you need it.",
         )),
         (Caller::ReadOnly, Needs::Works | Needs::Shift | Needs::Owner) => Err(Refusal::forbidden(
-            "This key can only look, not change anything. To change something, use the key of \
-                 a crew member.",
+            "This key is read-only. Use a crew member's key to make changes.",
         )),
         (
             Caller::Owner | Caller::Crew(_) | Caller::ReadOnly,
@@ -312,7 +355,7 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
 }
 
 pub(crate) fn only_the_window() -> Refusal {
-    Refusal::forbidden("Only Nonlinear's own window can do that. If you need it, ask the owner.")
+    Refusal::forbidden("Only Nonlinear's own window can do this. Ask the owner if you need it.")
 }
 
 /// Refuses every change to a backup that was opened to look into, whoever asks. And every
@@ -325,8 +368,7 @@ pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
     }
     if app.is_only_looked_at() {
         return Err(Refusal::forbidden(
-            "This is a backup that was opened to look into, so nothing in it can be changed. Make \
-             the change in the Nonlinear that is used every day.",
+            "Backup previews are read-only. Make changes in your regular Nonlinear window.",
         ));
     }
     Ok(app.store.takes_changes()?)
@@ -365,6 +407,17 @@ impl Arrived {
             ));
         }
         let op = Op::deserialize(&call.op);
+        if op.is_err()
+            && call
+                .op
+                .get("window")
+                .and_then(Value::as_object)
+                .is_some_and(|fields| fields.keys().any(|name| name.contains("key")))
+        {
+            return Err(Refusal::invalid(
+                "Check the settings. Paste keys only in the Mac's password field.",
+            ));
+        }
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
             name,
@@ -410,7 +463,11 @@ pub(crate) async fn answer(
                 )
                 | Op::AddNote(_)
                 | Op::AnswerNote { .. }
-                | Op::Owner(OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. })
+                | Op::Owner(
+                    OwnerOp::SettleNote { .. }
+                        | OwnerOp::NoteToIssue { .. }
+                        | OwnerOp::PickToIssue { .. }
+                )
                 | Op::Run(_)
                 | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
         )
@@ -705,13 +762,13 @@ pub(crate) async fn visitor(
     match timeout(LOOK_UP, looked).await {
         Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
         Err(_) if others.load(Ordering::SeqCst) => Err(Refusal::invalid(
-            "Nonlinear couldn't look at the folder that this comes from, so nothing was done. That \
-             isn't about your folder: too many others are on a disk that doesn't answer. Carry on \
-             with your work and try again later. The owner can wake that disk or take it out.",
+            "Nonlinear couldn't check your folder. Nothing was done. Too many other folders are on \
+             an unresponsive disk. Carry on with your work and try again later. The owner can wake \
+             or eject that disk.",
         )),
         Err(_) => Err(Refusal::invalid(
-            "The folder that this comes from doesn't answer, so nothing was done. The disk it is \
-             on may be asleep, or gone. Try again in a moment, or work in another folder.",
+            "Your working folder didn't respond. Nothing was done. The disk may be asleep or \
+             disconnected. Try again in a moment or work in another folder.",
         )),
     }
 }
@@ -991,6 +1048,10 @@ impl Asked<'_> {
                 change_ref,
             } => value(store.answer_note(ctx, note, &text, did, change_ref.as_deref())),
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Rooms => value(store.rooms(ctx)),
+            Op::Say(say) => value(store.say(ctx, &say)),
+            Op::ReadNew => value(store.read_new(ctx)),
+            Op::ReadRoom { room, before } => value(store.read_room(ctx, &room, before)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             // Nothing can be saved in a backup that is only looked into, so nobody is asked.
@@ -1051,6 +1112,27 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
+            Op::Templates { team } => value(store.templates(team.as_deref())),
+            Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
+            Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
+            Op::Submit {
+                issue,
+                anyway,
+                blocked_by,
+                template,
+            } => {
+                for file in &issue.files {
+                    store.outside_chats(&file.sha, Some(ctx.actor))?;
+                }
+                value(store.file_with_template(
+                    ctx,
+                    issue,
+                    anyway,
+                    &blocked_by,
+                    template.as_deref(),
+                    None,
+                ))
+            }
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
@@ -1081,6 +1163,13 @@ impl Asked<'_> {
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
+            Op::Fields { team } => value(store.fields(team.as_deref())),
+            Op::SetField {
+                id,
+                field,
+                value: to,
+            } => value(store.set_field(ctx, &id, &field, to.as_deref())),
+            Op::React(change) => value(store.react(ctx, change)),
             Op::Comment { id, body, outside } => {
                 value(store.comment_from(ctx, &id, &body, outside))
             }
@@ -1128,7 +1217,7 @@ impl Asked<'_> {
                         store.outside_chats(&file.sha, Some(ctx.actor))?;
                     }
                 }
-                value(store.file_issue(ctx, issue, anyway, &blocked_by))
+                value(store.file_issue(ctx, *issue, anyway, &blocked_by))
             }
             Op::CreateMany {
                 issues,
@@ -1187,9 +1276,10 @@ impl Asked<'_> {
                 if open {
                     return Ok(Value::Null);
                 }
-                Err(Refusal::invalid(
-                    "There's no session here to keep going. Sign on first.",
-                ))
+                Err(
+                    CoreError::SignOnRequired("No active session here. Sign on first.".into())
+                        .into(),
+                )
             }
             Op::Run(report) => {
                 let Some(who) = &self.visitor else {
@@ -1228,6 +1318,12 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::SaveTemplate { from, to } => {
+                value(store.save_template(ctx, from.as_ref(), &to))
+            }
+            OwnerOp::TriageRule { team, from, to } => {
+                value(store.set_triage_rule(ctx, &team, &from, &to))
+            }
             OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
             OwnerOp::AddTeamLike { prefix, name, like } => {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
@@ -1245,6 +1341,15 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
+            OwnerOp::SetFavorites(change) => {
+                for address in change.to.iter().filter_map(|one| one.href.as_deref()) {
+                    crate::lately::valid(address)?;
+                }
+                value(store.set_favorites(ctx, change))
+            }
+            OwnerOp::Snooze(change) => value(store.snooze(ctx, change)),
+            OwnerOp::SaveField(change) => value(store.save_field(ctx, change)),
             OwnerOp::AddLabelToTeam(new) => value(store.add_label_to_team(ctx, new)),
             OwnerOp::Place {
                 id,
@@ -1310,6 +1415,7 @@ impl Asked<'_> {
                 value(store.join_labels(ctx, from, into, seen.as_deref()))
             }
             OwnerOp::FileIssue {
+                template,
                 issue,
                 anyway,
                 blocked_by,
@@ -1319,7 +1425,7 @@ impl Asked<'_> {
                         store.outside_chats(&file.sha, Some(ctx.actor))?;
                     }
                 }
-                value(store.file(ctx, issue, anyway, &blocked_by))
+                value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
             }
             OwnerOp::NoteToIssue {
                 note,
@@ -1333,7 +1439,25 @@ impl Asked<'_> {
                 }
                 value(store.note_to_issue(ctx, note, issue, anyway))
             }
+            OwnerOp::PickToIssue {
+                canvas,
+                thing,
+                issue,
+                anyway,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))
+            }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
+            OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
+            OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),
+            OwnerOp::RenameLook { id, name } => value(store.rename_look(ctx, id, &name)),
+            OwnerOp::AddFont { sha, file_name } => value(store.add_font(ctx, &sha, &file_name)),
+            OwnerOp::RenameFont { id, name } => value(store.rename_font(ctx, id, &name)),
             OwnerOp::CallOwner { name, from } => {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))

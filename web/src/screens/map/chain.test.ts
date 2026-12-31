@@ -68,7 +68,7 @@ test('a circle is told as one, nobody in it is in a chain, and nothing hangs', (
 /** As simple as it gets: every way from every issue, one after the other. */
 function slow(rows: readonly LinkedRow[], shown: readonly LinkedRow[], measure: Measure): string[] {
   const open = rows.filter((one) => !finishes(one.status_kind))
-  const next = (id: string) => open.filter((one) => one.blocked_by?.includes(id)).map((one) => one.id)
+  const next = (id: string) => open.filter((one) => one.blocked_by.includes(id)).map((one) => one.id)
   const reach = (from: string, step: (id: string) => string[]) => {
     const seen = new Set<string>()
     const go = (id: string) => {

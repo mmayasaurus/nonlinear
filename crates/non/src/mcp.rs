@@ -67,11 +67,10 @@ const LONGEST: Duration = Duration::from_secs(50);
 const AT_THE_END: Duration = Duration::from_secs(1);
 
 /// What comes before an answer that is the same for everybody, if it isn't known who asks.
-const TO_NOBODY: &str =
-    "This tool can't tell who asks, so it shows this as to somebody without a name.";
+const TO_NOBODY: &str = "The tool couldn't identify you. These results are for an unnamed agent.";
 
 /// Every word of it is read by agents, who have no use for it.
-const WHAT_HOOK_IS: &str = "Not for you. Your program calls it by itself";
+const WHAT_HOOK_IS: &str = "Your program calls this automatically";
 
 /// Serves until the input ends.
 pub(crate) fn run(agent: Option<&str>) -> u8 {
@@ -330,14 +329,13 @@ fn asked(
         Some(Value::String(folder)) if folder.starts_with('/') => Some(PathBuf::from(folder)),
         Some(_) => {
             return Err(Failed::new(format!(
-                "`{FOLDER}` has to be a whole path, from the first / on. Nothing was done."
+                "Use a full path starting with / for `{FOLDER}`. Nothing was done."
             )));
         }
     };
     if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
         return Err(Failed::new(format!(
-            "At the path in `{FOLDER}` there is no folder, or it can't be looked at. Nothing was \
-             done."
+            "The folder in `{FOLDER}` is missing or inaccessible. Nothing was done."
         )));
     }
     let typed = tool.typed(given, agent)?;
@@ -355,7 +353,7 @@ fn asked(
                 // the one that works where the program was started.
                 None => there(at_work_in(agent, there(word.folder)?, word.program))?,
             };
-            let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
+            let place = place::of_a_hook(&folder, word.program.word(), &word.session)?;
             (place, Run::AsItSays)
         }
         Said::Unclear if is_about_who_asks(command) => {

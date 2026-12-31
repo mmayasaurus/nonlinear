@@ -159,6 +159,7 @@ fields! {
     /// A crew member's name or `null`.
     Lead: "lead",
     /// A day or `null`.
+    Own: "custom fields",
     StartsOn: "start date",
     /// A text or `null`.
     Health: "health",
@@ -207,7 +208,7 @@ fields! {
     /// The design that the owner picked, as a `CanvasPick`, or `null`.
     Picked: "picked design",
 
-    /// Of a project: how its screens look, as a `Look`, or `null`.
+    /// Of a project: how its screens look, as a `ProjectLook`, or `null`.
     Look: "look",
 
     // ---- Crew, the shared brain and comments ----

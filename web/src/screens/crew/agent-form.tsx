@@ -17,7 +17,7 @@ import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
-import { accountChoice, HowItRuns } from './account-state.tsx'
+import { accountChoices, AskAccounts, HowItRuns } from './account-state.tsx'
 import { agentDraft, asItWas, isLimited, kindOfPart, NO_ACCOUNT, shownOf, standsAs, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { nameTrouble } from './words.ts'
@@ -36,6 +36,7 @@ export interface ChangedMeanwhile {
 }
 
 interface Common {
+  onAskAgain?: () => void
   crew: readonly CrewView[]
   retired: readonly Pick<RetiredView, 'id' | 'name' | 'portrait'>[]
   /** Nothing while the programs are still being asked: that takes a few seconds. */
@@ -130,7 +131,7 @@ function Form(props: AgentFormProps) {
   // One that isn't in the list is never sent. An agent that has it already can keep it.
   const isKnown = shown.account === NO_ACCOUNT || account !== undefined
   const hasIt = now !== undefined && shown.account === (now.account ?? NO_ACCOUNT)
-  const lacks = !isKnown && !hasIt ? (known ? 'Choose what it runs on first' : 'Not before your AI programs have answered') : isGone ? 'Not while it is retired' : undefined
+  const lacks = !isKnown && !hasIt ? (known ? 'Choose an account first' : 'Waiting for your AI programs') : isGone ? 'This agent is retired' : undefined
   const send = (from: CrewView | undefined) => {
     const { agent, changes } = toSend(shown, from, accounts, now)
     const sent = WRITTEN.map((part) => [part, writing.drafts[draft(part)]?.text] as const)
@@ -181,7 +182,7 @@ function Form(props: AgentFormProps) {
   ) : refused !== undefined && !isSaving ? (
     <No>{refused}</No>
   ) : isHeld && off !== undefined ? (
-    <span role="status">Nothing was sent. What you chose is kept, so save it when Nonlinear answers again.</span>
+    <span role="status">Nothing was sent. Your choices are still here. Save again when Nonlinear responds.</span>
   ) : staysNowhere ? (
     // Why stands at its teams, which can be below the edge of a small window.
     'It can’t work anywhere now.'
@@ -223,16 +224,18 @@ function Form(props: AgentFormProps) {
             onChange={(face) => { write('portrait', face) }}
           />
         ) : (
-          <p className="agent-faceless">Every face is taken. The first letter of the name stands in.</p>
+          <p className="agent-faceless">All faces are in use. The agent’s initial will appear instead.</p>
         )}
         <div className="agent-two">
           <Field label="Name" value={shown.name} onChange={(text) => { write('name', text) }} error={trouble} off={whileAway(off)} autoFocus autoComplete="off" />
           <Picker
-            label="Runs on"
+            label="Account"
+            width={460}
+            foot={props.onAskAgain && <AskAccounts ask={props.onAskAgain} />}
             showLabel
             look="field"
             none="Choose an account"
-            choices={[...accounts.map(accountChoice), ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
+            choices={[...accountChoices(accounts), ...unknown, { id: NO_ACCOUNT, name: 'No accounts yet', note: 'An account is required to start' }]}
             value={shown.account}
             onChange={(label) => { write('account', label) }}
             error={known && shown.account !== null && !isKnown && !hasIt && 'Nonlinear doesn’t know this account. Choose another.'}
@@ -245,23 +248,23 @@ function Form(props: AgentFormProps) {
             ) : shown.account === null ? (
               <>
                 None of your accounts is signed in with a plan.{' '}
-                <TextLink href={accountsHref} look="words">Look at AI accounts</TextLink>
+                <TextLink href={accountsHref} look="words">View AI accounts</TextLink>
               </>
             ) : hasIt && !isKnown ? 'Nonlinear doesn’t know this account.' : undefined}
           />
         </div>
         <Field
-          label="Good at"
+          label="Strengths"
           value={shown.strengths}
           onChange={(text) => { write('strengths', text) }}
           off={whileAway(off)}
-          hint="Helps you to choose who gets an issue. You can leave it empty."
+          hint="Optional. Helps you choose an agent for an issue."
         />
         <div className="agent-where">
           <div>
-            <strong>May work in</strong>
+            <strong>Teams</strong>
             <Segments
-              label="May work in"
+              label="Teams"
               choices={[{ id: 'every', name: 'Every team' }, { id: 'some', name: 'Only some' }]}
               value={shown.isLimited ? 'some' : 'every'}
               onChange={(value) => { write('teams', teamsDraft(value === 'some', shown.only)) }}
@@ -351,14 +354,14 @@ function Meanwhile({ was, changed: { field, there }, inTrashNow, mine, onTheirs,
   return (
     <BothValues
       title={field === 'strengths'
-        ? `Somebody changed what ${was.name} is good at`
-        : `Somebody changed ${called[field]} of ${was.name} just before you`}
-      sub={`It was ${say(field, was[field], was.teams_in_trash)} when you began. Nothing is changed until you choose.`}
+        ? `${was.name}’s strengths changed`
+        : `Someone else changed ${called[field]} for ${was.name}`}
+      sub={`It was ${say(field, was[field], was.teams_in_trash)} when you started. Nothing changes until you choose which value to keep.`}
       isOpen={isOpen}
       onClose={() => { setIsOpen(false) }}
       answers={[
-        { press: `Keep ${say(field, there, inTrashNow)}`, note: 'What is there now', onPress: answer(onTheirs) },
-        { press: `Use ${say(field, mine)}`, note: 'What you chose', onPress: answer(onMine) },
+        { press: `Keep ${say(field, there, inTrashNow)}`, note: 'Current', onPress: answer(onTheirs) },
+        { press: `Use ${say(field, mine)}`, note: 'Your choice', onPress: answer(onMine) },
       ]}
     />
   )

@@ -114,7 +114,7 @@ function inSight(cell: HTMLElement | null) {
 }
 
 export function sayNotSaved(column: string, id: string, text: string, isKept: boolean) {
-  toast({ text: `What you wrote in ${column} of ${id} wasn’t saved.`, note: `${isKept ? 'It is kept as a draft. ' : ''}You wrote: “${text}”`, stays: true, wrong: true })
+  toast({ text: `Couldn’t save ${column} for ${id}.`, note: `${isKept ? 'Your draft is still available. ' : ''}You wrote: “${text}”`, stays: true, wrong: true })
 }
 
 /** The value of a cell in words: "High", "Dec 24", "12". */
@@ -246,7 +246,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     const edits = make(targets)
     const name = column?.name ?? ''
     if (edits.length === 0) {
-      if (targets.length > 1) toast({ text: `All ${String(targets.length)} have that already.` })
+      if (targets.length > 1) toast({ text: `All ${String(targets.length)} issues already have this value.` })
       how.then?.()
       return 'sent'
     }
@@ -267,13 +267,13 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     const { typed, then } = asked
     setSeveral(null)
     then?.()
-    if (byItself) toast({ text: 'The question closed by itself. Nothing was changed.', note: about(asked), stays: typed !== undefined && !isShort(typed) })
+    if (byItself) toast({ text: 'The confirmation closed. Nothing was changed.', note: about(asked), stays: typed !== undefined && !isShort(typed) })
     else if (typed !== undefined) toast({ text: 'Nothing was changed.', note: `You wrote: “${typed}”`, stays: !isShort(typed) })
   }
   /** What was asked, for whoever didn't see it go. */
   const about = (asked: NonNullable<typeof several>) => {
     const isOne = asked.ids.length === 1
-    return `It was about “${asked.name}”: ${issues(asked.ids.length)} ${getsOf(asked)(isOne)}.`
+    return `“${asked.name}”: ${issues(asked.ids.length)} ${getsOf(asked)(isOne)}.`
   }
   /** Every question that went by itself in this render, and why. */
   const [over, setOver] = useState<readonly Closed[]>([])
@@ -283,7 +283,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     const [first] = now
     closed.push({
       asked: several, isLost: !first, ...(!first && { note: about(several) }),
-      says: !first ? `None of these issues ${its.rows.some(({ id }) => several.ids.includes(id)) ? 'shows in this table' : 'is here'} any more. Nothing was changed.` : `${now.length === 1 ? `${first.id} has` : `All ${String(now.length)} have`} that by now.`,
+      says: !first ? `These issues are no longer ${its.rows.some(({ id }) => several.ids.includes(id)) ? 'in this table' : 'available'}. Nothing was changed.` : `${now.length === 1 ? `${first.id} already has` : `All ${String(now.length)} issues already have`} this value.`,
     })
   }
   const stillBoth: BothAsked[] = []
@@ -293,7 +293,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     if (!row || !column) {
       closed.push({ asked: one, isLost: true, says: `${row ? 'The column is gone.' : whereIs(one.cell.id)} Nothing was changed.` })
     } else if (one.make([row]).length === 0) {
-      closed.push({ asked: one, isLost: false, says: `${row.id} has that by now.` })
+      closed.push({ asked: one, isLost: false, says: `${row.id} already has this value.` })
     } else {
       stillBoth.push(one)
     }
@@ -411,10 +411,10 @@ function Several({ on, own, where, picked, all, change, gets, off, find, returnT
   const isOne = all === 1
   const same = all - change
   const [says, begins, does] = isOne
-    ? [`Change ${on}`, `Only ${on} is left.`, `It ${gets(true)}`]
-    : [`Change all ${String(all)}`, isOwnHere ? `You picked ${String(picked)} issues${all < picked ? `, and ${String(all)} of them are left` : ''}.` : `The other ${String(all)} are left.`, `They all ${gets(false)}`]
+    ? [`Change ${on}`, `Only ${on} remains.`, `It ${gets(true)}`]
+    : [`Change all ${String(all)}`, isOwnHere ? `You selected ${String(picked)} issues.${all < picked ? ` ${String(all)} remain.` : ''}` : `${String(all)} issues remain.`, `They all ${gets(false)}`]
   const gone = isOwnHere ? '' : `${where} `
-  const already = same > 0 ? ` ${String(same)} of them ${same === 1 ? 'has' : 'have'} it already, so ${String(change)} ${change === 1 ? 'changes' : 'change'}.` : ''
+  const already = same > 0 ? ` ${String(same)} already ${same === 1 ? 'matches' : 'match'}. ${issues(change)} will change.` : ''
   return (
     <Ask
       title={`${says}?`}
@@ -458,7 +458,7 @@ function Several({ on, own, where, picked, all, change, gets, off, find, returnT
         </>
       }
     >
-      {`${gone}${begins} ${does} here, and one Undo takes it back.${already}`}
+      {`${gone}${begins} ${does}. You can undo this in one step.${already}`}
     </Ask>
   )
 }

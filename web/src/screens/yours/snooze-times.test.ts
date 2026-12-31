@@ -55,7 +55,7 @@ test('until when, as the page, a line of the list and a fact say it', () => {
   const today = new Date(2026, 11, 16, 17).getTime()
   expect(untilWords(monday, now)).toEqual({ long: 'until Monday, December 21', short: 'until December 21' })
   expect(untilWords(today, now)).toEqual({ long: 'until 5:00 PM today', short: 'until 5:00 PM' })
-  expect(untilWords(null, now)).toEqual({ long: 'until you wake it', short: 'until you wake it' })
+  expect(untilWords(null, now)).toEqual({ long: 'until the next update', short: 'until the next update' })
 })
 
 test('the question says it as one would', () => {
@@ -65,7 +65,7 @@ test('the question says it as one would', () => {
   expect(asked('TST-14', day(17), now)).toBe('Snooze TST-14 until tomorrow?')
   expect(asked('TST-14', day(21), now)).toBe('Snooze TST-14 until Monday?')
   expect(asked('TST-14', day(28), now)).toBe('Snooze TST-14 until December 28?')
-  expect(asked('TST-14', null, now)).toBe('Snooze TST-14 until you wake it?')
+  expect(asked('TST-14', null, now)).toBe('Snooze TST-14 until the next update?')
 })
 
 test('a day that somebody picks: eight in the morning, today still the evening, and nothing that is over', () => {
@@ -83,11 +83,11 @@ test('a weekday alone means the next one, and never the one after a week', () =>
     expect(asked('TST-14', on(20), now(hour))).toBe('Snooze TST-14 until Sunday?')
     // It is a Monday, and so is the day in question.
     expect(asked('TST-14', on(21), now(hour))).toBe('Snooze TST-14 until December 21?')
-    expect(againFrom(on(18), now(hour))).toMatch(/^From Friday on, agents/)
-    expect(againFrom(on(21), now(hour))).toMatch(/^From December 21 on, agents/)
+    expect(againFrom(on(18), now(hour))).toMatch(/until Friday\./)
+    expect(againFrom(on(21), now(hour))).toMatch(/until December 21\./)
   }
-  expect(againFrom(new Date(2027, 5, 14, 8).getTime(), now(9))).toMatch(/^From June 14 on, agents/)
-  expect(againFrom(on(15), now(9))).toMatch(/^From tomorrow on, agents/)
-  expect(againFrom(new Date(2026, 11, 14, 17).getTime(), now(9))).toMatch(/^From 5:00 PM on, agents/)
-  expect(againFrom(null, now(9))).toMatch(/^Once you wake it, agents/)
+  expect(againFrom(new Date(2027, 5, 14, 8).getTime(), now(9))).toMatch(/until June 14\./)
+  expect(againFrom(on(15), now(9))).toMatch(/until tomorrow\./)
+  expect(againFrom(new Date(2026, 11, 14, 17).getTime(), now(9))).toMatch(/until 5:00 PM\./)
+  expect(againFrom(null, now(9))).toMatch(/until the next update\./)
 })

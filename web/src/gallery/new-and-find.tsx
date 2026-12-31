@@ -22,7 +22,7 @@ import { Part, Row } from './part.tsx'
 
 type Open = 'shortcuts' | 'new' | 'command' | 'search' | null
 
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const wouldOpen = (id: string) => {
   toast({ text: `This would open ${id}`, icon: 'link' })
 }
