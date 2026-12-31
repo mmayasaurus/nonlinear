@@ -585,16 +585,21 @@ impl Verdict {
                 break;
             }
             let (kind, op): (String, Option<String>) = (row.get(1)?, row.get(2)?);
+            let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            let origin = if matches!(op.as_deref(), Some("undo" | "undo_since"))
+                && (kind.starts_with("issue.")
+                    || matches!(kind.as_str(), "comment.trash" | "comment.put_back"))
+            {
+                original_action(conn, id)?
+            } else {
+                None
+            };
+            let source = origin.as_ref().map(|(_, op)| op.as_str()).or(op.as_deref());
             // A run can be undone from Automations before the owner takes
             // back the original edit. Leave that run out the second time.
-            if op.as_deref() == Some("automation_run")
-                && row.get::<_, i64>(0)? != step
-                && conn.query_row(
-                    "SELECT coalesce((SELECT first_event<=?1 AND undone IS NOT NULL
-                       FROM automation_runs WHERE event>=?1 ORDER BY event LIMIT 1),0)",
-                    [row.get::<_, i64>(0)?],
-                    |r| r.get::<_, bool>(0),
-                )?
+            if source == Some("automation_run")
+                && (id != step || origin.is_some())
+                && run_taken_back(conn, origin.as_ref().map_or(id, |(id, _)| *id))?
             {
                 continue;
             }
@@ -607,23 +612,16 @@ impl Verdict {
             let way = match (op.as_deref(), kind.as_str()) {
                 (Some("undo" | "undo_since"), "check.wait") => Way::Verdict,
                 // A batch can mix a check with edits to other issues.
-                (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
-                    if of_a_check(conn, row.get(0)?)? =>
-                {
+                (_, "comment.trash" | "comment.put_back") if source == Some("check") => {
                     Way::Verdict
                 }
-                // Restoring a team can turn off access to Mac folders. Keep its notice.
-                (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
-                (Some("judge" | "automation_run"), "comment.add") => Way::Reason,
-                (Some("undo" | "undo_since"), "comment.trash" | "comment.put_back")
-                    if conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='judge')",
-                        [original_step(conn, row.get(0)?)?],
-                        |r| r.get::<_, bool>(0),
-                    )? =>
+                (_, "comment.add" | "comment.trash" | "comment.put_back")
+                    if matches!(source, Some("judge" | "automation_run")) =>
                 {
                     Way::Reason
                 }
+                // Restoring a team can turn off access to Mac folders. Keep its notice.
+                (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,
                 _ if along => Way::None,
@@ -648,7 +646,6 @@ impl Verdict {
                     Some(_) => None,
                 }
             });
-            let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
             if way == Way::Verdict
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
@@ -696,8 +693,7 @@ impl Verdict {
                     }));
                 }
                 "issue.trash" | "issue.put_back" if !along => {
-                    automated_trash |=
-                        kind == "issue.trash" && op.as_deref() == Some("automation_run");
+                    automated_trash |= source == Some("automation_run");
                     put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
                     binned.insert(issue);
                 }
@@ -863,19 +859,38 @@ fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), Core
     Ok((at, by))
 }
 
-/// Whether a step belongs to the undo chain of a check.
-fn of_a_check(conn: &Connection, step: i64) -> Result<bool, CoreError> {
-    Ok(conn.query_row(
-        "WITH RECURSIVE back(step) AS (
-             SELECT undoes FROM events WHERE id=?1
-             UNION SELECT e.undoes FROM back JOIN events e ON e.step=back.step
-                   WHERE e.undoes IS NOT NULL)
-         SELECT EXISTS(SELECT 1 FROM back JOIN events e ON e.step=back.step
-            JOIN events it ON it.id=?1 WHERE e.op='check' AND e.kind='comment.add'
-              AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment'))",
-        [step],
-        |r| r.get(0),
-    )?)
+pub(crate) fn run_taken_back(conn: &Connection, event: i64) -> Result<bool, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT coalesce((SELECT first_event<=?1 AND undone IS NOT NULL
+                FROM automation_runs WHERE event>=?1 ORDER BY event LIMIT 1),0)",
+        )?
+        .query_row([event], |r| r.get(0))?)
+}
+
+/// A batch can undo several steps. Follow the same issue and, for a comment,
+/// the same comment through the batch instead of using its first step.
+fn original_action(conn: &Connection, event: i64) -> Result<Option<(i64, String)>, CoreError> {
+    Ok(conn.prepare_cached(
+        "WITH RECURSIVE back(step, issue) AS (
+             SELECT undoes, issue_id FROM events WHERE id=?1
+             UNION SELECT e.undoes, issue FROM back JOIN events e
+                   ON e.issue_id=back.issue AND e.step=back.step WHERE e.undoes IS NOT NULL)
+         SELECT e.id, e.op FROM back JOIN events e ON e.issue_id=back.issue AND e.step=back.step
+         JOIN events it ON it.id=?1
+         WHERE (e.op='automation_run' OR (e.op IN ('check','judge') AND e.kind='comment.add'))
+           AND CASE
+             WHEN it.kind IN ('comment.trash','comment.put_back') THEN e.kind='comment.add'
+               AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment')
+             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash'
+             WHEN it.kind IN ('issue.snooze','issue.snooze_time') THEN e.kind=it.kind AND e.after=it.after
+             WHEN it.kind='issue.status' THEN e.kind=it.kind AND e.after->>'column'=it.after->>'column'
+             WHEN it.kind='issue.team' THEN e.kind=it.kind AND e.after->>'team'=it.after->>'team'
+             WHEN it.kind='issue.own' THEN e.kind=it.kind AND e.after->>'own_field'=it.after->>'own_field'
+               AND e.after->'value'=it.after->'value'
+             ELSE e.kind=it.kind AND e.after->'fields'=it.after->'fields'
+           END",
+    )?.query_row([event], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
 }
 
 /// Follow an undo back to the decision it belongs to. UNION stops even on a loop.

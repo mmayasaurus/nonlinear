@@ -104,7 +104,10 @@ fn preview(
         let (group, rest) = lines.split_at(count);
         lines = rest;
         // Taking back a later undo can make this step eligible again.
-        let Some(line) = group.iter().find(|line| line.can_undo || line.undone) else {
+        let Some(line) = group
+            .iter()
+            .find(|line| line.by != "system" && (line.can_undo || line.undone))
+        else {
             all.cant.extend(
                 group
                     .iter()
@@ -139,27 +142,46 @@ fn preview(
                     }
                 }
                 for (index, change) in changed.into_iter().enumerate() {
-                    let target = group
+                    let mut target = None;
+                    let mut moved = None;
+                    for item in group
                         .iter()
-                        .find(|item| {
-                            item.issue.as_ref() == Some(&change.what)
-                                && change.field.is_some_and(|field| {
-                                    crate::edit_rules::changed_by(&item.what)
-                                        .is_some_and(|(_, kind)| kind == field)
-                                })
-                        })
-                        .unwrap_or(line);
+                        .filter(|item| item.issue.as_ref() == Some(&change.what))
+                    {
+                        if item.what == "issue.team" {
+                            // A move can also change the status, project and labels.
+                            moved = Some(item);
+                        }
+                        if let Some((_, field)) = crate::edit_rules::changed_by(&item.what)
+                            && change.field == Some(field)
+                        {
+                            if field == crate::Field::Own
+                                && !crate::own_fields::is_about(
+                                    tx.conn,
+                                    item.event,
+                                    &change.called,
+                                )?
+                            {
+                                continue;
+                            }
+                            target = Some(item);
+                            break;
+                        }
+                    }
+                    // A team move records the new issue ID. Show the move separately.
+                    let source = target.or(moved).unwrap_or(line);
                     let together = (index == 0 && group.len() > 1).then(|| {
                         group
                             .iter()
-                            .filter(|other| other.event != target.event)
+                            .filter(|other| target.is_none_or(|item| other.event != item.event))
                             .cloned()
                             .collect()
                     });
                     all.moved_on.push(MovedOn {
                         event,
-                        issue: target.issue.clone(),
-                        set: target.after.clone(),
+                        issue: source.issue.clone(),
+                        set: target.and_then(|item| item.after.clone()),
+                        automated: source.by == "system",
                         changed: change,
                         together,
                     });

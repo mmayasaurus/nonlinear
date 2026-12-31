@@ -9,4 +9,4 @@ export type MovedOn = { event: number, issue: string | null, set: string | null,
 /**
  * Other lines in the same call. Shown once, with its first question.
  */
-together?: Array<HistoryLine> | null, };
+together?: Array<HistoryLine> | null, automated?: boolean, };
