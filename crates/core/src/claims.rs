@@ -970,6 +970,7 @@ pub(crate) fn holding(
         TrashKind::Link
         | TrashKind::Comment
         | TrashKind::File
+        | TrashKind::Automation
         | TrashKind::Template
         | TrashKind::Label
         | TrashKind::Fact

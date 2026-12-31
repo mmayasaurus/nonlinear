@@ -127,7 +127,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
@@ -418,6 +418,17 @@ fn can_undo_ending(conn: &Connection, step: i64) -> Result<bool, CoreError> {
         .unwrap_or(false))
 }
 
+// Unlike a whole undo, taking back just one run doesn't undo the step
+// that filed the issue. Each automation notification has its own line.
+pub(crate) fn take_back_notifications(tx: &Tx, events: &[i64]) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE inbox SET count=0 WHERE whose='owner' AND kind='automation'
+         AND event_id IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(events)?],
+    )?;
+    Ok(())
+}
+
 // ---- Reading ----
 
 /// The kinds that this filter lets through, as what a query says after the name of the
@@ -456,7 +467,7 @@ const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
         iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
-        iif(l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction') AND json_valid(e.after), e.after ->> 'reason', NULL),
+        iif(l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction', 'automation') AND json_valid(e.after), e.after ->> 'reason', NULL),
         iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
         substr(c.body, 1, ?1), coalesce(c.outside, 0),
         substr(a.question, 1, ?1),
@@ -494,7 +505,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         },
     };
     let (text, outside): (Option<String>, bool) = match kind {
-        InboxKind::Stuck => (r.get(10)?, false),
+        InboxKind::Stuck | InboxKind::Automation => (r.get(10)?, false),
         InboxKind::NeedsSomebody => {
             let reason: Option<String> = r.get(10)?;
             let words: Option<String> = r.get(11)?;

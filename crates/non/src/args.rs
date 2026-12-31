@@ -154,6 +154,12 @@ pub(crate) enum Command {
         #[arg(long, value_name = "NUMBER", default_value_t = 5)]
         limit: usize,
     },
+    /// List a team's automations in the order they run
+    Automations {
+        /// Team prefix, such as ABC
+        #[arg(long)]
+        team: String,
+    },
     /// List issue templates
     #[command(after_help = "Example:\n  non templates --team ABC")]
     Templates {

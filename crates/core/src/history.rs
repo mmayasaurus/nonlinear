@@ -701,7 +701,10 @@ fn words(
                     )
                 }),
         ),
-        "template.save" => return its(text("name"), Text::Own),
+        "automation.stop" | "automation.tell" => return its(text("reason"), Text::Own),
+        "automation.run" | "automation.save" | "automation.undo" | "template.save" => {
+            return its(text("name"), Text::Own);
+        }
         "team.triage" => {
             let rule = &side["rule"];
             let intake = if rule["agents_wait"] == true {

@@ -710,6 +710,10 @@ impl Going {
                 "SELECT id FROM own_fields WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::Automation,
+                "SELECT id FROM automations WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
                 TrashKind::Template,
                 "SELECT id FROM templates WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -1153,6 +1157,11 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Team,
         "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Automation,
+        "UPDATE automations SET name = '', body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Template,
@@ -2238,6 +2247,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for kind in [
         TrashKind::Project,
         TrashKind::Template,
+        TrashKind::Automation,
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,

@@ -150,6 +150,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Mcp
         | Command::Next { .. }
         | Command::Fields { .. }
+        | Command::Automations { .. }
         | Command::Templates { .. }
         | Command::Triage { what: None, .. }
         | Command::List { .. }
@@ -722,6 +723,20 @@ impl Ready {
                     },
                 )
             }
+            Command::Automations { team } => self.look(
+                command,
+                Op::Automations { team: team.clone() },
+                |_, all: Vec<nonlinear_wire::Automation>| {
+                    if all.is_empty() {
+                        return "This team has no automations.".into();
+                    }
+                    all.into_iter().map(|one| {
+                        let state = if one.on { "on" } else { "off" };
+                        let details = serde_json::json!({"when":one.when,"only_if":one.only_if,"then":one.then});
+                        quoted("", &format!("{} ({state}) {details}", one.name))
+                    }).collect::<Vec<_>>().join("\n")
+                },
+            ),
             Command::Templates { team } => self.look(
                 command,
                 Op::Templates { team: team.clone() },

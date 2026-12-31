@@ -79,7 +79,7 @@ export function LiveTriage() {
     return [{
       team, settings: { on, agents_wait: rule.agents_wait, needs: rule.needs, sorted_by: known.crew.find((one) => one.id === rule.sorted_by)?.name ?? null },
       isAsking: on && !rule.agents_wait && !asked.includes(team.id), types: [],
-      rulesHref: addressOf('/team/:team/settings/:page?', { team: team.prefix }),
+      rulesHref: addressOf('/team/:team/settings/:page?', { team: team.prefix, page: 'automations' }),
     }]
   })
   const onSent = (id: string, value: SentAnswer | null) => {

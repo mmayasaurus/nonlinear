@@ -370,3 +370,49 @@
     }
   }
 }
+
+@layer screens {
+  .automation-actions,
+  .automation-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .automation-actions {
+    margin-block: 10px;
+
+    > strong:first-child,
+    > span:first-child {
+      margin-inline-end: auto;
+    }
+  }
+  .automation-meta {
+    font-size: 13px;
+    color: var(--mut);
+  }
+  .automation-empty,
+  .automation-run {
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    line-height: 1.5;
+  }
+  .automation-run {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-block: 8px;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+}

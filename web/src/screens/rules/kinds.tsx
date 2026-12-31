@@ -98,7 +98,7 @@ export function effectOf(kind: EffectKind, { values: [value = null] }: Choice): 
 export function kindOf(effect: Effect): { kind: EffectKind; id: string } | null {
   if ('leave_triage' in effect) return { kind: 'status', id: effect.leave_triage.to }
   if ('to_team' in effect) return { kind: 'team', id: effect.to_team }
-  if ('comment' in effect) return null
+  if (!('set' in effect)) return null
   const { field, to } = effect.set
   return { kind: field === 'labels' ? 'label' : field === 'owners' ? 'owner' : field, id: String(added(to)) }
 }

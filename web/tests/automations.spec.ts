@@ -1,0 +1,22 @@
+import { expect, test } from './nonlinear.ts'
+
+test('an automation draft survives closing and its run can be undone without removing the filing', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/team/TST/settings/automations' })
+  await page.getByRole('button', { name: 'New automation' }).click()
+  await page.getByLabel('Automation name').fill('Welcome')
+  await page.getByRole('button', { name: 'Issue filed' }).click()
+  await page.getByRole('group', { name: 'Then' }).getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByText('Add a comment', { exact: true }).click()
+  await page.getByLabel('Comment text').fill('Check the details.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /Resume editing/ }).click()
+  await expect(page.getByLabel('Comment text')).toHaveValue('Check the details.')
+  await page.getByRole('button', { name: 'Save and switch on' }).click()
+  await expect(page.getByRole('switch', { name: 'Welcome' })).toBeChecked()
+  await nonlinear.call({ create: { issue: { team: 'TST', title: 'A finding', description: '', kind: null, area: null, priority: 0, project: null, parent: null, labels: [], done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [] }, anyway: true } })
+  await page.getByRole('button', { name: /View runs/ }).click()
+  await expect(page.getByText('Added a comment')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(page.getByText('Undone', { exact: true })).toBeVisible()
+  await expect(page.getByText('A finding')).toBeVisible()
+})

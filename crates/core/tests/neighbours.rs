@@ -410,6 +410,13 @@ fn only_what_was_chosen_goes() {
                 });
                 field.to_string()
             }
+            TrashKind::Automation => {
+                let [id,_]=[&one,&two].map(|twin|{
+                    let rule=serde_json::from_value(json!({"id":0,"team":twin.team,"name":SAID,"when":"filed","only_if":[],"then":[{"tell":SAID}],"on":false})).unwrap();
+                    b.store.save_automation(&owner_ctx(),None,&rule,None).unwrap().id
+                });
+                id.to_string()
+            }
             TrashKind::Template => one.template.to_string(),
             TrashKind::Chat => one.chat.to_string(),
             TrashKind::Message => {
@@ -572,6 +579,10 @@ const GOES: &[(TrashKind, &[&str])] = &[
     (
         TrashKind::Template,
         &["templates 1: body emptied_at name trashed_at"],
+    ),
+    (
+        TrashKind::Automation,
+        &["automations 1: body emptied_at name trashed_at"],
     ),
     (
         TrashKind::Fact,

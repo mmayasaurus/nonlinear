@@ -9,13 +9,16 @@ import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { MoreOptions } from '../team/step.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { MANY, TickSections } from '../issues/choices.tsx'
 import { conditionChoices, conditions, effectChoices, effectIcon, effectKinds, effectOf, effects, kindOf, notOutside, type EffectKind, type RuleKnown } from './kinds.tsx'
-import { conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleView, type Tried } from './made-of.ts'
-import { allHaveToBe, clashOf, clashSaid, effectName, isForOutside, valueName } from './words.ts'
+import { defaults, conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleView, type Tried } from './made-of.ts'
+import { sentence, allHaveToBe, clashOf, clashSaid, effectName, isForOutside, valueName } from './words.ts'
 
 export interface RuleFormProps extends RuleKnown {
+  live?: boolean | undefined
   isOpen: boolean
   draft: RuleDraft
   onChange: (draft: RuleDraft) => void
@@ -44,7 +47,7 @@ export interface RuleFormProps extends RuleKnown {
 
 /** A rule that is made or changed: what it asks, what it does, which other rule is in its way,
     and what it would have done with the last ones. */
-export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo, gone, said, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
+export function RuleForm({ live, isOpen, draft, onChange, onClose, onCancel, returnTo, gone, said, rules, onSave, isSaving, refused, tried, onTry, off, ...given }: RuleFormProps) {
   const { known } = given
   const close = useRef<HTMLButtonElement>(null)
   const isGone = Boolean(gone)
@@ -55,14 +58,24 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
   }
   // One of which nothing is ticked asks nothing yet.
   const only_if = draft.only_if.filter(({ any }) => any.length > 0)
-  const clash = clashOf(rules, draft)
-  const isWhole = draft.name.trim() !== '' && draft.then.length > 0
+  const options = draft.options ?? defaults
+  const when = options.when
+  const trigger = (value: typeof when) => { set({ options: { ...options, when: value } }) }
+  const clash = clashOf(rules, live ? { ...draft, options } : draft)
+  const isWhole = draft.name.trim() !== '' && draft.then.length > 0 && draft.then.every((item) => {
+    if ('comment' in item) return item.comment.trim() !== ''
+    if ('tell' in item) return item.tell.trim() !== ''
+    if ('accept' in item) return item.accept.trim() !== ''
+    if ('answer' in item) return item.answer.question.trim() !== '' && item.answer.text.trim() !== ''
+    return true
+  }) && [options.hour, options.minute].every((n) => n === null || (Number.isInteger(n) && n > 0))
+  const replaceEffect = (i: number, action: Effect) => { set({ then: draft.then.map((other, index) => index === i ? action : other) }) }
   const isDone = draft.then.some((effect) => 'leave_triage' in effect && given.team.statuses.find(({ name }) => name === effect.leave_triage.to)?.kind === 'done')
   const cant = isForOutside(draft.only_if) ? notOutside : {}
   /** One of those was chosen before the rule was one for what comes from outside. */
   const [whyNot] = draft.then.flatMap((effect) => cant[kindOf(effect)?.kind ?? 'type'] ?? [])
-  const title = isGone ? 'This rule is no longer available' : draft.id === null ? 'Add triage rule' : 'Edit triage rule'
-  const asks = JSON.stringify([draft.only_if, draft.then])
+  const title = isGone ? 'This rule is no longer available' : live ? (draft.id === null ? 'New automation' : 'Edit automation') : draft.id === null ? 'Add triage rule' : 'Edit triage rule'
+  const asks = JSON.stringify([when, draft.only_if, draft.then])
   const look = useEffectEvent(() => {
     onTry(draft)
   })
@@ -81,13 +94,13 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
       onClose={onClose}
       returnTo={returnTo}
       title={title}
-      width={680}
-      note={isGone ? undefined : 'This rule applies only to new arrivals.'}
+      width={live ? 730 : 680}
+      note={isGone ? undefined : live ? 'Applies to future changes only.' : 'This rule applies only to new arrivals.'}
       actions={isGone ? <Button ref={close} look="primary" onPress={onClose}>Close</Button> : (
         <>
           <Button onPress={onCancel}>Cancel</Button>
           <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off ?? whyNot} onPress={onSave}>
-            {was?.on ? 'Save' : 'Enable rule'}
+            {was?.on ? 'Save' : live ? 'Save and switch on' : 'Enable rule'}
           </Button>
         </>
       )}
@@ -96,9 +109,19 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
       {isGone ? gone : (
         <div className="rule-form">
           <div className="rule-form-name">
-            <Field label="Rule name" autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
+            <Field label={live ? 'Automation name' : 'Rule name'} autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
           </div>
-          <Part name="If" note={allHaveToBe(only_if.length)}>
+          {live && <Part name="When" note={undefined}>
+            <div className="automation-actions">
+              {([['enters_triage', 'Enters Triage'], ['filed', 'Issue filed'], ['got_stuck', 'Gets stuck'], ['sent_back', 'Sent back twice'], ['parts_ended', 'Last sub-issue closes']] as const).map(([id, name]) =>
+                <Button key={id} aria-pressed={when === id} look={when === id ? 'primary' : 'plain'} onPress={() => { trigger(id) }}>{name}</Button>)}
+              <Picker label="Status changes to" none="Status changes to…" caret choices={given.team.statuses.filter((one) => !one.hidden)}
+                value={typeof when === 'object' && 'becomes' in when ? when.becomes : null} onChange={(becomes) => { trigger({ becomes }) }} />
+              <Picker label="Field changes" none="Field changes…" caret choices={(['title', 'description', 'type', 'area', 'project', 'status', 'priority', 'owners', 'labels', 'due_on', 'estimate', 'proof_level'] as const).map((id) => ({ id, name: id.replaceAll('_', ' ') }))}
+                value={typeof when === 'object' && 'changed' in when ? when.changed : null} onChange={(changed) => { trigger({ changed }) }} />
+            </div>
+          </Part>}
+          <Part name={live ? 'Only if' : 'If'} note={live ? 'Leave empty to match every issue on this team.' : allHaveToBe(only_if.length)}>
             <Fits
               all={only_if.map((one) => ({
                 key: one.by,
@@ -124,8 +147,8 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
                 return {
                   key: its?.kind ?? `comment ${String(at)}`,
                   icon: <Lead icon={effectIcon(effect, given)} size={15} />,
-                  kind: its ? effects[its.kind].name : 'Comment',
-                  does: its ? 'becomes' : 'says',
+                  kind: its ? effects[its.kind].name : 'accept' in effect ? 'Accept' : 'answer' in effect ? 'Answer' : 'field' in effect ? 'Change' : 'tell' in effect ? 'Notify me' : 'trash' in effect ? 'Move to' : 'Comment',
+                  does: its ? 'becomes' : 'comment' in effect ? 'says' : '',
                   what: effectName(effect, known),
                   menu: its && effectMenu({ given, draft, set, kind: its.kind }),
                   isNot: its !== null && cant[its.kind] !== undefined,
@@ -134,17 +157,40 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
                   },
                 }
               })}
-              add={effectKinds
+              add={[...effectKinds
                 .filter((kind) => cant[kind] === undefined && !draft.then.some((effect) => kindOf(effect)?.kind === kind) && effectChoices(kind, given).length > 0)
                 .map((kind) => (
                   <SubMenu key={kind} label={effects[kind].name} icon={effects[kind].icon} {...effectMenu({ given, draft, set, kind })} />
-                ))}
+                )),
+                ...(live ? [
+                  <MenuItem key="comment" onAction={() => { set({ then: [...draft.then, { comment: '' }] }) }}>Add a comment</MenuItem>,
+                  <MenuItem key="tell" onAction={() => { set({ then: [...draft.then, { tell: '' }] }) }}>Notify me in Inbox</MenuItem>,
+                  <MenuItem key="accept" onAction={() => { set({ then: [...draft.then, { accept: '' }] }) }}>Accept a requirement without proof</MenuItem>,
+                  <MenuItem key="answer" onAction={() => { set({ then: [...draft.then, { answer: { question: '', text: '' } }] }) }}>Answer a question</MenuItem>,
+                  <MenuItem key="trash" onAction={() => { set({ then: [...draft.then, { trash: true }] }) }}>Move to Trash</MenuItem>,
+                ] : []),
+              ]}
               cant={effectKinds.flatMap((kind) => {
                 const why = cant[kind]
                 return why === undefined ? [] : [{ name: effects[kind].name, why }]
               })}
             />
           </Part>
+          {live && draft.then.map((one, i) => {
+            if ('answer' in one) return <div key={i}>
+              <Field label="Exact question" value={one.answer.question} isReadOnly={isSaving} onChange={(question) => { replaceEffect(i, { answer: { ...one.answer, question } }) }} />
+              <Field label="Your answer" value={one.answer.text} isReadOnly={isSaving} onChange={(text) => { replaceEffect(i, { answer: { ...one.answer, text } }) }} />
+              <p>The agent will see which automation answered the question, and you won’t be able to undo the answer.</p>
+            </div>
+            if ('accept' in one) return <div key={i}>
+              <Field label="Exact requirement from Done means" value={one.accept} isReadOnly={isSaving} onChange={(accept) => { replaceEffect(i, { accept }) }} />
+              <p>This marks the matching requirement as met without proof.</p>
+            </div>
+            if ('comment' in one || 'tell' in one) return <Field key={i} label={'comment' in one ? 'Comment text' : 'Inbox message'} value={'comment' in one ? one.comment : one.tell} isReadOnly={isSaving}
+              onChange={(text) => { replaceEffect(i, 'comment' in one ? { comment: text } : { tell: text }) }} />
+            return null
+          })}
+          {draft.then.some((effect) => 'trash' in effect) && <p>You can restore the issue until you empty Trash.</p>}
           <div role="status">
             {clash && (
               <div className="rule-clash">
@@ -157,7 +203,16 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
               </div>
             )}
           </div>
-          <WouldHave tried={tried} />
+          {live && draft.then.length > 0 && <p><Words>{sentence(draft, known)}</Words></p>}
+          {(!live || draft.then.length > 0) && <WouldHave tried={tried} live={live} />}
+          {live && <MoreOptions count={2} about="How often this automation can run">
+            {(['minute', 'hour'] as const).map((key) => <div className="automation-actions" key={key}>
+              <Field label={key === 'minute' ? 'Runs per minute' : 'Runs per hour on one issue'} value={options[key] === null ? '' : String(options[key])}
+                onChange={(value) => { if (/^\d*$/.test(value)) set({ options: { ...options, [key]: value === '' ? null : Number(value) } }) }} />
+              <Button onPress={() => { set({ options: { ...options, [key]: options[key] === null ? defaults[key] : null } }) }}>{options[key] === null ? 'Use default limit' : 'No limit'}</Button>
+              {options[key] === null && <span>No limit</span>}
+            </div>)}
+          </MoreOptions>}
           <Refused what="Not saved." isKept>{refused}</Refused>
         </div>
       )}
@@ -302,24 +357,27 @@ function effectMenu({ given, draft, set, kind }: OneProps & { kind: EffectKind }
 }
 
 /** What it would have done with the last ones that came in. */
-function WouldHave({ tried }: { tried: Tried | null }) {
+function WouldHave({ tried, live }: { tried: Tried | null; live?: boolean | undefined }) {
   const [isAll, setAll] = useState(false)
   const count = tried?.changed.length ?? 0
   const shown = isAll ? (tried?.changed ?? []) : (tried?.changed.slice(0, 3) ?? [])
   return (
     <section className="rule-tried" aria-labelledby="rule-tried">
+      {live && <><strong>What would it have done?</strong><p>Last 30 days · Nothing was changed.</p>
+        {tried?.problem && <p role="alert">{tried.problem}</p>}
+        {!!tried?.unknown && <p>History doesn’t have enough detail for {tried.unknown} more events.</p>}</>}
       <header>
         <div role="status">
           <h3 id="rule-tried">
-            {tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
+            {live ? tried === null ? 'Checking history…' : `${String(count)} matches in ${String(tried.of)} events` : tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
           </h3>
         </div>
         {count > 3 && <Button again look="text" onPress={() => { setAll(!isAll) }}>{isAll ? 'Show 3' : `Show all ${String(count)}`}</Button>}
       </header>
       {shown.length > 0 && (
         <ul>
-          {shown.map(({ id, title }) => (
-            <li key={id}><span>{id}</span><span><Words>{title}</Words></span></li>
+          {shown.map(({ id, title }, i) => (
+            <li key={`${id}-${String(i)}`}><span>{id}</span><span><Words>{title}</Words></span></li>
           ))}
         </ul>
       )}

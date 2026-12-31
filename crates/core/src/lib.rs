@@ -4,6 +4,7 @@ mod access;
 mod accounts;
 mod asks;
 mod at_work;
+mod automations;
 mod backup;
 mod backup_files;
 mod backup_keep;

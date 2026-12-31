@@ -132,12 +132,23 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             moved: Vec::new(),
         });
     }
+    reverse(tx, &verdict.ways, taking_back, joining_again, anyway)
+}
+
+pub(crate) fn reverse(
+    tx: &Tx,
+    ways: &[(i64, Way)],
+    taking_back: Option<i64>,
+    joining_again: bool,
+    anyway: Option<&str>,
+) -> Result<Undone, CoreError> {
+    let at = newest_event(tx.conn)?;
     let call = tx.call.map(|call| Call {
         undoes: taking_back,
         ..call
     });
     let tx = &Tx { call, ..*tx };
-    let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
+    let step: Vec<i64> = ways.iter().map(|(id, _)| *id).collect();
     let checks_before = inbox::to_check(tx.conn, false)?;
     let marks = Marks::of(tx.conn, &step)?;
     // All of what would go, where only a part of it can be shown.
@@ -148,12 +159,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let (mut went_too, mut came_back) = (Vec::new(), Vec::new());
     let mut warnings = BTreeMap::new();
     let mut dates = Vec::new();
-    for (id, way) in &verdict.ways {
+    for (id, way) in ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
         }
     }
-    for (id, way) in verdict.ways.iter().rev() {
+    for (id, way) in ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
         if matches!(event.kind.as_str(), "issue.title" | "issue.description")
             && let Some(issue) = event.issue
@@ -210,6 +221,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     }
                 }
             }
+            Way::Automation => said
+                .also
+                .push((None, crate::automations::take_back(tx, &event)?)),
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),
@@ -384,7 +398,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             // Whoever had it doesn't have it again. For who was retired that is said already.
             Way::None => {
                 let issue = event.issue.map(|issue| issue_name(tx.conn, issue));
-                if !verdict.is_of_the_trash() || said.turned(issue.transpose()?.as_deref()) {
+                if !crate::undo_rules::is_of_the_trash(ways)
+                    || said.turned(issue.transpose()?.as_deref())
+                {
                     said.ended(&event);
                 }
             }

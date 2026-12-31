@@ -31,7 +31,7 @@ export interface ComeBackProps {
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
   /** The days of the next three. The page has no calendar of its own that could say something else. */
-  onLook: (repeat: Repeat, first_on: string) => Promise<readonly string[]>
+  onLook?: (repeat: Repeat, first_on: string) => Promise<readonly string[]>
   /** It is kept once the server has it, and breaks with the server's sentence if that says no. */
   onSave: (draft: RepeatDraft) => Promise<unknown>
   onClose: () => void
@@ -71,7 +71,7 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
       onClose={onClose}
       // All that was chosen would be gone.
       stays
-      note="No new issue is created while the previous one is open."
+      note={onLook ? "No new issue is created while the previous one is open." : "If your Mac misses several dates, Nonlinear files one issue when it wakes up."}
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
@@ -86,10 +86,17 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
           </Line>
         )}
         <Line name="Every">
-          <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} />
+          {onLook ? <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} /> : <>
+            <Segments label="Repeat every" value={unitOf(every)} choices={(['day', 'week', 'month'] as const).map((id) => ({ id, name: id }))}
+              onChange={(unit) => { setRepeat({ every: everyFrom(unit, today) }) }} />
+            {typeof every === 'object' && 'week' in every && <div className="repeat-days">
+              <Boxes several label="On which days" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { setRepeat({ every: { week: days.map(Number) } }) }} />
+            </div>}
+            {typeof every === 'object' && 'month_day' in every && <Picker label="Day of month" none="" caret off={off} choices={dates} value={every.month_day} onChange={(month_day) => { setRepeat({ every: { month_day } }) }} />}
+          </>}
         </Line>
         <Line name="At"><TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} /></Line>
-        <Line name="Start date">
+        {onLook && <><Line name="Start date">
           <DayPick
             label="Start date"
             side="bottom start"
@@ -103,11 +110,11 @@ export function ComeBack({ what, first, crew, today, onLook, onSave, onClose, is
         <Line name="Due date"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
         <Line name="Assignment">
           <WhoPick {...{ who, crew, off }} turns={draft.turns} onWho={setWho} onTurns={(now) => { change({ turns: now }) }} />
-        </Line>
+        </Line></>}
         <div className="repeat-next" role="status">
           <Icon name="calendar" size={17} />
           {missing === null
-            ? <NextThree key={JSON.stringify([draft.repeat, draft.first_on])} repeat={draft.repeat} first_on={draft.first_on} {...{ today, turns, onLook }} />
+            ? !onLook ? <p>Uses your Mac’s local time and the latest version of the template.</p> : <NextThree key={JSON.stringify([draft.repeat, draft.first_on])} repeat={draft.repeat} first_on={draft.first_on} {...{ today, turns, onLook }} />
             : <p>{missing}</p>}
         </div>
         <Refused what="Not saved.">{problem}</Refused>
@@ -126,7 +133,7 @@ function Line({ name, children }: { name: string; children: ReactNode }) {
 }
 
 /** "The next three come on December 28, January 11 and January 25." */
-function NextThree({ repeat, first_on, today, turns, onLook }: Pick<ComeBackProps, 'today' | 'onLook'> & { repeat: Repeat; first_on: string; turns: readonly string[] }) {
+function NextThree({ repeat, first_on, today, turns, onLook }: Required<Pick<ComeBackProps, 'today' | 'onLook'>> & { repeat: Repeat; first_on: string; turns: readonly string[] }) {
   const [days, setDays] = useState<readonly string[] | 'unknown' | null>(null)
   const look = useEffectEvent(() => onLook(repeat, first_on))
   useEffect(() => {

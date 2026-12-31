@@ -19,6 +19,7 @@ import { isAt, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
+import { LiveAutomations } from '../rules/live.tsx'
 import { LiveTemplates, useTemplates } from '../templates/live.tsx'
 import { TriageSettings } from '../triage/live.tsx'
 import { More } from './planning.tsx'
@@ -39,7 +40,7 @@ import './settings.css'
 // The settings of a team, and adding one, with what the store has.
 
 /** The pages, in the order of their tabs. The list of screens names them too. */
-export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', fields: 'Custom fields', templates: 'Templates', proof: 'Proof', github: 'GitHub' } as const
+export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', fields: 'Custom fields', templates: 'Templates', proof: 'Proof', github: 'GitHub', automations: 'Automations' } as const
 
 export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   if (!team) return null
@@ -48,6 +49,7 @@ export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
     name,
     href: addressOf('/team/:team/settings/:page?', { team: team.prefix, ...(id !== 'general' && { page: id }) }),
   }))
+  if (page === 'automations') return <LiveAutomations key={team.id} team={team} tabs={tabs} />
   if (page === 'templates') return <TemplatesPage key={team.prefix} team={team} tabs={tabs} />
   return (
     <div className="screen">

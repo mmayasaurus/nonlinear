@@ -168,6 +168,9 @@ pub enum Op {
         room: crate::RoomId,
         before: Option<crate::SaidId>,
     },
+    Automations {
+        team: String,
+    },
     Templates {
         team: Option<String>,
     },
@@ -529,6 +532,19 @@ pub enum OwnerOp {
     SettleNote {
         note: i64,
         settled: bool,
+    },
+    SaveAutomation {
+        from: Option<crate::Automation>,
+        to: crate::Automation,
+        before: Option<i64>,
+    },
+    SkipAutomation {
+        rule: i64,
+        at: crate::Ms,
+    },
+    UndoAutomation {
+        rule: i64,
+        events: Vec<i64>,
     },
     SaveTemplate {
         from: Option<crate::IssueTemplate>,

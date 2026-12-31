@@ -91,6 +91,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
+        Op::Automations { .. } => ("automations", Looks),
+        Op::Window(WindowOp::AutomationRuns { .. }) => ("automation runs", Shows),
+        Op::Window(WindowOp::TryAutomation(_)) => ("try automation", Shows),
+        Op::Owner(OwnerOp::SaveAutomation { .. }) => ("save automation", Owner),
+        Op::Owner(OwnerOp::SkipAutomation { .. }) => ("skip automation", Owner),
+        Op::Owner(OwnerOp::UndoAutomation { .. }) => ("undo automation", Owner),
         Op::Templates { .. } => ("templates", Looks),
         Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
         Op::Triage { .. } => ("triage", Looks),
@@ -1125,6 +1131,7 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
+            Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(team.as_deref())),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
@@ -1354,6 +1361,13 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::SaveAutomation { from, to, before } => {
+                value(store.save_automation(ctx, from.as_ref(), &to, before))
+            }
+            OwnerOp::SkipAutomation { rule, at } => value(store.skip_automation(ctx, rule, at)),
+            OwnerOp::UndoAutomation { rule, events } => {
+                value(store.undo_automation(ctx, rule, &events))
+            }
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }

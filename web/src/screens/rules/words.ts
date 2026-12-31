@@ -1,4 +1,5 @@
 import { labelName, priorities, priorityName } from '../../icons/marks.tsx'
+import { repeatWords } from '../repeats/words.ts'
 import type { Known } from '../issues/view.ts'
 import { whoName } from '../issues/words.tsx'
 import { conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleValue, type RuleView } from './made-of.ts'
@@ -47,6 +48,11 @@ export function effectName(effect: Effect, known: Known): string {
   if ('leave_triage' in effect) return effect.leave_triage.to
   if ('to_team' in effect) return known.teams.find(({ prefix }) => prefix === effect.to_team)?.name ?? GONE
   if ('comment' in effect) return effect.comment
+  if ('tell' in effect) return effect.tell
+  if ('accept' in effect) return effect.accept
+  if ('answer' in effect) return effect.answer.question
+  if ('field' in effect) return effect.field.set.field.replaceAll('_', ' ')
+  if ('trash' in effect) return 'Trash'
   const { field } = effect.set
   const to = added(effect.set.to)
   if (to === null) return 'nothing'
@@ -84,6 +90,8 @@ export function ruleSaid({ only_if: conditions, then: effects }: Pick<RuleView, 
   const project = effects.filter(isProject)
   const goes = where.map((effect): Piece[] => [{ text: 'to_team' in effect ? 'the team ' : '' }, name(effect)])
   const gets = effects.flatMap((effect): Piece[][] => {
+    if ('tell' in effect) return [[{ text: 'an Inbox notification' }]]
+    if ('trash' in effect) return [[{ text: 'moved to Trash' }]]
     if ('comment' in effect) return [[{ text: 'a comment' }]]
     if (!('set' in effect) || isProject(effect)) return []
     const { field } = effect.set
@@ -171,7 +179,7 @@ export function clashOf(rules: readonly RuleView[], draft: RuleDraft): Clash | n
   /** What a rule without any condition has set already: no rule below it gets to that. */
   const settled = new Set<Sets>()
   for (const rule of above(rules, draft)) {
-    if (!rule.on || !canBothHold(rule.only_if, draft.only_if)) continue
+    if (!rule.on || JSON.stringify(rule.options?.when) !== JSON.stringify(draft.options?.when) || !canBothHold(rule.only_if, draft.only_if)) continue
     for (const ours of draft.then) {
       const sets = setsOf(ours)
       if (sets && settled.has(sets)) continue
@@ -212,3 +220,28 @@ export function allHaveToBe(count: number): string | undefined {
   return count === 1 ? undefined : count === 2 ? 'Both conditions must match.' : 'All conditions must match.'
 }
 
+
+export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>, known: Known): string {
+  const trigger = rule.options?.when ?? 'enters_triage'
+  if (typeof trigger === 'object' && 'clock' in trigger) return `${repeatWords({ ...trigger.clock, each: 1 })}, file an issue from “${rule.name}”.`
+  const start = typeof trigger === 'string' ? {
+    enters_triage: 'an issue enters Triage', filed: 'an issue is filed', got_stuck: 'an issue gets stuck',
+    sent_back: 'a check is sent back twice', parts_ended: 'the last sub-issue closes',
+  }[trigger] : 'changed' in trigger ? `the ${trigger.changed.replaceAll('_', ' ')} changes` :
+    `the status changes to ${known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE}`
+  const conditions = plainly(between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and'))
+  const actions = rule.then.map((effect) => {
+    if ('accept' in effect) return `accept “${effect.accept}” without proof`
+    if ('answer' in effect) return `answer “${effect.answer.question}”`
+    if ('field' in effect) return `change the ${effectName(effect, known)}`
+    if ('tell' in effect) return 'notify me in Inbox'
+    if ('comment' in effect) return 'add a comment'
+    if ('trash' in effect) return 'move it to Trash'
+    const name = effectName(effect, known)
+    if ('leave_triage' in effect || 'to_team' in effect) return `move it to ${name}`
+    if (effect.set.field === 'labels') return `add the label ${name}`
+    if (effect.set.field === 'owners') return `assign it to ${name}`
+    return `set the ${effect.set.field} to ${name}`
+  })
+  return `When ${start}${conditions ? ` and ${conditions}` : ''}, ${actions.join(' and ')}.`
+}

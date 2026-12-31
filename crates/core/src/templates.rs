@@ -195,7 +195,7 @@ pub(crate) fn fill(
             Some(name) => name_key(name) == name_key(&one.name),
             None => matches!(one.shape.default_for, DefaultFor::Agents | DefaultFor::Both),
         });
-    let Some(mut one) = chosen else {
+    let Some(one) = chosen else {
         if name.is_some() {
             return Err(CoreError::NotFound(
                 "Run non templates to find a template for this team.".into(),
@@ -203,6 +203,34 @@ pub(crate) fn fill(
         }
         return Ok((None, false));
     };
+    apply(tx, team, new, one)
+}
+
+pub(crate) fn scheduled(
+    tx: &Tx,
+    team: i64,
+    new: &mut NewIssue,
+    id: i64,
+) -> Result<IssueTemplate, CoreError> {
+    let missing = || {
+        CoreError::Invalid(
+            "Check the template and its fields, then turn the schedule back on.".into(),
+        )
+    };
+    let one = list(tx.conn, Some(team), None)?
+        .into_iter()
+        .find(|one| one.id == id)
+        .ok_or_else(missing)?;
+    let (chosen, incomplete) = apply(tx, team, new, one)?;
+    chosen.filter(|_| !incomplete).ok_or_else(missing)
+}
+
+fn apply(
+    tx: &Tx,
+    team: i64,
+    new: &mut NewIssue,
+    mut one: IssueTemplate,
+) -> Result<(Option<IssueTemplate>, bool), CoreError> {
     let shape = &mut one.shape;
     let mut missing = false;
     if new.title.trim().is_empty() {
