@@ -125,8 +125,8 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
   const waits = Object.keys(unsure).length > 0
   const off = notNow
-    ?? (basics.teams.length === 0 ? 'Not before there is a team' : undefined)
-    ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Not before the file is here' : undefined)
+    ?? (basics.teams.length === 0 ? 'Add a team first' : undefined)
+    ?? (coming.some(({ state }) => state === 'going' || state === 'next') ? 'Wait for the file to arrive' : undefined)
     ?? (waits ? 'Not before Nonlinear has answered about the one that you sent' : undefined)
   const readList = useCallback(async (team: string, text: string): Promise<ReadListAnswer> => {
     const lines = await store.call({ window: { read_list: { team, text } } })

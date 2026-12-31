@@ -85,7 +85,7 @@ export function NewProject({ close }: ScreenProps) {
         <p>
           {hasAny
             ? <>There is no team called <Words>{asked}</Words>. Whatever you wrote is still among your drafts.</>
-            : 'There is no team yet, and every project belongs to one. Add a team first.'}
+            : 'Every project needs a team. Add your first team to continue.'}
         </p>
       </Dialog>
     )

@@ -4,7 +4,7 @@ import { expectSent, openYours, others, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
-const list = (page: Page) => page.getByRole('grid', { name: 'Own fields' })
+const list = (page: Page) => page.getByRole('grid', { name: 'Custom fields' })
 const line = (page: Page, id: number) => list(page).locator(`[data-key="${String(id)}"]`)
 const keys = (page: Page) => list(page).locator('[data-key]').evaluateAll((all) => all.map((one) => Number(one.getAttribute('data-key'))))
 const more = async (page: Page, name: string, what: string) => {
@@ -65,12 +65,12 @@ test('a field moves by its grip: with the pointer, and with the keys', async ({ 
 
 test('another name is written in its place: Enter saves it, Esc doesn’t', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   const field = page.getByRole('textbox', { name: 'Another name for Hours saved' })
   await expect(field).toBeFocused()
   await field.fill('show me FIRST')
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Another one is called that already.')).toBeVisible()
+  await expect(page.getByText('This name is already in use.')).toBeVisible()
   await field.fill('')
   await page.keyboard.press('Enter')
   await expect(page.getByText('A field needs a name.')).toBeVisible()
@@ -80,7 +80,7 @@ test('another name is written in its place: Enter saves it, Esc doesn’t', asyn
   await expectSent(page, ['name', 2, 'Hours it saves', 'Hours saved'])
   await expect(line(page, 2)).toBeFocused()
 
-  await more(page, 'Hours it saves', 'Change its name')
+  await more(page, 'Hours it saves', 'Rename field')
   await expect(page.getByRole('textbox')).toBeFocused()
   await page.keyboard.type('Something else')
   await page.keyboard.press('Escape')
@@ -90,11 +90,11 @@ test('another name is written in its place: Enter saves it, Esc doesn’t', asyn
 
 test('leaving the name with a press saves it, and an empty one is said', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   await page.getByRole('textbox').fill('Hours')
   await page.getByText('Fields that you add yourself.').click()
   await expectSent(page, ['name', 2, 'Hours', 'Hours saved'])
-  await more(page, 'Hours', 'Change its name')
+  await more(page, 'Hours', 'Rename field')
   await page.getByRole('textbox').fill('')
   await page.getByText('Fields that you add yourself.').click()
   await expect(page.getByText('“Hours” keeps its name')).toBeVisible()
@@ -110,12 +110,12 @@ test('a field goes to the trash, the next one has the focus, and Undo brings it 
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitem').first()).toBeFocused()
   await page.keyboard.press('End')
-  await expect(page.getByRole('menuitem', { name: 'Put it in the trash' })).toBeFocused()
+  await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expectSent(page, ['trash', 2])
   await expect(line(page, 2)).toHaveCount(0)
   await expect(line(page, 3)).toBeFocused()
-  await expect(page.getByText('Hours saved is in the trash.')).toBeVisible()
+  await expect(page.getByText('Hours saved is in Trash.')).toBeVisible()
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(line(page, 2)).toHaveCount(1)
 })
@@ -126,7 +126,7 @@ test('one that goes in another window, and none at all', async ({ page }) => {
   await others(page, 'drop', 2)
   await expect(line(page, 3)).toBeFocused()
   await openYours(page, 'fields', { none: '1' })
-  await expect(page.getByText('There is no field of your own yet.')).toBeVisible()
+  await expect(page.getByText('No custom fields yet.')).toBeVisible()
   await page.getByRole('button', { name: 'Add a field' }).click()
   await expectSent(page, ['add'])
 })
@@ -150,7 +150,7 @@ test('it can be read in the dark, and nothing is cut off in the smallest window'
 
 test('a name that somebody writes isn’t gone without a word if its field goes meanwhile', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   await expect(page.getByRole('textbox')).toBeFocused()
   await page.keyboard.type('Hours it saves')
   await others(page, 'drop', 2)
@@ -161,7 +161,7 @@ test('a name that somebody writes isn’t gone without a word if its field goes 
 
 test('a name that another one has is refused once, and nobody hears that the field is gone', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   await page.getByRole('textbox').fill('Show me first')
   await page.getByText('Fields that you add yourself.').click()
   await expect(page.getByText('“Hours saved” keeps its name')).toBeVisible()
@@ -173,7 +173,7 @@ test('a name that another one has is refused once, and nobody hears that the fie
 
 test('nothing is said if nothing was written yet', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   await expect(page.getByRole('textbox')).toBeFocused()
   await others(page, 'drop', 2)
   await expect(line(page, 2)).toHaveCount(0)
@@ -183,7 +183,7 @@ test('nothing is said if nothing was written yet', async ({ page }) => {
 
 test('somebody else gave it another name meanwhile: that is said, and goes along', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   const input = page.getByRole('textbox')
   await others(page, 'name', 2, 'Hours in all')
   // Nothing was written yet, so it is simply the new one.
@@ -233,7 +233,7 @@ test('a field that goes while the keys hold it leaves the keys free', async ({ p
 
 test('a name that is being written when the server goes away isn’t sent, and stays', async ({ page }) => {
   await openYours(page, 'fields')
-  await more(page, 'Hours saved', 'Change its name')
+  await more(page, 'Hours saved', 'Rename field')
   const input = page.getByRole('textbox')
   await input.fill('Hours it saves')
   await others(page, 'away', true)

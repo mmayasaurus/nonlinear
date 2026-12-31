@@ -109,8 +109,8 @@ test.describe('the issue goes to another team', () => {
     const agent = await nonlinear.asAgent('agent-a')
     await agent.call({ claim: { id: its.id, anyway: false, with: [] } })
     await agent.call({ ask: { issue: its.id, question: 'Which blue?', choices: ['Light', 'Dark'], pick: null, reason: null, meanwhile: null } })
-    await field(its.page, 'Or say it your way').click()
-    await movesWhileTyping(nonlinear, its, 'Or say it your way', '')
+    await field(its.page, 'Or write your own answer').click()
+    await movesWhileTyping(nonlinear, its, 'Or write your own answer', '')
     await its.page.keyboard.press('Meta+Enter')
     await expect.poll(async () => (await there(nonlinear, 'WEB-1')).asks[0]?.answer).toBe(words.trim())
     await nothingIsLeft(nonlinear)
@@ -120,7 +120,7 @@ test.describe('the issue goes to another team', () => {
   test('while a line of “Done means” is changed', async ({ nonlinear, openWindow }) => {
     const its = await opened(nonlinear, openWindow)
     await button(its.page, 'It is dry').click()
-    await movesWhileTyping(nonlinear, its, 'A line of Done means', 'It is dry')
+    await movesWhileTyping(nonlinear, its, 'Requirement', 'It is dry')
     await its.page.keyboard.press('Enter')
     await expect.poll(() => lines(nonlinear)).toEqual(['It is blue', `It is dry${words}`, 'It is packed'])
     await nothingIsLeft(nonlinear)
@@ -128,8 +128,8 @@ test.describe('the issue goes to another team', () => {
 
   test('while a new line of “Done means” is written', async ({ nonlinear, openWindow }) => {
     const its = await opened(nonlinear, openWindow)
-    await button(its.page, 'Add a line').click()
-    await movesWhileTyping(nonlinear, its, 'A new line of Done means', '')
+    await button(its.page, 'Add requirement').click()
+    await movesWhileTyping(nonlinear, its, 'New requirement', '')
     await its.page.keyboard.press('Enter')
     await expect.poll(() => lines(nonlinear)).toEqual(['It is blue', 'It is dry', 'It is packed', words.trim()])
     await nothingIsLeft(nonlinear)
@@ -208,8 +208,8 @@ test.describe('the page is left before the server has answered', () => {
     await expect(heading(page, 'All issues')).toBeVisible()
   }
   const tick = async (page: Page, line: number) => {
-    await button(page, `Line ${String(line)} isn’t shown yet. Tick it`).click()
-    await button(page, 'Tick it without proof').click()
+    await button(page, `Requirement ${String(line)} isn’t marked as met. Mark as met`).click()
+    await button(page, 'Mark as met without proof').click()
   }
   const linesOf = async (nonlinear: Nonlinear, id: string) => (await there(nonlinear, id)).done_means.map(({ text, met_at }) => (met_at === null ? text : `${text} ✓`))
   const said = (page: Page) => page.locator('.toast')
@@ -218,13 +218,13 @@ test.describe('the page is left before the server has answered', () => {
     const { id, page } = await opened(nonlinear, openWindow)
     const held = await hold(page, '"field":"done_means"')
     await button(page, 'It is blue').click()
-    await field(page, 'A line of Done means').fill('It is quite blue')
+    await field(page, 'Requirement').fill('It is quite blue')
     await page.keyboard.press('Enter')
     await held.isHeld()
     await list(page)
     held.go('no')
     await expect(page.getByText('1 change isn’t saved')).toBeVisible()
-    await button(page, 'Look at it').click()
+    await button(page, 'Review change').click()
     const left = page.getByRole('dialog')
     await expect(left).toContainText(id)
     await expect(left).toContainText('The test said no.')
@@ -235,8 +235,8 @@ test.describe('the page is left before the server has answered', () => {
     // It is said once: where it belongs, as long as that is on the screen.
     await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
     await list(page)
-    await button(page, 'Look at it').click()
-    await left.getByRole('button', { name: 'Save it again' }).click()
+    await button(page, 'Review change').click()
+    await left.getByRole('button', { name: 'Retry save' }).click()
     await expect.poll(() => linesOf(nonlinear, id)).toEqual(['It is quite blue', 'It is dry', 'It is packed'])
     await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
     await expect.poll(() => drafts(nonlinear)).toEqual([])
@@ -281,13 +281,13 @@ test.describe('the page is left before the server has answered', () => {
     await tick(page, 1)
     await held.isHeld()
     await button(page, 'It is dry').click()
-    await field(page, 'A line of Done means').fill('It is quite dry')
+    await field(page, 'Requirement').fill('It is quite dry')
     await page.keyboard.press('Enter')
     await list(page)
     await nonlinear.call({ prove: { id, line: 2, text: 'I felt it.', attachment: null } })
     held.go('on')
     await expect(said(page)).toContainText(id)
-    await expect(said(page)).toContainText('Somebody else showed meanwhile that this line works. Your words are kept as a draft on its page.')
+    await expect(said(page)).toContainText('Someone else already marked this requirement as met. Your draft is on the issue page.')
     await page.goBack()
     await expect(page.getByRole('region', { name: 'Done means' })).toContainText('Not saved yet')
   })
@@ -357,9 +357,9 @@ test.describe('the page is left before the server has answered', () => {
     const stays = page.locator('.toast').filter({ hasText: 'This window stays, because 1 file wasn’t attached.' })
     await expect(stays).toContainText('one.csv')
     await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
-    await stays.getByRole('button', { name: 'Let it go' }).press('Escape')
+    await stays.getByRole('button', { name: 'Discard change' }).press('Escape')
     await expect(stays).toHaveCount(0)
-    await button(page, 'Look at it').click()
+    await button(page, 'Review change').click()
     const left = page.getByRole('dialog')
     await expect(left).toContainText(`A file for ${id}`)
     await expect(left).toContainText('The test said no.')
@@ -371,8 +371,8 @@ test.describe('the page is left before the server has answered', () => {
     // It is said once: at the file, as long as that is on the screen.
     await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
     await list(page)
-    await button(page, 'Look at it').click()
-    await left.getByRole('button', { name: 'Save it again' }).click()
+    await button(page, 'Review change').click()
+    await left.getByRole('button', { name: 'Retry save' }).click()
     await expect.poll(async () => (await there(nonlinear, id)).attachments.map(({ name, versions }) => [name, versions.length])).toEqual([['one.csv', 1]])
     await expect(page.getByText('1 change isn’t saved')).toHaveCount(0)
     // It can be on its way for a moment longer than the bar says.
@@ -384,7 +384,7 @@ test.describe('the trash, from the page of an issue that an agent has', () => {
   const more = async (page: Page, id: string) => {
     await button(page, `More about ${id}`).click()
     await page.mouse.move(3, 3)
-    return page.getByRole('menuitem', { name: 'Put it in the trash' })
+    return page.getByRole('menuitem', { name: 'Move to Trash' })
   }
   const claims = async (nonlinear: Nonlinear, id: string, name: string) => {
     const agent = await nonlinear.asAgent(name)
@@ -396,7 +396,7 @@ test.describe('the trash, from the page of an issue that an agent has', () => {
   test('it is asked first, and says whose claim ends', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened(nonlinear, openWindow)
     await claims(nonlinear, id, 'agent-a')
-    await expect(page.getByRole('region', { name: 'agent-a has this' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Claimed by agent-a' })).toBeVisible()
     await (await more(page, id)).click()
     await expect(question(page, id)).toContainText(`agent-a has ${id}.`)
     await expect(question(page, id)).toContainText('Its claim ends')
@@ -407,7 +407,7 @@ test.describe('the trash, from the page of an issue that an agent has', () => {
     await (await more(page, id)).click()
     await question(page, id).getByRole('button', { name: 'Put in the trash' }).click()
     await expect(heading(page, 'All issues')).toBeVisible()
-    await expect(page.locator('.toast')).toContainText(`${id} is in the trash.`)
+    await expect(page.locator('.toast')).toContainText(`Moved ${id} to Trash.`)
   })
 
   test('also if it takes the issue while the menu is open, and anew if another one takes it while it is asked', async ({ nonlinear, openWindow }) => {
@@ -415,7 +415,7 @@ test.describe('the trash, from the page of an issue that an agent has', () => {
     const line = await more(page, id)
     await expect(line).toBeVisible()
     const first = await claims(nonlinear, id, 'agent-a')
-    await expect(page.getByRole('region', { name: 'agent-a has this', includeHidden: true })).toBeAttached()
+    await expect(page.getByRole('region', { name: 'Claimed by agent-a', includeHidden: true })).toBeAttached()
     await line.click()
     await expect(question(page, id)).toContainText(`agent-a has ${id}.`)
     await first.call({ unclaim: { id, reason: null } })
@@ -491,8 +491,8 @@ test.describe('⌘Z', () => {
     await page.keyboard.press('Enter')
     await name.isHeld()
     name.go('no')
-    await button(page, 'Look at it').click()
-    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Save it again' }).click()
+    await button(page, 'Review change').click()
+    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Retry save' }).click()
     await expect.poll(now).toEqual(['Look', 'paused'])
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await undo(page)
@@ -503,13 +503,13 @@ test.describe('⌘Z', () => {
 
   test('a setting that somebody else had changed first, and that “Use mine” saves, is the last change', async ({ nonlinear, openWindow }) => {
     const { id, page, now } = await inSettings(nonlinear, openWindow)
-    await field(page, 'What it is for').fill('Calm at night.')
+    await field(page, 'Description').fill('Calm at night.')
     await nonlinear.call({ edit: [{ what: { project: id }, changes: [{ field: 'goal', from: '', to: 'Pleasant all day.' }] }] })
     await page.keyboard.press('Meta+Enter')
     await page.locator('main').focus()
     const both = page.getByRole('alertdialog')
-    await expect(both.or(button(page, 'Look at it')).first()).toBeVisible()
-    if (!(await both.isVisible())) await button(page, 'Look at it').click()
+    await expect(both.or(button(page, 'Review change')).first()).toBeVisible()
+    if (!(await both.isVisible())) await button(page, 'Review change').click()
     await both.getByRole('button', { name: 'Use mine' }).click()
     const goal = async () => (await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === id)?.goal
     await expect.poll(goal).toBe('Calm at night.')
@@ -537,11 +537,11 @@ test.describe('⌘Z', () => {
     await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [id] } } })).rows.length).toBe(1)
     await nonlinear.stop()
     await nonlinear.startAgain({ folder: before })
-    await expect(button(page, 'Look at it')).toBeVisible({ timeout: 30_000 })
+    await expect(button(page, 'Review change')).toBeVisible({ timeout: 30_000 })
     await priority(page, 'High')
     await has(nonlinear, id).toBe({ priority: 2 })
-    await button(page, 'Look at it').click()
-    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Save it again' }).click()
+    await button(page, 'Review change').click()
+    await page.getByRole('dialog', { name: 'Not saved' }).getByRole('button', { name: 'Retry save' }).click()
     await has(nonlinear, id).toBe({ title: 'Dye it twice', priority: 2 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await undo(page)
@@ -590,7 +590,7 @@ test.describe('⌘Z', () => {
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await retry.isHeld()
     await undo(page)
-    await expect(page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })).toContainText('Nonlinear didn’t say in time which change was the last one.')
+    await expect(page.locator('.toast').filter({ hasText: 'Couldn’t undo this change.' })).toContainText('Nonlinear didn’t identify the last change in time.')
     // An answer after that comes too late to take anything back.
     retry.go('on')
     await expect(heading(page, 'Dye the wool')).toBeVisible()
@@ -622,7 +622,7 @@ test.describe('⌘Z', () => {
     await expect.poll(priorities).toEqual([0, 1, 1, 1, 1, 1, 1])
     await undo(page)
     const ask = page.getByRole('alertdialog', { name: 'Undo a change that isn’t on this page?' })
-    await expect(ask).toContainText(`Your last change was this: ${others.at(-1) ?? ''}, you changed the priority`)
+    await expect(ask).toContainText(`Your last change was “${others.at(-1) ?? ''}, you changed the priority`)
     await button(page, 'Cancel').click()
     await expect(ask).toHaveCount(0)
     expect(await priorities()).toEqual([0, 1, 1, 1, 1, 1, 1])
@@ -635,17 +635,17 @@ test.describe('an issue that goes while somebody writes on its page', () => {
     await field(page, 'Description').fill('With indigo and a lot of salt.')
   }
   const trash = (nonlinear: Nonlinear, id: string) => nonlinear.call({ owner: { trash: [{ kind: 'issue', id, held_by: null }] } })
-  const kept = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+  const kept = (page: Page) => page.getByRole('region', { name: 'Unsent draft' })
 
   test('in the trash: that is said, the words stand there, and one press puts it back with them', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened(nonlinear, openWindow)
     await writes(page)
     await trash(nonlinear, id)
     await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
-    await expect(page.locator('main')).toContainText('Your words are kept as a draft.')
+    await expect(page.locator('main')).toContainText('Your text is saved as a draft.')
     await expect(kept(page)).toContainText('in the description')
     await expect(kept(page)).toContainText('With indigo and a lot of salt.')
-    await button(page, 'Put it back').click()
+    await button(page, 'Restore').click()
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await expect(page.locator('main')).toContainText('With indigo and a lot of salt.')
     await expect(page.locator('main')).toContainText('Not saved yet')
@@ -656,12 +656,12 @@ test.describe('an issue that goes while somebody writes on its page', () => {
     const { id, page } = await opened(nonlinear, openWindow)
     await trash(nonlinear, id)
     const back = await hold(page, '"put_back"')
-    await button(page, 'Put it back').click()
+    await button(page, 'Restore').click()
     back.go('no')
     await expect(page.locator('.toast')).toContainText('The test said no.')
     await expect(page.locator('.toast')).toHaveCount(1)
     await expect(page.locator('main')).not.toContainText('Your words')
-    await button(page, 'Put it back').click()
+    await button(page, 'Restore').click()
     await expect(heading(page, 'Dye the wool')).toBeVisible()
   })
 
@@ -671,20 +671,20 @@ test.describe('an issue that goes while somebody writes on its page', () => {
     const draft = await hold(page, '"set_draft"', { times: 9 })
     await writes(page)
     await trash(nonlinear, id)
-    await expect(button(page, 'Put it back')).toBeVisible()
+    await expect(button(page, 'Restore')).toBeVisible()
     const { items } = await nonlinear.call({ window: 'trash' })
     await nonlinear.call({ owner: { empty_trash: items.map((one) => ({ kind: one.kind, id: one.id, event: one.event })) } })
     draft.go('on')
     await expect(page.getByRole('heading', { name: `${id} was removed for good` })).toBeVisible()
-    await expect(button(page, 'Put it back')).toHaveCount(0)
+    await expect(button(page, 'Restore')).toHaveCount(0)
     await expect(kept(page)).toContainText('With indigo and a lot of salt.')
-    await expect(kept(page).getByRole('button', { name: 'Copy it' })).toBeVisible()
+    await expect(kept(page).getByRole('button', { name: 'Copy draft' })).toBeVisible()
   })
 })
 
 test.describe('Nonlinear stops answering while somebody types', () => {
   const words = ' the gate was open and the dog ran, so we gave up again'
-  const HERE = 'Kept only in this window until Nonlinear answers.'
+  const HERE = 'Only in this window until Nonlinear responds.'
 
   for (const [name, before, opens] of [
     ['Comment', '', (page: Page) => field(page, 'Comment').click()],
@@ -703,7 +703,7 @@ test.describe('Nonlinear stops answering while somebody types', () => {
       await expect(field(page, name)).toBeFocused()
       // What needs Nonlinear stays off, and says why.
       await expect(button(page, `More about ${id}`)).toBeVisible()
-      await expect(fact(page, 'priority').getByRole('button')).toHaveAccessibleDescription(/Not while Nonlinear doesn’t answer/)
+      await expect(fact(page, 'priority').getByRole('button')).toHaveAccessibleDescription(/Unavailable while Nonlinear isn’t responding/)
       await page.keyboard.type(' and again')
       await nonlinear.startAgain()
       await expect(page.getByText(HERE)).toHaveCount(0)
@@ -721,14 +721,14 @@ test.describe('Nonlinear stops answering while somebody types', () => {
   test('a title can be begun then too: it is kept, and saved once somebody asks for that', async ({ nonlinear, openWindow }) => {
     const { id, page } = await opened(nonlinear, openWindow)
     await nonlinear.stop()
-    await expect(page.getByText('Not while Nonlinear doesn’t answer').first()).toBeAttached()
+    await expect(page.getByText('Unavailable while Nonlinear isn’t responding').first()).toBeAttached()
     await button(page, 'Dye the wool').click()
     await field(page, 'Title').fill('Dye it twice')
     await expect(page.locator('.issue-top').getByText(HERE)).toBeVisible()
     await page.keyboard.press('Enter')
     await expect(heading(page, 'Dye it twice')).toBeVisible()
     await nonlinear.startAgain()
-    await page.locator('.issue-top').getByRole('button', { name: 'Save it' }).click()
+    await page.locator('.issue-top').getByRole('button', { name: 'Save' }).click()
     await has(nonlinear, id).toBe({ title: 'Dye it twice' })
     await expect.poll(() => drafts(nonlinear)).toEqual([])
   })
@@ -791,8 +791,8 @@ test.describe('the page is loaded again before the server has answered', () => {
       await field(page, 'Title').fill('Dye it twice')
     }],
     ['done_means', 'It is sent', async (page: Page) => {
-      await button(page, 'Add a line').click()
-      await field(page, 'A new line of Done means').fill('It is sent')
+      await button(page, 'Add requirement').click()
+      await field(page, 'New requirement').fill('It is sent')
     }],
   ] as const) {
     test(`what was sent for ${what} is no draft any more once it is saved, and other words stay one`, async ({ nonlinear, openWindow }) => {
@@ -866,7 +866,7 @@ test.describe('the list', () => {
     const { id } = await claimed(nonlinear)
     const page = await openWindow({ path: '/team/TST/issues' })
     await trash(page, id)
-    await expect(page.locator('.toast')).toContainText(`${id} is in the trash.`)
+    await expect(page.locator('.toast')).toContainText(`Moved ${id} to Trash.`)
     await expect(row(page, id)).toHaveCount(0)
   })
 

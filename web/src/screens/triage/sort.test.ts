@@ -50,7 +50,7 @@ test('what is missing is named, each by itself and all at once, in the order of 
   expect(missing(issue(1, { type: 'bug', project: 2, priority: 3, estimate: 1 }), all)).toEqual(['done_means'])
   expect(missing(issue(1), [])).toEqual([])
   expect(wantsSays('To do', ['priority'])).toBe('Before it goes to To do, this team wants a priority.')
-  expect(wantsSays('To do', ['type', 'project', 'done_means'])).toBe('Before it goes to To do, this team wants a type, a project and a line of “Done means”.')
+  expect(wantsSays('To do', ['type', 'project', 'done_means'])).toBe('Before it goes to To do, this team wants a type, a project and a requirement under “Done means”.')
 })
 
 test('the day on which one comes back is said as one says it', () => {

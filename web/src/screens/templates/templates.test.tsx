@@ -326,7 +326,7 @@ test('a refusal to rename a template shows a toast when the name is cleared whil
       const oneTree = (one.type as (props: unknown) => ReactNode)(one.props)
       const nameAsk = findEl<{ title?: string; onOpenChange?: (open: boolean) => void; onDone?: () => void }>(
         oneTree,
-        (el) => el.props.title === 'What is it called?' && typeof el.props.onDone === 'function',
+        (el) => el.props.title === 'Template name' && typeof el.props.onDone === 'function',
       )
       ask = nameAsk?.props
     }

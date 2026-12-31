@@ -10,11 +10,11 @@ gallery: []
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen holds a team’s name, its permanent issue prefix (the short code at the start of every issue number, such as `APP`), and the button to put the team in the trash. Open it from the team name at the top left of the sidebar under `button:Settings of this team`.
+Open the team menu in the sidebar and choose `button:Team settings`. Here you can rename the team, see its permanent **Issue ID prefix**, or move the team to Trash.
 
 ## Good to know
 
 - Use the tabs in the head to move between **General**, **Statuses**, **Labels**, **Proof**, and **GitHub** for this team.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
-- Trashing a team sends its own projects, issues, files, labels, and shared-brain lines to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.
+- Trashing a team sends its own projects, issues, files, labels, and Shared brain entries to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.
 - Switching teams in the sidebar while on a team settings tab opens the same tab for the other team.

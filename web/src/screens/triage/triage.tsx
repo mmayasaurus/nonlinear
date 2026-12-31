@@ -117,7 +117,7 @@ export function Triage(props: TriageProps) {
     if (was?.id === shown?.id && was?.away === null && shown?.away) {
       // It stays open. So its line has to be in sight, and the focus goes there with it.
       setUnfolded(true)
-      setSaid(`${shown.id} was put away${forHowLong(shown.away.until, today)}`)
+      setSaid(`${shown.id} was deferred${forHowLong(shown.away.until, today)}`)
     }
   }
   /** What waits now, for an answer that comes later. */
@@ -190,7 +190,7 @@ export function Triage(props: TriageProps) {
   const its = teams.find(({ team }) => shown && isOf(shown.id, team)) ?? teams[0]
   const head = {
     title: 'Triage',
-    ...(count > 0 && { sub: count === 1 ? '1 waits for your yes. No agent begins on it before that.' : `${String(count)} wait for your yes. No agent begins on them before that.` }),
+    ...(count > 0 && { sub: count === 1 ? '1 issue needs your approval before an agent can start.' : `${String(count)} issues need your approval before agents can start.` }),
     ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{several ? `Rules of ${its.team.name}` : 'Rules'}</Button> }),
   }
   if (here.length === 0) {
@@ -256,7 +256,7 @@ export function Triage(props: TriageProps) {
             />
           </Goes>
         ) : (
-          <Quiet>{count === 0 ? <Nothing {...props} /> : <Empty title="This isn’t here any more.">Choose something else at the left.</Empty>}</Quiet>
+          <Quiet>{count === 0 ? <Nothing {...props} /> : <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>}</Quiet>
         )}
       </Panes>
     </Screen>
@@ -288,7 +288,7 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
   const awayId = useId()
   return (
     <div ref={around} className="triage-lists">
-      {groups.length > 0 && <PaneLines label="What waits for your yes" groups={groups} open={open} onOpen={onOpen} />}
+      {groups.length > 0 && <PaneLines label="Awaiting approval" groups={groups} open={open} onOpen={onOpen} />}
       {away.length > 0 && (
         <>
           <MayBeOff
@@ -301,11 +301,11 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
             }}
           >
             <span className="triage-away-caret"><Icon name="chevron" size={13} color="mut" /></span>
-            <strong>Put away</strong>
+            <strong>Deferred</strong>
             <span className="triage-away-note">{awaySays}</span>
           </MayBeOff>
           <div id={awayId} className="triage-away-lines" hidden={!isUnfolded}>
-            {below.length > 0 && <PaneLines label="Put away" groups={below} open={open} onOpen={onOpen} />}
+            {below.length > 0 && <PaneLines label="Deferred" groups={below} open={open} onOpen={onOpen} />}
           </div>
         </>
       )}
@@ -319,7 +319,7 @@ function whatHappened(id: string, answer: TriageAnswer, today: string): string {
   if ('decline' in answer) return `${id} is declined.`
   if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
   if ('ask_back' in answer) return `You asked about ${id}. It is put away${forHowLong(null, today)}`
-  return `${id} is put away${forHowLong(answer.put_away.until, today)}`
+  return `Deferred ${id}${forHowLong(answer.put_away.until, today)}`
 }
 
 /** The end of a sentence that says that one is put away. */
@@ -397,13 +397,13 @@ function Nothing({ teams, onWait, off }: TriageProps) {
     )
   }
   return (
-    <Empty icon="triage" title="Nothing waits for your yes" note={`You can change this at any time in the settings of ${teams.length > 1 ? 'each' : 'the'} team.`}>
+    <Empty icon="triage" title="Nothing needs approval" note={`You can change this at any time in the settings of ${teams.length > 1 ? 'each' : 'the'} team.`}>
       {teams.map(({ team, settings }) => (
         <span key={team.prefix} className="triage-nothing">
           <Words>
             {named(settings.agents_wait
-              ? 'What your agents find while they work waits here, and no agent begins on it before your yes.'
-              : `What your agents find while they work goes straight to ${todoOf(team)}. What somebody sends from outside waits here.`, team)}
+              ? 'Issues your agents find wait here for your approval. No agent can start them until you approve.'
+              : `Issues your agents find go straight to ${todoOf(team)}. Outside submissions wait here.`, team)}
           </Words>
         </span>
       ))}
@@ -425,11 +425,11 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
     <div ref={box}>
       <Empty
         icon="triage"
-        title="Nothing waits for your yes"
+        title="Nothing needs approval"
         actions={
           <>
             <Button look="primary" size="large" off={off} isPending={isSending && asked === true} isDisabled={isSending && asked === false} onPress={() => { say(true) }}>
-              Yes, let it wait here first
+              Require approval
             </Button>
             <Button look="quiet" size="large" off={off} isPending={isSending && asked === false} isDisabled={isSending && asked === true} onPress={() => { say(false) }}>
               Leave it as it is

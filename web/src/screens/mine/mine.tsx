@@ -85,23 +85,23 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
   const lines = useMemo(
     () =>
       [
-        { key: 'own', name: 'You own', mark: <Icon name="person" size={17} />, rows: own },
+        { key: 'own', name: 'Owned by you', mark: <Icon name="person" size={17} />, rows: own },
         { key: 'flagged', name: 'Flagged by you', mark: <Icon name="flag" size={17} />, rows: flagged },
-        { key: 'filed', name: 'Filed by you', mark: <Icon name="write" size={17} />, rows: filed },
-        { key: 'done', name: 'Done in the last 2 weeks', mark: <StatusMark kind="done" silent />, rows: done },
+        { key: 'filed', name: 'Created by you', mark: <Icon name="write" size={17} />, rows: filed },
+        { key: 'done', name: 'Completed in the last 2 weeks', mark: <StatusMark kind="done" silent />, rows: done },
       ].flatMap(({ rows, ...head }): (Head | IssueRow)[] => (rows.length === 0 ? [] : [{ ...head, count: rows.length }, ...rows])),
     [own, flagged, filed, done],
   )
   const make = onNew && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
   const back = useRef<ReturnTo>(null)
   return (
-    <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
+    <Screen title="My issues" sub="Issues you own, flag, or create" right={make}>
       {(filtered !== undefined || lines.length > 0) && bar}
       <div className="issues-beside">
         {filtered !== undefined ? <Quiet>{filtered}</Quiet> : lines.length === 0 ? (
           <Quiet>
-            <Empty icon="person" title="Nothing here is yours yet">
-              Issues that you own, flagged or filed stand here, and what of them got done in the last 2 weeks.
+            <Empty icon="person" title="No issues yet">
+              Issues you own, flag, or create appear here, including those completed in the last 2 weeks.
             </Empty>
           </Quiet>
         ) : (
@@ -227,7 +227,7 @@ function Lines({
             >
               {(item) =>
                 'count' in item ? (
-                  <GridListItem id={`group ${item.key}`} isDisabled textValue={`${item.name}, ${String(item.count)}`} className="issue-group">
+                  <GridListItem id={`group ${item.key}`} isDisabled textValue={`${item.name}, ${item.count === 1 ? '1 issue' : String(item.count) + ' issues'}`} className="issue-group">
                     {item.mark}
                     <span className="issue-group-title">{item.name}</span> <span className="issue-group-count">{item.count}</span>{' '}
                     <span className="unseen">{item.count === 1 ? 'issue' : 'issues'}</span>

@@ -24,7 +24,7 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
     <div className="prefs">
       <PreferencesHead on="look" saving={saving} written={written} />
       <PreferencesColumn label="Preferences, Appearance" place="preferences-look">
-        <Setting name="Theme" hint="Every theme has a light and a dark side.">
+        <Setting name="Theme" hint="Each theme has a light and a dark version.">
           <ThemeTiles
             tiles={themes.map(({ id, name }) => ({ id, name, light: { theme: `${id}-light` }, dark: { theme: `${id}-dark` } }))}
             value={look.theme}
@@ -44,7 +44,7 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
             choices={[
               { id: 'light', name: 'Light' },
               { id: 'dark', name: 'Dark' },
-              { id: 'mac', name: 'Like my Mac' },
+              { id: 'mac', name: 'Match my Mac' },
             ]}
             off={off}
           />
@@ -68,9 +68,9 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
             />
           </div>
         </Setting>
-        <Setting name="Height of a row">
+        <Setting name="Row height">
           <Segments
-            label="Height of a row"
+            label="Row height"
             value={rowHeight}
             onChange={onRowHeight}
             choices={[

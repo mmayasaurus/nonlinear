@@ -23,7 +23,7 @@ export interface TellMeProps {
 export function TellMe({ isOpen, happened, onClose, onAsk }: TellMeProps) {
   return (
     <Dialog
-      title="Should your Mac tell you when an agent needs you?"
+      title="Get a notification on this Mac when an agent needs you?"
       sub={
         happened ? (
           <>
@@ -37,12 +37,12 @@ export function TellMe({ isOpen, happened, onClose, onAsk }: TellMeProps) {
       width={640}
       isOpen={isOpen}
       onClose={onClose}
-      note="What it tells you is up to you, in Preferences."
+      note="Choose which notifications you get in Preferences."
       actions={
         <>
           <Button onPress={onClose}>Not now</Button>
           <Button look="primary" onPress={onAsk}>
-            Yes, let my Mac ask
+            Request permission
           </Button>
         </>
       }
@@ -73,8 +73,8 @@ export interface TellMeOffProps {
 export function TellMeOff({ isOpen, onClose, onOpenSettings }: TellMeOffProps) {
   return (
     <Dialog
-      title="Your Mac doesn’t show them yet"
-      sub="It took that for a no. That happens easily, and you can change it at any time."
+      title="Notifications are off"
+      sub="Notifications are off. You can turn them on at any time."
       width={640}
       isOpen={isOpen}
       onClose={onClose}
@@ -83,7 +83,7 @@ export function TellMeOff({ isOpen, onClose, onOpenSettings }: TellMeOffProps) {
         <>
           <Button onPress={onClose}>Leave it off</Button>
           <Button look="primary" onPress={onOpenSettings}>
-            Open the Mac’s settings
+            Open System Settings
           </Button>
         </>
       }
@@ -91,11 +91,11 @@ export function TellMeOff({ isOpen, onClose, onOpenSettings }: TellMeOffProps) {
       <Steps
         picture={<MacsSwitch />}
         steps={[
-          'Open the Mac’s settings. They open at the page of Nonlinear.',
+          'Open System Settings to see Nonlinear’s notification settings.',
           <>
             Turn on <strong>Allow notifications</strong>.
           </>,
-          'Come back. Nonlinear notices it by itself.',
+          'Return to Nonlinear. It detects the change automatically.',
         ]}
       />
     </Dialog>

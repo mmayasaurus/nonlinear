@@ -191,7 +191,7 @@ const backAgain = ({ id }: RetiredView) => {
   return one ? [fresh(one)] : []
 }
 
-const NOT_NOW = 'Not while Nonlinear doesn’t answer'
+const NOT_NOW = 'Unavailable while Nonlinear isn’t responding'
 
 /** Whether Nonlinear answers. `gallery-off` is the moment in which it stops. */
 function useOff(): string | undefined {

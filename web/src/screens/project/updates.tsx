@@ -110,7 +110,7 @@ function Inside(props: UpdatesProps) {
         over()
       }, (wrong: unknown) => {
         finishSent(false)
-        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
+        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.' })
         over()
       })
   }
@@ -174,7 +174,7 @@ function Inside(props: UpdatesProps) {
           <div className="update-send">
             <div className="update-ways">
               <Button ref={publish} look="primary" size="tall" off={off} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
-              <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Keep it as a draft</Button>
+              <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
               <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
             </div>
             <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
@@ -233,14 +233,14 @@ function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { dr
   return (
     <WhileHere role="status" className="update-changed" returnTo={returnTo}>
       <p><Words>{`${who} changed the draft while you were writing. Yours is still here.`}</Words></p>
-      <Button look="text" onPress={() => { setOpen(true) }}>Look at both</Button>
+      <Button look="text" onPress={() => { setOpen(true) }}>Compare both</Button>
       <BothValues
         title={`${who} changed the draft while you were writing`}
         isOpen={isOpen}
         onClose={() => { setOpen(false) }}
         returnTo={returnTo}
         texts={[
-          { title: 'There now', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(onDrop) },
+          { title: 'Current', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(onDrop) },
           { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.throwAway(WORDS); writing.writeOver(WORDS, mine.text, shown) }) },
         ]}
       />
@@ -277,7 +277,7 @@ function Counted({ facts, lastDay, today, isShort, onShowIssues }: CountedProps)
           </li>
         ))}
       </ul>
-      {!isShort && <p className="plan-quiet update-stays">{worked !== '' && `${worked}. `}This goes along as it is, and nobody can change it.</p>}
+      {!isShort && <p className="plan-quiet update-stays">{worked !== '' && `${worked}. `}These figures are included automatically and can’t be edited.</p>}
     </section>
   )
 }

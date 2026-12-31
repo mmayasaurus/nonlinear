@@ -141,11 +141,11 @@ test('“Do it again” says why it can’t be done now, and sends nothing in se
   }
   renderToStaticMarkup(<Screen />)
   const again = said[0]?.action
-  expect(again?.name).toBe('Do it again')
-  notNow.mockReturnValue('Not while Nonlinear doesn’t answer')
+  expect(again?.name).toBe('Redo')
+  notNow.mockReturnValue('Unavailable while Nonlinear isn’t responding')
   again?.onPress()
   expect(send).toHaveBeenCalledTimes(1)
-  expect(said[1]).toMatchObject({ text: 'It wasn’t taken back.', note: 'Not while Nonlinear doesn’t answer' })
+  expect(said[1]).toMatchObject({ text: 'Couldn’t undo this change.', note: 'Unavailable while Nonlinear isn’t responding' })
   notNow.mockReturnValue(undefined)
   again?.onPress()
   expect(send).toHaveBeenCalledTimes(2)
@@ -222,11 +222,11 @@ test('“Undo” and “Do it again” of before take nothing back in other data
   renderToStaticMarkup(<Screen />)
   data = 1
   const actions = said.splice(0).map(({ action }) => action)
-  expect(actions.map((one) => one?.name)).toEqual(['Undo', 'Do it again'])
+  expect(actions.map((one) => one?.name)).toEqual(['Undo', 'Redo'])
   for (const one of actions) one?.onPress()
   expect(send).toHaveBeenCalledTimes(1)
-  const note = 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.'
-  expect(said).toMatchObject([1, 2].map(() => ({ text: 'It wasn’t taken back.', note })))
+  const note = 'Nonlinear switched to different data, possibly a backup. Check History for this change.'
+  expect(said).toMatchObject([1, 2].map(() => ({ text: 'Couldn’t undo this change.', note })))
 })
 
 test('“Do it again” that is asked about first is the last change of this window too, once it is done', () => {

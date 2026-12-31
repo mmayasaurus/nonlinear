@@ -30,7 +30,7 @@ test('a mark says what it means, unless the words stand beside it', () => {
   expect(drawn(<StatusMark kind="backlog" name="Someday" />)).toContain('aria-label="Someday"')
   expect(drawn(<PriorityMark level={2} />)).toContain('aria-label="High priority"')
   expect(drawn(<PriorityMark level={0} />)).toContain('aria-label="No priority"')
-  expect(drawn(<FlagMark kind="needs_owner" />)).toContain('aria-label="Needs somebody"')
+  expect(drawn(<FlagMark kind="needs_owner" />)).toContain('aria-label="Unclaimed in review"')
   expect(drawn(<FlagMark kind="stuck" />)).toContain('aria-label="Stuck"')
   expect(drawn(<Icon name="close" label="Close" />)).toContain('role="img" aria-label="Close"')
   for (const silent of [

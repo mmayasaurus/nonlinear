@@ -26,7 +26,7 @@ test('the three notices about attached files are known by their first sentence, 
   ])
 })
 
-test('the way back to a backup is told in the words that stand on the screens', () => {
+test('recovery instructions give the app steps before Finder, and both backup actions are available', () => {
   const core = '../../../../crates/core/src'
   // Without the line breaks, which fall anywhere.
   const errors = read(`${core}/error.rs`).replace(/\\\n\s*/g, '').replaceAll('\\"', '"')
@@ -39,6 +39,6 @@ test('the way back to a backup is told in the words that stand on the screens', 
 
   expect(screens.some(({ name }) => name === 'Preferences')).toBe(true)
   expect(preferencesPages.backups).toBe('Backups')
-  expect(read('backups.tsx')).toContain("'Look inside'")
-  expect(read('live-copy.tsx')).toMatch(/^\s*Go back to this backup…$/m)
+  expect(read('backups.tsx')).toContain("'Preview backup'")
+  expect(read('live-copy.tsx')).toMatch(/^\s*Restore this backup…$/m)
 })

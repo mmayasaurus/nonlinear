@@ -179,9 +179,9 @@ function Line({ line, undo, isGoing, refused, isAsked, off, onUndo }: LineProps)
           <Undo says={undo.button} label={`${undo.button}: ${says}`} isPending={isGoing} off={off} onPress={onUndo} returnTo={() => row.current} />
         )}
         {!line.undone && 'why' in undo && <span className="unseen">{undo.why}</span>}
-        <span role="status" className="lead-did-back">{line.undone && 'Taken back'}</span>
+        <span role="status" className="lead-did-back">{line.undone && 'Undone'}</span>
       </div>
-      <Refused what="Not taken back.">{isAsked || line.undone ? undefined : refused}</Refused>
+      <Refused what="Couldn’t undo this change.">{isAsked || line.undone ? undefined : refused}</Refused>
     </li>
   )
 }

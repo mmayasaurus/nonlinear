@@ -31,11 +31,11 @@ export function useThrownDrafts({ onThrowAway, onPutBack, onForget }: Throwing):
     close?.()
     let isBack = false
     mine.close = toast({
-      text: gone.length === 1 ? 'The draft is thrown away' : `${String(gone.length)} drafts are thrown away`,
+      text: gone.length === 1 ? 'Draft discarded' : `Discarded ${String(gone.length)} drafts`,
       note: gone.map(({ name }) => name).join(', '),
       icon: 'trash',
       action: {
-        name: gone.length === 1 ? 'Put it back' : 'Put them back',
+        name: 'Undo',
         icon: 'undo',
         onPress: () => {
           isBack = true

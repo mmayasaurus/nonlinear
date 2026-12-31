@@ -92,7 +92,7 @@ export function Inbox(props: InboxProps) {
   const all = [...look, ...well, ...before]
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
   const shown = all.find(({ id }) => String(id) === isOpen)
-  const sub = 'What happened. Nothing here waits for an answer.'
+  const sub = 'Recent activity. No reply needed.'
   const lost = <Lost {...props} />
   const list = useRef<PaneListRef>(null)
   // "Leave it" takes its line away. The line after it has the focus then, or the one before.
@@ -109,9 +109,9 @@ export function Inbox(props: InboxProps) {
       <Screen title="Inbox" sub={sub}>
         {lost}
         <Quiet>
-          <Empty icon="inbox" title="Nothing has happened yet" actions={<Button href={props.waitingHref}>Go to Waiting on you</Button>}>
-            When an agent finishes something, gets stuck or hands it back, you read it here. What needs an answer from you
-            stands under Waiting on you.
+          <Empty icon="inbox" title="No activity yet" actions={<Button href={props.waitingHref}>Go to Waiting on you</Button>}>
+            See when agents finish work, get stuck, or hand work back. For questions that need an answer, open Waiting on
+            you.
           </Empty>
         </Quiet>
       </Screen>
@@ -126,7 +126,7 @@ export function Inbox(props: InboxProps) {
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
   const groups = [
-    ...group('look', 'May need a look', look, { part: awayPart }),
+    ...group('look', 'Worth a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
@@ -139,7 +139,7 @@ export function Inbox(props: InboxProps) {
       right={
         <Button
           icon="check"
-          off={off ?? (hasUnread ? undefined : 'Nothing is unread')}
+          off={off ?? (hasUnread ? undefined : 'No unread activity')}
           onPress={onReadAll}
         >
           Mark all as read
@@ -167,11 +167,11 @@ export function Inbox(props: InboxProps) {
               if (read.length > 0 && off === undefined) onRead(read)
             }}
           />
-          {problem !== undefined && <Refused what="The Inbox couldn’t be read just now.">{problem}</Refused>}
+          {problem !== undefined && <Refused what="Couldn’t load Inbox just now.">{problem}</Refused>}
           {hasMore && onMore && <More onMore={onMore} isLoading={isLoading} />}
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
-          <Quiet><Empty title="This isn’t here any more.">Choose something else at the left.</Empty></Quiet>
+          <Quiet><Empty title="This item is no longer available.">Select another item in the sidebar.</Empty></Quiet>
         )}
       </Panes>
     </Screen>
@@ -183,7 +183,7 @@ function More({ onMore, isLoading }: { onMore: () => void; isLoading: boolean })
   const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>('.inbox-list .pane-list'))
   return (
     <div ref={box} className="inbox-more">
-      <Button size="small" again isPending={isLoading} onPress={onMore}>Show earlier ones</Button>
+      <Button size="small" again isPending={isLoading} onPress={onMore}>Show earlier activity</Button>
     </div>
   )
 }
@@ -354,7 +354,7 @@ function GiveIssue({ row, crew, statuses, onGive, off }: {
         returnTo={returnTo}
         button={
           <Button icon="crew" off={off} isPending={isPending}>
-            {claim === null ? 'Give it to somebody' : 'Give it to somebody else'}
+            {claim === null ? 'Assign…' : 'Reassign…'}
           </Button>
         }
         onPick={(to) => {
@@ -409,7 +409,7 @@ function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, lea
       }
     >
       <p className="news-why"><Words>{circleWhy(circle)}</Words></p>
-      <ol className="news-circle" aria-label="The last messages">
+      <ol className="news-circle" aria-label="Recent messages">
         {circle.said.map((one) => (
           <li key={saidKey(one.id)}>
             <Portrait name={one.by} face={writerOf(one, crew)?.portrait} size={26} silent />
@@ -426,7 +426,7 @@ function Circle({ circle, crew, row: rowOf, hrefOf, roomHref, onLeaveCircle, lea
           {onLeaveCircle && <Button isPending={isBusy} off={off} onPress={() => { send((then) => { onLeaveCircle(circle, then) }) }}>Leave it</Button>}
         </div>
         <Refused what="Not left.">{refused}</Refused>
-        <p className="opened-note">A word from you, and they hear of each other again.</p>
+        <p className="opened-note">Send a message to resume notifications between these agents.</p>
       </div>
     </Opened>
   )
@@ -495,7 +495,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
       <Refused isKept>{sending.refused}</Refused>
       <p className="opened-note">
         <Words>
-          {has === undefined ? 'Nobody has it now. It is kept on the issue as a comment.' : `${has} reads it at its next step. It is kept on the issue as a comment.`}
+          {has === undefined ? 'This issue is unclaimed. Your message will be saved as a comment.' : `${has} will see your message at the next step. It’s also saved as a comment on the issue.`}
         </Words>
       </p>
     </div>

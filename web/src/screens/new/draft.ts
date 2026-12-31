@@ -73,7 +73,7 @@ export function emptyDraft(id: string, { team, project, priority = 0, parent = n
 }
 
 /** What is said of one that was sent and has no clear answer. */
-export const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
+export const UNCLEAR = 'Nonlinear can’t confirm yet whether the issue was created.'
 
 /** `owner` in the lists of the server: whoever sits here. */
 export const YOU = 'owner'

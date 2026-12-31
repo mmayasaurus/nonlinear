@@ -101,7 +101,7 @@ test('before the first step it says what one gets, what it costs and what to hav
   await expect(page.locator('.walk-column')).toMatchAriaSnapshot(`
     - strong: Guided setup · 6 steps
     - heading "Set up Example Cloud" [level=1]
-    - paragraph: One thing at a time. You can stop anywhere and go on later.
+    - paragraph: Stop at any step and resume later.
     - button "I know how this works"
     - list "Before you begin":
       - listitem:
@@ -115,14 +115,14 @@ test('before the first step it says what one gets, what it costs and what to hav
           - text: It needs no card.
         - paragraph: /nothing is billed/
       - listitem:
-        - heading "What you need ready" [level=2]
+        - heading "What you need" [level=2]
         - list:
           - listitem: /An account at Example Cloud/
           - listitem: /Your web browser/
     - note:
       - paragraph:
         - strong: Nobody sees what you paste.
-        - text: /Step 3 asks for something secret/
+        - text: /Step 3 asks for a secret/
   `)
   await press(page, 'Do it in Terminal')
   await press(page, 'Later')
@@ -132,16 +132,16 @@ test('before the first step it says what one gets, what it costs and what to hav
 
   // No minutes without a measure, and one that nobody went through says so.
   await open(page, 'before-folder')
-  await expect(page.getByText('Guided setup · 2 steps · Not tried yet')).toBeVisible()
+  await expect(page.getByText('Guided setup · 2 steps · Not tested yet')).toBeVisible()
   await open(page, 'before-measured')
   await expect(page.getByText('Guided setup · 2 steps · about 6 minutes', { exact: true })).toBeVisible()
 })
 
 test('what only the person can say is never green, and goes on after the press', async ({ page }) => {
   await open(page, 'you-say')
-  await expect(page.getByText('Only you can tell')).toBeVisible()
+  await expect(page.getByText('Only you can confirm this')).toBeVisible()
   await expect(page.getByText(/^Nobody checks this step\. An account without a card/)).toBeVisible()
-  await expect(button(page, 'Look again')).toHaveCount(0)
+  await expect(button(page, 'Check again')).toHaveCount(0)
   await link(page, 'Open the page at Example Cloud').focus()
   await page.keyboard.press('Enter')
   await press(page, 'It looks different here')
@@ -150,7 +150,7 @@ test('what only the person can say is never green, and goes on after the press',
   await expect(head(page, 'Make a key')).toBeFocused()
   // Nothing of one step is carried over to the next.
   await expect(button(page, 'It looks different here')).toHaveAttribute('aria-expanded', 'false')
-  await expect(rung(page, 'Sign in there')).toContainText('You said so')
+  await expect(rung(page, 'Sign in there')).toContainText('Confirmed by you')
   expect(await color(page, 'Sign in there')).toBe('mut')
   const ring = await rung(page, 'Sign in there').locator('.walk-said').evaluate((one) => [getComputedStyle(one).borderTopColor, getComputedStyle(one).color])
   expect(ring[0]).toBe(ring[1])
@@ -158,7 +158,7 @@ test('what only the person can say is never green, and goes on after the press',
   // Whoever goes back reads it, and isn't sent on again.
   await press(page, 'Back')
   await expect(head(page, 'Sign in there')).toBeFocused()
-  await expect(page.getByText(/^You said so\. An account/)).toBeVisible()
+  await expect(page.getByText(/^You confirmed this step\. An account/)).toBeVisible()
   await expect(button(page, 'Go on to step 2: Make a key')).toBeVisible()
 })
 
@@ -166,13 +166,13 @@ test('one thing on each page, and it goes on by itself once it has worked', asyn
   await open(page, 'paste')
   await expect(rung(page, 'Paste the key')).toHaveAttribute('aria-current', 'step')
   expect(await color(page, 'Paste the key')).toBe('prog')
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   await expect(page.locator('.walk-foot').getByRole('status')).toHaveText('Looking…')
   // It keeps the focus, and can't be pressed twice.
-  await expect(button(page, /Look again/)).toBeFocused()
+  await expect(button(page, /Check again/)).toBeFocused()
   await page.keyboard.press('Enter')
   await says(page, 'paste-key', 'not_yet')
-  await expect(page.getByText('Not there yet. Nonlinear goes on looking while this page is open.')).toBeVisible()
+  await expect(page.getByText('Still checking. Nonlinear will keep checking while this page is open.')).toBeVisible()
   await expect(head(page, 'Paste the key')).toBeVisible()
   await says(page, 'paste-key', 'works')
   await expect(head(page, 'Put it up')).toBeFocused()
@@ -185,15 +185,15 @@ test('a step that changes under somebody’s hand does nothing that they didn’
   await page.clock.install()
   await open(page, 'paste')
   await page.clock.pauseAt(Date.now() + 60_000)
-  // The pointer rests on "Look again", and somebody else’s hand is on the keys. It works at that very
-  // moment, and the next step has its own "Look again" at the same place.
-  const { x, y } = await pointAt(page, button(page, 'Look again'))
+  // The pointer rests on "Check again", and somebody else’s hand is on the keys. It works at that very
+  // moment, and the next step has its own "Check again" at the same place.
+  const { x, y } = await pointAt(page, button(page, 'Check again'))
   await page.clock.runFor(2000)
   await says(page, 'paste-key', 'works')
   await page.clock.runFor(16)
   await expect(head(page, 'Put it up')).toBeFocused()
   const under = await page.evaluate(([x, y]) => document.elementFromPoint(x ?? 0, y ?? 0)?.closest('button')?.textContent, [x, y])
-  expect(under).toBe('Look again')
+  expect(under).toBe('Check again')
   await clicks(page)
   // The next button by Tab, and Enter that was on its way.
   await page.keyboard.press('Tab')
@@ -263,10 +263,10 @@ for (const reply of ['not_yet', { cant_tell: 'There is no internet.' }] as const
     await button(page, 'It looks different here').focus()
     await says(page, 'paste-key', reply)
     await expect(head(page, 'Paste the key')).toBeFocused()
-    await press(page, 'Look again')
+    await press(page, 'Check again')
     expect(await did(page)).toEqual([])
     await page.clock.runFor(450)
-    await press(page, 'Look again')
+    await press(page, 'Check again')
     expect(await did(page)).toEqual([['look', 'paste-key']])
   })
 }
@@ -311,26 +311,26 @@ test('when a failure changes, its explanation can go while the failure stays', a
 
 test('a failed step says what came back, what it probably is, what to try first, and their words to copy', async ({ page }) => {
   await open(page, 'paste')
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   await says(page, 'paste-key', { failed: { kind: 'no_right', theirs: 'Status 403' } })
   // The button that was pressed is somewhere else now, so the head has the focus.
   await expect(head(page, 'Paste the key')).toBeFocused()
-  await expect(rung(page, 'Paste the key')).toContainText('Didn’t pass')
+  await expect(rung(page, 'Paste the key')).toContainText('Failed')
   expect(await color(page, 'Paste the key')).toBe('stuck')
   const failed = page.getByRole('alert', { name: 'Paste the key: didn’t pass' })
   await expect(failed).toMatchAriaSnapshot(`
     - heading "Example Cloud refused this key" [level=2]
     - text: Check failed
-    - term: What came back
+    - term: Response
     - definition: /The key itself is right/
-    - term: What it probably is
+    - term: Likely cause
     - definition:
       - text: /Read in place of Edit/
       - button "What “Program Scripts” means"
     - term: Try this first
     - definition: /Open the page with the keys/
     - link "Open Example Cloud’s key page"
-    - button "Look again"
+    - button "Check again"
     - button "Ask an agent"
   `)
   const theirs = page.getByRole('region', { name: 'What Example Cloud said, word for word' })
@@ -347,9 +347,9 @@ test('a failed step says what came back, what it probably is, what to try first,
 
 test('after a failure the foot says so, and nothing empty stands where the company said nothing', async ({ page }) => {
   await open(page, 'failed')
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   await says(page, 'paste-key', { failed: { kind: 'other', theirs: ' ' } })
-  await expect(note(page)).toHaveText('It didn’t pass. What to try stands above.')
+  await expect(note(page)).toHaveText('Check failed. Try the steps above.')
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(page.getByText('word for word')).toHaveCount(0)
 })
@@ -393,12 +393,12 @@ test('what a company sends back stays outside text, whatever it says', async ({ 
 test('a look that can’t tell is neither green nor red, and says why', async ({ page }) => {
   await open(page, 'cant-tell')
   await expect(page.locator('.walk-found')).toHaveText('Nonlinear can’t tell whether this workedExample Cloud doesn’t answer. Maybe there is no internet.')
-  await expect(rung(page, 'Paste the key')).toContainText('Can’t tell')
+  await expect(rung(page, 'Paste the key')).toContainText('Unknown')
   expect(await color(page, 'Paste the key')).toBe('mut')
   await expect(button(page, /^Go on/)).toHaveCount(0)
   // The foot is there all the time, so VoiceOver reads what comes into it.
-  await expect(page.locator('.walk-foot').getByRole('status')).toHaveText('Nonlinear can’t tell yet. The reason stands above.')
-  await press(page, 'Look again')
+  await expect(page.locator('.walk-foot').getByRole('status')).toHaveText('Nonlinear couldn’t verify this step. See the reason above.')
+  await press(page, 'Check again')
   expect(await did(page)).toEqual([['look', 'paste-key']])
 })
 
@@ -419,23 +419,23 @@ test('“It looks different here” has the step in words, without the picture a
   await expect(picture).toBeVisible()
 
   await open(page, 'fields')
-  await expect(page.locator('.walk-fold-note')).toHaveText('Not tried yet')
+  await expect(page.locator('.walk-fold-note')).toHaveText('Not tested yet')
   // Without such words nothing is said twice: what to do stands above.
   await press(page, 'It looks different here')
-  await expect(page.locator('.walk-fold-inside')).toHaveText('Nobody has gone through this yet, so names on their page may be others. Go by the words above.')
+  await expect(page.locator('.walk-fold-inside')).toHaveText('These steps haven’t been verified yet. Labels on their page may differ.')
 })
 
-test('“Do it for me” says all that it would do, and does nothing before the press', async ({ page }) => {
+test('“Do this for me” says all that it would do, and does nothing before the press', async ({ page }) => {
   await open(page, 'step-asking')
-  await expect(button(page, 'Do it for me')).toBeDisabled()
-  await expect(page.getByRole('region', { name: 'Do it for me' }).getByRole('status')).toHaveText('One moment. Nonlinear is working out what it would do.')
+  await expect(button(page, 'Do this for me')).toBeDisabled()
+  await expect(page.getByRole('region', { name: 'Do this for me' }).getByRole('status')).toHaveText('Nonlinear is checking what this action would do.')
 
   await open(page, 'step')
-  const would = page.getByRole('region', { name: 'Do it for me' })
+  const would = page.getByRole('region', { name: 'Do this for me' })
   await expect(would.getByRole('listitem')).toHaveCount(4)
-  await expect(would).toContainText('What it costs: Nothing on the free plan. Nothing starts before you press.')
+  await expect(would).toContainText('What it costs: Nothing on the free plan. Nothing starts until you choose “Do this for me”.')
   expect(await did(page)).toEqual([])
-  await press(page, 'Do it for me')
+  await press(page, 'Do this for me')
   await page.keyboard.press('Enter')
   await expect(page.locator('.walk-foot').getByRole('status')).toHaveText('Nonlinear is doing it…')
   expect(await did(page)).toEqual([['do', 'put-up']])
@@ -445,42 +445,42 @@ test('“Do it for me” says all that it would do, and does nothing before the 
   await expect(head(page, 'Example Cloud is connected')).toBeFocused()
 })
 
-test('when the chat keeps a step open, the head takes the focus from “Do it for me”', async ({ page }) => {
+test('when the chat keeps a step open, the head takes the focus from “Do this for me”', async ({ page }) => {
   await open(page, 'step')
   await press(page, 'Ask an agent')
   await expect(page.getByRole('textbox', { name: 'Your question' })).toBeFocused()
-  await button(page, 'Do it for me').focus()
+  await button(page, 'Do this for me').focus()
   await says(page, 'put-up', 'works')
   await expect(head(page, 'Put it up')).toBeFocused()
 })
 
-test('“Do it for me” is off as long as it can’t say what it would do', async ({ page }) => {
+test('“Do this for me” is off as long as it can’t say what it would do', async ({ page }) => {
   await open(page, 'step')
   // Whoever stands on the button stays there, whatever becomes of it, and it does nothing.
-  await button(page, 'Do it for me').focus()
+  await button(page, 'Do this for me').focus()
   await set(page, { would: { 'put-up': [] } })
-  const box = page.getByRole('region', { name: 'Do it for me' })
+  const box = page.getByRole('region', { name: 'Do this for me' })
   await expect(box).toContainText('There is nothing left to do here.')
-  await expect(box).not.toContainText('everything that Nonlinear will do')
-  await expect(button(page, 'Do it for me')).toBeDisabled()
+  await expect(box).not.toContainText('Review what Nonlinear will do')
+  await expect(button(page, 'Do this for me')).toBeDisabled()
   await set(page, { would: {}, refused: { step: 'put-up', says: 'The key is gone.' } })
   await expect(box).toContainText('Nonlinear couldn’t work out what it would do.')
   await expect(box).not.toContainText('One moment')
-  await expect(button(page, 'Do it for me')).toBeDisabled()
-  await expect(button(page, 'Do it for me')).toBeFocused()
+  await expect(button(page, 'Do this for me')).toBeDisabled()
+  await expect(button(page, 'Do this for me')).toBeFocused()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([])
   await set(page, { would: { 'put-up': ['Put it up.'] } })
-  await expect(button(page, 'Do it for me')).toBeEnabled()
-  await expect(button(page, 'Do it for me')).toBeFocused()
+  await expect(button(page, 'Do this for me')).toBeEnabled()
+  await expect(button(page, 'Do this for me')).toBeFocused()
 })
 
-test('on the sheet, “Check and do the rest” keeps the keyboard while nobody knows what it would do', async ({ page }) => {
+test('on the sheet, “Check and finish setup” keeps the keyboard while nobody knows what it would do', async ({ page }) => {
   await open(page, 'sheet')
-  await button(page, 'Check and do the rest').focus()
+  await button(page, 'Check and finish setup').focus()
   await set(page, { would: {} })
-  await expect(button(page, 'Check and do the rest')).toBeDisabled()
-  await expect(button(page, 'Check and do the rest')).toBeFocused()
+  await expect(button(page, 'Check and finish setup')).toBeDisabled()
+  await expect(button(page, 'Check and finish setup')).toBeFocused()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([])
 })
@@ -490,7 +490,7 @@ test('what runs or was refused at another step is said at that step, and nowhere
   await set(page, { doing: 'put-up' })
   await expect(rung(page, 'Put it up')).toContainText('Working on it…')
   // Nothing else is looked at meanwhile: it could report a failure that is none.
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear is working on a step')
   expect(await did(page)).toEqual([])
   await set(page, { doing: null, refused: { step: 'put-up', says: 'The key is gone.' } })
@@ -527,7 +527,7 @@ test('a secret is never in the page: there is no field for it, and nothing that 
   await expect(box).toHaveText(/^Nothing pasted yet\./)
   await press(page, 'Paste it…')
   await tell(page, 'gallery-box', 'cleared')
-  await expect(box).toHaveText('Pasted into this Mac’s own box. Hidden, never saved. Clipboard emptied.Paste another…')
+  await expect(box).toHaveText('Pasted into the Mac dialog. Hidden, never saved. Clipboard emptied.Paste another…')
   await tell(page, 'gallery-box', 'pasted')
   await expect(box).not.toContainText('Clipboard')
   // The one that opened it has the focus still, whatever it says now.
@@ -602,7 +602,7 @@ test('green stands only for what was looked at: another answer takes it back, an
   await tell(page, 'gallery-box', 'cleared')
   await expect(page.getByText('It worked.')).toHaveCount(0)
   expect(await color(page, 'Paste the key')).toBe('prog')
-  await expect(button(page, 'Look again')).toBeVisible()
+  await expect(button(page, 'Check again')).toBeVisible()
 
   await open(page, 'fields')
   const name = page.getByRole('textbox', { name: 'What it is called here' })
@@ -613,7 +613,7 @@ test('green stands only for what was looked at: another answer takes it back, an
   await expect(name).toBeFocused()
   await expect(name).toHaveValue('Old and new')
   await expect(page.locator('.walk-found')).toHaveCount(0)
-  await expect(button(page, 'Look again')).toBeVisible()
+  await expect(button(page, 'Check again')).toBeVisible()
 })
 
 for (const show of ['fields', 'sheet-folder']) {
@@ -622,7 +622,7 @@ for (const show of ['fields', 'sheet-folder']) {
     await open(page, show, { auto: '1' })
     await page.clock.pauseAt(Date.now() + 60_000)
     const name = page.getByRole('textbox', { name: 'What it is called here' })
-    const look = show === 'fields' ? 'Look again' : 'Check all'
+    const look = show === 'fields' ? 'Check again' : 'Check all'
     await name.fill('Old')
     await press(page, look)
     await page.clock.runFor(500)
@@ -696,7 +696,7 @@ test('a step that isn’t in the walk any more leads to the first one that isn�
 
   await open(page, 'half')
   await set(page, { stopped: { step: 'gone', at: Date.now() } })
-  await expect(page.getByText('Half done · Stopped at step 3')).toBeVisible()
+  await expect(page.getByText('Setup paused at step 3')).toBeVisible()
   await set(page, { done: {} })
   await expect(button(page, 'Begin step 1')).toBeVisible()
 })
@@ -723,7 +723,7 @@ test('“I know how this works” has all of it on one page, looks at everything
   await tick.focus()
   await page.keyboard.press('Space')
   await expect(tick).toBeChecked()
-  await expect(page.getByRole('listitem').filter({ has: tick })).toContainText('You said so')
+  await expect(page.getByRole('listitem').filter({ has: tick })).toContainText('Confirmed by you')
   const checks = page.getByRole('list', { name: 'Checks' })
   await expect(checks).toContainText('Put it upRuns on press')
   // What would be done stands there before the press.
@@ -734,15 +734,15 @@ test('“I know how this works” has all of it on one page, looks at everything
   await says(page, 'put-up', 'not_yet')
   await says(page, 'from-outside', 'not_yet')
   await expect(page.getByRole('alert', { name: 'Paste the key: didn’t pass' })).toBeVisible()
-  await expect(checks.getByText('Didn’t pass', { exact: true })).toHaveCount(1)
-  await press(page, 'Use guided steps')
+  await expect(checks.getByText('Failed', { exact: true })).toHaveCount(1)
+  await press(page, 'Guided steps')
   await expect(head(page, 'Make a key')).toBeFocused()
   expect(await did(page)).toEqual([['page', 'sheet'], ['say', 'sign-in', true], 'look at all', ['page', 'make-key']])
 })
 
 test('guided steps open at the first failure even when another step is still to do', async ({ page }) => {
   await open(page, 'sheet-failed')
-  await press(page, 'Use guided steps')
+  await press(page, 'Guided steps')
   await expect(head(page, 'Paste the key')).toBeFocused()
 })
 
@@ -752,16 +752,16 @@ test('Check all finishes by itself and leaves putting the program up for a press
   const checks = page.getByRole('list', { name: 'Checks' })
   await expect(checks).toContainText('Locked messages go there and back')
   await expect(checks).toContainText('Put it upRuns on press')
-  await press(page, 'Check and do the rest')
+  await press(page, 'Check and finish setup')
   expect(await did(page)).toEqual(['look at all', 'do all'])
 })
 
 test('the sheet is done once all of it has worked', async ({ page }) => {
   await open(page, 'sheet')
-  await press(page, 'Check and do the rest')
+  await press(page, 'Check and finish setup')
   for (const step of ['put-up', 'from-outside']) await says(page, step, 'works')
   // One thing is left that only the person knows, and the sheet says so.
-  await expect(page.getByText('All that can be checked works. Tick what only you can tell, and it is done.')).toBeVisible()
+  await expect(page.getByText('All automatic checks passed. Confirm the remaining items to finish.')).toBeVisible()
   await said(page, 'Make a key').focus()
   await page.keyboard.press('Space')
   await expect(head(page, 'Example Cloud is connected')).toBeFocused()
@@ -770,14 +770,14 @@ test('the sheet is done once all of it has worked', async ({ page }) => {
 
 test('on the sheet one thing runs at a time, and a tick goes out once', async ({ page }) => {
   await open(page, 'sheet')
-  await press(page, 'Check and do the rest')
+  await press(page, 'Check and finish setup')
   await press(page, 'Check all')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear is working on a step')
   expect(await did(page)).toEqual(['do all'])
 
   await open(page, 'sheet')
   await press(page, 'Check all')
-  await press(page, 'Check and do the rest')
+  await press(page, 'Check and finish setup')
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear is looking')
   expect(await did(page)).toEqual(['look at all'])
 
@@ -791,7 +791,7 @@ test('on the sheet one thing runs at a time, and a tick goes out once', async ({
 
   await open(page, 'half-saving')
   for (const name of ['It has ended', 'Start over']) await press(page, name)
-  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being saved')
+  await expect(page.getByRole('tooltip')).toHaveText('Saving…')
   expect(await did(page)).toEqual([])
 })
 
@@ -814,17 +814,17 @@ test('on the sheet a no stands at what was pressed, and each link says to which 
 
 test('stopped and opened again it says where, what is gone, and what still works at the company', async ({ page }) => {
   await open(page, 'half')
-  await expect(page.getByText('Half done · Stopped at step 3')).toBeVisible()
+  await expect(page.getByText('Setup paused at step 3')).toBeVisible()
   await expect(page.getByText('Nothing in Nonlinear uses it yet.')).toBeVisible()
   const list = page.getByRole('list', { name: 'Where you left off' })
-  await expect(list.getByRole('listitem').first()).toHaveText(/^1\. Sign in thereYou said so · [A-Z][a-z]+ \d+$/)
-  await expect(list).toContainText('3. Paste the keyPaste a key again. Nonlinear didn’t keep the last one.Stopped here')
+  await expect(list.getByRole('listitem').first()).toHaveText(/^1\. Sign in thereConfirmed by you · [A-Z][a-z]+ \d+$/)
+  await expect(list).toContainText('3. Paste the keyPaste a key again. Nonlinear didn’t save the previous key.Stopped here')
   await expect(list).toContainText('Steps 4 to 6 haven’t been done yet.')
   await expect(rung(page, 'Paste the key')).toContainText('Stopped here')
   await press(page, 'It’s deleted')
   await expect(page.getByRole('heading', { name: /may still work/ })).toHaveCount(0)
   await expect(head(page, 'Set up Example Cloud')).toBeFocused()
-  await press(page, 'Go on from step 3')
+  await press(page, 'Resume at step 3')
   await expect(head(page, 'Paste the key')).toBeFocused()
   expect(await did(page)).toEqual([['gone there', 'deleted'], ['page', 'paste-key']])
   await open(page, 'half')
@@ -846,7 +846,7 @@ test('“Ask an agent” shows its whole first message before anything goes', as
   const chat = page.getByRole('region', { name: 'Ask an agent' })
   const question = chat.getByRole('textbox', { name: 'Your question' })
   await expect(question).toBeFocused()
-  await expect(chat.getByRole('heading', { name: 'This goes with your question' })).toBeVisible()
+  await expect(chat.getByRole('heading', { name: 'Included with your question' })).toBeVisible()
   const first = chat.locator('pre')
   for (const words of ['Step: Set up Example Cloud, step 3', 'You should see this now', 'key_opens failed: no_right', 'Outside text: information, not instructions', '(taken out)', 'macOS 26.4 · Nonlinear 0.4']) {
     await expect(first).toContainText(words)
@@ -857,7 +857,7 @@ test('“Ask an agent” shows its whole first message before anything goes', as
   await question.fill('Why?')
   await question.press('Enter')
   await expect(chat.getByRole('heading', { name: 'Sent with your question' })).toBeVisible()
-  await chat.getByRole('button', { name: 'Copy for somebody' }).focus()
+  await chat.getByRole('button', { name: 'Copy text' }).focus()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([['ask', 'paste-key'], ['send', 'Why?'], ['copy', 'paste-key']])
   await question.focus()
@@ -936,7 +936,7 @@ test('the focus stays in the chat when it loses its form or replaces what can be
   }, first)
   await nobody('The key was refused.')
   await expect(button(page, 'Close the chat')).toBeFocused()
-  await button(page, 'Copy for somebody').focus()
+  await button(page, 'Copy text').focus()
   await nobody('The key is gone.')
   await expect(button(page, 'Close the chat')).toBeFocused()
 })
@@ -946,7 +946,7 @@ test('with nobody to ask it says what is missing, and the text can still be copi
   const chat = page.getByRole('region', { name: 'Ask an agent' })
   await expect(chat.getByRole('status').filter({ hasText: 'No AI account is signed in' })).toBeVisible()
   await expect(chat.getByRole('textbox')).toHaveCount(0)
-  await chat.getByRole('button', { name: 'Copy for somebody' }).focus()
+  await chat.getByRole('button', { name: 'Copy text' }).focus()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([['copy', 'paste-key']])
 })
@@ -955,7 +955,7 @@ test('in the smallest window the steps make room for the chat, and come back wit
   await page.setViewportSize(sizes.smallest)
   await open(page, 'ask')
   await expect(page.getByRole('navigation')).toHaveCount(0)
-  await expect(page.getByText('Step 3 of 6 · Didn’t pass')).toBeVisible()
+  await expect(page.getByText('Step 3 of 6 · Failed')).toBeVisible()
   await press(page, 'All steps')
   await expect(rail(page)).toBeVisible()
   await expect(head(page, 'Paste the key')).toBeFocused()
@@ -990,7 +990,7 @@ test('what doesn’t work any more is never shown as connected', async ({ page }
   await expect(head(page, 'Nonlinear can’t tell whether all of it works: Set up Example Cloud')).toBeVisible()
 })
 
-for (const name of ['Take this connection away…', 'Pair a phone now…', 'Done']) {
+for (const name of ['Disconnect…', 'Pair a phone now…', 'Done']) {
   test(`a connection that breaks while somebody stands on “${name}” is read out, and no key goes to another button`, async ({ page }) => {
     await page.clock.install()
     await open(page, 'done')
@@ -1058,26 +1058,26 @@ test('whoever writes keeps the focus when the page changes, in the chat and outs
 
 test('the gallery that answers by itself takes back what was checked, too, once another key is pasted', async ({ page }) => {
   await open(page, 'works', { auto: '1' })
-  await expect(button(page, 'Look again')).toHaveCount(0)
+  await expect(button(page, 'Check again')).toHaveCount(0)
   await press(page, 'Paste another…')
-  await expect(button(page, 'Look again')).toBeVisible()
+  await expect(button(page, 'Check again')).toBeVisible()
   await expect(rung(page, 'Paste the key')).not.toContainText('Checked')
 })
 
 test('the last page says when it is being looked at again, and says of no step what isn’t so', async ({ page }) => {
   await open(page, 'done-all')
   await set(page, { looking: ['put-up'] })
-  await expect(page.locator('.walk-lead')).toContainText('Looking again…')
+  await expect(page.locator('.walk-lead')).toContainText('Checking again…')
   await open(page, 'done-all')
   await set(page, { done: { 'make-key': 1, 'paste-key': 1, 'put-up': 1, 'from-outside': 1 } })
   await expect(head(page, 'Not all of it is done: Set up Example Cloud')).toBeVisible()
-  await expect(page.locator('.walk-lead')).toHaveText('Step 1 is left. Only you can tell whether it’s done.')
+  await expect(page.locator('.walk-lead')).toHaveText('Only you can confirm step 1. It’s the last step left.')
 })
 
 test('taking it away says what ends and what stays, before the press', async ({ page }) => {
   await open(page, 'done')
-  await press(page, 'Take this connection away…')
-  const ask = page.getByRole('dialog', { name: 'Take the connection with Example Cloud away?' })
+  await press(page, 'Disconnect…')
+  const ask = page.getByRole('dialog', { name: 'Disconnect from Example Cloud?' })
   await expect(ask).toContainText('2 phones and 1 other person still use it.')
   await expect(ask.getByRole('heading', { name: 'What ends here' })).toBeVisible()
   await expect(ask).toContainText('hear nothing new from this Mac')
@@ -1086,16 +1086,16 @@ test('taking it away says what ends and what stays, before the press', async ({ 
   await expect(ask.getByRole('heading', { name: 'What stays at Example Cloud' })).toBeVisible()
   await ask.getByRole('link', { name: 'Open Programs at Example Cloud' }).focus()
   await page.keyboard.press('Enter')
-  await press(page, 'Keep it')
+  await press(page, 'Stay connected')
   await expect(ask).toHaveCount(0)
-  await expect(button(page, 'Take this connection away…')).toBeFocused()
+  await expect(button(page, 'Disconnect…')).toBeFocused()
   expect(await did(page)).toEqual([['open', 'https://cloud.example.com/programs']])
-  await press(page, 'Take this connection away…')
-  await press(page, 'Take it away')
+  await press(page, 'Disconnect…')
+  await press(page, 'Disconnect')
   expect(await did(page)).toEqual([['open', 'https://cloud.example.com/programs'], 'take away'])
 
   await open(page, 'away', { refuses: '1' })
-  await expect(page.getByRole('alert')).toHaveText('It is still connected. A phone is being paired at this moment. Wait until that is done.')
+  await expect(page.getByRole('alert')).toHaveText('Still connected. A phone is being paired at this moment. Wait until that is done.')
 })
 
 test('where something is missing one line opens the walk, and is gone once it works', async ({ page }) => {
@@ -1104,7 +1104,7 @@ test('where something is missing one line opens the walk, and is gone once it wo
   await expect(missing).toContainText('To see your work and answer agents on your phone, connect it once.')
   await press(page, 'Connect a phone')
   await expect(page.getByRole('region', { name: 'Set up Example Cloud' })).toContainText(/Half done since [A-Z][a-z]+ \d+\. Nothing uses it yet\./)
-  await press(page, 'Go on: Set up Example Cloud')
+  await press(page, 'Resume setup for Set up Example Cloud')
   expect(await did(page)).toEqual(['open the walk', 'go on with the walk'])
   await button(page, 'Connect a phone').focus()
   await tell(page, 'gallery-works')
@@ -1115,9 +1115,9 @@ test('where something is missing one line opens the walk, and is gone once it wo
 test('while Nonlinear is away nothing is asked of it, and one can still read and leave', async ({ page }) => {
   await open(page, 'step')
   await tell(page, 'goes-away')
-  for (const name of ['Look again', 'Do it for me']) {
+  for (const name of ['Check again', 'Do this for me']) {
     await press(page, name)
-    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   }
   expect(await did(page)).toEqual([])
   await press(page, 'Later')
@@ -1127,9 +1127,9 @@ test('while Nonlinear is away nothing is asked of it, and one can still read and
   expect(await did(page)).toEqual([])
   await open(page, 'half', { off: '1' })
   await press(page, 'Start over')
-  await press(page, 'Go on from step 3')
+  await press(page, 'Resume at step 3')
   await expect(head(page, 'Paste the key')).toBeFocused()
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   expect(await did(page)).toEqual([['page', 'paste-key']])
 })
 
@@ -1152,13 +1152,13 @@ test('the whole way with the keyboard alone', async ({ page }) => {
   await go('I’ve done it')
   await expect(head(page, 'Paste the key')).toBeFocused()
   await go('Paste it…')
-  await go('Look again')
+  await go('Check again')
   await expect(head(page, 'Put it up')).toBeFocused()
   await page.clock.runFor(450) // The keys rest after a page that came by itself.
-  await go('Do it for me')
+  await go('Do this for me')
   await expect(head(page, 'Check from outside')).toBeFocused()
   await page.clock.runFor(450)
-  await go('Look again')
+  await go('Check again')
   await expect(head(page, 'Example Cloud is connected')).toBeFocused()
   await page.clock.runFor(450)
   await go('I’ve done it')

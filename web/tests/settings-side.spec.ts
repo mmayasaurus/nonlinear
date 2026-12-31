@@ -248,7 +248,7 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
 
   await page.keyboard.press('Tab')
-  await expect(side.getByRole('separator', { name: 'Width of the sidebar' })).toBeFocused()
+  await expect(side.getByRole('separator', { name: 'Sidebar width' })).toBeFocused()
 
   await page.keyboard.press('Tab')
   const insideMain = await page.evaluate(() => document.getElementById('content')?.contains(document.activeElement) ?? false)
@@ -309,7 +309,7 @@ test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dim
   await search.fill('an agent is stuck')
   await search.press('Enter')
   await expect(heading(page, 'General')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'What your Mac tells you' }).getByRole('switch').first()).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Mac notifications' }).getByRole('switch').first()).toBeFocused()
 
   // Enter on a dimmed list entry while searching opens the page, empties search, and marks it open.
   await search.click()
@@ -425,7 +425,7 @@ test('in the real Shell: renamed buttons keep focus via data-setting and missing
   const search = findBox(page)
   const messages = page.getByRole('region', { name: 'Messages' })
 
-  // Backups: "Back up now" -> "Try again" gets focus; "Go back to an earlier time" says none yet.
+  // Backups: "Back up now" -> "Try again" gets focus; "Restore from a backup" says none yet.
   await search.click()
   await search.fill('Back up now')
   await search.press('Enter')
@@ -433,33 +433,33 @@ test('in the real Shell: renamed buttons keep focus via data-setting and missing
   await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
 
   await search.click()
-  await search.fill('Go back to an earlier time')
+  await search.fill('Restore from a backup')
   await search.press('Enter')
-  await expect(messages).toContainText('There is no backup to go back to yet.')
+  await expect(messages).toContainText('No backups to restore yet.')
 
-  // Crew: "Add an agent" -> "Go on writing" gets focus; "Retired" says nobody retired.
+  // Crew: "Add an agent" -> "Resume draft" gets focus; "Retired" says nobody retired.
   await search.click()
   await search.fill('Add an agent')
   await search.press('Enter')
   await expect(heading(page, 'Crew')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Go on writing about a new agent' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Resume adding an agent' })).toBeFocused()
 
   await search.click()
   await search.fill('Retired')
   await search.press('Enter')
-  await expect(messages).toContainText('Nobody is retired right now.')
+  await expect(messages).toContainText('No retired agents.')
 
-  // AI accounts: "Add an account" -> "Go on writing" gets focus; "Ask again" says no account yet.
+  // AI accounts: "Add an account" -> "Resume draft" gets focus; "Refresh" says no account yet.
   await search.click()
   await search.fill('Add an account')
   await search.press('Enter')
   await expect(heading(page, 'AI accounts')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Go on writing about a new account' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Resume account setup' })).toBeFocused()
 
   await search.click()
-  await search.fill('Ask again')
+  await search.fill('Refresh')
   await search.press('Enter')
-  await expect(messages).toContainText('There is no account to ask yet.')
+  await expect(messages).toContainText('No accounts to refresh yet.')
 })
 
 /** The name of the page that this one stands behind, if it does. */
@@ -532,9 +532,9 @@ test('in the real Shell: late-loading pages focus the found setting without fals
   await slowSearch.press('Enter')
   await expect(heading(slow, 'Crew')).toBeVisible()
   await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
-  await expect(slowMessages).not.toContainText('Nobody is retired right now.')
-  await expect(slow.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
-  await expect(slowMessages).not.toContainText('Nobody is retired right now.')
+  await expect(slowMessages).not.toContainText('No retired agents.')
+  await expect(slow.getByRole('button', { name: /^Reactivate / }).first()).toBeFocused({ timeout: 5_000 })
+  await expect(slowMessages).not.toContainText('No retired agents.')
 
   // User starts typing in "Find a setting" before the delayed page arrives: focus is not stolen.
   await slowSearch.click()
@@ -558,9 +558,9 @@ test('in the real Shell: late-loading pages focus the found setting without fals
   await missingSearch.press('Enter')
   await expect(heading(missing, 'Crew')).toBeVisible()
   await expect(missing.locator('main [aria-busy="true"]')).toBeVisible()
-  await expect(missingMessages).not.toContainText('Nobody is retired right now.')
+  await expect(missingMessages).not.toContainText('No retired agents.')
   await expect(missing.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 5_000 })
-  await expect(missingMessages).toContainText('Nobody is retired right now.')
+  await expect(missingMessages).toContainText('No retired agents.')
 })
 
 test('in the real Shell: Back to app forgets an overwritten forward step and opens Waiting on you', async ({ openWindow }) => {

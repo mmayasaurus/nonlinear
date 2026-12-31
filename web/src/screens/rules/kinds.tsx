@@ -62,9 +62,9 @@ export const effects: Record<EffectKind, { name: string; icon: IconName | ReactE
 
 /** What a rule never sets on something from outside, and why. The core sees to it. */
 export const notOutside: Partial<Record<EffectKind, string>> = {
-  status: 'No rule sets the status of what comes from outside. It waits for your yes.',
-  project: 'No rule sets the project of what comes from outside. You do that when you take it.',
-  owner: 'No rule sets the owner of what comes from outside. You do that when you take it.',
+  status: 'Rules can’t set the status of outside submissions. They need your approval.',
+  project: 'Rules can’t set the project for outside submissions. Choose a project when you accept the issue.',
+  owner: 'Rules can’t set the owner for outside submissions. Choose an owner when you accept the issue.',
 }
 
 /** What an effect can set, one line for each. Teams are the others: it is in this one already. */

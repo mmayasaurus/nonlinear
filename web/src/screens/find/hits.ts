@@ -64,7 +64,7 @@ export function aboutFile({ id, title, versions }: Hit): string {
 
 /** Before the words of a fact: who it is from. */
 export function saidBy({ kind, by }: Hit): string | undefined {
-  const verb = ({ learned: 'Learned', decision: 'Decided', rule: 'A rule' } as Record<string, string>)[kind]
+  const verb = ({ learned: 'Learned', decision: 'Decided', rule: 'Rule' } as Record<string, string>)[kind]
   return verb && `${verb} by ${by === 'owner' ? 'you' : by}`
 }
 

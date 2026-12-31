@@ -43,7 +43,7 @@ test('whoever isn’t on shift isn’t working, whatever it still has', () => {
 })
 
 test('whoever was asked to stop says that first, until it has stopped', () => {
-  expect(doingNow(work({ has: [row('TST-1', 'stuck')], waiting_on_you: 2 }), true, true)).toMatchObject({ word: 'Asked to stop', words: 'Asked to stop' })
+  expect(doingNow(work({ has: [row('TST-1', 'stuck')], waiting_on_you: 2 }), true, true)).toMatchObject({ word: 'Stop requested', words: 'Stop requested' })
   expect(doingNow(work(), false, true).words).toBe('Not on shift')
 })
 
@@ -53,10 +53,10 @@ test('a name that can’t be had says why, and what to do', () => {
   expect(nameTrouble('  ', all)).toBeUndefined()
   expect(nameTrouble('agent-c', all)).toBeUndefined()
   expect(nameTrouble(' Agent-A ', all)).toBe('agent-a is in the crew already. Choose another name.')
-  expect(nameTrouble('AGENT-B', all)).toBe('agent-b is retired. Bring it back, or choose another name.')
+  expect(nameTrouble('AGENT-B', all)).toBe('agent-b is retired. Reactivate this agent or choose another name.')
   expect(nameTrouble('Owner', all)).toBe('Nonlinear uses this name itself. Choose another name.')
   expect(nameTrouble('x'.repeat(100), all)).toBeUndefined()
-  expect(nameTrouble('x'.repeat(101), all)).toBe('A name can have 100 letters at most.')
+  expect(nameTrouble('x'.repeat(101), all)).toBe('Use up to 100 letters.')
   // It may keep its own.
   expect(nameTrouble('Agent-a', { ...all, own: 1 })).toBeUndefined()
 })

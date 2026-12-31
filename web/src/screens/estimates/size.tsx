@@ -57,8 +57,8 @@ function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'
         accept()
       }}
     >
-      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setWriting} error={typed.trim() !== '' && given === null ? 'A number, such as 3 or 0.5.' : undefined} />
-      <Button off={off} isDisabled={given === null} onPress={accept}>Take it</Button>
+      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setWriting} error={typed.trim() !== '' && given === null ? 'Enter a number, such as 3 or 0.5.' : undefined} />
+      <Button off={off} isDisabled={given === null} onPress={accept}>Set estimate</Button>
     </div>
   )
 }
@@ -75,7 +75,7 @@ export interface EstimatePickProps extends Pick<AskVoteProps, 'crew' | 'suggeste
 
 /** How big an issue is: its number, and the choices that one press opens. */
 export function EstimatePick({ isVotedOn, ...props }: EstimatePickProps) {
-  return isVotedOn ? <span className="size-none">Being voted on</span> : <Pick {...props} />
+  return isVotedOn ? <span className="size-none">Vote in progress</span> : <Pick {...props} />
 }
 
 /** The vote that runs on this issue. Whatever stood here for it gives the focus to it. */
@@ -99,7 +99,7 @@ function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePic
   const isOdd = now !== null && !isOnScale(now, estimates)
   return (
     <Popup
-      label={open?.step === 'ask' ? 'Let agents vote on it' : 'How big is it?'}
+      label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate size'}
       side="left top"
       returnTo={() => button.current ?? runningVote()}
       width={open?.step === 'ask' ? 340 : 300}
@@ -120,13 +120,13 @@ function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePic
               <Size value={now} estimates={estimates} />
               <div>
                 <h3>{sizeName(now, estimates)} is not on this team’s scale</h3>
-                <p>The issue had it before, or came from another team. It stays as it is until you choose another one.</p>
+                <p>This issue already had this estimate or came from another team. The estimate stays until you choose a new one.</p>
               </div>
             </div>
-          ) : <h3>How big is it?</h3>}
-          <Steps label="How big is it?" estimates={estimates} value={isOdd ? null : now} onChange={pick} />
+          ) : <h3>Estimate size</h3>}
+          <Steps label="Estimate size" estimates={estimates} value={isOdd ? null : now} onChange={pick} />
           <div className="size-more">
-            <MayBeOff className="size-line" onPress={() => { setOpen((one) => one && { ...one, step: 'ask' }) }}><Icon name="crew" size={17} />Let agents vote on it…</MayBeOff>
+            <MayBeOff className="size-line" onPress={() => { setOpen((one) => one && { ...one, step: 'ask' }) }}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>
             <MayBeOff className="size-line" onPress={() => { pick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
           </div>
         </div>
@@ -151,14 +151,14 @@ interface TooBigProps {
 export function TooBig({ value, estimates, onAddSubIssue, onLeave, off }: TooBigProps) {
   const box = useGoesAway<HTMLElement>(estimateButton)
   return (
-    <section ref={box} aria-label="It is too big for one piece" className="size-big">
+    <section ref={box} aria-label="Too large for one issue" className="size-big">
       <Size value={value} estimates={estimates} />
       <div>
-        <h2>This is estimated at {sizeName(value, estimates)}. Split it into parts first.</h2>
-        <p>An agent reads this, too, before it begins. It can take the issue all the same.</p>
+        <h2>Estimated size is {sizeName(value, estimates)}. Split it into parts first.</h2>
+        <p>Agents also see this warning before starting. They can still claim the issue.</p>
         <div className="size-ways">
           <Button off={off} onPress={onAddSubIssue}>Add a sub-issue</Button>
-          <Button off={off} onPress={onLeave}>Leave it as it is</Button>
+          <Button off={off} onPress={onLeave}>Keep estimate</Button>
         </div>
       </div>
     </section>

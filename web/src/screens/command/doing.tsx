@@ -78,7 +78,7 @@ function Trash({ rows, anchor, onEnd, off }: { rows: readonly IssueRow[]; anchor
       onYes={() => {
         // With whoever the question named: if somebody else has one of them by now, nothing goes.
         undoing.sent(store.send({ owner: { trash: rows.map(({ id, claim }) => ({ kind: 'issue', id, held_by: hadOf(claim) })) } }, (events) => {
-          undoing.changed(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, events ?? [], ids)
+          undoing.changed(ids.length === 1 ? `Moved ${ids[0] ?? ''} to Trash.` : `Moved ${counted(ids.length, 'issue')} to Trash.`, events ?? [], ids)
         }).answer)
       }}
     />

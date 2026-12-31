@@ -12,7 +12,7 @@ async function open(page: Page, show: string, look: Record<string, string> = {})
   await expect(page.getByRole('heading', { name: 'Usage and stats' })).toBeVisible()
   return complaints
 }
-const plans = (page: Page) => page.getByRole('region', { name: 'How full your plans are' })
+const plans = (page: Page) => page.getByRole('region', { name: 'AI plan usage' })
 const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
 
 const large = { width: 1440, height: 900 }
@@ -46,7 +46,7 @@ test('what is left stands at the top, and every bar has its number in words', as
   expect(share).toBeCloseTo(0.62, 2)
   const above = async (one: string, other: string) => ((await page.getByText(one).first().boundingBox())?.y ?? 0) < ((await page.getByText(other).first().boundingBox())?.y ?? 0)
   expect(await above('Codex runs out', 'Claude, account 1')).toBe(true)
-  await expect(plans(page)).toContainText('agent-e and agent-f have 2 issues on it. No credits are left to go on with.')
+  await expect(plans(page)).toContainText('agent-e and agent-f have 2 issues on it. No credits left.')
   await button(page, 'Show the issues').click()
   await expect(said(page)).toContainText('Being worked on with Codex: TST-21, TST-28')
 })
@@ -58,10 +58,10 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second).toContainText('Didn’t answer at 2:44 PM')
   await expect(second).toContainText('At 1:50 PM it was: This week 33% used, 5 hours 18% used')
   await expect(second.locator('.limit')).toHaveCount(0)
-  await expect(second.getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
-  // One "Ask again" button at the top asks all eligible accounts; lines have none.
-  await expect(second.getByRole('button', { name: /Ask again/ })).toHaveCount(0)
-  await button(page, 'Ask again').focus()
+  await expect(second.getByRole('link', { name: 'View AI accounts' })).toBeVisible()
+  // One "Refresh" button at the top asks all eligible accounts; lines have none.
+  await expect(second.getByRole('button', { name: /Refresh/ })).toHaveCount(0)
+  await button(page, 'Refresh').focus()
   await page.keyboard.press('Enter')
   await expect(second.locator('.limit')).toHaveCount(1)
   expect(await called(page)).toEqual(['onAsk'])
@@ -69,13 +69,13 @@ test('an account without an answer says what to do, and never shows a number as 
 
   await open(page, 'UsageOdd')
   const first = page.locator('.plan').first()
-  await expect(first).toContainText('Claude answered in a way Nonlinear doesn’t know yet')
-  await expect(first).toContainText('So there is no number here, instead of a wrong one. In Claude itself, /usage shows it.')
+  await expect(first).toContainText('Claude returned a response Nonlinear doesn’t recognize')
+  await expect(first).toContainText('Nonlinear can’t reliably show your remaining usage. In Claude itself, /usage shows it.')
   await expect(first.locator('.limit')).toHaveCount(0)
 
   // Another window removes the last account while the top button has focus.
   await open(page, 'UsageEmpty')
-  await button(page, 'Ask again').focus()
+  await button(page, 'Refresh').focus()
   await goOn(page)
   await expect(plans(page)).toBeFocused()
 })
@@ -86,34 +86,34 @@ test('one model that is used up, an answer that used a model, and a press that c
   const [first, second] = [page.locator('.plan').first(), page.locator('.plan').nth(1)]
   await expect(first).toContainText('“This week, Opus” is used up')
   await expect(first).toContainText('At this speed “5 hours” runs out today around 4 PM')
-  await expect(first).toContainText('agent-b has 1 issue on it. It could go on with credits, and those cost money.')
+  await expect(first).toContainText('agent-b has 1 issue on it. Continuing would use paid credits.')
   await expect(first).not.toContainText('nobody can go on')
   // Top shows when they were asked last; an older line still shows its own time.
   await expect(page.locator('.usage-asked')).toContainText('Asked 2 minutes ago')
-  await expect(first.locator('.plan-who')).not.toContainText('Asked')
-  await expect(second).toContainText('Claude used a model to answer that, so Nonlinear has stopped asking it')
-  await expect(second.locator('.plan-who')).toContainText('Asking…')
-  await expect(second.getByRole('button', { name: /Ask again/ })).toHaveCount(0)
+  await expect(first.locator('.plan-who')).not.toContainText('Last checked')
+  await expect(second).toContainText('Claude used a model for this check, so Nonlinear stopped checking')
+  await expect(second.locator('.plan-who')).toContainText('Refreshing…')
+  await expect(second.getByRole('button', { name: /Refresh/ })).toHaveCount(0)
   // Asked a moment ago: the single button at the top says from when, and a press asks nothing.
-  await button(page, 'Ask again').focus()
+  await button(page, 'Refresh').focus()
   await expect(page.getByRole('tooltip')).toHaveText('They were asked a moment ago. The first of them can be asked again at 2:54 PM')
   await page.keyboard.press('Enter')
   expect(await called(page)).toEqual([])
 
   // While Nonlinear doesn't answer, nothing is asked.
   await open(page, 'UsageTrouble', { off: '1' })
-  await button(page, 'Ask again').focus()
+  await button(page, 'Refresh').focus()
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
-  expect(await pressAll(page, ['Ask again'])).toEqual([])
+  expect(await pressAll(page, ['Refresh'])).toEqual([])
 })
 
 test('what isn’t known says so: a limit over 100, one that began again, a price', async ({ page }) => {
   await open(page, 'UsageLong')
   const [over, again] = [page.locator('.plan').nth(1).locator('.limit').first(), page.locator('.plan').nth(1).locator('.limit').nth(1)]
   await expect(over).toContainText('A limit that nobody knew before')
-  await expect(over).toContainText('Used up')
-  await expect(over).toContainText('It didn’t say when it is full again')
-  await expect(again).toContainText('Not known')
+  await expect(over).toContainText('Exhausted')
+  await expect(over).toContainText('Reset time unknown')
+  await expect(again).toContainText('Unknown')
   await expect(again.locator('rect')).toHaveCount(0)
   await expect(tokens(page)).not.toContainText('$')
   // Three years, with days on which nothing was counted. The sum says how many days it is of.
@@ -121,12 +121,12 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   // A bar for each week. A week that wasn't counted has a mark, which a week with nothing hasn't.
   await expect(page.locator('.day-chart-up .day-chart-unknown')).toHaveCount(16)
   await expect(page.locator('.day-chart-key')).toHaveText('A dotted line: not counted in this week.')
-  const chart = page.getByRole('slider', { name: 'Read and written, each week' })
+  const chart = page.getByRole('slider', { name: 'Tokens read and written per week' })
   await chart.focus()
   await page.keyboard.press('Home')
   await expect(chart).toHaveAttribute('aria-valuetext', /: Not counted in this week$/)
   await button(page, 'Show as a table').click()
-  const table = page.getByRole('table', { name: 'Read and written, each week' })
+  const table = page.getByRole('table', { name: 'Tokens read and written per week' })
   await expect(table.getByRole('row')).toHaveCount(158)
   await expect(table.getByRole('columnheader').first()).toHaveText('Week')
   await expect(table.getByRole('row', { name: /Not counted/ })).toHaveCount(16)
@@ -137,13 +137,13 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
 test('what it would have cost is small, and says that nothing was paid', async ({ page }) => {
   await open(page, 'Usage')
   const foot = tokens(page).locator('> .usage-foot')
-  await expect(foot).toContainText('At the prices for paid keys this would have been $198. You didn’t pay that: it is in your plans.')
+  await expect(foot).toContainText('At the prices for paid keys this would have been $198. Your plans covered this usage. You didn’t pay extra.')
   await expect(foot).toHaveCSS('font-size', '13px')
 })
 
 test('the chart says each day, with the pointer and with the keys', async ({ page }) => {
   await open(page, 'Usage')
-  const chart = page.getByRole('slider', { name: 'Read and written, each day' })
+  const chart = page.getByRole('slider', { name: 'Tokens read and written per day' })
   const box = await chart.boundingBox()
   if (!box) throw new Error('There is no chart.')
   await page.mouse.move(box.x + (box.width * 13.5) / 30, box.y + 20)
@@ -195,7 +195,7 @@ test('the table has the same numbers as the chart', async ({ page }) => {
     await page.keyboard.press('ArrowLeft')
   }
   await button(page, 'Show as a table').click()
-  const rows = page.getByRole('table', { name: 'Read and written, each day' }).locator('tbody tr')
+  const rows = page.getByRole('table', { name: 'Tokens read and written per day' }).locator('tbody tr')
   await expect(rows).toHaveCount(30)
   const written = await rows.evaluateAll((all) => all.map((row) => `${row.children[0]?.textContent ?? ''}: ${row.children[1]?.textContent ?? ''} tokens`))
   expect(written).toEqual(spoken)
@@ -224,9 +224,9 @@ test('tokens by agent, program, model and issue; agents stand in the crew’s or
 test('another span: how far back stays where it is, and so does how the numbers are shown', async ({ page }) => {
   await open(page, 'Usage', { hold: '1' })
   // What a word means is behind its "i", not in the open.
-  await expect(tokens(page)).not.toContainText('piece of a word')
-  await button(page, 'What these words mean').click()
-  await expect(page.getByRole('dialog', { name: 'What these words mean' })).toContainText('A token is a piece of a word.')
+  await expect(tokens(page)).not.toContainText('parts of words')
+  await button(page, 'How tokens are counted').click()
+  await expect(page.getByRole('dialog', { name: 'How tokens are counted' })).toContainText('AI programs measure text in tokens, which can be parts of words.')
   await page.keyboard.press('Escape')
   await page.getByRole('radio', { name: 'By issue' }).click()
   await button(page, 'Show as a table').click()
@@ -259,7 +259,7 @@ test('counting is off until the owner turns it on, and the page says what is rea
   await expect(tokens(page)).toContainText('~/.claude/projects')
   await expect(tokens(page).getByRole('table')).toHaveCount(0)
   // Its button goes when the numbers come. Then the part itself has the focus, not the page.
-  await button(page, 'Turn on counting tokens').focus()
+  await button(page, 'Turn on token counting').focus()
   await page.keyboard.press('Enter')
   await expect(tokens(page).getByRole('table')).toBeVisible()
   await expect(tokens(page)).toBeFocused()
@@ -268,13 +268,13 @@ test('counting is off until the owner turns it on, and the page says what is rea
   await button(page, 'Stop counting').focus()
   await page.keyboard.press('Enter')
   await expect(tokens(page)).toContainText('Counting is off')
-  await expect(tokens(page)).toContainText('What was counted until now is kept, and shows again when you turn it on.')
+  await expect(tokens(page)).toContainText('Previous counts are saved and will reappear when you turn counting back on.')
   await expect(tokens(page)).toBeFocused()
   expect(await called(page)).toEqual(['onCount 0', 'onStopCounting'])
 
   // Neither while Nonlinear doesn't answer.
   await open(page, 'UsageEmpty', { off: '1' })
-  expect(await pressAll(page, ['Turn on counting tokens'])).toEqual([])
+  expect(await pressAll(page, ['Turn on token counting'])).toEqual([])
   await open(page, 'Usage', { off: '1' })
   await button(page, 'Stop counting').focus()
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
@@ -381,7 +381,7 @@ test('names as long as the core allows stay inside the smallest window', async (
 test('nothing done yet says so in words, not with empty charts', async ({ page }) => {
   await open(page, 'UsageWorkNothing')
   await expect(page.locator('.usage-now')).toContainText('Nothing waits for you.')
-  await expect(page.locator('.work')).toContainText('No issue was made or finished in this time')
+  await expect(page.locator('.work')).toContainText('No issues created or finished in this period')
   await expect(page.getByRole('slider')).toHaveCount(0)
-  await expect(page.getByRole('row', { name: /agent-a/ })).toContainText('Not known')
+  await expect(page.getByRole('row', { name: /agent-a/ })).toContainText('Unknown')
 })

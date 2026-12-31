@@ -84,7 +84,7 @@ inEveryTheme('the pickers of a day can be read', async (page, all) => {
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.month-day[data-looked]')).toHaveText('29')
   await expectAll(page, all, '.pop')
-  await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
+  await page.getByRole('textbox', { name: 'Enter a date' }).fill('soonish')
   await expect(page.locator('.day-odd')).toBeVisible()
   await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')

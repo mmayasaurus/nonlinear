@@ -262,7 +262,7 @@ test('whoever needs to know as what a file was attached hears it, and "Try again
   await expect(second).resolves.toMatchObject({ id: 1, version: 1 })
   const third = all.addOne(text('b'), goes)
   all.stopAll('TST-1')
-  await expect(third).rejects.toThrow('It was stopped')
+  await expect(third).rejects.toThrow('Upload stopped')
 })
 
 test('one whose file was removed for good can only be let go, and one whose issue is away can be tried again', async () => {

@@ -71,7 +71,7 @@ export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'
           <ul>
             {issue.done_means.map((line) => (
               <li key={line.id}>
-                <StatusMark kind={line.met_at === null ? 'todo' : 'done'} name={line.met_at === null ? 'Not shown yet' : 'Shown'} size={16} />
+                <StatusMark kind={line.met_at === null ? 'todo' : 'done'} name={line.met_at === null ? 'Not marked as met yet' : 'Marked as met'} size={16} />
                 <span><Words>{line.text}</Words></span>
               </li>
             ))}

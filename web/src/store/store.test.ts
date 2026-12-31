@@ -1134,7 +1134,7 @@ test.each([false, true])('stopping leaves the answer open, even after a lost rep
   expect(held(server).call.request_id).toBe(request)
   expect(store.unsaved()).toMatchObject([{
     state: 'only_here', needsYou: false, mayBeDone: true,
-    says: 'Nonlinear hasn’t said whether this was saved. This window keeps it and tries again.',
+    says: 'Nonlinear hasn’t confirmed the save. This window keeps your change and retries automatically.',
   }])
   held(server).answer()
   expect(await saved).toBe('kept')

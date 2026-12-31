@@ -68,7 +68,7 @@ export function MapPage() {
   const [rows, setRows] = useState<readonly LinkedRow[]>(() => (count > 0 ? manyLinked(count, howMany(from.get('lines'))) : (samples[from.get('has') ?? ''] ?? (() => linkedRows))()))
   const [view, setView] = useState<View>(usualView)
   const [measure, setMeasure] = useState<Measure>('steps')
-  const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [off, setOff] = useState<string | null>(from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : null)
   const tests = useForTests(rows, (given) => {
     if (given.rows) setRows(given.rows)
     if (given.view) setView((now) => ({ ...now, ...given.view }))

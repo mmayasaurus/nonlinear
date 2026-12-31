@@ -134,12 +134,12 @@ function Everyday({ general = false }: { general?: boolean }) {
             await store.call({ window: { practice_throw_away: { since: action.since } } })
             if (action.away) {
               await store.call({ window: 'forget_linear_key' }).catch((why: unknown) => {
-                setError({ message: 'Practice went to the Trash. ' + failure(why).message })
+                setError({ message: 'Practice moved to your Mac’s Trash. ' + failure(why).message })
               })
             }
           } else if (typeof action === 'object' && 'practice_save_report' in action) {
             cancelled = !await store.call({ window: action })
-            if (!cancelled) toast({ text: 'The report is saved.' })
+            if (!cancelled) toast({ text: 'Report saved.' })
           } else {
             const answer = await store.call({ window: action })
             cancelled = action === 'ask_linear_key' && answer === null

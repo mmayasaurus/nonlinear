@@ -7,12 +7,12 @@ test('only forms a reader sees count, in reading order, including ones in lists'
     'See [claims][more] or `key:command`.',
     '', '~~~', '`flag:stuck` [words](guide:none)', '~~~',
     '', '    `button:Nothing`', '',
-    '1. **`button:Put back`** on `screen:/trash`.',
+    '1. **`button:Restore`** on `screen:/trash`.',
     '2. `word:claim` `non:brief` `flag:stuck` `setting:notices.stuck`',
     '', '![Trash](gallery:prefs?show=Trash)', '', '[more]: guide:claims',
   ].join('\n')
   expect(formsIn(text)).toEqual([
-    { article: 'claims' }, { key: 'command' }, { button: 'Put back' }, { screen: '/trash' },
+    { article: 'claims' }, { key: 'command' }, { button: 'Restore' }, { screen: '/trash' },
     { word: 'claim' }, { non: 'brief' }, { flag: 'stuck' }, { setting: 'notices.stuck' }, { picture: 'prefs?show=Trash' },
   ])
 })

@@ -335,7 +335,7 @@ export function Rules(props: RulesProps) {
       if (!was || !wasCutShort) return
       const { rules: current, off: whyOff } = dragNow.current
       const still = current.some((one) => one.id === was.id)
-      if (!still) setSaid(`The rule “${was.name}” isn’t there any more, so nothing was moved.`)
+      if (!still) setSaid(`The rule “${was.name}” is gone. Nothing moved.`)
       else if (whyOff !== undefined) setSaid(`${whyOff}, so nothing was moved.`)
       setStopped(was)
     },
@@ -343,7 +343,7 @@ export function Rules(props: RulesProps) {
   const { problem } = stateOf('move')
   return (
     <TeamStep team={team} tabs={tabs} name="Triage rules" width={820} said={said} kept={kept}>
-      <p className="rules-intro">When something new comes into Triage, these rules look at it from top to bottom. If two of them want to set the same thing, the upper one wins.</p>
+      <p className="rules-intro">Rules run from top to bottom on new arrivals in Triage. If two rules set the same field, the first one wins.</p>
       <div ref={box} className="rules-box">
         {rules.length > 0 && (
           <GridList
@@ -382,7 +382,7 @@ export function Rules(props: RulesProps) {
         )}
         <MayBeOff className="rules-add" off={off} onPress={() => { begin(NEW) }}>
           <Icon name="plus" size={16} />
-          {fresh?.isChanged && !stateOf(`save ${NEW}`).isSending ? <Words>{fresh.draft.name.trim() === '' ? 'Go on with the new rule' : `Go on with “${fresh.draft.name.trim()}”`}</Words> : 'Add a rule'}
+          {fresh?.isChanged && !stateOf(`save ${NEW}`).isSending ? <Words>{fresh.draft.name.trim() === '' ? 'Resume new rule' : `Resume editing “${fresh.draft.name.trim()}”`}</Words> : 'Add triage rule'}
         </MayBeOff>
         {freshLine?.problem !== undefined && !isOpen && (
           <NotIn returnTo={() => box.current?.querySelector<HTMLElement>('.rules-add')}>
@@ -392,7 +392,7 @@ export function Rules(props: RulesProps) {
         )}
       </div>
       <Refused what="The order wasn’t changed.">{problem}</Refused>
-      <p className="rules-foot">The history of an issue says which rule changed it, and you can undo that. What comes from somebody you don’t know always waits for you.</p>
+      <p className="rules-foot">Issue history shows which rule made a change and lets you undo it. Submissions from people you don’t know always need your approval.</p>
       <MoreOptions count={1} about="How often an issue may be handed from team to team. You don’t need this." isBegun={writing.drafts[HAND_ON] !== undefined}>
         <HandOns {...props} about={about} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />
       </MoreOptions>
@@ -408,7 +408,7 @@ export function Rules(props: RulesProps) {
         gone={isGone && (
           begun
             ? <YouWereWriting {...kept} write={() => undefined} gone={(name) => (name === key ? GONE : null)} />
-            : <p>Somebody took it away while you were looking at it. Nothing of yours was lost.</p>
+            : <p>This rule was removed while you were viewing it. Your changes are safe.</p>
         )}
         said={said}
         onSave={() => {
@@ -449,7 +449,7 @@ function StillChanging({ begun: { problem, isChanged }, isOn, off, returnTo, onC
   const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
     <div ref={box}>
-      {isChanged && <p className="rule-begun">You were changing this. <Button look="text" off={off} onPress={onChange}>Go on changing it</Button></p>}
+      {isChanged && <p className="rule-begun">You were changing this. <Button look="text" off={off} onPress={onChange}>Resume editing</Button></p>}
       {problem !== undefined && (
         <div className="rule-begun">
           <Refused what={isOn ? 'Not saved.' : 'Not turned on.'}>{problem}</Refused>
@@ -483,15 +483,15 @@ function Rule({ rule, known, timesHref, off, isOn, problem, begun, onAgain, onTu
       )}
       <div className="rule-words" data-rule={rule.id}>
         <h3>
-          <MayBeOff off={off} className="rule-name" aria-description="Press to change it" onPress={onChange}><Words>{name}</Words></MayBeOff>
+          <MayBeOff off={off} className="rule-name" aria-description="Edit rule" onPress={onChange}><Words>{name}</Words></MayBeOff>
         </h3>
         <p>
           {ruleSaid(rule, known).map(({ text, isChosen }, i) => (isChosen ? <strong key={i}><Words>{text}</Words></strong> : text))}
         </p>
         {!isOn && why && (
           <WhyItIsOff why={why} returnTo={() => right.current?.querySelector<HTMLElement>('input')}>
-            <Button off={off} onPress={onChange}>Change it…</Button>
-            <Button off={off} onPress={() => { onTurn(true) }}>Turn it on again</Button>
+            <Button off={off} onPress={onChange}>Edit triage rule…</Button>
+            <Button off={off} onPress={() => { onTurn(true) }}>Re-enable rule</Button>
           </WhyItIsOff>
         )}
         <Refused what="Not changed.">{problem}</Refused>
@@ -554,15 +554,15 @@ function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Pick<Rules
       }}
     >
       <Field
-        label="How many teams may hand it on"
+        label="Team transfer limit"
         look="medium"
         width={260}
         inputMode="numeric"
         off={off}
         value={shown}
         onChange={write}
-        error={draft !== undefined && !isCount(draft.text) && 'Write a whole number, 1 or more.'}
-        hint="At first 3. With more, a mistake that goes round in circles stops later."
+        error={draft !== undefined && !isCount(draft.text) && 'Enter a whole number of 1 or more.'}
+        hint="The default is 3. A higher limit lets a routing loop continue longer."
       />
       <Refused what="Not changed." isKept>{draft && problem}</Refused>
       {draft && problem !== undefined && !isSending && off === undefined && (

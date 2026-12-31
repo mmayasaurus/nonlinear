@@ -275,7 +275,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
           })}
         </MenuSection>
         {(settings ?? add) && <MenuRule />}
-        {settings && <MenuItem icon="display" href={addressOf(settings.address, { team: here.prefix })}>Settings of this team</MenuItem>}
+        {settings && <MenuItem icon="display" href={addressOf(settings.address, { team: here.prefix })}>Team settings</MenuItem>}
         {add && <MenuItem icon="plus" href={addressOf(add.address)}>Add a team</MenuItem>}
       </Menu>
     </span>
@@ -327,7 +327,7 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
       className="side-edge"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Width of the sidebar"
+      aria-label="Sidebar width"
       aria-controls="sidebar"
       aria-valuemin={NARROWEST}
       aria-valuemax={WIDEST}

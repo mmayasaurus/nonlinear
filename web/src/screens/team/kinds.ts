@@ -6,13 +6,13 @@ import type { StatusView } from '../../wire/StatusView.ts'
 const meanings: Readonly<Record<string, string>> = {
   triage: 'New, and you haven’t looked yet',
   backlog: 'Not now, maybe later',
-  todo: 'Ready for somebody to claim',
-  progress: 'Somebody has claimed it',
+  todo: 'Available to claim',
+  progress: 'Claimed',
   review: 'Its pull request is open',
-  needs_check: 'Finished, and somebody has to look at it',
+  needs_check: 'Finished and awaiting review',
   done: 'Finished and checked',
   canceled: 'It won’t be done',
-  duplicate: 'Another issue is about the same thing',
+  duplicate: 'Duplicates another issue',
 }
 export const meansOf = (kind: string): string => meanings[kind] ?? ''
 

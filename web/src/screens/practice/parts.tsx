@@ -50,7 +50,7 @@ export function Problem({ error }: Pick<PracticeProps, 'error'>) {
       <Words>{error.message}</Words>
       {error.theirs && <>
         <div className="practice-line">
-          <strong>What Linear answered</strong>
+          <strong>Linear’s response</strong>
           <Button size="small" onPress={() => { copyLater('The answer', Promise.resolve(error.theirs ?? '')) }}>Copy</Button>
         </div>
         <FromOutside /> <Words>{error.theirs}</Words>
@@ -79,11 +79,11 @@ export function Loss({ look, again, close, act, off, pending, saved, error }: Pi
 }) {
   const [forget, setForget] = useState(false)
   return (
-    <Dialog isOpen title={again ? 'Fill Practice anew?' : 'Throw Practice away?'} onClose={close}
+    <Dialog isOpen title={again ? 'Replace practice copy?' : 'Discard practice copy?'} onClose={close}
       actions={<>
         <Button autoFocus onPress={close}>Cancel</Button>
         <Button look="danger" off={off} isPending={pending} onPress={() => { act(forget && saved !== null) }}>
-          {again ? 'Fill Practice anew' : 'Throw it away'}
+          {again ? 'Replace practice copy' : 'Discard copy'}
         </Button>
       </>}>
       <div className="practice-stack">
@@ -93,12 +93,12 @@ export function Loss({ look, again, close, act, off, pending, saved, error }: Pi
           <strong>What you’ll lose in Practice</strong>
           <p>{counted(look.issues, 'new issue')} · {counted(look.changes, 'change')} · {counted(look.comments, 'comment')}</p>
         </div>
-        <p>{again ? 'You can use this copy until the new one is complete. Then the old folder goes to your Mac’s Trash. Agents can only look in the new copy at first.' :
-          'Practice’s folder goes to your Mac’s Trash. You can rescue it until you empty the Trash.'}</p>
+        <p>{again ? 'You can use this copy until the new one is complete. Then the old folder moves to your Mac’s Trash. Agents start with read-only access to the new copy.' :
+          'The Practice folder moves to your Mac’s Trash. You can restore it until you empty Trash.'}</p>
         <p>Your comparison marks and notes go with the copy. Nothing changes in Linear or on your real board.</p>
         {!again && saved && <>
           <Tick label="Also forget the Linear key from this Mac’s Keychain" isSelected={forget} onChange={setForget} />
-          <p>At Linear the key stays until you remove it there.</p>
+          <p>The key stays in Linear until you remove it there.</p>
           <Button look="text" href={security}>Open Linear’s Security &amp; Access</Button>
         </>}
         <Problem error={error} />

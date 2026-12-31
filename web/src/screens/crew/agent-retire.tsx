@@ -61,7 +61,7 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
       onClose={close}
       note={refused !== undefined && !isSaving
         ? <No>{refused}</No>
-        : 'You can bring it back at any time. Its issues don’t come back with it.'}
+        : 'You can reactivate the agent anytime. Reactivating won’t return its issues.'}
       actions={
         <>
           <Button onPress={close}>Cancel</Button>
@@ -101,10 +101,10 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
             </p>
           )}
           {checks.length > 0 && (
-            <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${few(checks)}. Somebody else has to do that then.`}</Words></p>
+            <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${few(checks)}. Another reviewer will need to take over.`}</Words></p>
           )}
           {owns.length > 0 && <p>{few(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
-          <p>It can’t sign on any more, from this moment on. Its name stays on everything that it did.</p>
+          <p>The agent can no longer sign on. Its name stays on all its past work.</p>
         </div>
       </div>
     </Dialog>

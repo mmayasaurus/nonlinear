@@ -33,7 +33,7 @@ export function taken(data: DataTransfer): { files: File[]; folders: number } {
 }
 
 function sayNoFolder() {
-  toast({ text: 'A folder can’t be attached', note: 'Attach the files in it, or a .zip of it.', wrong: true })
+  toast({ text: 'Can’t attach a folder', note: 'Attach the individual files or a .zip of the folder.', wrong: true })
 }
 
 /** An issue, a line of Done means and a chat say the same when a file can't be added. */
@@ -137,8 +137,8 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
             <Icon name="clip" size={36} color="acc" />
             {off === undefined ? (
               <>
-                <h2>{over === 0 ? `Let go, and the files go on ${issue}` : `Let go, and ${over === 1 ? '1 file goes' : `${String(over)} files go`} on ${issue}`}</h2>
-                <p>If a name is there already, the file becomes its new version.<br />A file can have 500 MB at most.</p>
+                <h2>{over === 0 ? `Drop to attach files to ${issue}` : `Let go, and ${over === 1 ? '1 file goes' : `${String(over)} files go`} on ${issue}`}</h2>
+                <p>Files with matching names are added as new versions.<br />Each file can be up to 500 MB.</p>
               </>
             ) : (
               <>

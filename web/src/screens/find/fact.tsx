@@ -16,10 +16,10 @@ export function FactInFull({ hit, onClose }: { hit: Hit; onClose: () => void }) 
       {isIt && line ? (
         <>
           <Markdown text={line.text} />
-          {line.reported && <p>An agent passed this on, and you haven’t confirmed it.</p>}
+          {line.reported && <p>An agent relayed this answer. You haven’t confirmed it yet.</p>}
         </>
       ) : (
-        <p role="status">{page?.problem ?? (page?.answer ? 'It isn’t in the shared brain any more.' : 'It is being looked up…')}</p>
+        <p role="status">{page?.problem ?? (page?.answer ? 'This entry is no longer in the shared brain.' : 'Looking up the entry…')}</p>
       )}
     </Dialog>
   )

@@ -3,10 +3,10 @@
 /** Why a button that needs Nonlinear is off then. It is the one reason that no field takes: what
     is written can still be written, and only saving waits. So `Field` and `StillWrites` know it by
     these words. */
-export const AWAY = 'Not while Nonlinear doesn’t answer'
+export const AWAY = 'Unavailable while Nonlinear isn’t responding'
 
 /** What a field with words in it says then. */
-export const ONLY_HERE = 'Kept only in this window until Nonlinear answers.'
+export const ONLY_HERE = 'Only in this window until Nonlinear responds.'
 
 /** Why what only leads to a field is off: never because Nonlinear is away. */
 export const offToWrite = (off: string | undefined) => (off === AWAY ? undefined : off)

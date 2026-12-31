@@ -25,8 +25,8 @@ export function NameChanged() {
   const mine = (shown && ownerName(shown.op)) ?? ''
   return (
     <BothValues
-      title="Your name is another one by now"
-      sub="It was changed after you began to write."
+      title="Your name has changed"
+      sub="Your name changed while you were typing."
       isOpen={one !== undefined}
       // What was written stays a draft, and the next Enter asks again.
       onClose={() => {

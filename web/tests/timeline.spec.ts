@@ -298,7 +298,7 @@ test('while the server is away nothing can be moved', async ({ page }) => {
   await expect(end(page, 'TST-15')).toHaveCount(0)
   await line(page, 'TST-15').focus()
   await page.keyboard.press('Alt+ArrowRight')
-  await expect(message(page)).toContainText('Not while Nonlinear doesn’t answer')
+  await expect(message(page)).toContainText('Unavailable while Nonlinear isn’t responding')
   expect(await sent(page)).toEqual([])
 })
 
@@ -307,10 +307,10 @@ test('if the server stops answering while a bar or its end is dragged, nothing m
   let count = 0
   for (const what of [bar, end]) {
     await hold(page, what(page, 'TST-15'), 40)
-    await page.evaluate(() => { window.plan.give({ off: 'Not while Nonlinear doesn’t answer' }) })
+    await page.evaluate(() => { window.plan.give({ off: 'Unavailable while Nonlinear isn’t responding' }) })
     await page.mouse.up()
     count++
-    await expect(message(page).getByText('Not while Nonlinear doesn’t answer')).toHaveCount(count)
+    await expect(message(page).getByText('Unavailable while Nonlinear isn’t responding')).toHaveCount(count)
     await expect(beside(page, 'TST-15')).toContainText('agent-b')
     expect(await sent(page)).toEqual([])
     await page.evaluate(() => { window.plan.give({ off: null }) })

@@ -129,7 +129,7 @@ test('VoiceOver hears the same in every set', () => {
   for (const set of iconSets) {
     expect(said(drawn(<Icon name="close" label="Close" />, set)), set).toEqual([' role="img"', ' aria-label="Close"'])
     expect(said(drawn(<Icon name="close" />, set)), set).toEqual([' aria-hidden="true"'])
-    expect(drawn(<FlagMark kind="needs_owner" />, set), set).toContain('role="img" aria-label="Needs somebody"')
+    expect(drawn(<FlagMark kind="needs_owner" />, set), set).toContain('role="img" aria-label="Unclaimed in review"')
   }
 })
 

@@ -19,26 +19,26 @@ import { SavingNote } from './saving.tsx'
 
 /** The window's own words for how two issues belong together. */
 const ties: readonly { kind: TieKind; name: string; note: string }[] = [
-  { kind: 'blocks', name: 'Blocks', note: 'The other one has to wait for this one.' },
-  { kind: 'blocked_by', name: 'Is blocked by', note: 'This one has to wait for the other one.' },
-  { kind: 'parent', name: 'Belongs to', note: 'It is a part of the other one, as a sub-issue.' },
-  { kind: 'duplicate_of', name: 'Is the same as', note: 'One of the two is enough.' },
-  { kind: 'related', name: 'Has to do with', note: 'Whoever works on one should know the other.' },
+  { kind: 'blocks', name: 'Blocks', note: 'Finish this issue before starting the other one.' },
+  { kind: 'blocked_by', name: 'Blocked by', note: 'Finish the other issue before starting this one.' },
+  { kind: 'parent', name: 'Sub-issue of', note: 'It is a part of the other one, as a sub-issue.' },
+  { kind: 'duplicate_of', name: 'Duplicate of', note: 'One of the two is enough.' },
+  { kind: 'related', name: 'Related to', note: 'Whoever works on one should know the other.' },
 ]
 /** How an issue that was found is tied to this one already, said of that issue. */
 const tiedAs: Record<string, string> = {
-  child: 'A sub-issue of it',
-  parent: 'It belongs to this',
-  blocks: 'Blocked by it',
-  blocked_by: 'Blocks it',
-  related: 'Has to do with it',
-  duplicate_of: 'The same as it',
-  duplicated_by: 'The same as it',
+  child: 'Sub-issue of this issue',
+  parent: 'Parent of this issue',
+  blocks: 'Blocked by this issue',
+  blocked_by: 'Blocks this issue',
+  related: 'Related to this issue',
+  duplicate_of: 'Duplicate of this issue',
+  duplicated_by: 'Duplicate of this issue',
 }
 const sameTie = (has: string, how: TieKind | null) => has === how || (has === 'duplicated_by' && how === 'duplicate_of')
 
 const tieName = (kind: string) =>
-  ties.find((one) => one.kind === (kind === 'duplicated_by' ? 'duplicate_of' : kind))?.name ?? 'Has to do with'
+  ties.find((one) => one.kind === (kind === 'duplicated_by' ? 'duplicate_of' : kind))?.name ?? 'Related to'
 
 interface TiesProps {
   issue: IssueView
@@ -78,7 +78,7 @@ function Parent({ parent, statuses, to, writing, onUntie }: Pick<TiesProps, 'sta
   const box = useGoesAway<HTMLDivElement>(title, () => isMine(keyOf(parent)))
   return (
     <div ref={box} className="issue-parent">
-      <span>Belongs to</span>
+      <span>Sub-issue of</span>
       <StatusMark kind={kindOf(parent, statuses)} name={parent.status} size={15} />
       <TextLink href={to.issue(parent.issue)}>
         <Words>{`${parent.issue}, ${parent.title}`}</Words>
@@ -102,7 +102,7 @@ function Untie({ link, onUntie, returnTo }: { link: Link; onUntie: (link: Link) 
       label={link.issue}
       width={190}
       returnTo={returnTo}
-      button={<IconButton icon="more" label={`More about the tie to ${link.issue}`} size={28} iconSize={17} />}
+      button={<IconButton icon="more" label={`Link to ${link.issue}`} size={28} iconSize={17} />}
     >
       <MenuItem
         icon="close"
@@ -110,7 +110,7 @@ function Untie({ link, onUntie, returnTo }: { link: Link; onUntie: (link: Link) 
           onUntie(link)
         }}
       >
-        Take it away
+        Remove link
       </MenuItem>
     </Menu>
   )
@@ -146,13 +146,13 @@ export function Ties(props: TiesProps) {
         </Part>
       )}
       {others.length > 0 && (
-        <Part name="Other issues" add={<Tie {...props}>Add another</Tie>}>
+        <Part name="Linked issues" add={<Tie {...props}>Add another</Tie>}>
           <MentionRows {...props} links={others} count={tied} named />
           <SavingNote place="ties" writing={writing} />
         </Part>
       )}
       {count > 0 && (
-        <Part name="Named in" count={String(count)}>
+        <Part name="Mentioned in" count={String(count)}>
           <MentionRows {...props} links={untied} count={count} named={false} />
         </Part>
       )}
@@ -206,7 +206,7 @@ export function FirstTies(props: TiesProps) {
   return (
     <div className="issue-more-ways">
       {subs.length === 0 && <AddSub {...props} />}
-      {others.length === 0 && <Tie {...props}>Tie it to another issue</Tie>}
+      {others.length === 0 && <Tie {...props}>Link issue</Tie>}
       {others.length === 0 && <SavingNote place="ties" writing={writing} />}
     </div>
   )
@@ -267,7 +267,7 @@ function Row({ name, link, named, statuses, to, onChange }: Pick<TiesProps, 'sta
           returnTo={neighbor.returnTo}
           button={<IconButton icon="more" label={`More about the mention in ${id}`} size={28} iconSize={17} />}
         >
-          <MenuItem onAction={change}>{link.related ? 'Take it away' : 'Tie it to this issue'}</MenuItem>
+          <MenuItem onAction={change}>{link.related ? 'Remove link' : 'Link to this issue'}</MenuItem>
           <MenuItem href={to.issue(id)}>Open</MenuItem>
         </Menu>
       ) : (
@@ -289,7 +289,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
   return (
     <span ref={at} className="issue-tie">
       <Menu
-        label={`How ${issue.id} belongs to another issue`}
+        label={`Link type for ${issue.id}`}
         width={330}
         isOpen={isChoosing}
         onOpenChange={setChoosing}
@@ -328,7 +328,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
             <span className="issue-tie-back">
               <IconButton
                 icon="chevron"
-                label="Back to how they belong together"
+                label="Back to link types"
                 size={26}
                 iconSize={14}
                 onPress={() => {
@@ -339,17 +339,17 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
             </span>
             <strong>{`${issue.id} ${how ? tieName(how).toLowerCase() : ''}…`}</strong>
             {/* An issue belongs to one other issue only. So this is said before one is chosen. */}
-            {how === 'parent' && parent && <span className="issue-note">{`It belongs to ${parent.issue} now. The one that you choose takes its place.`}</span>}
+            {how === 'parent' && parent && <span className="issue-note">{`The current parent is ${parent.issue}. Choose another issue to replace it.`}</span>}
           </div>
         }
         search="Find an issue"
-        searchNote={<span className="issue-note">Number or words</span>}
+        searchNote={<span className="issue-note">Issue ID or text</span>}
         onSearch={(now) => {
           setTyped(now)
           onSearch(now)
         }}
         filter={false}
-        nothing={found === null ? 'Searching…' : 'No issue has this number or these words.'}
+        nothing={found === null ? 'Searching…' : 'No issues match that number or text.'}
       >
         {(found ?? [])
           .filter(({ id }) => id !== issue.id)
@@ -358,7 +358,7 @@ function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & {
             // Tied in this way already, it can't be tied so again. Tied in another way, it can:
             // a sub-issue can also block it.
             const isSame = has !== undefined && sameTie(has, how)
-            const words = isSame ? 'Tied already' : has === undefined ? null : (tiedAs[has] ?? 'Tied already')
+            const words = isSame ? 'Already linked' : has === undefined ? null : (tiedAs[has] ?? 'Already linked')
             return (
             <MenuItem
               key={one.id}

@@ -73,14 +73,14 @@ export function useMac() {
             setSays(now)
             then(now)
           },
-          failed('Your Mac didn’t ask.'),
+          failed('Your Mac didn’t request permission.'),
         )
         .finally(() => {
           isAsking.current = false
         })
     },
     openSettings: () => {
-      store.call({ window: 'open_notice_settings' }).catch(failed('The Mac’s settings weren’t opened.'))
+      store.call({ window: 'open_notice_settings' }).catch(failed('Couldn’t open System Settings.'))
     },
   }
 }
@@ -94,7 +94,7 @@ export function AskTheMac({ mac, happened, isOpen, onClose }: { mac: ReturnType<
   if (isOver) setHelps(false)
   const said = useRef(mac.says)
   useEffect(() => {
-    if (mac.says === 'allowed' && (said.current === 'off' || said.current === 'unasked')) toast({ text: 'Your Mac shows them now.' })
+    if (mac.says === 'allowed' && (said.current === 'off' || said.current === 'unasked')) toast({ text: 'Notifications are on.' })
     said.current = mac.says
   }, [mac.says])
   return (

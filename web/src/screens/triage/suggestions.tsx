@@ -155,8 +155,8 @@ type SimilarProps = { of: number; have: number; ids: readonly string[] } & Pick<
 /** "4 of the 5 most similar issues", and which ones those are. Each can be linked to this one. */
 function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarProps) {
   return (
-    <Popup label="The most similar issues" side="bottom start" width={470} button={<Button look="text">{`${String(have)} of the ${String(of)} most similar issues`}</Button>}>
-      <ul className="triage-similar" aria-label="The most similar issues">
+    <Popup label="Similar issues" side="bottom start" width={470} button={<Button look="text">{`${String(have)} of the ${String(of)} most similar issues`}</Button>}>
+      <ul className="triage-similar" aria-label="Similar issues">
         {ids.map((id) => {
           const one = row(id)
           const isLinked = issue.links.some((link) => link.issue === id)
@@ -188,12 +188,12 @@ function Relate({ id, no, off, onRelate }: { id: string; no: string; off: string
         size="small"
         off={off}
         isPending={isSending}
-        label={`${id}: it has to do with this`}
+        label={`${id}: related to this issue`}
         onPress={() => {
           send(id, { no }, onRelate)
         }}
       >
-        It has to do with this
+        Related to this issue
       </Button>
       <Refused what="They aren’t linked.">{problem}</Refused>
     </div>

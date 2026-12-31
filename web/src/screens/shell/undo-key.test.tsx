@@ -199,11 +199,11 @@ test('“Do it again” while Nonlinear is away changes nothing, also not what �
     expect(draw()).toBe('32')
     undoing.undo(32)
     const again = () => vi.mocked(toast).mock.calls.map(([one]) => one).findLast(({ text }) => text === 'It is as before.')?.action
-    await vi.waitFor(() => { expect(again()?.name).toBe('Do it again') })
+    await vi.waitFor(() => { expect(again()?.name).toBe('Redo') })
     server.goAway()
     await vi.waitFor(() => { expect(store.notNow()).toBeDefined() })
     again()?.onPress()
-    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'It wasn’t taken back.', note: words.notWhileAway }))
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Couldn’t undo this change.', note: words.notWhileAway }))
     expect(undo).toHaveBeenCalledTimes(1)
     expect(draw()).toBe('31')
   } finally {

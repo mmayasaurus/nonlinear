@@ -69,7 +69,7 @@ function Plan({ what }: { what: 'calendar' | 'timeline' }) {
   const [rows, setRows] = useState<readonly PlannedRow[]>(() => (from.has('empty') ? [] : from.has('undated') ? undated : count > 0 ? manyPlanned(count) : planned))
   const [projects, setProjects] = useState<readonly ProjectView[]>(() => someProjects.filter(({ id }) => (only > 0 ? id === only : what === 'timeline' || id <= 2)).map((one) => (from.has('undated') ? { ...one, starts_on: null, due_on: null } : one)))
   const [view, setView] = useState<View>({ ...usualView, finished: from.get('finished') === 'none' ? 'none' : 'all' })
-  const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [off, setOff] = useState<string | null>(from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : null)
   const [zoom, setZoom] = useState(from.get('zoom') ?? 'month')
   const [folded, setFolded] = useState<readonly number[]>(what === 'timeline' ? [4, 5] : [])
   const known: Known = { ...usuallyKnown, projects: usuallyKnown.projects.map((one) => projects.find(({ id }) => id === one.id) ?? one) }

@@ -45,7 +45,7 @@ import './yours.css'
 // `window.yours`, which is there for the tests.
 
 const from = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 
 declare global {
   interface Window {

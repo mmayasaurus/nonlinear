@@ -11,7 +11,7 @@ gallery: [issue?show=page, issue?show=page&times=open, issue?show=stuck, issue?s
 checked: 2026-12-30 ed86b6ddee
 tried: not yet
 ---
-This screen holds everything about one piece of work: its title, description, **Done means** checklist, tied issues, attached files, and full activity stream on the left, with who holds it and all its details on the right.
+An issue describes one piece of work. On the left, you’ll find the description, **Done means** requirements, linked issues, files, and activity. The right side shows who holds the claim and the issue’s details.
 
 ## Good to know
 
@@ -21,6 +21,6 @@ This screen holds everything about one piece of work: its title, description, **
 - You can drop or paste files anywhere on this page to attach them—see [add a picture or a file as proof](guide:add-proof-file).
 - Press `key:status`, `key:priority`, `key:label`, or `key:owner` outside a text field to open those menus directly. `key:back` leads back to where you came from.
 - Beside **Status**, the time shows how long the issue has been there. Press that time to open a breakdown of how long it spent in each status from its history.
-- Press `button:Show the history` in **Activity** or in the three-dots menu at the top right to open `screen:/issue/:issue/history` and take changes back.
+- Press `button:Show history` in **Activity** or in the menu at the top right to open `screen:/issue/:issue/history` and take changes back.
 - An issue that moves to another team gets a new number, and the old link leads straight to it.
 - Text marked **From outside** came from outside Nonlinear, such as GitHub; read it carefully before acting on it.

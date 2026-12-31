@@ -53,7 +53,7 @@ const components: Components = {
     if ('non' in form) return <code>{name.words}</code>
     const label = name.href && reading?.canOpen?.(name.href) !== false ? <TextLink href={name.href}>{name.words}</TextLink> : <Words>{name.words}</Words>
     return name.about
-      ? <>{label} <About what={`What “${name.words}” means`}>{name.about}</About></>
+      ? <>{label} <About what={`Definition of “${name.words}”`}>{name.about}</About></>
       : label
   },
 }

@@ -9,23 +9,23 @@ export function stateOf(account: AccountView): { is: 'plan' | 'paid' | 'own' | '
   if (!installed) return { is: 'missing', words: `${programs[program].name} isn’t on this Mac` }
   if (own_key) return { is: 'own', words: `Uses the key of your ${family} plan` }
   if (signed_in === 'plan') return { is: 'plan', words: 'Signed in with a plan' }
-  if (signed_in === 'paid_key') return { is: 'paid', words: 'Runs on a paid key' }
-  return signed_in === 'no' ? { is: 'out', words: 'Not signed in' } : { is: 'unknown', words: 'Not known' }
+  if (signed_in === 'paid_key') return { is: 'paid', words: 'Uses a paid key' }
+  return signed_in === 'no' ? { is: 'out', words: 'Not signed in' } : { is: 'unknown', words: 'Unknown' }
 }
 
 /** How an account appears when choosing what an agent runs on. */
 export function accountChoice(one: AccountView) {
   const { is, words } = stateOf(one)
-  const note = is === 'paid' ? 'Runs on a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
+  const note = is === 'paid' ? 'Uses a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
   return { id: one.label, name: one.label, ...(note !== undefined && { note }) }
 }
 
-/** "Runs on a paid key", loud, because it costs money. */
+/** "Uses a paid key", loud, because it costs money. */
 export function PaidWords() {
   return (
     <span className="paid-words">
       <Icon name="key" size={17} />
-      Runs on a paid key
+      Uses a paid key
     </span>
   )
 }
@@ -46,8 +46,8 @@ export function HowItRuns({ account, href }: { account: AccountView; href: strin
   if (is === 'plan' || is === 'own') return words
   return (
     <>
-      {is === 'unknown' ? 'Nobody knows whether it is signed in.' : `${words}. It can’t start before that.`}{' '}
-      <TextLink href={href} look="words">Look at AI accounts</TextLink>
+      {is === 'unknown' ? 'Sign-in status unknown.' : `${words}. It can’t start before that.`}{' '}
+      <TextLink href={href} look="words">View AI accounts</TextLink>
     </>
   )
 }

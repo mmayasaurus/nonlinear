@@ -21,7 +21,7 @@ export function NotSavedYet({ writing, off, isIn, isSaving, field }: NotSavedYet
   if (!writing.isWritten || isIn || isSaving) return null
   return (
     <p className="project-set-unsaved">
-      This isn’t saved yet.
+      Unsaved changes
       <Button
         look="text"
         size="small"
@@ -31,7 +31,7 @@ export function NotSavedYet({ writing, off, isIn, isSaving, field }: NotSavedYet
           field.current?.focus()
         }}
       >
-        Save it
+        Save
       </Button>
     </p>
   )

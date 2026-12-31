@@ -17,7 +17,7 @@ export function Gone({ what, writing }: GoneProps) {
       {writing && <YouWereWriting {...writing} gone={() => `in a ${what} that isn’t there any more`} />}
       <Quiet>
         <Empty icon="file" color="mut" title={`This ${what} isn’t there any more`}>
-          Another program may have moved it, or given it another name. Look for it at the left.
+          Another app may have moved or renamed this file. Look for it in the sidebar.
         </Empty>
       </Quiet>
     </div>

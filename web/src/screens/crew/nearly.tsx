@@ -72,7 +72,7 @@ export function Nearly({ one, crew, onTakeOver, onSomebodyElse, onLeave, off }: 
         )}
         <div className="nearly-does">
           {other && <Button look="primary" off={off} onPress={onTakeOver}>{`Give ${has.issue} to ${other.name}…`}</Button>}
-          <Button off={off} onPress={onSomebodyElse}>Somebody else…</Button>
+          <Button off={off} onPress={onSomebodyElse}>Choose another agent…</Button>
           <Button look="quiet" off={off} onPress={onLeave}>{`Leave it with ${name}`}</Button>
         </div>
       </div>

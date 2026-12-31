@@ -689,7 +689,7 @@ test('a day that somebody types stays too, and is for the line wherever that is 
   await open(page)
   await line(page, 'LIN-2').focus()
   await page.keyboard.press('t')
-  const day = page.getByRole('textbox', { name: 'Type a day' })
+  const day = page.getByRole('textbox', { name: 'Enter a date' })
   await expect(day).toBeFocused()
   await page.keyboard.type('jan')
   await agent(page, 'LIN-2', 'done')
