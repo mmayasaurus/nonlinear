@@ -8,7 +8,7 @@ mod running;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use common::open::{open, until};
 use nonlinear_core::what_remains;
@@ -28,6 +28,18 @@ const WITHOUT_ONE: [&str; 5] = [
     "nonlinear.db-wal",
     "nonlinear.lock",
 ];
+
+/// The files that make the tables, in the order in which they are used.
+fn table_files() -> Vec<PathBuf> {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/src/migrations");
+    let mut all: Vec<PathBuf> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|end| end == "sql"))
+        .collect();
+    all.sort();
+    all
+}
 
 fn names(folder: &Path) -> BTreeSet<String> {
     let all = fs::read_dir(folder).unwrap();
@@ -75,24 +87,24 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
     // As from the version before this one, so that the next start keeps a copy before the upgrade.
     // Whether the upgrade itself can be done again is of no matter here. As long as there is only
     // one version, `upgrade_tests.rs` in the core holds this.
-    let conn = Connection::open(place.data.join("nonlinear.db")).unwrap();
-    let version: i64 = conn
+    let database = place.data.join("nonlinear.db");
+    let version: i64 = Connection::open(&database)
+        .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     let before = (version > 1).then_some(version - 1);
     if let Some(before) = before {
+        // A start looks whether everything is as that version made it, so its own files make it.
+        for end in ["", "-wal", "-shm"] {
+            fs::remove_file(place.data.join(format!("nonlinear.db{end}"))).ok();
+        }
+        let conn = Connection::open(&database).unwrap();
+        for file in table_files().iter().take(usize::try_from(before).unwrap()) {
+            conn.execute_batch(&fs::read_to_string(file).unwrap())
+                .unwrap();
+        }
         conn.pragma_update(None, "user_version", before).unwrap();
-        // A start looks whether everything is as that version made it. The second table file
-        // built this index anew, and noted that it built the database.
-        let first = include_str!("../../core/src/migrations/0001_init.sql");
-        let index = &first[first.find("CREATE INDEX trashings").unwrap()..];
-        let index = &index[..=index.find(';').unwrap()];
-        conn.execute_batch(&format!(
-            "DROP INDEX trashings; {index} DELETE FROM settings WHERE key = 'shape';"
-        ))
-        .unwrap();
     }
-    drop(conn);
     // It finds `server.json`, so the last one was cut off, and there is a copy for that too.
     drop(Running::begin(&place.top).comes_up_or_ends(&place.top));
     // Only now: a server clears the copies when it starts, too.

@@ -1166,6 +1166,8 @@ fn one_thing_alone_can_be_changed() {
         ("--area", "x", "area", json!("x")),
         ("--estimate", "3", "estimate", json!(3.0)),
         ("--due", "2027-01-15", "due_on", json!("2027-01-15")),
+        ("--start", "2027-01-10", "starts_on", json!("2027-01-10")),
+        ("--clear", "start", "starts_on", Value::Null),
     ] {
         a.does(&["edit", &id, option, value]);
         assert_eq!(a.ok(&["view", &id])[field], is, "{option} {value}");

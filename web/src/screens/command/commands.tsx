@@ -46,7 +46,7 @@ export interface CommandGroup {
 /** What somebody chose to do with one issue. It says whose claim it was and which way the flag
     goes, as the line said it. If that isn't so any more, do nothing. */
 export type OnIssue = { issue: string } & (
-  | { what: 'status' | 'priority' | 'label' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
+  | { what: 'status' | 'priority' | 'label' | 'starts_on' | 'due_on' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
   | { what: 'end-claim'; whose: string }
   | { what: 'flag'; on: boolean }
 )
@@ -83,6 +83,8 @@ export function onIssue(
       opens('label', 'Add a label', 'tag'),
       one({ what: 'project', issue: id }, 'project', 'Change project', <ProjectMark color={null} />),
       opens('owner', 'Change owner', 'person'),
+      one({ what: 'starts_on', issue: id }, 'starts_on', 'Set start date…', 'calendar'),
+      one({ what: 'due_on', issue: id }, 'due_on', 'Set due date…', 'calendar'),
       ...(claim
         ? [
             one(
@@ -115,6 +117,8 @@ const changings: { what: Changing; words: string; icon: IconName | ReactElement;
   { what: 'labels', words: 'Add a label', icon: 'tag', key: 'label' },
   { what: 'project', words: 'Change project', icon: <ProjectMark color={null} /> },
   { what: 'owners', words: 'Change owner', icon: 'person', key: 'owner' },
+  { what: 'starts_on', words: 'Set start date…', icon: 'calendar' },
+  { what: 'due_on', words: 'Set due date…', icon: 'calendar' },
 ]
 
 /** Who has some of them, as the bar for several says it. */

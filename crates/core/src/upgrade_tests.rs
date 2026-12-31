@@ -662,6 +662,7 @@ fn a_backup_of_each_earlier_version_is_put_back() {
             outside: false,
             status: None,
             owners: vec![],
+            starts_on: None,
             due_on: None,
             files: vec![],
         };
@@ -765,6 +766,7 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
             outside: false,
             status: None,
             owners: vec![],
+            starts_on: None,
             due_on: None,
             files: vec![],
         };

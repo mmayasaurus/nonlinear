@@ -1101,7 +1101,7 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more }: PicksProps) {
-  const { team, dueOn } = draft
+  const { team, startsOn, dueOn } = draft
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
@@ -1158,6 +1158,17 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         onChange={(owners) => {
           set({ owners })
         }}
+      />
+      <DayPick
+        label="Starts on"
+        side="bottom start"
+        value={startsOn}
+        onChange={(day) => { set({ startsOn: day }) }}
+        button={
+          <Button size="snug" icon="calendar" look={startsOn === null ? 'quiet' : 'secondary'}>
+            Starts{startsOn !== null && <> <Day on={startsOn} form="plain" /></>}
+          </Button>
+        }
       />
       <DayPick
         label="Due"

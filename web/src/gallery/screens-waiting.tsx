@@ -145,7 +145,7 @@ const yesterday = new Date(now).setDate(new Date(now).getDate() - 1)
 const check: IssueView = {
   status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
   id: 'TST-6', team: 'TST', title: titles['TST-6'] ?? '', description: '', type: 'feature', area: null, status: 'Needs a check',
-  status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
+  status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, starts_on: null, began_at: null, due_on: null, project: 1,
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, waiting_check_by: null, outside: false, handoffs: [], asks: [], waiting: false,
   who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
@@ -457,7 +457,7 @@ const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and f
 const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
   parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0,
-  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, status_since: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
+  starts_on: null, began_at: null, blocked_by: [], due_on: null, order: n, outside: false, created_at: now - 9 * DAY, status_since: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
 })
 const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false, ends_at: now + 28 * MIN })
 const late = dayOf(now - 2 * DAY)

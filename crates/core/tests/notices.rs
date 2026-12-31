@@ -494,6 +494,7 @@ fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {
         outside: true,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };

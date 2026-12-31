@@ -19,7 +19,8 @@ import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
-import { arrange } from '../issues/arrange.ts'
+import { useSelected } from '../command/selected.ts'
+import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -44,7 +45,7 @@ import { Turner } from './turner.tsx'
 import { WeekDay, WeekHeads } from './week.tsx'
 import './calendar.css'
 
-export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
+export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
   /** All that the place has, with their planned starts if there are any. The view decides which
       of them show. */
   rows: readonly PlannedRow[]
@@ -134,16 +135,13 @@ export function Calendar(props: CalendarProps) {
   if (!isBegun && hasDates) setIsBegun(true)
   const isNothing = rows.length === 0 && !hasProjectDates
   const isEmpty = isNothing || (!isBegun && !hasDates)
-  const height = Math.floor(useSize(weeksBox, !isEmpty && !isWeek, USUAL).height / (SHOWN / 7))
+  const { groups, matches: inView, inPlace, count, control, note, noHits } = useViewSearch(props)
+  const noResults = rows.length > 0 && inView.length === 0 && (noHits !== null || view.filter.length > 0)
+  const hasDays = !isEmpty && !noResults
+  const height = Math.floor(useSize(weeksBox, hasDays && !isWeek, USUAL).height / (SHOWN / 7))
 
   // ---------- What shows ----------
 
-  const groups = useMemo(() => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing' }, today, known), [rows, view, today, known])
-  const inView = useMemo(() => groups.flatMap((group) => group.rows), [groups])
-  const inPlace = useMemo(
-    () => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing', filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0),
-    [rows, view, today, known],
-  )
   const from = isWeek ? weekShown(at, begins) : monthShown(month, begins)
   const bands = useMemo(() => bandsIn(projects, from, isWeek ? 1 : SHOWN / 7, today), [projects, from, isWeek, today])
   const weeks = useMemo(
@@ -228,6 +226,7 @@ export function Calendar(props: CalendarProps) {
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, nearest })
   const { chosen, choose } = useChosen({ shown: seen, isOwn })
   const picked = shown.filter(({ id }) => chosen.has(id))
+  useSelected(picked.map(({ id }) => id), () => { choose(new Set()) })
   const wasChosen = useRef(false)
   useEffect(() => {
     // The bar takes some of the room.
@@ -289,9 +288,27 @@ export function Calendar(props: CalendarProps) {
     putNow.current = put
     return () => { putNow.current = null }
   })
-  /** What was put down last. While something is dragged, React Aria keeps every change of the
-      focus to itself, and leaves it at the day in the end. So the issue gets it afterwards. */
-  const [landed, setLanded] = useState<{ id: string } | null>(null)
+  const inPlaceOf = (what: string) => place.current?.querySelector(what) ?? null
+  /** The button "2 more" of the day that an issue is behind, if it is behind one. */
+  const moreOf = (id: string) => {
+    if (lines.some(({ keys }) => keys.includes(id))) return null
+    const due = rows.find((row) => row.id === id)?.due_on
+    return due == null ? null : inPlaceOf(`[data-key="${moreKey(due)}"]`)
+  }
+  /** A drop or a search can move to another day. Wait for the new lines before focusing. */
+  const [landed, setLanded] = useState<{ id: string; fromSearch?: boolean } | null>(null)
+  const focusFirst = () => {
+    const day = days.find((one) => one.issues.length > 0 || one.more > 0)
+    const first = day
+      ? day.issues[0] ?? byDay(groups, day.day, 1)[0]?.issues[0]
+      : shownLoose[0] ?? inView.find((row) => row.due_on !== null)
+    if (!first) return
+    if (first.due_on === null) {
+      setIsBegun(true)
+      if (!hasSide) setIsSideOpen(true)
+    } else if (!day) turnTo(first.due_on)
+    setLanded({ id: first.id, fromSearch: true })
+  }
   /** To the issue where it is now, or to "2 more" if it is behind that. Else to the next one. */
   const focusIssue = (id: string) => {
     const all = lines.flatMap(({ keys }) => keys)
@@ -301,7 +318,17 @@ export function Calendar(props: CalendarProps) {
     else focusOn(key)
   }
   const focusLanded = useEffectEvent(() => {
-    if (landed) focusIssue(landed.id)
+    if (!landed) return
+    if (!landed.fromSearch) {
+      focusIssue(landed.id)
+      return
+    }
+    // After turning the page, the day's first match can be behind “more”.
+    const more = moreOf(landed.id)
+    if (more instanceof HTMLButtonElement) {
+      more.focus()
+      more.click()
+    } else focusOn(landed.id)
   })
   useEffect(() => {
     focusLanded()
@@ -382,13 +409,6 @@ export function Calendar(props: CalendarProps) {
     const what = together(chosen.has(issue) || !first ? issue : first.id)
     setDating(what && { ...what, on: issue, day: what.held.due_on })
   }
-  const inPlaceOf = (what: string) => place.current?.querySelector(what) ?? null
-  /** The button "2 more" of the day that an issue is behind, if it is behind one. */
-  const moreOf = (id: string) => {
-    if (seen[0]?.keys.includes(id)) return null
-    const due = rows.find((row) => row.id === id)?.due_on
-    return due == null ? null : inPlaceOf(`[data-key="${moreKey(due)}"]`)
-  }
   /** What the day picker hangs on. Somebody may have typed in it, so it stays as long as the issue
       is there at all, wherever an agent puts that: at its line, at "2 more", or at the day where it
       stood. */
@@ -455,12 +475,14 @@ export function Calendar(props: CalendarProps) {
         <div className="issues-bar">
           {ways}
           <span className="issues-bar-end">
+            {control && <ViewSearch {...control} onFirst={focusFirst} />}
             <FilterMenu {...filtering} />
             <DisplayMenu {...{ view, onView: setView, usual, kept, known, showsProject }} without={['groups', 'show']} />
           </span>
         </div>
-        <FilterBar {...filtering} found={inView.length} of={inPlace} />
-        {!isEmpty && (
+        <FilterBar {...filtering} found={count} of={inPlace} />
+        {note}
+        {hasDays && (
           <Turner
             name={shownSaid}
             step={zoom}
@@ -482,9 +504,9 @@ export function Calendar(props: CalendarProps) {
               onDragStartCapture={() => { isByPointer.current = true }}
               onDragEndCapture={forget}
             >
-              {isEmpty ? (
+              {!hasDays ? (
                 <div className="issues-empty">
-                  {isNothing ? empty : (
+                  {noResults ? noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} /> : isNothing ? empty : (
                     <NoDates
                       count={loose.length}
                       onShow={() => {

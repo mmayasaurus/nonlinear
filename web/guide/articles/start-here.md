@@ -19,7 +19,7 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 
 1. In `screen:/welcome`, enter what agents should call you, create your first team and pick a second backup folder if you have one. Sign in under **Your AI accounts**, then choose an account for your first agent. Everything after your name can wait.
 2. **Write down one piece of work:** press `key:new` to open `screen:/new`, add a clear title and a few **Done means** requirements, and press `button:Create issue`. See [Write an issue so an agent can take it](guide:write-an-issue).
-3. **Look over your board:** open `screen:/team/:team/issues` (`key:all`) and switch between `button:Board` (columns of cards) and `button:List` (compact rows) to see everything in your team.
+3. **Look over your board:** open `screen:/team/:team/issues` (`key:all`) and choose one of the [six issue views](guide:issues) at the top left.
 4. **Answer what waits for you:** whenever a number appears beside `screen:/waiting` (`key:waiting`), open it to answer an agent’s question or accept finished work.
 5. **Catch up in `screen:/inbox`:** press `key:inbox` to see what agents finished, got stuck on, or sent back while you were away.
 

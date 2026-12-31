@@ -440,7 +440,8 @@ fn what_the_owner_has_just_filed_goes_back_as_a_whole_and_comes_again() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let at = newest_event(&b);
-    let new = with_everything(&b, &a);
+    let mut new = with_everything(&b, &a);
+    new.starts_on = Some("2027-01-07".into());
     let filed = b.store.file(&owner_ctx(), new, false, &[]).unwrap();
     let id = filed.id;
     let lines = lines_after(&b, at);
@@ -469,6 +470,7 @@ fn what_the_owner_has_just_filed_goes_back_as_a_whole_and_comes_again() {
     let issue = view(&b, &id);
     assert_eq!(issue.status_kind, "review");
     assert_eq!((issue.owners.len(), issue.attachments.len()), (2, 2));
+    assert_eq!(issue.starts_on.as_deref(), Some("2027-01-07"));
     assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
     // Going back and forth like this isn't something that has happened to it: both ways
     // are still open, by the newest event and by the first.

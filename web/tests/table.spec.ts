@@ -145,7 +145,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   await open(page, { rows: '5000', all: '' })
   const drawn = page.getByRole('row')
   await expect(page.locator('[data-issue]').first()).toBeVisible()
-  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '27')
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '28')
   const took = await page.evaluate(async () => {
     const { table } = window as unknown as Page_
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
@@ -499,7 +499,7 @@ for (const { how, key, size, all } of [
       if (key === 'Shift+Tab') {
         // In a day Tab leads to its month, a box is never open, and some can't be changed.
         const has = (await at(page))?.slice('TST-14 '.length) ?? ''
-        const opens = !['due', 'who', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
+        const opens = !['start', 'due', 'who', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
         if (opens) {
           await page.keyboard.press('Enter')
           await isOpen(page, has)
@@ -1606,7 +1606,7 @@ test('a column is moved by its grip, with the pointer and with the keys, and Esc
   await page.mouse.move(to.x + 60, to.y + 12, { steps: 6 })
   await page.mouse.move(to.x + 60, to.y + 2, { steps: 3 })
   // It is let go where a line shows that it would come.
-  await expect(shownList(page).locator('[data-drop-target]')).toHaveCount(1)
+  await expect(shownList(page).locator('[data-drop-target]:has(+ [data-key="status"])')).toHaveCount(1)
   await page.mouse.up()
   await expect.poll(() => listed(page)).toEqual(['Show me first', 'Status', 'Who has it', 'Due', 'Hours saved', 'How much it helps'])
   expect((await kept(page)).columns).toEqual(['own 3', 'status', 'who', 'due', 'own 2', 'own 1'])

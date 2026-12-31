@@ -12,7 +12,8 @@ The command menu lets you run actions, switch screens, or jump straight to an is
 ## What appears in it
 
 - **Recent** shows up to eight places you opened, newest first. It excludes the current page. Before typing, press Enter to return to the last place.
-- **Issue actions** apply to the open, focused, or selected issues. You can preview an issue, change fields, flag it, end a claim, view history, move it to another team, copy Markdown or a `word:branch` name, or move it to Trash. Select text in a description or comment to use `button:Quote in a comment`.
+- **Issue actions** apply to the open, focused, or selected issues. You can preview an issue, change fields (including its start and due dates), flag it, end a claim, view history, move it to another team, copy Markdown or a `word:branch` name, or move it to Trash. Select text in a description or comment to use `button:Quote in a comment`.
+- **Switch view** opens another [view](guide:issues) of this team or project.
 - **Anywhere:** `button:New issue`, adding a team or project, `button:Search everything`, `button:Undo last change` (showing the exact change it will take back), and `button:Open guide for this screen`.
 - **Go to:** every screen you can jump to directly, including `screen:/history` and `screen:/drafts`, which do not appear in the sidebar.
 - **Issues:** start typing to match up to 30 open or recently finished issues by number or title.

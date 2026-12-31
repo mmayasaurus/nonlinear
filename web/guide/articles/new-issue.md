@@ -10,7 +10,7 @@ gallery: [new, new-list]
 checked: 2026-12-30 7046526b4
 tried: not yet
 ---
-This dialog lets you write down a new issue for a team, with a description, **Done means** requirements, attached files, and details like project, status, priority, labels, owners, and due date. Open it from anywhere with `key:new` or the write icon beside the team name.
+This dialog lets you write down a new issue for a team, with a description, **Done means** requirements, attached files, and details like project, status, priority, labels, owners, start date, and due date. The due date can be the start date or any later day. Open it from anywhere with `key:new` or the write icon beside the team name.
 
 ## Good to know
 

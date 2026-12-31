@@ -7,7 +7,7 @@ gallery: [new, issues]
 checked: 2026-12-30 53a373a180
 tried: not yet
 ---
-Use `screen:/search` to look across all teams—issues, comments, attached file names, and shared brain entries—or search inside a single board or list without leaving it.
+Use `screen:/search` to look across all teams—issues, comments, attached file names, and shared brain entries—or search inside any issue view without leaving it.
 
 ## Steps
 

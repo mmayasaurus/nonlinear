@@ -40,7 +40,7 @@ function row(number: number, more: Partial<IssueRow> = {}): IssueRow {
   return {
     id: `TST-${String(number)}`, team: 'TST', title: `Issue ${String(number)}`, status: on, status_kind: kinds[on] ?? 'todo',
     priority: 0, type: null, area: null, project: null, parent: null, labels: [], owners: [], claim: null, flags: [],
-    done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0, comments: 0, due_on: null, order: number,
+    done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0, comments: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null, order: number,
     outside: false, created_by: 'owner', created_at: number, updated_at: number, status_since: number, finished_at: null, ...more,
   }
 }

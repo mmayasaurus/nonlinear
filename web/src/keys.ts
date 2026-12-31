@@ -10,11 +10,12 @@ type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat'
     `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
     page of the chats. `dialog`: a dialog, a menu or anything else is open over the page. `page`:
     anywhere else. */
-export type Where = 'page' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
+export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
   page: ['anywhere'],
+  views: ['anywhere', 'board'],
   list: ['anywhere', 'list', 'board', 'issue'],
   issue: ['anywhere', 'issue'],
   triage: ['anywhere', 'triage'],
@@ -47,6 +48,15 @@ interface Group<Id extends string> {
   waits?: true
   lines: readonly Line<Id>[]
 }
+
+export const issueViews = [
+  { id: 'list', name: 'List', icon: 'list', key: 'view-list' },
+  { id: 'board', name: 'Board', icon: 'board', key: 'view-board' },
+  { id: 'table', name: 'Table', icon: 'table', key: 'view-table' },
+  { id: 'calendar', name: 'Calendar', icon: 'calendar', key: 'view-calendar' },
+  { id: 'timeline', name: 'Timeline', icon: 'timeline', key: 'view-timeline' },
+  { id: 'map', name: 'Map', icon: 'map', key: 'view-map' },
+] as const
 
 const all = [
   {
@@ -107,6 +117,7 @@ const all = [
           { id: 'move-right', area: 'board', keys: ['⌥→'], held: true },
         ],
       },
+      { words: 'Switch between views', does: issueViews.map(({ key }, at) => ({ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] })) },
       { words: 'Search in this view', does: [{ id: 'search-here', area: 'board', keys: ['⌘F'], typing: true }] },
     ],
   },
@@ -263,9 +274,9 @@ const apart = (key: string) => {
 export function capsOfLine({ does }: Line<Does>): string[] {
   const most = Math.max(...does.map(({ keys }) => keys.length))
   const caps = Array.from({ length: most }, (_, i) => does.flatMap(({ keys }) => keys.slice(i, i + 1))).flat().map(apart)
-  const [held] = caps[0] ?? []
-  const isShared = caps.length > 1 && caps.every((some) => some.length === 2 && some[0] === held)
-  return isShared && held !== undefined ? [held, ...caps.flatMap(([, cap = '']) => cap)] : caps.flat()
+  const held = caps[0]?.slice(0, -1) ?? []
+  const isShared = caps.length > 1 && held.length > 0 && caps.every((some) => some.length === held.length + 1 && held.every((one, i) => some[i] === one))
+  return isShared ? [...held, ...caps.flatMap((some) => some.slice(-1))] : caps.flat()
 }
 
 /** The caps for one thing to do, for the command menu and beside a button: `G` `W`. */

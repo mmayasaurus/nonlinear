@@ -272,6 +272,7 @@ fn plain(title: &str) -> NewIssue {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     }
@@ -437,6 +438,7 @@ async fn a_new_issue() {
             "SELECT id FROM statuses WHERE team_id = {other} AND kind = 'review'"
         ))),
         owners: vec!["owner".into(), "agent-o".into()],
+        starts_on: Some("2027-01-07".into()),
         due_on: Some("2027-01-31".into()),
         files: vec![NewFile {
             name: "plan.md".into(),
@@ -449,6 +451,7 @@ async fn a_new_issue() {
     assert_eq!(issue.id, id);
     assert_eq!(issue.status_kind, "review");
     assert_eq!(issue.owners, ["owner", "agent-o"]);
+    assert_eq!(issue.starts_on.as_deref(), Some("2027-01-07"));
     assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
     let [attached] = &issue.attachments[..] else {
         panic!("{:?}", issue.attachments)

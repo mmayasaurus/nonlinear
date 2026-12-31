@@ -236,8 +236,8 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
       <Fact name="Due date" place="due_on" writing={writing}>
         <Due
           issue={issue}
-          onChange={(now) => {
-            edit('due_on', issue.due_on, issue.due_on, now)
+          onChange={(from, now) => {
+            edit('due_on', issue.due_on, from, now)
           }}
         />
       </Fact>
@@ -451,14 +451,16 @@ function LiveStatusTime({ ms, since }: { ms: number; since: number }) {
   return <span className="issue-status-times-time">{words}</span>
 }
 
-function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (day: string | null) => void }) {
+function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (from: string | null, day: string | null) => void }) {
+  const seen = useAsSeen(on)
   const isOver = useClock((now) => on !== null && finished === null && daysOver(on, now) > 0)
   return (
     <span className={on === null ? 'issue-value issue-value-none' : isOver ? 'issue-value issue-value-over' : 'issue-value'}>
       <DayPick
         label="Due date"
         value={on}
-        onChange={onChange}
+        onOpenChange={seen.onOpenChange}
+        onChange={(to) => { onChange(seen.from, to) }}
         button={
           <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
             <span className="unseen">Due date: </span>

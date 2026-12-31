@@ -82,7 +82,7 @@ const plain: IssueView = {
   id: 'TST-14', team: 'TST', title: 'Two agents can’t claim the same issue',
   description: 'Today an agent checks who owns an issue, then takes it. If two do that at the same moment, both think they won. Make it one step: the first agent gets the issue and the second is told who has it.',
   type: 'Bug', area: 'Claims', status: 'In progress', status_kind: 'progress', stuck: null, stuck_at: null, stuck_by: null,
-  priority: 1, estimate: null, due_on: day(2), project: 1, parent: 'TST-2', labels: ['Database'],
+  priority: 1, estimate: null, starts_on: null, began_at: null, due_on: day(2), project: 1, parent: 'TST-2', labels: ['Database'],
   claim: { crew: 'agent-a', kind: 'work', since: ago(12 * MIN), last_heard: ago(2 * MIN), running_quiet: false, ends_at: ago(-28 * MIN) },
   needs_owner: false, owners: ['agent-c'], blocked_by: [],
   done_means: [

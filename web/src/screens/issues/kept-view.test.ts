@@ -12,7 +12,7 @@ const chosen: View = {
 const asKept = (view: View) => JSON.parse(JSON.stringify(view)) as Record<string, JsonValue>
 
 test('a view comes back as it was kept', () => {
-  const waiting: View = { ...chosen, sortBy: 'in_status', show: ['in_status'], filter: [{ by: 'in_status', is: true, any: [7] }] }
+  const waiting: View = { ...chosen, layout: 'table', sortBy: 'in_status', show: ['in_status'], filter: [{ by: 'in_status', is: true, any: [7] }] }
   expect(viewFrom(asKept(waiting))).toEqual(waiting)
   expect(viewFrom(asKept(chosen))).toEqual(chosen)
   expect(viewFrom({ ...asKept(chosen), groupBy: { labels: null } }).groupBy).toEqual({ labels: null })
@@ -28,7 +28,7 @@ test('only what this version can’t read is as usual, and the rest stays', () =
       { by: 'in_status', is: false, any: [7] }, { by: 'mood', is: true, any: ['good'] },
       { by: 'due', is: true, any: ['today', 'this year'] }, { by: 'status', is: 'yes', any: [] },
     ],
-    groupBy: 'mood', sortBy: 'title', show: ['mood', 'comments', 'number'], finished: 'some', layout: 'calendar',
+    groupBy: 'mood', sortBy: 'title', show: ['mood', 'comments', 'number'], finished: 'some', layout: 'other',
   }
   expect(viewFrom(later)).toEqual({
     ...usualView, filter: [{ by: 'due', is: true, any: ['today'] }], sortBy: 'title', show: ['number', 'comments'],

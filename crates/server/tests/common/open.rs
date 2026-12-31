@@ -444,6 +444,7 @@ pub fn issue(store: &Store, title: &str) -> String {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };

@@ -46,6 +46,8 @@ pub struct IssueView {
     pub stuck_by: Option<String>,
     pub priority: u8,
     pub estimate: Option<f64>,
+    pub starts_on: Option<String>,
+    pub began_at: Option<Ms>,
     pub due_on: Option<String>,
     pub project: Option<i64>,
     /// The parent issue's ID.

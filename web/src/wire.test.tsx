@@ -26,7 +26,7 @@ const row: IssueRow = {
   comments: 0,
   pulls: [],
   pulls_in_all: 0,
-  due_on: null,
+  starts_on: null, began_at: null, blocked_by: [], due_on: null,
   order: 1,
   outside: false,
   created_by: 'owner',

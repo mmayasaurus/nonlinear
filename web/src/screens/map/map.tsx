@@ -11,11 +11,12 @@ import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Op } from '../../wire/Op.ts'
-import { arrange } from '../issues/arrange.ts'
+import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { finishes } from '../issues/flags.ts'
+import { IssueList } from '../issues/list.tsx'
 import { useOwnChanges } from '../issues/own-changes.ts'
 import { useRows, type Changing } from '../issues/rows.ts'
 import type { Known, View } from '../issues/view.ts'
@@ -37,12 +38,14 @@ import './map.css'
 /** What the map sends, in the server's own words. Each is one step, so one undo takes it back. */
 export type MapOp = Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>
 
-export interface IssueMapProps {
+export interface IssueMapProps extends SearchHere {
   /** All that the place has. The view decides which of them show. */
   rows: readonly LinkedRow[]
   /** All issues that the window knows, those of the place too. A chain goes through any of them. */
   all: readonly LinkedRow[]
   known: Known
+  /** A dependency can cross teams even when the filters belong to just one team. */
+  acrossTeams?: Known
   /** Like "2026-12-26". */
   today: string
   view: View
@@ -86,26 +89,21 @@ type Open =
 /** Which issue waits for which: every one that does, or that holds another one up, as a box, with
     lines between them, and the longest chain drawn thicker. */
 export function IssueMap(props: IssueMapProps) {
-  const { rows, all, known, today, view, onView, kept, showsProject, longestBy, onLongestBy, ways, onOpen, onSend, off, empty } = props
+  const { rows, all, acrossTeams: known = props.known, today, view, onView, kept, showsProject, longestBy, onLongestBy, ways, onOpen, onSend, off, empty } = props
   const around = useRef<HTMLDivElement>(null)
   const flow = useRef<ReactFlowInstance<BoxNode, LineEdge> | null>(null)
 
   // ---------- What shows ----------
 
-  const inView = useMemo(
-    () => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing' }, today, known).flatMap((group) => group.rows).sort((one, other) => inOrder(one.id, other.id)),
-    [rows, view, today, known],
-  )
-  const inPlace = useMemo(
-    () => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing', filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0),
-    [rows, view, today, known],
-  )
+  const unfinished = useMemo(() => ({ ...view, finished: 'none' } as const), [view])
+  const { matches, word, inPlace, count, control, note, noHits } = useViewSearch({ ...props, view: unfinished })
+  const inView = useMemo(() => [...matches].sort((one, other) => inOrder(one.id, other.id)), [matches])
   const [opened, setOpened] = useState<readonly string[]>([])
   const [isAll, setIsAll] = useState(false)
   const wanted = useMemo(() => ({ measure: longestBy, opened, isAll }), [longestBy, opened, isAll])
   /** The issue at which the line begins that somebody draws now. */
   const [from, setFrom] = useState<string | null>(null)
-  const { now, isWorking, isAwaited, failed, again } = useMap(all, inView, JSON.stringify(view), wanted, from !== null)
+  const { now, isWorking, isAwaited, failed, again } = useMap(all, inView, JSON.stringify([view, word]), wanted, from !== null)
   const byId = useMemo(() => new Map(all.map((row) => [row.id, row])), [all])
   const map = now?.map
   const wide = now?.places.size.wide ?? 0
@@ -148,16 +146,18 @@ export function IssueMap(props: IssueMapProps) {
   const tied = useRef(new Map<string, Tie & { isOn: boolean; at: number }>())
   const ownEnds = useRef(new Set<string>())
   const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
-  const lists = useMemo(() => [{ id: 'map', keys: order }], [order])
+  const placed = useMemo(() => new Set(order), [order])
+  const beside = useMemo(() => word && !isAwaited && !failed ? inView.filter(({ id }) => !placed.has(id)) : [], [word, isAwaited, failed, inView, placed])
+  const lists = useMemo(() => [{ id: 'map', keys: order }, { id: 'beside', keys: beside.map(({ id }) => id) }], [order, beside])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
       goes before the next map is there. And the first map is no change at all. */
   const wasHere = useRef(false)
-  const was = useRef({ all, order, now, view, wanted })
+  const was = useRef({ all, order, now, view, word, wanted })
   useLayoutEffect(() => {
     const before = was.current
     if (before.now === now && before.order === order) return
-    wasHere.current = before.now === null || (all === before.all && (view !== before.view || wanted !== before.wanted))
+    wasHere.current = before.now === null || (all === before.all && (view !== before.view || word !== before.word || wanted !== before.wanted))
     // Only the map on which the line came or went was our doing. Either end can go
     // into the trash even before the worker answers.
     ownEnds.current.clear()
@@ -169,11 +169,11 @@ export function IssueMap(props: IssueMapProps) {
       const same = (tie: Tie) => tie.from === from && tie.to === to
       if (before.now === now || before.now?.map.ties.some(same) === isOn || map?.ties.some(same) !== isOn) continue
       tied.current.delete(key)
-      if ((byId.get(to)?.blocked_by?.includes(from) ?? false) !== isOn) continue
+      if ((byId.get(to)?.blocked_by.includes(from) ?? false) !== isOn) continue
       ownEnds.current.add(from)
       ownEnds.current.add(to)
     }
-    was.current = { all, order, now, view, wanted }
+    was.current = { all, order, now, view, word, wanted }
   })
   const isOwn = (id: string) => {
     if (wasHere.current) return true
@@ -223,6 +223,22 @@ export function IssueMap(props: IssueMapProps) {
     if (box) box.focus({ preventScroll: true })
     else focusOn(id)
   }
+  const focusFirst = () => {
+    const first = inView.find(({ id }) => placed.has(id))
+    if (first) goFocus(first.id)
+    else if (beside[0]) focusOn(beside[0].id)
+  }
+  // The worker may still be drawing the previous search when the key arrives.
+  const [waitingFor, setWaitingFor] = useState<string | null>(null)
+  const focusWhenDrawn = useEffectEvent(() => {
+    setWaitingFor(null)
+    if (waitingFor === word && around.current?.querySelector('.issue-search input:focus')) focusFirst()
+  })
+  useEffect(() => {
+    if (waitingFor === null || isAwaited || (order.length > 0 && !isReady)) return
+    const frame = requestAnimationFrame(focusWhenDrawn)
+    return () => { cancelAnimationFrame(frame) }
+  }, [waitingFor, isAwaited, order, isReady])
   const drawn = useRef<{ places: Places | null; measure: Measure }>({ places: null, measure: longestBy })
   const settle = useEffectEvent(() => {
     const before = drawn.current
@@ -294,7 +310,7 @@ export function IssueMap(props: IssueMapProps) {
   /** Since the last press began, a line was drawn: what is let go then is no press on a box. */
   const hasDrawn = useRef(false)
   const untie = (tie: Tie) => {
-    if (byId.get(tie.to)?.blocked_by?.includes(tie.from)) sendTie(tie, false)
+    if (byId.get(tie.to)?.blocked_by.includes(tie.from)) sendTie(tie, false)
     else toast({ text: `${tie.to} doesn’t wait for ${tie.from} any more. Somebody else took the line away.` })
   }
 
@@ -486,14 +502,19 @@ export function IssueMap(props: IssueMapProps) {
 
   // ---------- The page ----------
 
-  const filtering = { view, onView, rows, known, today, showsProject }
-  const showAll = <Button onPress={() => { onView({ ...view, filter: [] }) }}>Show all</Button>
+  const filtering = {
+    view: unfinished, rows, known: props.known, today, showsProject,
+    onView: (next: View) => { onView({ ...next, finished: view.finished }) },
+  }
+  const showAll = () => { onView({ ...view, filter: [] }) }
   const alone = aloneSaid(map?.alone ?? 0)
   let instead: ReactNode = null
   if (rows.length === 0) instead = empty
+  else if (noHits) instead = noHits
   else if (failed) instead = <Empty title="The map couldn’t be drawn" icon="map" actions={<Button onPress={again}>Try again</Button>}>Your issues are all there. Only this way to look at them doesn’t work now.</Empty>
-  else if (inView.length === 0 && view.filter.length > 0) instead = <Empty title="No issue fits these filters" icon="filter" actions={showAll} />
-  else if (map && !hasFlow && view.filter.length > 0) instead = <Empty title="Nothing that fits these filters waits for anything" icon="filter" actions={showAll} />
+  else if (word && map && !hasFlow) instead = <Empty title="No matching issues have dependencies" icon="search" />
+  else if (inView.length === 0 && view.filter.length > 0) instead = <NoMatches onShowAll={showAll} />
+  else if (map && !hasFlow && view.filter.length > 0) instead = <Empty title="Nothing that fits these filters waits for anything" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
   else if (map && !hasFlow) {
     instead = (
       <Empty
@@ -521,6 +542,11 @@ export function IssueMap(props: IssueMapProps) {
           {ways}
           <span className="map-longest"><span aria-hidden="true">Longest by</span>{longest}</span>
           <span className="issues-bar-end">
+            {control && <ViewSearch {...control} onFirst={() => {
+              if (!inView.length || failed) return
+              if (isAwaited || (hasFlow && !isReady)) setWaitingFor(word)
+              else focusFirst()
+            }} />}
             <FilterMenu {...filtering} />
             <Popup label="Display" width={312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
               <div className="issue-display">
@@ -530,7 +556,8 @@ export function IssueMap(props: IssueMapProps) {
             </Popup>
           </span>
         </div>
-        <FilterBar {...filtering} found={inView.length} of={inPlace} />
+        <FilterBar {...filtering} found={count} of={inPlace} />
+        {note}
         <div className="issues-place" ref={ground}>
           {instead ? <div className="issues-empty">{instead}</div> : (
             <div
@@ -617,6 +644,21 @@ export function IssueMap(props: IssueMapProps) {
                 </div>
               )}
               {map && alone !== '' && <p className="map-foot">{alone}<span> Draw a line from one issue to another, and it waits.</span></p>}
+            </div>
+          )}
+          {beside.length > 0 && (
+            <div className="issues-strip">
+              <h2 className="map-beside">Not on the map</h2>
+              <IssueList
+                label="Not on the map"
+                groups={[{ id: 'beside', of: { by: 'nothing' }, rows: beside }]}
+                {...{ known, today, onOpen, off, returnTo }}
+                words={word}
+                show={['number']}
+                chosen={nobody}
+                onChoose={() => undefined}
+                onEdit={(edits) => { handOn({ edit: edits }) }}
+              />
             </div>
           )}
           <span ref={spot} className="map-spot" style={spotAt} />

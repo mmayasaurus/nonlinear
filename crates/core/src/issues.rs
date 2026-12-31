@@ -818,7 +818,7 @@ pub(crate) fn not_filed_around(
     Ok(())
 }
 
-/// Gives a new issue the status, the owners and the day that it was filed with, each as an
+/// Gives a new issue the status, the owners and the dates that it was filed with, each as an
 /// edit does. So the same rules hold: who may say it, what it has to look like, and that the
 /// history says it. `starts_in` is the status that it has.
 fn from_the_start(tx: &Tx, issue: &Found, new: &NewIssue, starts_in: i64) -> Result<(), CoreError> {
@@ -830,6 +830,9 @@ fn from_the_start(tx: &Tx, issue: &Found, new: &NewIssue, starts_in: i64) -> Res
     if !new.owners.is_empty() {
         let owners = json!({ "add": new.owners, "remove": [] });
         change(Field::Owners, Value::Null, owners);
+    }
+    if let Some(day) = &new.starts_on {
+        change(Field::StartsOn, Value::Null, json!(day));
     }
     if let Some(day) = &new.due_on {
         change(Field::DueOn, Value::Null, json!(day));

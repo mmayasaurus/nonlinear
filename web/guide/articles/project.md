@@ -11,7 +11,7 @@ gallery: [issues]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-A project groups related issues within one team. This screen shows only that project’s issues as a board or a list, with its own saved filters, order, and display choices.
+A project groups related issues within one team. This screen shows only that project’s issues in any of the [six issue views](guide:issues). Each project keeps its own filters, order, and display choices.
 
 ## Good to know
 

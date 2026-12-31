@@ -6,7 +6,7 @@ import { anywhere, anywhereAmong, arrange, canDo, fromTheGuide, lineOfIssue, mar
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
-  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
+  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null,
   order: 1, outside: false, created_at: 0, status_since: 0, updated_at: 0, created_by: 'owner', finished_at: null, ...more,
 })
 const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, running_quiet: false, ends_at: 0 })
@@ -140,10 +140,11 @@ test('typing never marks a line that changes something at once', () => {
 })
 
 test('Enter does the marked line only, and one that changes something only after somebody went to it', () => {
-  const [status, , , , , end] = arrange(all(), [], '')[0]?.lines ?? []
+  const lines = arrange(all(), [], '')[0]?.lines ?? []
+  const [status] = lines
+  const end = lines.find(({ command }) => command?.words === 'End agent-a’s claim')
   const issue: Line = { id: lineOfIssue('TST-21'), issue: row('TST-21', 'Bring issues over') }
   if (!status || !end) throw new Error('The lines are missing.')
-  expect(end.command?.words).toBe('End agent-a’s claim')
   const enter = { byPointer: false, isMarked: true, wentTo: undefined }
   expect(mayChoose(status, enter)).toBe(true)
   expect(mayChoose(issue, enter)).toBe(true)
@@ -168,7 +169,7 @@ test('for several selected issues it offers what their bar offers, and says who 
   expect(group.title).toBe('3 issues selected: TST-14, TST-21 and TST-35')
   expect(group.commands.map(({ words }) => words)).toEqual([
     'Change status', 'Change priority', 'Add a label', 'Change project', 'Change owner',
-    'Move them to Trash…', 'Move them to another team…', 'Flag them', 'Copy as Markdown', 'Deselect all',
+    'Set start date…', 'Set due date…', 'Move them to Trash…', 'Move them to another team…', 'Flag them', 'Copy as Markdown', 'Deselect all',
   ])
   const trash = group.commands.find(({ words }) => words === 'Move them to Trash…')
   expect(trash?.note).toBe('agent-a has TST-14 and agent-b has TST-21. You’re asked before a claim ends.')

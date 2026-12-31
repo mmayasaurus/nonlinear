@@ -78,6 +78,7 @@ fn with_lines(b: &Bench) -> String {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };
@@ -189,6 +190,7 @@ fn outside_issue(b: &Bench) -> String {
         outside: true,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };
@@ -1637,6 +1639,7 @@ fn hidden_words_are_refused_in_names_and_titles() {
             outside: false,
             status: None,
             owners: Vec::new(),
+            starts_on: None,
             due_on: None,
             files: Vec::new(),
         };
@@ -1844,6 +1847,7 @@ fn words_spelled_in_selectors_and_joiners_are_refused() {
             outside: false,
             status: None,
             owners: Vec::new(),
+            starts_on: None,
             due_on: None,
             files: Vec::new(),
         };
@@ -1969,6 +1973,7 @@ fn a_joiner_before_a_letter_that_isnt_ascii_stays() {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };
