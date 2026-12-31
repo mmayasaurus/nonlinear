@@ -178,8 +178,15 @@ impl Linear {
     /// One question before saving a key. No paging, retries or waits for the next hour.
     /// Only the window gets the company's words, separately from our errors.
     pub fn check_key(&self) -> Result<(String, String), (Error, Option<String>)> {
+        self.check_key_until(&Stop::default())
+    }
+
+    pub(crate) fn check_key_until(
+        &self,
+        stop: &Stop,
+    ) -> Result<(String, String), (Error, Option<String>)> {
         let (status, _, body) = self
-            .send(Query::KeyOwner, &json!({}), &Stop::default())
+            .send(Query::KeyOwner, &json!({}), stop)
             .map_err(|error| (error, None))?;
         let outside = |text: &str| text.replace(self.key.open(), "…");
         let errors = &body["errors"];

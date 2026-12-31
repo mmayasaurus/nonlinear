@@ -119,7 +119,7 @@ impl Linear {
                 // was taken back in the middle would leave out all files and say they are gone.
                 Err(Error::Key) => {
                     return Err(self
-                        .check_key()
+                        .check_key_until(stop)
                         .map_or_else(|(error, _)| error, |_| Error::Gone));
                 }
                 Err(error) => return Err(error),

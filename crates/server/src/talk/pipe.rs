@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -90,11 +90,16 @@ impl Process {
                     // Never pass a parser error on. It can quote a line.
                     let Ok(line) = serde_json::from_slice::<Value>(&bytes) else {
                         // A bad line is a failure even if some words came before it. Whoever
-                        // still reads those hears of it after them, so this may have to wait.
+                        // still reads those hears of it after them, and waits alone: nobody
+                        // else's answer may hang on a chat that has fallen behind.
                         let turns = std::mem::take(&mut reading.inbox().turns);
                         reading.close();
                         for (_, to) in turns.into_values() {
-                            let _ = to.send(Err(TalkError::Failed));
+                            if let Err(TrySendError::Full(last)) =
+                                to.try_send(Err(TalkError::Failed))
+                            {
+                                let _ = thread::Builder::new().spawn(move || to.send(last));
+                            }
                         }
                         return;
                     };
