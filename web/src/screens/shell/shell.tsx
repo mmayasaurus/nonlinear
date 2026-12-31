@@ -216,7 +216,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const titled = isOver ? here : shown
-  const guide = useGuide(titled)
+  const guide = useGuide(titled, address.choices, typeof copy === 'string')
   const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
   const panel = isOpen && (
     <Panel

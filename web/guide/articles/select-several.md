@@ -1,26 +1,22 @@
 ---
-title: Select several issues and change them together
+title: Right-click and select several issues
 chapter: Issues and the board
-words: [bulk, multiple, batch, select, trash, move team]
-files: [web/src/screens/issues/several.tsx, web/src/screens/issues/rows.ts, web/src/screens/issues/change-menu.tsx, web/src/screens/issues/trash-question.tsx, web/src/screens/mine/mine.tsx]
+words: [context menu, right-click, multiple, bulk, batch, selection, move team]
+files: [web/src/screens/issues/row-menu.tsx, web/src/screens/issues/several.tsx, web/src/screens/issues/change-menu.tsx, web/src/keys.ts, web/tests/row-menu.spec.ts]
 gallery: [issues, issues?layout=board]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-31 f922f5c5a7
 tried: not yet
 ---
-You can select several issues in List, Board, Table, or Calendar and update their status, priority, labels, project, dates, or owners in a single step, or move and trash them together.
+Use the right-click menu to change one issue or apply the same change to several issues together.
 
 ## Steps
 
-1. Open `screen:/team/:team/issues`, a project’s issues, or `screen:/mine`.
-2. Select issues by focusing a row or card and pressing `key:select`, or by holding Command or Shift while clicking. You can also hold Shift with the up and down arrows, or press `key:select-all` to select everything shown.
-3. To change a field on all selected issues, press `button:Status` (`key:status`), `button:Priority` (`key:priority`), `button:Label` (`key:label`), `button:Project`, or `button:Owner` (`key:owner`) in the bar at the bottom. If the issues are all on one team with cycles turned on, you can also choose **Cycle**.
-4. Choose `button:Trash` to move the selection to Trash. Choose `button:More` to set a milestone, a start or due date, move issues to another team, change your flags, or copy the issues as Markdown.
-5. If any selected issue is held by an agent and the change would end its `word:claim`, read the warning and confirm before anything changes.
-6. To clear the selection, press `key:back` or the close button on the right end of the bar. If a [look at an issue](guide:look-quickly) is open, `key:back` closes that first.
+1. Open `screen:/team/:team/issues`, a project’s issues or `screen:/mine`. Right-click a row or card, or open its three-dot menu. Choose **Status**, **Priority** or another field.
+2. To work on several, check the boxes on rows or cards, or focus each one and press `key:select`. Use `key:select-all` to select all issues shown. Filters and folded columns can leave issues out.
+3. Right-click a selected issue. Check the count at the top of the menu. If you see an ID like `APP-21` instead, the menu applies to that issue alone, even if others are selected.
+4. You can also use the bar at the bottom. Choose `button:More` for options such as `button:Set due date…`. If a change would end an agent’s `word:claim`, check the warning before confirming.
+5. Close the menu and press `key:back` to clear the selection. If a preview is open, close it first.
 
 ## Good to know
 
-- While issues are selected, `key:select-all` selects only what is currently visible—folded columns and filtered-out issues are left untouched.
-- A change to several issues is recorded as one step in `screen:/history`, so `key:undo` takes all of them back together.
-- **Markdown** is plain text with simple marks (like `#` for headings) that pastes cleanly into notes or chats.
-- If some selected issues lack your flag, you can flag them all. Once all are flagged, choose `button:Take your flag off` under `button:More` or `button:Remove flag` in the [command menu](guide:command-menu).
+If **Cycle** is missing, select issues from one team with [cycles](guide:cycles) turned on. For **Milestone**, select issues from one project that has milestones.

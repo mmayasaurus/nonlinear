@@ -2,7 +2,7 @@
 title: "Crew and accounts: AI accounts"
 chapter: Working with agents
 screens: [/crew/accounts]
-does: [add-ai-account, see-how-full-plans-are]
+does: [add-ai-account, api-keys, see-how-full-plans-are]
 related: [crew, hooks, usage-plans]
 words: [sign in, login, plans, paid key, api key, claude, codex, glm, antigravity, gemini, kimi, grok, muse, deepseek, openrouter]
 files: [web/src/screens/crew/live-accounts.tsx, web/src/screens/crew/accounts-page.tsx, web/src/screens/crew/account-add.tsx, web/src/screens/crew/account-rename.tsx, web/src/screens/crew/account-remove.tsx, web/src/screens/crew/account-state.tsx]

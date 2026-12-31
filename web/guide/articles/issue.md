@@ -23,6 +23,6 @@ An issue describes one piece of work. On the left, you’ll find the description
 - Choose **Starts on** and **Due** to plan a date range. You can set either date on its own. Choose **No date** to clear it.
 - Beside **Status**, the time shows how long the issue has been there. Press that time to open a breakdown of how long it spent in each status from its history.
 - Press `button:Show history` in **Activity** or in the menu at the top right to open `screen:/issue/:issue/history` and take changes back.
-- Open the **Code** tab to watch live changes in the issue’s Git work folder. You can also open the same changes beside a chat or room in the [Code tab](guide:code-tab) sidebar.
+- Open the [Code tab](guide:code-tab) to review changes and leave notes on lines. In a chat or room, look under **Changes** in the sidebar.
 - An issue that moves to another team gets a new number, and the old link leads straight to it.
 - Text marked **From outside** came from outside Nonlinear, such as GitHub; read it carefully before acting on it.
