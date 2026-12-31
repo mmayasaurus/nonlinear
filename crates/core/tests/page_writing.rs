@@ -548,3 +548,26 @@ fn a_live_list_shows_an_agent_only_its_issues_and_keeps_every_line() {
     let low = serde_json::json!({"by":"priority","is":true,"any":[4]});
     assert_eq!(write(&[low]), "mood: good\npriority: low");
 }
+
+#[test]
+fn a_section_is_found_by_what_its_heading_says() {
+    let b = Bench::new();
+    let s = &b.store;
+    let text = "## Overview ##\n\nOne.\n\nGoals\n---\n\nTwo.\n\n  ## Next\n\nThree.\n";
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Plan".into(),
+                text: text.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for (name, says) in [("Overview", "One."), ("Goals", "Two."), ("Next", "Three.")] {
+        let part = s
+            .page_section(&owner_ctx(), page, None, Some(name))
+            .unwrap();
+        assert_eq!(part.text.trim(), says, "{name}");
+    }
+}

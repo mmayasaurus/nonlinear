@@ -12,8 +12,8 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
         name: "Personal".into(),
         company: "service".into(),
         limits: KeyLimits {
-            day: KeyLimit::No,
-            month: KeyLimit::No,
+            day: KeyLimit::Cents(3),
+            month: KeyLimit::Cents(2),
             month_day: 31,
         },
         hosts: None,
@@ -70,6 +70,8 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
             .collect::<Vec<_>>()
     });
     assert_eq!(accepted.len(), 1);
+    let (hold, room) = accepted[0];
+    assert_eq!(room.unwrap().left, 10_000);
     assert_eq!(store.company_keys().unwrap().held, 10_000);
     let bill = ChatBill {
         key_id: id,
@@ -77,8 +79,8 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
         output: Some(1),
         cost: KeyCost::Reported(1_000),
     };
-    store.settle(accepted[0], Some(bill)).unwrap();
-    store.settle(accepted[0], None).unwrap();
+    store.settle(hold, Some(bill)).unwrap();
+    store.settle(hold, None).unwrap();
     assert_eq!(store.company_keys().unwrap().spent, 1_000);
     // A cheap answer must not lower the reservation for a larger prompt.
     assert!(ask(answer()).is_err());

@@ -75,7 +75,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
-          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>}
+          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>}
           {extra}
         </PageHead>
         {children}

@@ -31,9 +31,9 @@ const noFiles: PageView['files'] = []
 const HOME = 'home'
 
 function usePage(page: number, needsAbout: boolean): OpenPage {
-  const { answer, isGone } = useAnswer(asks(page), follows)
+  const { answer, isGone, problem } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
-  const { answer: versions } = useAnswer({ page_versions: { page } }, follows)
+  const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
   const { all, names, href } = usePageNames()
   // About lists backlinks. The editor can suggest any issue.
   const { answer: named, problem: notNamed } = useAnswer(needsAbout ? { window: { page_named_in: { page } } } : { page_versions: { page } }, needsAbout ? { ...follows, anyIssue: true } : follows)
@@ -50,6 +50,7 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
     pageFiles: files,
     blocks,
     linked: all && ((name) => href(name, targets.get(name))),
+    problem: answer ? noVersions : problem,
     page: answer ? {
       ...answer.line, text: answer.text, checked_at: answer.checked_at,
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
@@ -67,9 +68,9 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
 }
 
 function usePageVersions(page: number, version: number | null): OldVersions {
-  const { answer: versions } = useAnswer({ page_versions: { page } }, follows)
-  const compare = useAnswer(version === null ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows).answer
-  return { versions, compare: compare && 'stretches' in compare ? compare : undefined }
+  const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
+  const { answer: compare, problem } = useAnswer(version === null ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows)
+  return { versions, compare: compare && 'stretches' in compare ? compare : undefined, problem: versions ? problem : noVersions }
 }
 
 const fileHref = ({ id, issue }: ProjectFile) => addressOf('/issue/:issue/file/:file', { issue, file: String(id) })

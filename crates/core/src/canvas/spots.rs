@@ -6,13 +6,20 @@ use rusqlite::Connection;
 use super::{Canvas, thing};
 use crate::CoreError;
 
+// A turned shape takes the middle of the mark along. The mark itself stays upright, as in the
+// window (`marks.ts`).
 fn bounds(item: &CanvasThing, within: &Area) -> Area {
     let number = |key: &str| item.body[key].as_f64().unwrap_or_default();
+    let (width, height) = (number("width"), number("height"));
+    let (w, h) = (width * within.w, height * within.h);
+    let (sin, cos) = number("angle").sin_cos();
+    let dx = width * (within.x + within.w / 2. - 0.5);
+    let dy = height * (within.y + within.h / 2. - 0.5);
     Area {
-        x: number("x") + number("width") * within.x,
-        y: number("y") + number("height") * within.y,
-        w: number("width") * within.w,
-        h: number("height") * within.h,
+        x: number("x") + width / 2. + dx * cos - dy * sin - w / 2.,
+        y: number("y") + height / 2. + dx * sin + dy * cos - h / 2.,
+        w,
+        h,
     }
 }
 

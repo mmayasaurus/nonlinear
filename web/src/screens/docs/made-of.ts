@@ -141,6 +141,8 @@ export interface OpenPage {
   blocks?: { issues: ComponentType<IssuesBlockProps> } | undefined
   /** `undefined`: it isn't here yet. `null`: there is no such page any more. */
   page: PageView | null | undefined
+  /** Why the page, or what stands about it, couldn't be loaded. It is asked for again meanwhile. */
+  problem?: string | undefined
   /** As `useField` of the store gives them. What somebody else writes meanwhile never takes the
       place of what is being written here. */
   name: Writing
@@ -170,6 +172,7 @@ export interface OldVersions {
   /** The newest first. That one is the page as it is now. */
   versions: readonly PageVersion[] | undefined
   compare: PageCompare | undefined
+  problem?: string | undefined
 }
 
 /** What can be changed about a page, one function for each. Each ends in the sentence of the

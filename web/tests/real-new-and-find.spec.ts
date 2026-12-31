@@ -119,6 +119,7 @@ test.describe('New issue', () => {
     await page.keyboard.type('Dye the w')
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
+    await expect(page).toHaveURL(/\/drafts$/)
     await openNew(page)
     await expect(title(page)).toHaveValue('Dye the w')
     await page.keyboard.type('ool bl')
@@ -467,6 +468,7 @@ test.describe('New issue', () => {
     await expect(title(page)).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
+    await expect.poll(() => at(page).pathname).not.toBe('/new')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await page.keyboard.press('c')
     await expect(dialog(page).getByRole('heading', { name: 'New issue in' })).toBeVisible()
@@ -501,6 +503,7 @@ test.describe('New issue', () => {
     const leave = async () => {
       await page.keyboard.press('Escape')
       await expect(page.locator('.veil')).toHaveCount(0)
+      await expect.poll(() => at(page).pathname).toBe(`/issue/${parent}`)
     }
     await press(page, 'Add a sub-issue')
     await isSub()
@@ -542,6 +545,7 @@ test.describe('New issue', () => {
     await kept(nonlinear, 'title').toEqual(['Buy a new kettle'])
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
+    await expect.poll(() => at(page).pathname).toBe(`/issue/${parent}`)
     await press(page, 'Add a sub-issue')
     await expect(title(page)).toHaveValue('')
     await press(page, '1 draft', dialog(page))
@@ -904,6 +908,7 @@ test.describe('Drafts', () => {
     await openNew(page)
     await page.keyboard.type('Dye the wool')
     await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/drafts$/)
     // The command menu writes the next one, and the first one stays.
     await page.keyboard.press('Meta+k')
     await page.keyboard.type('Card the fleece')

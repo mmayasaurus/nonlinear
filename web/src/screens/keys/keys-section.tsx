@@ -23,7 +23,7 @@ import {
   limitPercent,
   serviceFormNames,
 } from './money.ts'
-import { KeyLink } from './key-dialogs.tsx'
+import { KeyLink, limitNote } from './key-dialogs.tsx'
 import './keys.css'
 
 export interface KeysSectionProps {
@@ -198,7 +198,7 @@ function AllKeysSummary({
             )}
           </div>
           <p className="keys-all-note">
-            Shared calendar-month limit across all keys. Whichever limit is reached first stops new requests.
+            Shared calendar-month limit across all keys. {limitNote}
           </p>
         </div>
         <Button size="snug" onPress={onChangeLimit} off={off}>
