@@ -121,7 +121,8 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   const textField = useRef<HTMLTextAreaElement>(null)
   useBelowToasts(bar)
   const { send, stateOf } = useSending()
-  const isBusy = ['cut', 'save', 'copy'].some((key) => stateOf(key).isSending)
+  const isSaving = stateOf('save').isSending || stateOf('copy').isSending
+  const isBusy = isSaving || stateOf('cut').isSending
 
   // ---- The original, and the one without its background ----
 
@@ -306,7 +307,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   const onKeyDown = (event: KeyboardEvent) => {
     // As from a dialog, no key goes on to the canvas or the window behind it. A list that is open has its own.
     event.stopPropagation()
-    if (event.defaultPrevented || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return
+    if (isSaving || event.defaultPrevented || !(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return
     const inField = event.target.closest(WRITING) !== null
     if (event.metaKey && event.key.toLowerCase() === 'z' && !inField) {
       event.preventDefault()
@@ -335,7 +336,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   // ---- Sending ----
 
   const removeBackground = () => {
-    if (!sheet) return
+    if (!sheet || isBusy) return
     send('cut', async () => {
       // As it is seen here: turned as the camera noted it, and in a form that the Mac can read.
       const cutOut = await onCutOut(await keepPicture(await pngOf(sheet), 'original.png'))
@@ -343,7 +344,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
     })
   }
   const save = (asCopy: boolean) => {
-    if (!below || !size || first === null || typeof first === 'string') return
+    if (isBusy || !below || !size || first === null || typeof first === 'string') return
     send(asCopy ? 'copy' : 'save', async () => {
       const touched = isUntouched(whole) ? null : whole
       const picture = touched ? await saved(steps.draw(below, whole), first.type) : await getPicture(whole.from)
@@ -353,6 +354,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   }
   const isNew = !isSame(whole, start)
   const leave = () => {
+    if (isBusy) return
     onClose()
     if (!isNew) return
     drafting.throwAway(draft)
@@ -363,12 +365,13 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   }
   const its = tools.find((one) => one.id === tool)
   const noRoom = below === null
+  const canSave = !noRoom && !isBusy && way.length === 0 && moving === null
   const paints = tool === 'brush' || tool === 'fill' || tool === 'shape' || tool === 'text' || tool === 'pick'
   const problem = stateOf('save').problem ?? stateOf('copy').problem ?? (typeof first === 'string' ? first : undefined)
 
   return (
     <div className="picture-editor" role="group" aria-label={`Touch up ${name}`} onKeyDown={onKeyDown}>
-      <div className="picture-stage" ref={stage} tabIndex={0} role="application" aria-label={its ? `${name}. ${its.says}` : name}>
+      <div className="picture-stage" inert={isSaving} ref={stage} tabIndex={0} role="application" aria-label={its ? `${name}. ${its.says}` : name}>
         {noRoom && typeof first !== 'string' && <p role="status">Loading picture…</p>}
         {!noRoom && shown && zoom > 0 && (
           <div className="picture-sheet" data-tool={tool ?? undefined} style={{ width: shown.w * zoom, height: shown.h * zoom }}>
@@ -394,7 +397,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
           <strong><Words>{name}</Words></strong>
           <Button size="small" isDisabled={isUntouched(whole)} onPressStart={() => { setComparing(true) }} onPressEnd={() => { setComparing(false) }}>Hold to see the original</Button>
         </div>
-        <div className="canvas-side-body picture-body">
+        <div className="canvas-side-body picture-body" inert={isSaving}>
           {!its && (
             <p className="picture-part">
               {isBack && isNew ? (isOther ? 'Your changes from last time are here, but this picture was changed since. Save yours as a copy to keep both.' : 'Your changes from last time are here. They aren’t saved yet.') : 'Pick a tool below the picture, or make a change here.'} The original is kept, so you can always go back to it.
@@ -462,8 +465,8 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
           <Problem>{problem}</Problem>
           <div className="picture-row">
             <Button isDisabled={isBusy} onPress={leave}>{isNew ? 'Discard' : 'Close'}</Button>
-            <Button off={off} isDisabled={noRoom || isBusy} isPending={stateOf('copy').isSending} onPress={() => { save(true) }}>Save as a copy</Button>
-            <Button look="primary" off={off} isDisabled={noRoom || !isNew || isBusy} isPending={stateOf('save').isSending} onPress={() => { save(false) }}>Save</Button>
+            <Button off={off} isDisabled={!canSave} isPending={stateOf('copy').isSending} onPress={() => { save(true) }}>Save as a copy</Button>
+            <Button look="primary" off={off} isDisabled={!canSave || !isNew} isPending={stateOf('save').isSending} onPress={() => { save(false) }}>Save</Button>
           </div>
         </div>
       </aside>
