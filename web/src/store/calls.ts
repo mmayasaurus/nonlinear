@@ -16,6 +16,10 @@ import type { CanvasNews } from '../wire/CanvasNews.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasView } from '../wire/CanvasView.ts'
 import type { Drawn } from '../wire/Drawn.ts'
+import type { Look as ProjectLook } from '../wire/Look.ts'
+import type { ScreenSaved } from '../wire/ScreenSaved.ts'
+import type { ScreenView } from '../wire/ScreenView.ts'
+import type { ScreensAsked } from '../wire/ScreensAsked.ts'
 import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
@@ -96,6 +100,10 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   canvas_new: number
   canvas_draw: Drawn
   canvas_undo: Drawn
+  canvas_screen: ScreenSaved
+  canvas_html: ScreenView
+  canvas_picture: Drawn
+  canvas_look: ProjectLook | null
   notes: NoteView[]
   add_note: number
   answer_note: number
@@ -151,6 +159,9 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
+  change_part: ScreenSaved
+  screen_back: ScreenSaved
+  ask_screens: ScreensAsked
   add_team: number
   add_team_like: MadeLike
   add_project: number
@@ -330,6 +341,10 @@ const kinds = {
   canvas_new: 'changes',
   canvas_draw: 'changes',
   canvas_undo: 'changes',
+  canvas_screen: 'changes',
+  canvas_html: 'looks',
+  canvas_picture: 'changes',
+  canvas_look: 'looks',
   notes: 'looks',
   add_note: 'changes',
   answer_note: 'changes',
@@ -381,6 +396,9 @@ const kinds = {
 
 const ownerKinds = {
   settle_note: 'changes',
+  change_part: 'changes',
+  screen_back: 'changes',
+  ask_screens: 'changes',
   add_team: 'changes',
   add_team_like: 'changes',
   add_project: 'changes',

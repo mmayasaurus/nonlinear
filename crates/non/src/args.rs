@@ -87,7 +87,7 @@ pub(crate) enum Command {
     /// Say who you are, and whether you are on shift
     #[command(after_help = "Example:\n  non whoami")]
     Whoami,
-    /// Read a canvas, list canvases, draw or undo a change
+    /// Read a canvas, list canvases, draw, add screens and pictures, or undo a change
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
@@ -665,6 +665,85 @@ Example:
         /// JSON array of shapes or add, change and remove steps
         steps: String,
     },
+    /// Add a screen in HTML and CSS. The same name again makes a new version
+    #[command(
+        after_help = r##"Everything is in the one file. Scripts and outside addresses are left out. Give each part a data-name and keep it: notes find their part by it.
+Example:
+  non canvas screen 7 "Sign in" sign-in.html
+  non canvas screen 7 "Sign in" button.html --part keep --seen 12"##
+    )]
+    Screen {
+        /// Canvas number
+        canvas: i64,
+        /// Its name, or its number like '#3'
+        name: String,
+        /// The HTML file, in the folder where you work
+        #[arg(required_unless_present = "html", conflicts_with = "html")]
+        file: Option<PathBuf>,
+        /// The HTML itself
+        #[arg(long, value_name = "TEXT")]
+        html: Option<String>,
+        /// Replace only this part
+        #[arg(long)]
+        part: Option<String>,
+        /// Width and height, like 390x844
+        #[arg(long, value_name = "SIZE")]
+        size: Option<String>,
+        /// Last change you saw, if somebody else made the version there
+        #[arg(long)]
+        seen: Option<i64>,
+        /// Describe the change
+        #[arg(long)]
+        say: Option<String>,
+        /// Related note number
+        #[arg(long)]
+        note: Option<i64>,
+    },
+    /// Read the HTML of a screen
+    #[command(after_help = "Example:\n  non canvas html 7 \"Sign in\" --to sign-in.html")]
+    Html {
+        /// Canvas number
+        canvas: i64,
+        /// Its name, or its number like '#3'
+        name: String,
+        /// Only this part
+        #[arg(long)]
+        part: Option<String>,
+        /// An older version
+        #[arg(long)]
+        version: Option<u32>,
+        /// Save it here
+        #[arg(long, value_name = "PATH")]
+        to: Option<PathBuf>,
+    },
+    /// Put a picture on the canvas. The same name again puts another one in its place
+    #[command(after_help = "Example:\n  non canvas picture 7 \"Logo\" logo.png")]
+    Picture {
+        /// Canvas number
+        canvas: i64,
+        /// The picture's name, or its number like '#3'
+        name: String,
+        /// The file, in the folder where you work
+        file: PathBuf,
+        /// Width and height, like 800x600. Only for a kind of file that doesn't say it
+        #[arg(long, value_name = "SIZE")]
+        size: Option<String>,
+        /// Last change you saw. Needed if somebody else changed the picture that is there
+        #[arg(long)]
+        seen: Option<i64>,
+        /// Describe the change
+        #[arg(long)]
+        say: Option<String>,
+        /// Related note number
+        #[arg(long)]
+        note: Option<i64>,
+    },
+    /// Read the colors, fonts and sizes to use by name
+    #[command(after_help = "Example:\n  non canvas look 7")]
+    Look {
+        /// Canvas number
+        canvas: i64,
+    },
     /// Undo your latest drawing change
     Undo {
         /// Canvas number
@@ -682,8 +761,22 @@ pub(crate) enum NoteCommand {
         /// Shape number
         #[arg(long)]
         thing: Option<u32>,
+        /// The part of that screen: its name or its text
+        #[arg(long, requires = "thing")]
+        part: Option<String>,
         /// Note text
         text: String,
+    },
+    /// Save the picture of the spot that a note is on
+    #[command(after_help = "Example:\n  non note picture 4 spot.png")]
+    Picture {
+        /// Note number
+        note: i64,
+        /// Where to save it
+        file: PathBuf,
+        /// Without what was drawn over it
+        #[arg(long)]
+        plain: bool,
     },
 }
 

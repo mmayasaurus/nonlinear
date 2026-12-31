@@ -3,12 +3,14 @@ import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.tsx'
 import { Canvas } from '../screens/canvas/canvas.tsx'
+import { beginning } from '../screens/canvas/palette.ts'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
 import type { Overtaken } from '../wire/Overtaken.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
+import type { Look } from '../wire/Look.ts'
 import { asked, howMany } from './asked.ts'
-import { CanvasServer, fill } from './canvas-server.ts'
+import { CanvasServer, fill, fillScreens } from './canvas-server.ts'
 import { madeUp } from './made-up-store.ts'
 
 const store = madeUp()
@@ -27,7 +29,8 @@ interface Tests {
 /** A canvas as big as the window: `gallery.html?only=canvas`. `has=empty` has nothing on it, `things=2000`
     has so many things, `off` is while the server is away, and `has=backup` can't be changed. `has=all` is
     the list of all canvases of a project, `has=none` that list with nothing in it, and `has=issue` what
-    the page of an issue shows of them. With `has=waiting` an agent waits for notes. */
+    the page of an issue shows of them. With `has=waiting` an agent waits for notes, and
+    `has=screens` has screens that are HTML. */
 export function CanvasPage() {
   const from = new URLSearchParams(window.location.search)
   useLook(asked())
@@ -69,7 +72,8 @@ function begin(has: string | null, count: number) {
   const server = new CanvasServer('Answer from the lock screen', tell)
   if (count > 0) {
     server.save('agent-a', 0, 'Added a lot', Array.from({ length: count }, (_, i) => ({ add: { type: ['rectangle', 'ellipse', 'diamond', 'text'][i % 4] ?? 'text', id: `x${String(i)}`, x: (i % 50) * 160, y: Math.floor(i / 50) * 120, width: 110, height: 60, ...(i % 4 === 3 && { text: `Thing ${String(i)}` }) } })))
-  } else if (has !== 'empty') fill(server)
+  } else if (has === 'screens') fillScreens(server)
+  else if (has !== 'empty') fill(server)
   const first = server.view()
   let overtaken: { things: readonly Overtaken[]; event: number } | null = null
   const sync = new Sync(7, server, {
@@ -92,6 +96,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
   useEffect(() => {
     Object.assign(window, { canvased: { server, sync, setOff } satisfies Tests & { setOff: unknown } })
   }, [server, sync])
+  const [look, setLook] = useState<Look | null>(beginning)
   const title = store.useField({ canvas: 7 }, 'title', server.row.title)
   return (
     <Canvas
@@ -113,6 +118,13 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
         toast({ text: `“${called}” was created.` })
         return Promise.resolve()
       }}
+      getScreen={(thing) => server.screen(thing)}
+      look={look}
+      project="Phone app"
+      onLook={(to) => { setLook(to); return Promise.resolve() }}
+      onAskScreens={(ask) => server.askScreens(ask)}
+      onPart={(change) => server.changePart(change)}
+      onScreenBack={(_, version) => { toast({ text: `Version ${String(version)} is back.` }); return Promise.resolve() }}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? Promise.resolve(file) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}

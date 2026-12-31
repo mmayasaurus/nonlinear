@@ -58,6 +58,7 @@ const fields: Record<Field, string> = {
   checked_by: 'last check',
   check_again_on: 'day of the next check',
   picked: 'picked design',
+  look: 'look',
   body: 'text',
 }
 export const nameOfField = (field: Field): string => fields[field]
@@ -113,6 +114,11 @@ const calls: Record<string, (id: string) => string> = {
   canvas_new: () => 'A new canvas',
   canvas_draw: () => 'A drawing change',
   canvas_undo: () => 'Undo a drawing change',
+  canvas_screen: () => 'A screen on a canvas',
+  canvas_picture: () => 'A picture on a canvas',
+  change_part: () => 'A change to a screen',
+  screen_back: () => 'Going back to an older version',
+  ask_screens: () => 'A request for versions',
   add_note: () => 'A new note',
   answer_note: () => 'A reply to a note',
   settle_note: () => 'A note’s status',

@@ -163,6 +163,9 @@ fn summary(item: &CanvasThing) -> Option<String> {
         kind => kind,
     };
     let mut description = format!("{kind} #{}", item.n);
+    if let Some(version) = body["customData"]["screen"]["version"].as_u64() {
+        description.push_str(&format!(", version {version}"));
+    }
     let text = [
         item.name.as_str(),
         body["text"].as_str().unwrap_or_default(),

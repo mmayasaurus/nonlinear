@@ -210,7 +210,7 @@ const GO_BACK: &str = "canvas.change canvas.pick canvas.title account.rename bra
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.waits_for_me project.agreement project.color project.due_on project.goal project.health project.labels
-    project.lead project.name project.orchestrator project.priority project.shown_name
+    project.lead project.look project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos team.who_checks";
 

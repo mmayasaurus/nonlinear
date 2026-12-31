@@ -34,6 +34,12 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await agent.call({ canvas_draw: { canvas, seen: before.canvas.change, say: 'Added a box', note: null, steps: [{ add: { type: 'rectangle', id: 'a', x: 300, y: 300, width: 160, height: 80, label: 'From an agent' } }] } })
   await expect(page.getByText('agent-a changed this')).toBeVisible()
 
+  // A screen comes as HTML, is cleaned, and stands in a frame of its own beside what is there.
+  const made = await agent.call({ canvas_screen: { canvas, name: 'Sign in', html: '<h1>Welcome</h1><button data-name="go">Go on</button><script>top.ran = 1</script>', part: null, size: [390, 500], seen: null, say: '', note: null } })
+  expect([made.version, made.left_out]).toEqual([1, ['1 script']])
+  await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
+  await expect(page.getByText('Version 1', { exact: true })).toBeVisible()
+
   await page.getByRole('radio', { name: 'Things' }).click()
   const line = page.getByRole('row', { name: /From an agent/ })
   await line.focus()
@@ -58,7 +64,7 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await page.reload()
   await expect(drawing(page)).toBeVisible()
   await page.getByRole('radio', { name: 'Things' }).click()
-  await expect(page.getByRole('row')).toHaveCount(2)
+  await expect(page.getByRole('row')).toHaveCount(5)
   await page.goBack()
   await expect(page.getByRole('link', { name: /Lock screen/ })).toBeVisible()
 })

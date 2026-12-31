@@ -238,6 +238,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Project, Field::State, "project.state", PROJECTS),
     rule(Kind::Project, Field::Priority, "project.priority", PROJECTS),
     rule(Kind::Project, Field::Labels, "project.labels", PROJECTS),
+    rule(Kind::Project, Field::Look, "project.look", PROJECTS),
     // ---- Teams, statuses and labels ----
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),

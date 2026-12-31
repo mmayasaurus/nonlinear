@@ -63,6 +63,17 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_new", Err(NEW)),
     ("canvas_draw", Ok(())),
     ("canvas_undo", Ok(())),
+    ("canvas_screen", Ok(())),
+    ("screen_back", Ok(())),
+    ("change_part", Ok(())),
+    ("canvas_picture", Ok(())),
+    (
+        "ask_screens",
+        Err(
+            "This can’t be taken back, because an agent went on from there. Take the empty screens \
+             off the canvas instead.",
+        ),
+    ),
     ("add_note", Err(NEW)),
     (
         "answer_note",

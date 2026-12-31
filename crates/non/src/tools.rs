@@ -15,13 +15,22 @@ use crate::commands::changes;
 pub(crate) const FOLDER: &str = "folder";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 6] = [
+const NONE: [(&str, &str); 8] = [
     (
         "attach",
         "It would open files with the rights of this program, and not with yours",
     ),
     (
         "save",
+        "It would write files with the rights of this program, and not with yours",
+    ),
+    (
+        "canvas picture",
+        "It would open files with the rights of this program, and not with yours. A screen can hold \
+         a picture in its HTML",
+    ),
+    (
+        "note picture",
         "It would write files with the rights of this program, and not with yours",
     ),
     ("run", "It is for whoever starts agent programs"),
@@ -31,13 +40,15 @@ const NONE: [(&str, &str); 6] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 3] = [
+const NOT_GIVEN: [(&str, &str); 5] = [
     // It lets go of everything that another run has, and that may be the one that asks. So it
     // is only typed, where the command knows who types it.
     ("sign-on", "take_over"),
     // These would be opened with the rights of this program. The text itself can be given.
     ("create", "description_file"),
     ("edit", "description_file"),
+    ("canvas screen", "file"),
+    ("canvas html", "to"),
 ];
 
 /// A command as a tool.

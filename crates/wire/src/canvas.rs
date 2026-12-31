@@ -60,6 +60,23 @@ pub struct CanvasThing {
     pub by: String,
     pub change: i64,
     pub gone: bool,
+    /// Only for a screen that is HTML, or that waits for an agent to fill it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub screen: Option<ScreenMark>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ScreenMark {
+    /// Another number for each HTML. `null` while the screen waits to be filled.
+    pub html: Option<i64>,
+    /// 0 while it waits.
+    pub version: u32,
+    /// Who made this version, whoever moved the screen since.
+    pub by: Option<String>,
+    /// The agent that was asked to fill it.
+    pub waits_for: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,4 +166,164 @@ pub struct CanvasNews {
     pub canvas: Option<i64>,
     pub note: Option<i64>,
     pub change: Option<i64>,
+}
+
+/// HTML and CSS on a canvas. A name that is taken there means a new version of that screen, which
+/// keeps its place, its number and its notes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PutScreen {
+    pub canvas: i64,
+    /// Its name, or its number as `#3`.
+    pub name: String,
+    pub html: String,
+    /// Only this part becomes `html`: its `data-name`, its ID, its text or its path.
+    #[serde(default)]
+    pub part: Option<String>,
+    /// Width and height. Without them a new screen is as big as a phone.
+    #[serde(default)]
+    pub size: Option<(u32, u32)>,
+    /// The last change that was seen. Needed if somebody else made the version that is there.
+    #[serde(default)]
+    pub seen: Option<i64>,
+    #[serde(default)]
+    pub say: String,
+    #[serde(default)]
+    pub note: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ScreenSaved {
+    pub change: i64,
+    pub event: i64,
+    pub thing: u32,
+    pub version: u32,
+    pub parts: u32,
+    /// What can't be in a screen and was left out, in words: "2 scripts".
+    pub left_out: Vec<String>,
+    /// The open notes on parts of it, and whether each found its part again.
+    pub notes: Vec<(i64, crate::Found)>,
+    /// Names that more than one part has. They can't tell those parts apart.
+    pub twice: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ScreenView {
+    pub thing: u32,
+    pub name: String,
+    /// The last change of the canvas, for `PutScreen::seen`.
+    pub change: i64,
+    pub version: u32,
+    pub html: String,
+    pub parts: Vec<crate::ScreenPart>,
+    /// The oldest first.
+    pub versions: Vec<ScreenVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ScreenVersion {
+    pub version: u32,
+    pub by: String,
+    pub at: crate::Ms,
+}
+
+/// A small change by hand to one part. It makes a new version.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ChangePart {
+    pub canvas: i64,
+    pub thing: u32,
+    /// The version that was looked at. Another one by now, and nothing is changed.
+    pub version: u32,
+    pub part: String,
+    pub to: PartTo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum PartTo {
+    Text(String),
+    /// `var(--accent)` or `#2c4a86`. `null` goes back to what the screen's own CSS says.
+    TextColor(Option<String>),
+    Background(Option<String>),
+    Hidden(bool),
+}
+
+/// A picture on the canvas that an agent sent as a file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PutPicture {
+    pub canvas: i64,
+    pub name: String,
+    pub sha: String,
+    #[serde(default)]
+    pub size: Option<(u32, u32)>,
+    #[serde(default)]
+    pub seen: Option<i64>,
+    #[serde(default)]
+    pub say: String,
+    #[serde(default)]
+    pub note: Option<i64>,
+}
+
+/// Asks for versions of something. Each gets an empty screen that waits for its agent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AskScreens {
+    pub canvas: i64,
+    pub text: String,
+    /// Who makes each of them, by name. The same name can stand there several times.
+    pub who: Vec<String>,
+    pub size: (u32, u32),
+    /// The screen, or a part of it, that these are versions of.
+    #[serde(default)]
+    pub of: Option<crate::On>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ScreensAsked {
+    pub things: Vec<u32>,
+    pub notes: Vec<i64>,
+}
+
+/// How the screens of a project look. Each value has a name, and a screen uses it by that:
+/// `var(--accent)`, `var(--font-text)`, `var(--size-title)`, `var(--corner-card)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    #[serde(default)]
+    pub colors: Vec<LookColor>,
+    #[serde(default)]
+    pub fonts: Vec<LookValue>,
+    #[serde(default)]
+    pub sizes: Vec<LookValue>,
+    #[serde(default)]
+    pub corners: Vec<LookValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct LookColor {
+    pub name: String,
+    pub light: String,
+    pub dark: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct LookValue {
+    pub name: String,
+    pub value: String,
 }

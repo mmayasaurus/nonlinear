@@ -112,14 +112,18 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
 | 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. |
-| 8/3 | begun | #0 | Free and shape notes, notes about the whole canvas, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
+| 8/3 | begun | #0 | Notes on spots, shapes, the whole canvas and parts of a screen, with replies, receipts and settlement. After a new version each note finds its part again, or says that it may be wrong or is lost. Search, and notes of other kinds, are missing. |
 | 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. The owner can pick a design, with a reason, and turn notes into issues. The brief of an issue names both. Search and inbox entries remain open, and so does "instead of" for a pick. |
-| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place, and the window sees who waits. Frames, pointing, pictures and trying screens remain open. |
-| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
+| 8/5 | begun | #0 | The drawing, note, screen and picture calls, `/frame` with a policy of its own, live changes, shape cache and waiting are in place, and the window sees who waits. Pointing and pictures of a whole canvas for agents remain open. |
+| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, add screens, versions, single parts and pictures, read the look, handle notes and wait for activity. A picture of a whole canvas, the selection and making issues are missing. |
 | 8/7 | begun | #0 | The canvas, Talk, Notes, Changes and Things, an empty canvas with ways to begin, renaming, and the cards of a project and an issue use live data. The browser checks in `web/tests/canvas.spec.ts` and `real-canvas.spec.ts` have to be run, and nobody has looked at the new parts in a window yet. Sharing a canvas is missing. |
 | 8/9 | begun | #0 | Notes on a spot, an area, a loop or one part have threads with "Not yet", Before and Now. Agents that wait for notes show at the head. Cancel keeps the draft. "Yes, here" and "Put it elsewhere" need calls that the core doesn't have, and parts of an HTML screen need 8/8. |
 | 8/10 | begun | #0 | Picking a design and "Turn into issues" work. Two states side by side, "As it was" and "Bring this back" are missing. |
 | 8/13 | begun | #0 | "Talk" sends notes and replies, about what is selected or the whole canvas. A chat that streams its answer beside the canvas, and the agent's work, are missing. |
+| 8/8 | begun | #0 | Screens stand on the canvas as frames with HTML and CSS, cleaned twice and without scripts, and keep their versions. `web/tests/screens.spec.ts` has to be run, and nobody has looked at them in a window yet. "Try it" waits for the owner's own yes. |
+| 8/14 | begun | #0 | Agents put screens and pictures beside what is there, and "Ask for versions" gives each of one to six its own frame. "Make a picture" with a model is missing. The browser tests have to be run. |
+| 8/15 | begun | #0 | Parts are outlined, chosen, noted, drawn over, changed by hand and listed in Things. The browser tests have to be run, and nobody has looked at it in a window yet. |
+| 8/16 | begun | #0 | A project has a look with colors, fonts, sizes and corners, edited on the canvas, and "Ask for opinions" works. A logo, parts such as a button, and making a look from a picture or from CSS files are missing. |
 
 ## Planning, and the rest of stage 9
 

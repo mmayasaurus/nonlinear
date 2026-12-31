@@ -7,17 +7,15 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Problem } from '../panes/sending.tsx'
+import { versionsOf } from './ask.tsx'
 import { AskWhom, type Askable } from './talk.tsx'
-import { ScreenSizes, type ScreenSize } from './tools.tsx'
+import { ScreenSizes, sizes, type ScreenSize } from './tools.tsx'
 
 // What stands on a canvas with nothing on it: two ways to begin, and three things to begin with. It goes
 // with the first tool that is chosen, and nothing in it takes the focus by itself.
 
-const many = [1, 2, 3, 4] as const
+const many = [1, 2, 3, 4, 5, 6] as const
 type Many = (typeof many)[number]
-const versions = (n: Many) => (n === 1 ? '1 version' : `${String(n)} versions`)
-/** What the agent reads: the words, and how many it should draw. */
-export const askFor = (text: string, n: number) => (n === 1 ? text.trim() : `${text.trim()}\n\nPlease draw ${String(n)} different versions, side by side, each on a screen of its own with a name.`)
 
 /** An issue to begin with. */
 export interface Begins {
@@ -47,7 +45,7 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
   people: People
   issues: readonly Begins[]
   onDraw: () => void
-  onAsk: (text: string, versions: number) => void
+  onAsk: (text: string, who: string[], size: ScreenSize) => void
   onPicture: () => void
   onScreen: (size: ScreenSize) => void
   onIssue: (issue: Begins) => void
@@ -57,7 +55,9 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
 }) {
   const text = drafting.drafts['ask']?.text ?? ''
   const [count, setCount] = useState<Many>(3)
+  const [size, setSize] = useState('Phone')
   const its = askable.find(({ name }) => name === who)
+  const wanted = sizes.find(({ name }) => name === size)
   return (
     <div className="canvas-start">
       <div className="canvas-start-inside">
@@ -79,11 +79,12 @@ export function Start({ drafting, askable, who, people, issues, onDraw, onAsk, o
                   <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('ask', to) }} off={off} />
                   <div className="canvas-start-who">
                     <AskWhom label="Agent" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
-                    <Picker label="Versions" none="Versions" icon="mock" caret choices={many.map((id) => ({ id, name: versions(id), icon: 'mock' }))} value={count} onChange={setCount} />
+                    <Picker label="Versions" none="Versions" icon="mock" caret choices={many.map((id) => ({ id, name: versionsOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
+                    <Picker label="Size" none="Size" caret choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={size} onChange={setSize} />
                   </div>
                   <p className="canvas-start-says">{its ? <Words>{its.says}</Words> : 'Choose who should draw it.'}</p>
                   <Problem>{problem}</Problem>
-                  <Button look="primary" size="tall" isDisabled={text.trim() === '' || who === null} isPending={isSending} off={off} onPress={() => { onAsk(text, count) }}>{who === null ? 'Ask an agent' : `Ask ${who}`}</Button>
+                  <Button look="primary" size="tall" isDisabled={text.trim() === '' || who === null} isPending={isSending} off={off} onPress={() => { if (who !== null && wanted) onAsk(text, Array.from({ length: count }, () => who), wanted) }}>{who === null ? 'Ask an agent' : `Ask ${who}`}</Button>
                 </>
               )}
           </section>

@@ -1,0 +1,155 @@
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuRule, SubMenu } from '../../parts/menu.tsx'
+import { Face, type People } from '../../parts/notes/notes.tsx'
+import type { Area } from '../../wire/Area.ts'
+import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { Look } from '../../wire/Look.ts'
+import type { NoteView } from '../../wire/NoteView.ts'
+import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import type { ScreenView } from '../../wire/ScreenView.ts'
+import { counted } from '../said/said.ts'
+import { cssOf, fill, FRAME } from './frames.ts'
+import { placeOf } from './marks.ts'
+import { nameOf, typeOf } from './said.ts'
+import type { Shape } from './sync.ts'
+
+// Screens that are HTML. Each stands in a frame without scripts, below the drawing: so a stroke lies on top
+// of it, and no press ever reaches what is in it.
+
+/** What the window has of a screen: its HTML and parts, and the page inside of its frame. */
+export interface Shown {
+  /** The number of its HTML. */
+  html: number
+  view: ScreenView
+  parts: ReadonlyMap<string, ScreenPart>
+  doc: Document
+}
+interface Place {
+  thing: CanvasThing
+  shape: Shape
+}
+/** The screens, whoever made them: also an empty one that somebody drew. */
+export const screensIn = (things: readonly CanvasThing[], shapes: ReadonlyMap<number, Shape>): Place[] =>
+  things.flatMap((thing) => {
+    const shape = shapes.get(thing.n)
+    return shape && typeOf(thing) === 'frame' ? [{ thing, shape }] : []
+  })
+/** A copy can be dark while the first one is light, so that both stand side by side. */
+export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown } | undefined)?.dark === true
+
+export function Screens({ places, view, look, getScreen, onShown }: {
+  places: readonly Place[]
+  view: { x: number; y: number; zoom: number }
+  look: Look | null
+  getScreen: (thing: number) => Promise<ScreenView>
+  onShown: (id: string, shown: Shown | null) => void
+}) {
+  return (
+    <div className="canvas-screens" aria-hidden="true" style={{ transform: `scale(${String(view.zoom)}) translate(${String(view.x)}px, ${String(view.y)}px)` }}>
+      {places.map(({ thing, shape }) => {
+        const { x, y, w, h } = placeOf(shape)
+        const mark = thing.screen
+        if (!mark) return null
+        return (
+          <div key={thing.id} className="canvas-page" data-waits={mark.waits_for === null ? undefined : true} style={{ left: x, top: y, width: w, height: h }}>
+            {mark.html === null
+              ? <><i style={{ width: '34%' }} /><i style={{ width: '58%', height: 34 }} /><i style={{ height: 120 }} /><i style={{ height: 52 }} /></>
+              : <Page id={thing.id} n={thing.n} html={mark.html} look={look} isDark={isDark(shape)} getScreen={getScreen} onShown={onShown} />}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Page({ id, n, html, look, isDark: dark, getScreen, onShown }: { id: string; n: number; html: number; look: Look | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'getScreen' | 'onShown'>) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  /** How often the frame came with its empty page: a frame that is moved within the page begins anew. */
+  const [loads, setLoads] = useState(0)
+  const [its, setIts] = useState<{ html: number; view: ScreenView } | string>()
+  const ask = useEffectEvent(() => getScreen(n))
+  useEffect(() => {
+    let isOver = false
+    ask().then(
+      (view) => { if (!isOver) setIts({ html, view }) },
+      (why: unknown) => { if (!isOver) setIts(why instanceof Error ? why.message : String(why)) },
+    )
+    return () => { isOver = true }
+  }, [html])
+  const css = useMemo(() => cssOf(look, dark), [look, dark])
+  const tell = useEffectEvent(onShown)
+  useEffect(() => {
+    const doc = frame.current?.contentDocument
+    if (loads === 0 || !doc || typeof its !== 'object') return
+    fill(doc, its.view.html, css, dark)
+    tell(id, { html: its.html, view: its.view, parts: new Map(its.view.parts.map((part) => [part.path, part])), doc })
+  }, [loads, its, css, dark, id])
+  useEffect(() => () => { tell(id, null) }, [id])
+  return (
+    <>
+      <iframe ref={frame} src={FRAME} sandbox="allow-same-origin" tabIndex={-1} title="Screen" onLoad={() => { setLoads((n) => n + 1) }} />
+      {typeof its === 'string' && <p><Words>{`This screen didn’t load. ${its}`}</Words></p>}
+    </>
+  )
+}
+
+/** What each screen is called and who made it, above it, with what can be done with all of it. */
+export function ScreenLabels({ places, notes, onScreen, people, versions, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
+  places: readonly Place[]
+  notes: readonly NoteView[]
+  onScreen: (area: Area) => Area
+  people: People
+  versions: ReadonlyMap<string, Shown>
+  onSelect: (id: string) => void
+  onVersions: (thing: CanvasThing) => void
+  onOpinions: (thing: CanvasThing) => void
+  onBack: (thing: CanvasThing, version: number) => void
+  onDark: (id: string, isDark: boolean) => void
+  onPick: (thing: CanvasThing) => void
+  onNotes: () => void
+  off: string | undefined
+  readOnly: string | undefined
+}) {
+  return places.map(({ thing, shape }) => {
+    const { x, y, w, h } = onScreen(placeOf(shape))
+    const mark = thing.screen
+    const name = nameOf(thing)
+    const older = versions.get(thing.id)?.view.versions.filter(({ version }) => version !== mark?.version).toReversed() ?? []
+    const by = mark?.waits_for ?? mark?.by ?? null
+    // What agents wrote on it by themselves, in one line. Each note leads to its spot in "Notes".
+    const said = notes.filter((note) => note.author !== 'owner' && note.state !== 'settled' && note.pin.canvas.spot.on[0]?.thing === thing.n)
+    const authors = [...new Set(said.map(({ author }) => author))]
+    return (
+      <div key={thing.id}>
+        <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w, 150) }}>
+          {by !== null && <Face who={by} people={people} size={28} />}
+          <Button look="plain" label={`Select ${name}`} onPress={() => { onSelect(thing.id) }}>
+            <span className="canvas-label-words">
+              <strong><Words>{name}</Words></strong>
+              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(mark.version)}` : `Waiting for ${mark.waits_for}`}</Words></span>}
+            </span>
+          </Button>
+          {mark?.waits_for === null && (
+            <Menu label={`More about ${name}`} width={250} button={<IconButton icon="more" label={`More about ${name}`} size={28} />}>
+              <MenuItem icon="mock" off={readOnly ?? off} onAction={() => { onVersions(thing) }}>Ask for versions…</MenuItem>
+              <MenuItem icon="crew" off={readOnly ?? off} onAction={() => { onOpinions(thing) }}>Ask for opinions…</MenuItem>
+              <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>Pick this design…</MenuItem>
+              <MenuRule />
+              <MenuItem icon="moon" off={readOnly} onAction={() => { onDark(thing.id, !isDark(shape)) }}>{isDark(shape) ? 'Show in light mode' : 'Show in dark mode'}</MenuItem>
+              <SubMenu label="Go back to" icon="undo" off={readOnly ?? off ?? (older.length === 0 ? 'This is the only version' : undefined)}>
+                {older.slice(0, 20).map(({ version, by: maker }) => <MenuItem key={version} right={<span className="canvas-size"><Words>{maker === 'owner' ? 'You' : maker}</Words></span>} onAction={() => { onBack(thing, version) }}>{`Version ${String(version)}`}</MenuItem>)}
+              </SubMenu>
+            </Menu>
+          )}
+        </div>
+        {said.length > 0 && (
+          <div className="canvas-said-of" style={{ left: x, top: y + h, maxWidth: Math.max(w, 150) }}>
+            <Button size="small" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>
+          </div>
+        )}
+      </div>
+    )
+  })
+}

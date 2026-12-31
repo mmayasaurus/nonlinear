@@ -467,6 +467,7 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
+            (Address::Frame, _) => Ok(Good::Whole(pages::frame())),
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
                 let bytes = self.whole_call(headers, body, caller).await?;

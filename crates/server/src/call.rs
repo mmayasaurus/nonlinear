@@ -78,6 +78,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasNew(_) => ("canvas new", Works),
         Op::CanvasDraw(_) => ("canvas draw", Works),
         Op::CanvasUndo { .. } => ("canvas undo", Works),
+        Op::CanvasScreen(_) => ("canvas screen", Works),
+        Op::CanvasHtml { .. } => ("canvas html", Looks),
+        Op::CanvasPicture(_) => ("canvas picture", Works),
+        Op::CanvasLook(_) => ("canvas look", Looks),
+        Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
+        Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
         Op::Notes(_) => ("notes", Looks),
         Op::AddNote(_) => ("add note", Works),
         Op::AnswerNote { .. } => ("answer note", Works),
@@ -396,6 +403,11 @@ pub(crate) async fn answer(
                 | Op::CanvasNew(_)
                 | Op::CanvasDraw(_)
                 | Op::CanvasUndo { .. }
+                | Op::CanvasScreen(_)
+                | Op::CanvasPicture(_)
+                | Op::Owner(
+                    OwnerOp::ChangePart(_) | OwnerOp::ScreenBack { .. } | OwnerOp::AskScreens(_)
+                )
                 | Op::AddNote(_)
                 | Op::AnswerNote { .. }
                 | Op::Owner(OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. })
@@ -950,9 +962,24 @@ impl Asked<'_> {
                 change,
                 anyway,
             } => value(store.canvas_undo(ctx, canvas, change, anyway.as_deref())),
+            Op::CanvasScreen(new) => value(store.put_screen(ctx, new)),
+            Op::CanvasHtml {
+                canvas,
+                thing,
+                version,
+                part,
+            } => value(store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())),
+            Op::CanvasPicture(new) => {
+                // Whoever names a picture has sent it, or may read it where it is.
+                if self.caller != Caller::Window && !store.is_on_a_canvas(ctx.actor, &new.sha)? {
+                    store.outside_chats(&new.sha, Some(ctx.actor))?;
+                }
+                value(store.put_picture(ctx, new))
+            }
+            Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
             Op::Notes(of) => value(store.notes(ctx.actor, of)),
             Op::AddNote(new) => {
-                if self.caller != Caller::Window && new.picture.is_some() {
+                if self.caller != Caller::Window && (new.picture.is_some() || new.plain.is_some()) {
                     return Err(only_the_window());
                 }
                 value(store.add_note(ctx, new))
@@ -1206,6 +1233,13 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
+            OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
+            OwnerOp::ScreenBack {
+                canvas,
+                thing,
+                version,
+            } => value(store.screen_back(ctx, canvas, thing, version)),
+            OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
             OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
             OwnerOp::AddStatus { team, name, kind } => {

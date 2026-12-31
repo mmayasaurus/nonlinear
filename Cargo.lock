@@ -2813,6 +2813,7 @@ dependencies = [
  "aho-corasick",
  "base64 0.22.1",
  "comrak",
+ "dom_query",
  "heck",
  "jiff",
  "nonlinear-core",

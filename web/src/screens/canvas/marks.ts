@@ -3,10 +3,11 @@ import type { CanvasMark } from '../../wire/CanvasMark.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import type { On } from '../../wire/On.ts'
+import { lower, titledPart } from './called.ts'
 import { insideOf, kindOf, nameOf, titled } from './said.ts'
 import type { Shape } from './sync.ts'
 
-// Where a note is: a spot, an area or a loop, and which things it lies on.
+// Where a note is: a spot, an area, a loop or some strokes, and which things it lies on.
 
 /** A note about all of the canvas has no spot on it. */
 export const isWhole = (mark: CanvasMark): mark is 'whole' => mark === 'whole'
@@ -15,7 +16,8 @@ export function areaOf(mark: CanvasMark): Area {
   if (isWhole(mark)) return { x: 0, y: 0, w: 0, h: 0 }
   if ('point' in mark) return { ...mark.point, w: 0, h: 0 }
   if ('box' in mark) return mark.box
-  const [xs, ys] = [mark.loop.map(([x]) => x), mark.loop.map(([, y]) => y)]
+  const all = 'loop' in mark ? mark.loop : mark.strokes.flat()
+  const [xs, ys] = [all.map(([x]) => x), all.map(([, y]) => y)]
   const [x, y] = [Math.min(...xs), Math.min(...ys)]
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
@@ -24,7 +26,7 @@ const number = (one: unknown) => (typeof one === 'number' ? one : 0)
 /** Where a shape is, exactly as the server reckons it when a thing has moved. */
 export const placeOf = (shape: Shape): Area => ({ x: number(shape['x']), y: number(shape['y']), w: number(shape['width']), h: number(shape['height']) })
 
-const within = (area: Area, of: Area): Area | null => {
+export const within = (area: Area, of: Area): Area | null => {
   const share = (at: number, from: number, size: number) => (size === 0 ? 0 : (at - from) / size)
   const [x, y] = [share(area.x, of.x, of.w), share(area.y, of.y, of.h)]
   const [w, h] = [of.w === 0 ? 0 : area.w / of.w, of.h === 0 ? 0 : area.h / of.h]
@@ -58,15 +60,29 @@ export function liesOn(mark: CanvasMark, shapes: readonly Shape[], things: Reado
   })
 }
 
+type Strokes = readonly (readonly (readonly [number, number])[])[]
+/** Strokes are kept as shares of what they were drawn over, so they go wherever that goes. */
+export const strokesOver = (strokes: Strokes, { x, y, w, h }: Area) => strokes.map((one) => one.map(([px, py]): [number, number] => [w === 0 ? 0 : (px - x) / w, h === 0 ? 0 : (py - y) / h]))
+const strokesAt = (strokes: Strokes, { x, y, w, h }: Area) => strokes.map((one) => one.map(([px, py]): [number, number] => [x + px * w, y + py * h]))
+
 /** Where a note stands now. It goes with its things while they are being moved, before the server
-    knows. Without any it stays where it was put. */
-export function markNow({ pin }: NoteView, shapes: ReadonlyMap<number, Shape>): CanvasMark {
+    knows. Without any it stays where it was put. `partOn`: where a part of a screen is by now, in the pixels
+    of that screen. */
+export function markNow({ pin, found }: NoteView, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string) => Area | null = () => null): CanvasMark {
   const { mark, on } = pin.canvas.spot
   if (isWhole(mark)) return mark
-  const places = on.map((one) => {
-    const shape = shapes.get(one.thing)
-    return shape && !shape.isDeleted ? { at: placeOf(shape), its: one.within } : null
+  const places = on.map(({ thing, within: its, part }) => {
+    const shape = shapes.get(thing)
+    if (!shape || shape.isDeleted) return null
+    const at = placeOf(shape)
+    if (!part) return { at, its }
+    const now = found === 'lost' ? part.at : partOn(thing, part.path) ?? part.at
+    return { at: { x: at.x + now.x, y: at.y + now.y, w: now.w, h: now.h }, its }
   })
+  if ('strokes' in mark) {
+    const [first] = places
+    return first ? { strokes: strokesAt(mark.strokes, first.at) } : on.length === 0 ? mark : { point: { x: 0, y: 0 } }
+  }
   if (places.length === 0 || places.includes(null)) return mark
   const parts = places.filter((one) => one !== null).map(({ at, its }) => ({ x: at.x + at.w * its.x, y: at.y + at.h * its.y, w: at.w * its.w, h: at.h * its.h }))
   const [x, y] = [Math.min(...parts.map((one) => one.x)), Math.min(...parts.map((one) => one.y))]
@@ -84,6 +100,7 @@ export function whereIs(mark: CanvasMark, on: readonly On[], things: readonly Ca
   const [first] = on
   if (first && on.length > 1) return `on ${String(on.length)} things`
   const thing = first && things.find(({ n }) => n === first.thing)
+  if (thing && first.part) return `on ${lower(titledPart(first.part))}`
   if (thing) return thing.name !== '' || nameOf(thing).startsWith('“') ? `on ${nameOf(thing)}` : `on ${/^[aeiou]/.test(kindOf(thing)) ? 'an' : 'a'} ${kindOf(thing)}`
   return 'point' in mark ? 'on a spot' : 'on an area'
 }
@@ -95,6 +112,7 @@ export function pathOf(mark: CanvasMark): string {
     const { x, y, w, h } = mark.box
     return `M${String(x)} ${String(y)}h${String(w)}v${String(h)}h${String(-w)}z`
   }
+  if ('strokes' in mark) return mark.strokes.filter((one) => one.length > 0).map((one) => `M${one.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`).join('')
   return `M${mark.loop.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}z`
 }
 
@@ -103,6 +121,8 @@ export interface PartAt {
   id: string
   area: Area
   name: string
+  /** The path of the part, if it is one of a screen that is HTML. */
+  path?: string
 }
 /** The smallest thing at a spot, so what is on a screen comes before the screen. */
 export function partAt({ x, y }: { x: number; y: number }, shapes: readonly Shape[], things: ReadonlyMap<string, CanvasThing>): PartAt | null {

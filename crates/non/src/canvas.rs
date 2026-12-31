@@ -1,9 +1,13 @@
 //! The same sketch and note commands serve the shell and MCP.
+use std::path::Path;
+
 use nonlinear_wire::{
-    Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, Found, NewCanvas,
-    NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, Spot, quoted,
+    Area, CanvasMark, CanvasOf, CanvasRow, CanvasStep, CanvasView, Draw, Drawn, Found, Look,
+    NewCanvas, NewNote, NoteState, NoteView, NotesOf, On, Op, PinnedTo, PutPicture, PutScreen,
+    Saved, ScreenPart, ScreenSaved, ScreenView, Spot, counted, hex, quoted,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::args::{CanvasCommand, Command, NoteCommand};
 use crate::commands::Ready;
@@ -45,8 +49,12 @@ fn thread(note: &NoteView) -> String {
     for on in &spot.on {
         text.push_str(&format!(" on #{}", on.thing));
     }
-    if note.found == Found::Lost {
-        text.push_str(" (shape removed)");
+    let part = spot.on.iter().find_map(|on| on.part.as_ref());
+    match (note.found, part) {
+        (Found::Lost, None) => text.push_str(" (shape removed)"),
+        (Found::Lost, Some(_)) => text.push_str(" (its part isn't there anymore)"),
+        (Found::Guess, _) => text.push_str(" (this may be another part by now)"),
+        (Found::Sure, _) => (),
     }
     if spot.mark == CanvasMark::Whole {
         text.push_str(" about the whole canvas");
@@ -56,10 +64,40 @@ fn thread(note: &NoteView) -> String {
             CanvasMark::Point { x, y } => Some((*x, *y)),
             CanvasMark::Box(area) => Some((area.x, area.y)),
             CanvasMark::Loop(points) => points.first().copied(),
+            CanvasMark::Strokes(all) => all.iter().flatten().next().copied(),
             CanvasMark::Whole => None,
         };
         if let Some((x, y)) = at {
             text.push_str(&format!(" at {x},{y}"));
+        }
+    }
+    if let Some(part) = part {
+        // Only a window can measure it. A note of an agent comes without.
+        let size = if part.at.w > 0. {
+            format!(", {:.0} × {:.0}", part.at.w, part.at.h)
+        } else {
+            String::new()
+        };
+        text.push_str(&format!("\nPart{size}\n{}", quoted("", &part.called())));
+        if part.name.is_some() && !part.text.is_empty() {
+            text.push_str(&format!("\n{}", quoted("Its text: ", &part.text)));
+        }
+    }
+    if !note.to_fill.is_empty() {
+        let all: Vec<_> = note.to_fill.iter().map(|n| format!("#{n}")).collect();
+        text.push_str(&format!(
+            "\nEmpty screens that wait for you: {}. Fill each with non canvas screen {canvas} '{}' FILE.html",
+            all.join(", "),
+            all[0]
+        ));
+    }
+    if note.picture.is_some() {
+        text.push_str(&format!(
+            "\nIt has a picture of the spot: non note picture {} spot.png",
+            note.id
+        ));
+        if note.plain.is_some() {
+            text.push_str(". With --plain it is without what was drawn over it.");
         }
     }
     text.push_str(&format!(
@@ -91,7 +129,18 @@ fn sketch(view: CanvasView, notes: Vec<NoteView>) -> String {
                 .as_f64()
                 .map_or_else(|| "?".into(), |v| v.to_string())
         };
-        let kind = b["type"].as_str().unwrap_or("shape");
+        let kind = match (&thing.screen, b["type"].as_str().unwrap_or("shape")) {
+            (Some(screen), _) => match &screen.waits_for {
+                Some(who) => format!("empty screen that waits for {who}"),
+                None => format!("screen, version {}", screen.version),
+            },
+            (None, kind) => kind.to_owned(),
+        };
+        let by = thing
+            .screen
+            .as_ref()
+            .and_then(|screen| screen.by.as_ref())
+            .unwrap_or(&thing.by);
         let mut line = format!(
             "#{} {kind}, {} × {} at {},{}\n{}",
             thing.n,
@@ -99,7 +148,7 @@ fn sketch(view: CanvasView, notes: Vec<NoteView>) -> String {
             size("height"),
             size("x"),
             size("y"),
-            quoted("By ", &thing.by)
+            quoted("By ", by)
         );
         for value in [
             Some(thing.name.as_str()),
@@ -161,7 +210,101 @@ fn drawn(_: &nonlinear_wire::Show, done: Drawn) -> String {
     format!("Saved change {} for {}.", done.change, shapes.join(", "))
 }
 
+fn size(text: Option<&str>) -> Result<Option<(u32, u32)>, Failed> {
+    let Some(text) = text else { return Ok(None) };
+    let sides = text.split_once(['x', 'X', '×']);
+    let both = sides.and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)));
+    both.map(Some)
+        .ok_or_else(|| Failed::new("Give a size as width and height, like 390x844."))
+}
+
+fn screen_saved(canvas: i64, done: &ScreenSaved) -> String {
+    let mut text = format!(
+        "Saved version {} of screen #{}, at change {}. It has {}.",
+        done.version,
+        done.thing,
+        done.change,
+        counted(done.parts as usize, "part")
+    );
+    if !done.left_out.is_empty() {
+        text.push_str(&format!(
+            "\nLeft out, because a screen only shows what is in its own file: {}.",
+            done.left_out.join(", ")
+        ));
+    }
+    for (note, found) in &done.notes {
+        let says = match found {
+            Found::Sure => "found its part again",
+            Found::Guess => "is on a part that may be another one. Look at it again",
+            Found::Lost => "didn't find its part. Say in a reply where it went",
+        };
+        text.push_str(&format!("\nNote {note} {says}."));
+    }
+    if !done.twice.is_empty() {
+        text.push_str(&format!(
+            "\nSeveral parts have the same data-name. Give each its own\n{}",
+            quoted("", &done.twice.join(", "))
+        ));
+    }
+    if done.parts == 0 {
+        text.push_str(&format!(
+            "\nNothing on it can be pointed at. A screen that needs a script to show something stays \
+             empty. Look at what was kept: non canvas html {canvas} '#{}'",
+            done.thing
+        ));
+    }
+    text
+}
+
+/// What to do when somebody else was faster.
+fn is_newer(mut error: Failed, read: &str) -> Failed {
+    let now = &error.detail["now"];
+    if let (Some(n), Some(change), true) = (
+        now["thing"].as_u64(),
+        now["change"].as_i64(),
+        now["screen"] == true,
+    ) {
+        let by = quoted("", now["by"].as_str().unwrap_or_default());
+        error.message = format!(
+            "#{n} was changed since. Nothing was saved. {read}, then use --seen {change}. It was \
+             changed by\n{by}"
+        );
+    }
+    error
+}
+
+fn look(look: Option<&Look>) -> String {
+    let Some(look) = look else {
+        return "This project has no look yet, so choose colors and fonts yourself.".into();
+    };
+    let mut text = "Use these by name, and a later change reaches your screen too.".to_owned();
+    for color in &look.colors {
+        text.push_str(&format!(
+            "\nvar(--{}): {}, in dark {}",
+            color.name, color.light, color.dark
+        ));
+    }
+    for (kind, values) in [
+        ("font", &look.fonts),
+        ("size", &look.sizes),
+        ("corner", &look.corners),
+    ] {
+        for one in values {
+            text.push_str(&format!("\nvar(--{kind}-{}): {}", one.name, one.value));
+        }
+    }
+    text
+}
+
 impl Ready {
+    /// Saves a text of ours under a path where nothing is.
+    fn keep(&self, text: &str, to: &Path) -> Result<(), Failed> {
+        let sha = hex(&Sha256::digest(text.as_bytes()));
+        crate::save::save(&mut text.as_bytes(), &sha, to)
+            .map_err(Failed::new)?
+            .ok_or_else(|| Failed::new("The file couldn't be written. Try again."))
+    }
+
     pub(crate) fn drawing(
         &mut self,
         command: &Command,
@@ -218,6 +361,120 @@ impl Ready {
                     error
                 })
             }
+            Some(CanvasCommand::Screen {
+                canvas,
+                name,
+                file,
+                html,
+                part,
+                size: sides,
+                seen,
+                say,
+                note,
+            }) => {
+                let html = html.clone().filter(|_| file.is_none()).ok_or_else(|| {
+                    Failed::new("Give the screen's HTML with --html, or the path of its file.")
+                })?;
+                let new = PutScreen {
+                    canvas: *canvas,
+                    name: name.clone(),
+                    html,
+                    part: part.clone(),
+                    size: size(sides.as_deref())?,
+                    seen: *seen,
+                    say: say.clone().unwrap_or_default(),
+                    note: *note,
+                };
+                let read = format!(
+                    "Read it with non canvas html {canvas} {}",
+                    nonlinear_wire::for_a_shell(name)
+                );
+                self.change(command, Op::CanvasScreen(new), |_, done: ScreenSaved| {
+                    screen_saved(*canvas, &done)
+                })
+                .map_err(|error| is_newer(error, &read))
+            }
+            Some(CanvasCommand::Html {
+                canvas,
+                name,
+                part,
+                version,
+                to,
+            }) => {
+                if let Some(to) = to {
+                    crate::save::must_be_free(to).map_err(Failed::new)?;
+                }
+                let op = Op::CanvasHtml {
+                    canvas: *canvas,
+                    thing: name.clone(),
+                    version: *version,
+                    part: part.clone(),
+                };
+                let mut done = self.look(command, op, |_, view: ScreenView| {
+                    let parts: Vec<_> = view
+                        .parts
+                        .iter()
+                        .filter_map(|part| part.name.as_deref())
+                        .collect();
+                    let mut text = format!(
+                        "Screen #{}, version {}, at change {}.",
+                        view.thing, view.version, view.change
+                    );
+                    if !parts.is_empty() {
+                        text.push_str(&format!("\n{}", quoted("Named parts: ", &parts.join(", "))));
+                    }
+                    if to.is_none() {
+                        text.push_str(&format!("\n{}", quoted("", &view.html)));
+                    }
+                    text
+                })?;
+                if let Some(to) = to {
+                    self.keep(done.ok["html"].as_str().unwrap_or_default(), to)?;
+                    let path = to.to_string_lossy();
+                    done.text
+                        .push_str(&format!("\nIts HTML is saved here:\n{}", quoted("", &path)));
+                    done.ok["path"] = json!(path);
+                }
+                Ok(done)
+            }
+            Some(CanvasCommand::Picture {
+                canvas,
+                name,
+                file: path,
+                size: sides,
+                seen,
+                say,
+                note,
+            }) => {
+                let sides = size(sides.as_deref())?;
+                let (works, _) = self.works_in()?;
+                let again = || "Copy it into the folder where you work first.".to_owned();
+                let file =
+                    crate::from_where::look(path, &works, &crate::client::home()?, false, again)?;
+                let sent = self
+                    .client
+                    .send_file(&self.place, &file, crate::client::WAIT);
+                let sent = sent.map_err(|error| crate::words::failed(error, command))?;
+                let Saved { sha, .. } = crate::commands::found(&sent.ok, None)?;
+                let new = PutPicture {
+                    canvas: *canvas,
+                    name: name.clone(),
+                    sha,
+                    size: sides,
+                    seen: *seen,
+                    say: say.clone().unwrap_or_default(),
+                    note: *note,
+                };
+                self.change(command, Op::CanvasPicture(new), drawn)
+                    .map_err(|error| {
+                        is_newer(error, &format!("Look at it with non canvas {canvas}"))
+                    })
+            }
+            Some(CanvasCommand::Look { canvas }) => {
+                self.look(command, Op::CanvasLook(*canvas), |_, its: Option<Look>| {
+                    look(its.as_ref())
+                })
+            }
             Some(CanvasCommand::Undo { canvas }) => self.change(
                 command,
                 Op::CanvasUndo {
@@ -251,12 +508,19 @@ impl Ready {
     pub(crate) fn new_note(
         &mut self,
         command: &Command,
-        NoteCommand::New {
-            canvas,
-            thing,
-            text,
-        }: &NoteCommand,
+        what: &NoteCommand,
     ) -> Result<Done, Failed> {
+        let (canvas, thing, part, text) = match what {
+            NoteCommand::New {
+                canvas,
+                thing,
+                part,
+                text,
+            } => (canvas, thing, part, text),
+            NoteCommand::Picture { note, file, plain } => {
+                return self.note_picture(command, *note, file, *plain);
+            }
+        };
         let view: CanvasView = self.before(
             command,
             Op::Canvas {
@@ -287,6 +551,8 @@ impl Ready {
                     w: 0.,
                     h: 0.,
                 },
+                part: part.as_deref().map(ScreenPart::named),
+                html: None,
             });
         }
         let note = NewNote {
@@ -297,9 +563,49 @@ impl Ready {
             body: text.clone(),
             for_who: None,
             picture: None,
+            plain: None,
         };
         self.change(command, Op::AddNote(note), |_, id: i64| {
             format!("Added note {id} to canvas {canvas}.")
+        })
+    }
+
+    fn note_picture(
+        &mut self,
+        command: &Command,
+        id: i64,
+        to: &Path,
+        plain: bool,
+    ) -> Result<Done, Failed> {
+        crate::save::must_be_free(to).map_err(Failed::new)?;
+        let notes: Vec<NoteView> = self.before(command, Op::Notes(NotesOf::All))?;
+        let note = notes
+            .into_iter()
+            .find(|note| note.id == id)
+            .ok_or_else(|| Failed::new("This note isn't available. Check the list of notes."))?;
+        // Without a drawing over it there is only one.
+        let picture = if plain {
+            note.plain.or(note.picture)
+        } else {
+            note.picture
+        };
+        let sha = picture.ok_or_else(|| {
+            Failed::new("This note has no picture. Read its text with non notes.")
+        })?;
+        let keep = |from: &mut dyn std::io::Read| crate::save::save(from, &sha, to);
+        self.client
+            .fetch(&self.place, &sha, crate::client::WAIT, keep)
+            .map_err(|error| crate::words::failed(error, command))?;
+        let path = to.to_string_lossy();
+        Ok(Done {
+            ok: json!({"note":id,"path":path}),
+            text: format!(
+                "The picture of note {id} is saved here:\n{}",
+                quoted("", &path)
+            ),
+            notice: None,
+            more: None,
+            held: None,
         })
     }
 }

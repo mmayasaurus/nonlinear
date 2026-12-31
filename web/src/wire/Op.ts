@@ -15,6 +15,8 @@ import type { Notice } from "./Notice.ts";
 import type { OwnerOp } from "./OwnerOp.ts";
 import type { Process } from "./Process.ts";
 import type { ProofFile } from "./ProofFile.ts";
+import type { PutPicture } from "./PutPicture.ts";
+import type { PutScreen } from "./PutScreen.ts";
 import type { Report } from "./Report.ts";
 import type { Sign } from "./Sign.ts";
 import type { WindowOp } from "./WindowOp.ts";
@@ -23,7 +25,15 @@ import type { WindowOp } from "./WindowOp.ts";
  * What is asked for. The fields are those of the `Store` method of the same
  * name, and the answer is what that gives back.
  */
-export type Op = { "wait": { canvas: number | null, after: number | null, hold_ms?: number | null, } } | { "canvas": { id: number, at: number | null, } } | { "canvas_list": CanvasOf } | { "canvas_new": NewCanvas } | { "canvas_draw": Draw } | { "canvas_undo": { canvas: number, change: number | null, anyway: string | null, } } | { "notes": NotesOf } | { "add_note": NewNote } | { "answer_note": { note: number, text: string, did: boolean, change_ref: string | null, } } | "whoami" | { "left_out": { name: string, } } | { "sign_on": { hooked: boolean, wrapped: boolean, take_over: boolean, } } | { "runs_as": { process: Process | null, } } | "runs_on" | "sign_off" | "whose_run" | { "retired": { name: string, crew?: number | null, } } | { "name_in_folder": { name: string, folder: string, repo?: string | null, repo_unknown?: boolean, } } | { "next": { area: string | null, limit: number, } } | { "list": ListFilter } | { "areas": { team: string | null, } } | "projects" | "mine" | { "view": { id: string, } } | { "comments": { id: string, } } | { "links": { id: string, } } | { "file": { id: number, version: number | null, } } | { "search": { words: string, limit: number, } } | { "brief": { id: string, part: string | null, } } | { "claim": { id: string, anyway: boolean, with: Array<string>, } } | { "unclaim": { id: string, reason: string | null, } } | { "comment": { id: string, outside?: boolean, body: string, } } | { "handoff": { id: string, handoff: NewHandoff, } } | { "attach": { issue: string, name: string, sha: string, file?: number | null, from?: string | null, } } | { "prove": { id: string, line: number | null, text: string, attachment: ProofFile | null, } } | { "check": { id: string, had?: Had | null, pass: boolean, text: string, } } | { "ask": NewAsk } | "ask_list" | { "ask_answered": { issue: string, answer: string | null, } } | { "stuck": { id: string, why: string | null, } } | { "create": { issue: NewIssue, anyway: boolean, 
+export type Op = { "wait": { canvas: number | null, after: number | null, hold_ms?: number | null, } } | { "canvas": { id: number, at: number | null, } } | { "canvas_list": CanvasOf } | { "canvas_new": NewCanvas } | { "canvas_draw": Draw } | { "canvas_screen": PutScreen } | { "canvas_html": { canvas: number, thing: string, 
+/**
+ * The one that is there now, if nothing is said.
+ */
+version: number | null, 
+/**
+ * Only this part of it.
+ */
+part: string | null, } } | { "canvas_picture": PutPicture } | { "canvas_look": number } | { "canvas_undo": { canvas: number, change: number | null, anyway: string | null, } } | { "notes": NotesOf } | { "add_note": NewNote } | { "answer_note": { note: number, text: string, did: boolean, change_ref: string | null, } } | "whoami" | { "left_out": { name: string, } } | { "sign_on": { hooked: boolean, wrapped: boolean, take_over: boolean, } } | { "runs_as": { process: Process | null, } } | "runs_on" | "sign_off" | "whose_run" | { "retired": { name: string, crew?: number | null, } } | { "name_in_folder": { name: string, folder: string, repo?: string | null, repo_unknown?: boolean, } } | { "next": { area: string | null, limit: number, } } | { "list": ListFilter } | { "areas": { team: string | null, } } | "projects" | "mine" | { "view": { id: string, } } | { "comments": { id: string, } } | { "links": { id: string, } } | { "file": { id: number, version: number | null, } } | { "search": { words: string, limit: number, } } | { "brief": { id: string, part: string | null, } } | { "claim": { id: string, anyway: boolean, with: Array<string>, } } | { "unclaim": { id: string, reason: string | null, } } | { "comment": { id: string, outside?: boolean, body: string, } } | { "handoff": { id: string, handoff: NewHandoff, } } | { "attach": { issue: string, name: string, sha: string, file?: number | null, from?: string | null, } } | { "prove": { id: string, line: number | null, text: string, attachment: ProofFile | null, } } | { "check": { id: string, had?: Had | null, pass: boolean, text: string, } } | { "ask": NewAsk } | "ask_list" | { "ask_answered": { issue: string, answer: string | null, } } | { "stuck": { id: string, why: string | null, } } | { "create": { issue: NewIssue, anyway: boolean, 
 /**
  * The IDs of the issues that it waits for.
  */

@@ -207,6 +207,9 @@ fields! {
     /// The design that the owner picked, as a `CanvasPick`, or `null`.
     Picked: "picked design",
 
+    /// Of a project: how its screens look, as a `Look`, or `null`.
+    Look: "look",
+
     // ---- Crew, the shared brain and comments ----
     /// The name of a picture, or `null`.
     Portrait: "portrait",

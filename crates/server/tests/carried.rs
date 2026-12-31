@@ -46,6 +46,10 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CanvasNew(_)
         | Op::CanvasDraw(_)
         | Op::CanvasUndo { .. }
+        | Op::CanvasScreen(_)
+        | Op::CanvasHtml { .. }
+        | Op::CanvasPicture(_)
+        | Op::CanvasLook(_)
         | Op::Notes(_)
         | Op::AddNote(_)
         | Op::AnswerNote { .. } => a_drawing_in_two_places,
@@ -82,7 +86,11 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. } => a_drawing_in_two_places,
+            OwnerOp::SettleNote { .. }
+            | OwnerOp::NoteToIssue { .. }
+            | OwnerOp::ChangePart(_)
+            | OwnerOp::ScreenBack { .. }
+            | OwnerOp::AskScreens(_) => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -2309,6 +2317,32 @@ async fn a_drawing_in_two_places() {
     refused(&s, &window, into()).await;
     let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
     assert_eq!(notes[0].issue, Some(made.id));
+    // The owner asks for a screen, the agent fills it, and both change it.
+    let op = |op: Value| serde_json::from_value::<Op>(op).unwrap();
+    let asked = json!({"owner":{"ask_screens":{"canvas":canvas,"text":"Calm","who":["agent-a"],"size":[390,844]}}});
+    let asked: nonlinear_wire::ScreensAsked = ask(&s, &window, op(asked)).await;
+    let name = format!("#{}", asked.things[0]);
+    let html = "<p>Hi</p><script>no()</script>";
+    let fill = json!({"canvas_screen":{"canvas":canvas,"name":name,"html":html}});
+    let saved: nonlinear_wire::ScreenSaved = ask(&s, &a, op(fill)).await;
+    assert_eq!((saved.version, &*saved.left_out[0]), (1, "1 script"));
+    let to =
+        json!({"canvas":canvas,"thing":saved.thing,"version":1,"part":"0","to":{"text":"Hello"}});
+    refused(&s, &a, op(json!({"owner":{"change_part":to}}))).await;
+    let _: nonlinear_wire::ScreenSaved =
+        ask(&s, &window, op(json!({"owner":{"change_part":to}}))).await;
+    let back = json!({"owner":{"screen_back":{"canvas":canvas,"thing":saved.thing,"version":1}}});
+    let _: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
+    let read = json!({"canvas_html":{"canvas":canvas,"thing":name}});
+    let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
+    assert_eq!((read.version, read.versions.len()), (3, 3));
+    assert!(read.html.contains("<p>Hi</p>") && !read.html.contains("script"));
+    let look: Option<nonlinear_wire::Look> =
+        ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
+    assert_eq!(look, None);
+    // A picture that nobody has sent is on no canvas.
+    let picture = json!({"canvas":canvas,"name":"Logo","sha":"0".repeat(64)});
+    refused(&s, &a, op(json!({ "canvas_picture": picture }))).await;
     // The window sees who waits, and only as long as they do.
     let who = async || -> Vec<String> {
         ask(&s, &window, Op::Window(WindowOp::WhoWaits { canvas })).await

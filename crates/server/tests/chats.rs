@@ -671,6 +671,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::CanvasNew(_)
             | Op::CanvasDraw(_)
             | Op::CanvasUndo { .. }
+            | Op::CanvasScreen(_)
+            | Op::CanvasHtml { .. }
+            | Op::CanvasPicture(_)
+            | Op::CanvasLook(_)
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
@@ -720,6 +724,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Owner(one) => match one {
                 OwnerOp::SettleNote { .. }
                 | OwnerOp::NoteToIssue { .. }
+                | OwnerOp::ChangePart(_)
+                | OwnerOp::ScreenBack { .. }
+                | OwnerOp::AskScreens(_)
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }

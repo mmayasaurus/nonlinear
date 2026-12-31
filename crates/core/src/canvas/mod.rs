@@ -2,7 +2,10 @@
 //! transaction, since an issue can move while an agent is drawing.
 mod draw;
 mod find_again;
+mod html;
+pub(crate) mod look;
 mod pick;
+mod screens;
 pub(crate) mod spots;
 mod undo;
 
@@ -16,6 +19,7 @@ use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
 pub(crate) use pick::{now, set, tidied};
+pub(crate) use screens::to_fill;
 pub(crate) use undo::undo_event;
 
 pub(crate) fn allowed(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
@@ -221,6 +225,7 @@ impl Store {
                 if old.whole || old.gone || old.id != key || body["type"] != old.body["type"] {
                     continue;
                 }
+                screens::keep_mark(tx.conn, id, Some(&old), &mut body)?;
                 draw::validate(&body, true)?;
                 for field in ["version", "versionNonce", "name", "fileId"] {
                     if let Some(value) = old.body.get(field) {
@@ -270,6 +275,7 @@ pub(crate) fn view(
     let mut things = undo::as_of(conn, &canvas, end, since)?;
     for item in &mut things {
         item.by = shown(conn, std::mem::take(&mut item.by))?;
+        item.screen = screens::mark(conn, item)?;
     }
     let mut query = conn.prepare(
         "SELECT c.n,c.event,e.at,e.actor,c.say,c.note_id,c.undoes,c.things

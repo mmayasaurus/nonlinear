@@ -529,6 +529,23 @@ fn owner_ops() -> Vec<OwnerOp> {
             note: 1,
             settled: true,
         },
+        OwnerOp::ChangePart(
+            serde_json::from_value(
+                json!({"canvas":1,"thing":2,"version":1,"part":"0","to":{"hidden":true}}),
+            )
+            .unwrap(),
+        ),
+        OwnerOp::ScreenBack {
+            canvas: 1,
+            thing: 2,
+            version: 1,
+        },
+        OwnerOp::AskScreens(
+            serde_json::from_value(
+                json!({"canvas":1,"text":"x","who":["agent-a"],"size":[390,844]}),
+            )
+            .unwrap(),
+        ),
         OwnerOp::NoteToIssue {
             note: 1,
             issue: serde_json::from_value(json!({"title": "Made of a note"})).unwrap(),
@@ -807,6 +824,29 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (
+            Op::CanvasScreen(
+                serde_json::from_value(json!({"canvas":1,"name":"One","html":"<p>x</p>"})).unwrap(),
+            ),
+            false,
+        ),
+        (
+            Op::CanvasHtml {
+                canvas: 1,
+                thing: "One".into(),
+                version: None,
+                part: None,
+            },
+            true,
+        ),
+        (Op::CanvasLook(1), true),
+        (
+            Op::CanvasPicture(
+                serde_json::from_value(json!({"canvas":1,"name":"Logo","sha":"0".repeat(64)}))
+                    .unwrap(),
+            ),
+            false,
+        ),
+        (
             Op::AddNote(
                 serde_json::from_value(json!({"pin":{"canvas":{"canvas":1,
             "spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":text()}))
@@ -1024,7 +1064,9 @@ async fn the_read_only_key_can_read_but_not_change() {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
-            (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
+            (Op::Canvas { .. } | Op::CanvasHtml { .. } | Op::CanvasLook(_), _) => {
+                assert_eq!(answer.status, 404);
+            }
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -1124,6 +1166,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let expected = match op {
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } => 400,
+            // No such picture was sent.
+            Op::CanvasPicture(_) => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
             Op::Attach { .. } => 404,
@@ -1160,7 +1204,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::Next { .. } | Op::Check { .. } => 400,
+            // No such picture was sent.
+            Op::Next { .. } | Op::Check { .. } | Op::CanvasPicture(_) => 400,
             Op::Attach { .. } => 404,
             _ => 200,
         };

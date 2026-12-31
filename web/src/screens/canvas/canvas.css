@@ -32,6 +32,97 @@
     --ko: var(--well);
     user-select: none;
   }
+  /* Screens that are HTML lie below the drawing, which has no ground of its own. */
+  .canvas-screens {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+  .canvas-page {
+    position: absolute;
+    overflow: hidden;
+    /* A page without a ground of its own is white, whatever the window wears. */
+    background: canvas;
+    color-scheme: light;
+    box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 14%, transparent);
+
+    iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: canvas;
+    }
+    > p {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      padding: 30px;
+      background: var(--card);
+      color: var(--mut);
+    }
+    /* What will stand there, while an agent works on it. */
+    &[data-waits] {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+      padding: 60px 28px;
+      border: 2px dashed var(--mut);
+      background: var(--card);
+      box-shadow: none;
+
+      i {
+        flex: none;
+        width: 100%;
+        height: 14px;
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--ink) 10%, transparent);
+      }
+    }
+  }
+  /* Above a screen: who made it, its name and its version. */
+  .canvas-label {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    translate: 0 calc(-100% - 8px);
+    pointer-events: auto;
+
+    .button {
+      min-width: 0;
+      height: auto;
+      padding: 2px 5px;
+      text-align: left;
+    }
+  }
+  .canvas-label-words {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+
+    > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    > span {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+  }
+  .canvas-said-of {
+    position: absolute;
+    margin-top: 10px;
+    pointer-events: auto;
+  }
   .canvas-drawing {
     position: absolute;
     inset: 0;
@@ -259,6 +350,19 @@
       text-overflow: ellipsis;
       white-space: nowrap;
       overflow: hidden;
+    }
+    &[data-chosen] {
+      background: none;
+
+      > .icon-button {
+        position: absolute;
+        top: 24px;
+        left: calc(100% + 4px);
+        border: 1px solid var(--line);
+        background: var(--card);
+        --ko: var(--card);
+        pointer-events: auto;
+      }
     }
   }
   .canvas-picked {
@@ -537,6 +641,11 @@
       fill: color-mix(in srgb, var(--acc) 10%, transparent);
       stroke-width: 2.5;
     }
+    &[data-strokes] {
+      fill: none;
+      stroke-linecap: round;
+      stroke-width: 3;
+    }
   }
   /* The sign shows, and the button over it takes the press. */
   .canvas-pin {
@@ -812,6 +921,98 @@
 
     > :first-child {
       width: 100%;
+    }
+  }
+
+  .canvas-small {
+    align-items: stretch;
+
+    > .button {
+      align-self: flex-end;
+    }
+  }
+  .canvas-small-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+
+    > :first-child {
+      flex: 1;
+    }
+  }
+  .canvas-swatch {
+    display: block;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .canvas-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+
+    p {
+      margin: 0;
+    }
+    fieldset {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    legend {
+      margin-bottom: 8px;
+      padding: 0;
+      font-weight: 600;
+    }
+  }
+  .canvas-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    > * {
+      flex: 1 1 180px;
+    }
+  }
+  .canvas-form-says {
+    color: var(--mut);
+    font-size: 13px;
+    text-wrap: pretty;
+  }
+  .canvas-look {
+    section {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    h3 {
+      margin: 0;
+      font-size: 14px;
+    }
+  }
+  .canvas-look-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+
+    > .field {
+      flex: 1;
+      min-width: 0;
+    }
+    code {
+      flex: 0 1 130px;
+      overflow: hidden;
+      color: var(--mut);
+      font-size: 12px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 

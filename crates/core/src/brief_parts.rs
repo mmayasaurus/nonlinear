@@ -339,6 +339,19 @@ impl About<'_> {
                 pick.thing
             );
             lines.push(field(&label, &pick.name, false));
+            let is_html: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
+                     AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
+                params![id, pick.thing],
+                |r| r.get(0),
+            )?;
+            if is_html {
+                lines.push(format!(
+                    "To read its HTML: non canvas html {id} '#{}' --to FILE. The colors and fonts \
+                     it uses: non canvas look {id}",
+                    pick.thing
+                ));
+            }
             if !pick.why.is_empty() {
                 lines.push(field("Why", &pick.why, false));
             }

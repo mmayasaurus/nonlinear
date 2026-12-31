@@ -3,6 +3,14 @@ import type { Area } from "./Area.ts";
 
 export type ScreenPart = { name: string | null, id: string | null, role: string, text: string, 
 /**
- * The path from the root, with a slash between levels.
+ * The path from the body, with a slash between levels: `0/2` is the third element in the first.
  */
-path: string, at: Area, };
+path: string, 
+/**
+ * In the pixels of the screen. Only a window can measure it, so it is 0 elsewhere.
+ */
+at: Area, 
+/**
+ * It was hidden by hand.
+ */
+hidden: boolean, };

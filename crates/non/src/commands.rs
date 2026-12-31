@@ -134,7 +134,17 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Wait { .. }
         | Command::Notes { .. }
         | Command::Canvas {
-            what: None | Some(args::CanvasCommand::List { .. }),
+            what:
+                None
+                | Some(
+                    args::CanvasCommand::List { .. }
+                    | args::CanvasCommand::Html { .. }
+                    | args::CanvasCommand::Look { .. },
+                ),
+            ..
+        }
+        | Command::Note {
+            what: Some(args::NoteCommand::Picture { .. }),
             ..
         }
         | Command::Hooks { .. }
@@ -1171,7 +1181,7 @@ impl Ready {
     /// The folder where the agent works, and whether it is on shift there. That is where the shift
     /// is, and not where this was typed: whoever goes to another folder for one command still
     /// works in the first.
-    fn works_in(&mut self) -> Result<(PathBuf, bool), Failed> {
+    pub(crate) fn works_in(&mut self) -> Result<(PathBuf, bool), Failed> {
         let me: Me = self.before(&Command::Whoami, Op::Whoami)?;
         let on_shift = me.session.is_some();
         let (folder, worktree) = match me.session {
@@ -1372,7 +1382,7 @@ impl Ready {
 }
 
 /// What an answer to a look holds.
-fn found<T: DeserializeOwned>(ok: &Value, notice: Option<&Notice>) -> Result<T, Failed> {
+pub(crate) fn found<T: DeserializeOwned>(ok: &Value, notice: Option<&Notice>) -> Result<T, Failed> {
     shaped(ok).ok_or_else(|| Failed {
         notice: notice.cloned().map(Box::new),
         ..Failed::new(

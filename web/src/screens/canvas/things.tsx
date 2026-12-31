@@ -16,7 +16,9 @@ import { Popup } from '../../parts/popup.tsx'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
+import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { counted } from '../said/said.ts'
+import { calledPart, chosenOf, lineOf, roleOf, titledPart, type Chosen } from './called.ts'
 import { boxOf, insideOf, kindOf, nameOf, screensOf, typeOf } from './said.ts'
 
 // Everything on a canvas as a list: whoever can't see the drawing, or uses the keyboard alone, finds each
@@ -35,6 +37,11 @@ export interface ThingsProps {
   /** Asks why, first. `null`: none is picked anymore. */
   onPick: (thing: CanvasThing | null) => void
   onNote: (thing: CanvasThing) => void
+  /** The screens that are HTML, by the ID of their thing: their parts stand below them. */
+  screens: ReadonlyMap<string, { parts: ReadonlyMap<string, ScreenPart> }>
+  /** Opens what can be done with a part. */
+  onPart: (part: Chosen) => void
+  onNotePart: (part: Chosen) => void
   onName: (id: string, name: string) => void
   onMove: (id: string, x: number, y: number) => void
   onCopy: (id: string) => void
@@ -48,7 +55,7 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, onShow, onPoint, onPick, onNote, onName, onMove, onCopy, onDelete, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, onShow, onPoint, onPick, onNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
@@ -93,9 +100,12 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   // As they are read on the screen: from the top, and from the left.
   const at = ({ body }: CanvasThing, side: 'x' | 'y') => Number((body as Record<string, unknown>)[side] ?? 0)
   for (const parts of partsOf.values()) parts.sort((one, other) => at(one, 'y') - at(other, 'y') || at(one, 'x') - at(other, 'x'))
-  const top = all.filter(({ id }) => isHit.has(id) && !on.has(id))
+  /** The parts of a screen that is HTML. What only holds others has nothing to say here, unless it has a name. */
+  const inScreen = new Map([...screens].map(([id, { parts }]) => [id, [...parts.values()].filter((part) =>
+    (part.name !== null || part.text !== '') && (typed === '' || `${titledPart(part)} ${part.name ?? ''}`.toLowerCase().includes(typed)))]))
+  const top = all.filter(({ id }) => (isHit.has(id) || (typed !== '' && (inScreen.get(id)?.length ?? 0) > 0)) && !on.has(id))
   const unfolded = top.flatMap(({ id }) => (typed !== '' || !folded.has(id) ? [id] : []))
-  const inOrder = top.flatMap(({ id }) => [id, ...(unfolded.includes(id) ? (partsOf.get(id) ?? []).map((part) => part.id) : [])])
+  const inOrder = top.flatMap(({ id }) => [id, ...(unfolded.includes(id) ? [...(partsOf.get(id) ?? []).map((part) => part.id), ...(inScreen.get(id) ?? []).map(({ path }) => lineOf({ id, path }))] : [])])
   // By what it says: the list is made anew at each draw.
   const keys = JSON.stringify(inOrder)
   const [lines, setLines] = useState({ keys, shown: [{ id: 'things', keys: inOrder }] })
@@ -119,15 +129,32 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
     setAdding(null)
     setWords('')
   }
+  const drawPart = (id: string, thing: CanvasThing, part: ScreenPart) => {
+    const its = (notesOn.get(thing.n) ?? []).filter((note) => note.pin.canvas.spot.on.some((one) => one.thing === thing.n && one.part?.path === part.path))
+    const text = [titledPart(part), part.hidden && 'hidden', its.length > 0 && counted(its.length, 'open note')].filter(Boolean).join(', ')
+    const says = calledPart(part)
+    return (
+      <TreeItem id={id} textValue={text} className="canvas-thing" data-key={id} data-hidden={part.hidden || undefined} style={{ paddingLeft: 32 }} onFocus={() => { onPoint(id); setMoving(null) }}>
+        <TreeItemContent>
+          <span className="canvas-folds" />
+          <span className="canvas-thing-name"><strong><Words>{says}</Words></strong> {says !== roleOf(part) && roleOf(part)}{part.hidden && ', hidden'}</span>
+          {its.slice(0, 2).map((note) => <NoteSign key={note.id} number={note.id} state={note.state} found={note.found} size={20} />)}
+        </TreeItemContent>
+      </TreeItem>
+    )
+  }
   const drawThing = (thing: CanvasThing) => {
     const its = notesOn.get(thing.n) ?? []
     const says = called(thing)
     const isNamed = thing.name !== '' || says.startsWith('“')
     const parts = partsOf.get(thing.id) ?? []
+    const inHtml = inScreen.get(thing.id) ?? []
+    const count = parts.length + inHtml.length
+    const maker = thing.screen?.by ?? thing.screen?.waits_for ?? thing.by
     const isPicked = picked?.thing === thing.n
     const text = [
-      says, isNamed && kindOf(thing), `by ${thing.by === 'owner' ? 'you' : thing.by}`, isPicked && 'picked',
-      parts.length > 0 && counted(parts.length, 'part'), its.length > 0 && counted(its.length, 'open note'),
+      says, isNamed && kindOf(thing), thing.screen?.waits_for ? `waiting for ${thing.screen.waits_for}` : `by ${maker === 'owner' ? 'you' : maker}`, isPicked && 'picked',
+      count > 0 && counted(count, 'part'), its.length > 0 && counted(its.length, 'open note'),
     ].filter(Boolean).join(', ')
     return (
       <TreeItem
@@ -143,16 +170,17 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         }}
       >
         <TreeItemContent>
-          {parts.length > 0
+          {count > 0
             ? <Folds slot="chevron" className="canvas-folds"><Icon name="chevron" size={12} color="mut" /></Folds>
             : <span className="canvas-folds" />}
           <Icon name={icons[typeOf(thing)] ?? 'shape'} size={16} color="mut" />
           <span className="canvas-thing-name"><strong><Words>{says}</Words></strong> {isNamed && kindOf(thing)}</span>
           {isPicked && <Icon name="check" size={16} color="done" />}
           {its.slice(0, 2).map((note) => <NoteSign key={note.id} number={note.id} state={note.state} found={note.found} size={20} />)}
-          <Face who={thing.by} people={people} size={20} />
+          <Face who={maker} people={people} size={20} />
         </TreeItemContent>
         <Collection items={parts} dependencies={[notes, things, people, picked, moving]}>{drawThing}</Collection>
+        <Collection items={inHtml.map((part) => ({ id: lineOf({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
       </TreeItem>
     )
   }
@@ -164,6 +192,13 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       // Before the list, which takes the arrows to the right and left for itself.
       onKeyDownCapture={(event) => {
         const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-key]')?.dataset['key'] : undefined
+        const part = id === undefined ? null : chosenOf(id)
+        if (part && event.key === 'n' && !event.metaKey && !event.ctrlKey && off === undefined && event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault()
+          event.stopPropagation()
+          onNotePart(part)
+          return
+        }
         const thing = things.find((one) => one.id === id)
         if (!event.currentTarget.contains(event.target as Node) || !thing || event.metaKey || event.ctrlKey) return
         const step = steps[event.key]
@@ -200,11 +235,16 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         aria-label="Everything on this canvas"
         className="canvas-things-list"
         items={top}
-        dependencies={[notes, things, people, picked, typed, moving]}
+        dependencies={[notes, things, people, picked, typed, moving, screens]}
         expandedKeys={unfolded}
         onExpandedChange={(open) => { if (typed === '') setFolded(new Set(top.flatMap(({ id }) => (open.has(id) ? [] : [id])))) }}
         onAction={(id) => {
-          onShow(String(id))
+          const part = chosenOf(String(id))
+          onShow(part?.id ?? String(id))
+          if (part) {
+            onPart(part)
+            return
+          }
           setOpen({ id: String(id), what: 'menu' })
         }}
         renderEmptyState={() => (
@@ -219,7 +259,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         <h2>With the keyboard</h2>
         <dl>
           <dt><Keys press={['↑', '↓']} /></dt><dd>Go through the list</dd>
-          <dt><Keys press={['⏎']} /></dt><dd>Name it, move it and more</dd>
+          <dt><Keys press={['⏎']} /></dt><dd>Change it, name it, move it and more</dd>
           <dt><Keys press={['←', '→']} /></dt><dd>Close and open a screen</dd>
           <dt><Keys press={['⌥', '←', '→']} /></dt><dd>Move it. Add ⇧ for small steps</dd>
           <dt><Keys press={['N']} /></dt><dd>Write a note on it</dd>

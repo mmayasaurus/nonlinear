@@ -173,6 +173,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.health"
         | "project.labels"
         | "project.lead"
+        | "project.look"
         | "project.name"
         | "project.orchestrator"
         | "project.priority"

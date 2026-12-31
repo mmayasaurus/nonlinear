@@ -193,6 +193,10 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             none || object::<CanvasPick>(value).is_some(),
             "written as {\"thing\": 3, \"name\": \"...\", \"why\": \"\"}, or null for none",
         ),
+        Field::Look => (
+            none || object::<nonlinear_wire::Look>(value).is_some(),
+            "written as {\"colors\": [...], \"fonts\": [...], \"sizes\": [...], \"corners\": [...]}, or null for none",
+        ),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),
             "a number from 0 to 4: 1 is urgent, 4 is low and 0 is none",

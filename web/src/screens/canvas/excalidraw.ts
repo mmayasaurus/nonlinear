@@ -91,7 +91,7 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
     short.push({
       ...bare,
       // Excalidraw makes a frame only around shapes that it is given with it. So it is made as a box.
-      ...(type === 'frame' && { type: 'rectangle', customData: { frame: thing.name } }),
+      ...(type === 'frame' && { type: 'rectangle', customData: { ...(body['customData'] as object | undefined), frame: thing.name } }),
       ...(label && label.text.trim() !== '' && { label: { ...label, id: words?.id ?? labelOf(thing.id) } }),
       ...(from !== undefined && { start: { id: from } }),
       ...(to !== undefined && { end: { id: to } }),
@@ -118,8 +118,10 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
 }
 function asFrame(shape: Shape): Shape {
   const { customData, ...rest } = shape
-  const name = (customData as { frame?: string } | undefined)?.frame
-  return name === undefined ? shape : { ...rest, type: 'frame', name: name === '' ? null : name }
+  const { frame: name, ...own } = (customData ?? {}) as { frame?: string }
+  if (name === undefined) return shape
+  // What else stands there names the HTML of a screen.
+  return { ...rest, type: 'frame', name: name === '' ? null : name, ...(Object.keys(own).length > 0 && { customData: own }) }
 }
 /** A box again with the words that it has, so that they are laid out inside of it anew. */
 function boxOf(box: Record<string, unknown>, words: Shape): Record<string, unknown> {
@@ -167,6 +169,10 @@ export async function begun(api: Api): Promise<void> {
   const until = performance.now() + 3_000
   while (performance.now() < until && (api.getAppState().isLoading || ![...document.fonts].some(({ family }) => /Excalifont/.test(family)))) await nextPicture()
 }
+
+/** The names of screens stand above them in our own letters, with who made them. */
+// eslint-disable-next-line no-restricted-syntax -- `outline` is a setting of Excalidraw, and no color
+export const quietFrames = (api: Api) => { api.updateFrameRendering({ enabled: true, clip: true, name: false, outline: true }) }
 
 /** Waits for the letters of these texts: before that they would be measured in others, and cut off. */
 export async function lettersFor(things: readonly CanvasThing[]): Promise<void> {
@@ -242,8 +248,9 @@ export function addPicture(api: Api, picture: { sha: string; type: string; data:
   api.addFiles([file as unknown as BinaryFileData])
 }
 
-/** A picture of one spot, `margin` around it, with the mark drawn on it. */
-export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void): Promise<Blob | null> {
+/** A picture of one spot, `margin` around it, with the mark drawn on it. `under` draws the screens, which
+    lie below everything else. */
+export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve()): Promise<Blob | null> {
   const [x, y, w, h] = [area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin]
   const near = api.getSceneElements().filter((one) => {
     const [left, top, right, bottom] = getCommonBounds([one])
@@ -257,6 +264,11 @@ export async function pictureOf(api: Api, area: Area, margin: number, mark: (on:
   if (!on) return null
   on.fillStyle = 'white'
   on.fillRect(0, 0, drawn.width, drawn.height)
+  on.save()
+  on.scale(scale, scale)
+  on.translate(-x, -y)
+  await under(on, { x, y, w, h })
+  on.restore()
   if (near.length > 0) {
     const [left, top] = getCommonBounds(near)
     // Its types name a file that isn't in the package, so TypeScript knows nothing of it.

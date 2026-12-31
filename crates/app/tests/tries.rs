@@ -661,8 +661,8 @@ fn holds(all: &[u8], words: &[u8]) -> bool {
     all.windows(words.len()).any(|some| some == words)
 }
 
-/// The page can't make a frame, because the server's policy stops it. The app has to hold it
-/// all the same.
+/// The one page of ours that may stand in a frame is the empty one at `/frame`, for the screens of a
+/// canvas. The server's policy stops any other. The app has to keep the key from a frame all the same.
 #[test]
 fn no_frame_gets_the_key() {
     let mac = Mac::new();

@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 36] = [
+const TOOLS: [&str; 39] = [
     "areas",
     "ask",
     "ask_answered",
@@ -42,8 +42,11 @@ const TOOLS: [&str; 36] = [
     "brief",
     "canvas",
     "canvas_draw",
+    "canvas_html",
     "canvas_list",
+    "canvas_look",
     "canvas_new",
+    "canvas_screen",
     "canvas_undo",
     "check",
     "claim",
@@ -103,6 +106,8 @@ fn it_offers_exactly_these_tools() {
         "whoami",
         "canvas",
         "canvas_list",
+        "canvas_html",
+        "canvas_look",
         "notes",
         "wait",
         "next",
@@ -135,8 +140,8 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
         read.to_string().chars().count()
     });
     let size: usize = read.sum();
-    // Nine drawing, note and wait tools share another 2,500 characters.
-    assert!(size <= 13_000, "{size}");
+    // Twelve tools for drawings, screens, notes and waiting share another 3,600 characters.
+    assert!(size <= 14_100, "{size}");
 }
 
 #[test]

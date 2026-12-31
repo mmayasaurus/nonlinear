@@ -9,8 +9,8 @@ import { useBelowToasts } from '../../parts/toast.tsx'
 // What somebody draws with. Excalidraw's own bar is hidden: it has windows of its makers in it.
 
 export type Tool = 'selection' | 'freedraw' | 'rectangle' | 'ellipse' | 'diamond' | 'arrow' | 'line' | 'text' | 'eraser' | 'note'
-/** `part`: one thing that is there already, such as a button that is drawn on a screen. */
-export type Marking = 'spot' | 'area' | 'part'
+/** `part`: one thing that is there already, such as a button on a screen. `draw`: strokes over one. */
+export type Marking = 'spot' | 'area' | 'part' | 'draw'
 
 export interface ScreenSize {
   name: string
@@ -28,13 +28,14 @@ const shapes: readonly { id: Tool; name: string; key: string }[] = [
 ]
 const isShape = (tool: Tool) => shapes.some(({ id }) => id === tool)
 
-export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, off }: {
+export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, onAskScreen, off }: {
   tool: Tool
   onTool: (tool: Tool) => void
   marking: Marking
   onMarking: (marking: Marking) => void
   onPicture: () => void
   onScreen: (size: ScreenSize) => void
+  onAskScreen: () => void
   /** Why nothing can be drawn here, in a backup that is only looked into. */
   off: string | undefined
 }) {
@@ -51,7 +52,7 @@ export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, o
         <div className="canvas-marking">
           <Segments
             label="What the note is on"
-            choices={[{ id: 'spot', name: 'A spot' }, { id: 'area', name: 'An area' }, { id: 'part', name: 'A part of a screen' }]}
+            choices={[{ id: 'spot', name: 'A spot' }, { id: 'area', name: 'An area' }, { id: 'part', name: 'A part of a screen' }, { id: 'draw', name: 'Drawing' }]}
             value={marking}
             onChange={onMarking}
             size="medium"
@@ -71,7 +72,9 @@ export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, o
         {one('text', 'text', 'Text (T)')}
         <span className="canvas-tool"><IconButton icon="proof" label="Add a picture" size={34} iconSize={19} off={off} onPress={onPicture} /></span>
         <span className="canvas-tool">
-          <Menu label="Add an empty screen" side="top" width={210} button={<IconButton icon="mock" label="Add a screen" size={34} iconSize={19} off={off} />}>
+          <Menu label="Add a screen" side="top" width={230} button={<IconButton icon="mock" label="Add a screen" size={34} iconSize={19} off={off} />}>
+            <MenuItem icon="crew" onAction={onAskScreen}>Ask agents for a screen…</MenuItem>
+            <MenuRule />
             <ScreenSizes onScreen={onScreen} />
           </Menu>
         </span>

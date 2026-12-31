@@ -1337,6 +1337,16 @@ When you build a screen:
   of their own: they send notes about the whole canvas. A screen that somebody draws is a `frame`, and
   deleting one leaves what was drawn on it. The name and the picked design are fields of an edit on
   `{ canvas: id }`.
+- **A screen that is HTML** is such a `frame` too. Its body names a line of `canvas_screens`
+  (`customData.screen`), and only `crates/core/src/canvas/screens.rs` changes that name: whatever a window
+  sends there, the thing keeps its own, or a drag would bring an old version back. The page goes by
+  `CanvasThing::screen`. **What an agent wrote never runs.** It is cleaned by `canvas/html.rs` before it is
+  saved and by `clean.ts` before it is shown, and it stands in a frame without scripts at `/frame`, which has a
+  policy of its own. A new tag, attribute or kind of CSS goes into both cleaners. The frames lie below
+  Excalidraw's canvas, so no press ever reaches what is in them: `frames.ts` asks the page inside which part
+  is below the pointer. A part goes by its path, counted by elements from the body, in the core and in the
+  window alike. Only the window knows where a part is, and only the core (`find_again`) which one it is in
+  another version. The look of a project is a field of the project (`Field::Look`).
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

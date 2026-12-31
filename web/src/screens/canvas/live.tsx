@@ -9,9 +9,11 @@ import type { Beside, Store } from '../../store/store.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { NotesOf } from '../../wire/NotesOf.ts'
+import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
@@ -171,6 +173,15 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const rows = useRows(team === undefined ? undefined : { team })
   const ofIssue = rows.find((row) => row.id === issue)
   const inProject = project?.id ?? ofIssue?.project ?? null
+  const ofProject = projects.find((one) => one.id === inProject)
+  /** ⌘Z takes it back, as it does with what is drawn. */
+  const changeScreen = (op: OwnerOp, words: string) => {
+    const answer = say({ owner: op }, (saved: unknown) => {
+      if (saved !== undefined) undoing.noted([(saved as ScreenSaved).event], issue === undefined ? [] : [issue], words)
+    })
+    undoing.sent(answer)
+    return answer
+  }
   const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)].slice(0, 200).map(({ id: name, title }) => ({ id: name, title }))
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
   const edit = useNotedEdit()
@@ -197,6 +208,13 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onApplied={setThrough}
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
+      getScreen={(thing) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null } })}
+      look={ofProject?.look ?? null}
+      project={ofProject?.name}
+      onLook={(to) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from: ofProject.look ?? null, to }] }]) : Promise.resolve())}
+      onAskScreens={({ text, who, size, of: what }) => say({ owner: { ask_screens: { canvas: id, text, who, size: [size[0], size[1]], of: what } } })}
+      onPart={(change) => changeScreen({ change_part: { canvas: id, ...change } }, 'The part was changed.')}
+      onScreenBack={(thing, version) => changeScreen({ screen_back: { canvas: id, thing, version } }, 'An older version is back.')}
       getPicture={async (sha) => (await store.fetchFile(sha)).blob}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onNote={(note) => say({ add_note: note })}

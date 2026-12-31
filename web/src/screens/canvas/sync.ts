@@ -422,7 +422,7 @@ export class Sync {
             if (n === undefined || (old && old.change >= drawn.change)) continue
             const body = 'whole' in step ? step.whole : { ...old?.body as object, ...('change' in step ? step.change.to as object : {}) }
             const name = (body as { name?: string }).name ?? ''
-            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step })
+            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step, ...(old?.screen && { screen: old.screen }) })
           }
           const others = drawn.overtook.filter(({ by }) => by !== 'owner')
           this.#tell.drawn(drawn, say)

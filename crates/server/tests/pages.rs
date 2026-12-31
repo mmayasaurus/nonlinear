@@ -13,7 +13,7 @@ use serde_json::json;
 
 const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' \
     'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o='; img-src 'self' blob: data:; \
-    media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'none'; \
+    media-src blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'; \
     base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// A file as a browser asks for it, without a key.
@@ -39,6 +39,16 @@ fn pages_say_what_they_may_load() {
     let s = open();
     let page = get(&s, "/");
     let mut all = vec![("/".to_owned(), page.clone())];
+    // The one page that may stand in a frame has nothing in it, and runs and loads nothing.
+    let frame = get(&s, "/frame");
+    let policy = &frame.headers["content-security-policy"];
+    assert!(policy.contains("default-src 'none'; style-src 'unsafe-inline'"));
+    assert!(policy.contains("frame-ancestors 'self'") && !policy.contains("script-src"));
+    assert!(
+        frame.body.len() < 60,
+        "{}",
+        String::from_utf8_lossy(&frame.body)
+    );
     all.extend(assets(&page).into_iter().map(|asset| {
         let got = get(&s, &asset);
         assert_eq!(got.status, 200, "{asset}");

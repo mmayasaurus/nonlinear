@@ -283,9 +283,9 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 | Command | MCP tool | Does |
 |---|---|---|
 | `canvas 7`, `canvas list [ID]`, `canvas new ID "Title"` | `canvas`, `canvas_list`, `canvas_new` | Reads, lists, starts one |
-| `canvas picture 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` | `canvas_picture` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
+| `canvas shot 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` (another name: `canvas picture` puts one there) | `canvas_shot` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
 | `canvas draw 7 --seen 212 --say "…" -` | `canvas_draw` | The shape list, from standard input |
-| `canvas screen 7 "Title" FILE [--of 3] [--size 390x844]` | `canvas_screen` | Planned for working screens |
+| `canvas screen 7 "Name" FILE [--part keep] [--size 390x844] [--seen 12]` | `canvas_screen` | Adds a screen, or a new version of the one with that name |
 | `canvas undo 7` | `canvas_undo` | Takes back its own last change |
 | `notes [--canvas 7]`, `note 4 "…" [--did] [--change 2]`, `note new --canvas 7 [--thing 3] "…"` | `notes`, `note`, `note_new` | Lists, replies or adds a note. Screen parts and making issues are still planned. |
 | `wait [7] [--for 100s]` | `wait` | Ends on a pending note or reply, or new activity by another writer |
@@ -361,27 +361,37 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 
 **Rules for all of it:** It works without a paid service. The Mac takes out backgrounds by itself. A picture made by a paid model shows its price before and its cost after, and keeps to the limits of its key. It works with every AI company that Nonlinear knows, and says so where a model can't make pictures. The original of a picture always stays, and every step can be undone. A design is information for an agent, never an order.
 
+**As built on 2026-12-30** (Tasks 14 to 16, and of Task 8 what they need). Where the text above says something else, this counts:
+
+- **A screen is a live frame, and no picture with a map.** The owner decided so. The frame has `sandbox="allow-same-origin"` without scripts, its own address `/frame` with its own policy, and lies below Excalidraw's transparent canvas. So there is no `look` table, no `Looked` call, no drawing room and no html-to-image. The picture of a note is drawn from the page in the frame, through an SVG (`drawnScreen` in `frames.ts`). "Try it" doesn't exist.
+- **The size of the frame is the size of the page.** Pulling at a corner lays the screen out anew.
+- `0005_screens.sql`: the table `canvas_screens` has the cleaned HTML and the parts of each version. `notes.plain` is the picture without the drawing, and `projects.look` the look. A number of a version is never given out twice, also after an undo.
+- **Commands:** `non canvas screen 7 "Name" FILE.html [--part keep] [--size 390x844] [--seen 12]`, `canvas html`, `canvas picture`, `canvas look`, `note picture` and `note new --part`. The number of the canvas comes first, as in `canvas draw`. The same name again makes a new version, so there is no `--of`. As MCP tools: `canvas_screen` takes the HTML itself, and `canvas_picture` and `note_picture` don't exist, for the reason that `attach` has none: `non mcp` would open files with its own rights.
+- **What an agent hasn't seen isn't overwritten:** if somebody else made the version that is there, it needs `--seen`.
+- **Asking for versions** (`OwnerOp::AskScreens`) puts the empty frames there and writes one note to each agent, in one change. Nobody but the agent that was asked can fill one.
+- **Opinions** are notes, one for each point of view. The line below a screen counts what agents wrote on it.
+
 ### Task 14: Agents put pictures and screens on the canvas
 
 **Waits for:** 3, 5, 6, 8. **Files:** `crates/core/src/canvas/`, `crates/server/src/keys/pictures.rs`, `crates/non/src/canvas.rs`, `web/src/screens/canvas/make.tsx`.
-- [ ] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
+- [x] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
 - [ ] **"Make a picture"** on the canvas and for agents: words, up to four reference pictures or a marked spot, how many, which model of a key. It shows what it will cost if the price is known, runs in the background with "Stop", and puts the result beside the selection. Nothing is asked of a paid model without the owner's press or a limit they set.
-- [ ] **"Ask for versions":** two to six at once, from one agent or several, each in its own frame with who made it. While they work, empty frames stand there with the agent's name.
+- [x] **"Ask for versions":** two to six at once, from one agent or several, each in its own frame with who made it. While they work, empty frames stand there with the agent's name.
 
 ### Task 15: Click a section, and say or draw what should change
 
 **Waits for:** 9, 14. **Files:** `web/src/screens/canvas/parts.tsx`, `web/src/parts/notes/`.
-- [ ] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
-- [ ] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
-- [ ] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
-- [ ] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
+- [x] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
+- [x] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
+- [x] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
+- [x] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
 
 ### Task 16: A look for each project, and opinions from several agents
 
 **Waits for:** 14. **Files:** `NNNN_design_kit.sql`, `crates/core/src/kit.rs`, `web/src/screens/canvas/kit.tsx`.
 - [ ] A project has a look: colors with names (light and dark), fonts, sizes, corners, a logo, and parts such as a button, each a small piece of HTML. It can be made from a picture, from the project's CSS files, or by hand.
-- [ ] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
-- [ ] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
+- [x] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
+- [x] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
 
 ### Task 17: Touch up a picture
 

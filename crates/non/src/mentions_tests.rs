@@ -100,7 +100,16 @@ fn filled(words: &[String]) -> Vec<OsString> {
         let before = at.checked_sub(1).and_then(|before| words.get(before));
         matches!(
             before.map(String::as_str),
-            Some("save" | "--file" | "--limit" | "--line" | "--version" | "answered")
+            Some(
+                "canvas"
+                    | "--canvas"
+                    | "save"
+                    | "--file"
+                    | "--limit"
+                    | "--line"
+                    | "--version"
+                    | "answered"
+            )
         )
     };
     let fill = |(at, word): (usize, &String)| match word.as_str() {

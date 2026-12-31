@@ -62,6 +62,8 @@ pub(crate) enum Address<'a> {
     Words,
     /// The page. Every screen has an address of its own, and the same file is there.
     Page,
+    /// The empty page that a screen on a canvas is shown in.
+    Frame,
     /// A file that the page is made of, by its name under `/assets/`.
     Asset(&'a str),
     /// Nothing is there, where programs ask.
@@ -89,6 +91,9 @@ impl<'a> Address<'a> {
                 _ => Address::NoCall,
             };
         }
+        if path == pages::FRAME {
+            return Address::Frame;
+        }
         match path.strip_prefix("/assets/") {
             Some(name) if pages::is_a_file(name) => Address::Asset(name),
             None if pages::is_a_screen(path) => Address::Page,
@@ -106,6 +111,7 @@ impl<'a> Address<'a> {
             Address::Changes => "changes",
             Address::Words => "chat words",
             Address::Page => "page",
+            Address::Frame => "frame of a screen",
             Address::Asset(_) => "part of the page",
             Address::NoCall | Address::NoPage => "unknown address",
         }
@@ -121,6 +127,7 @@ impl<'a> Address<'a> {
             | Address::Changes
             | Address::Words
             | Address::Page
+            | Address::Frame
             | Address::Asset(_)
             | Address::NoCall
             | Address::NoPage => Method::GET,
@@ -136,7 +143,7 @@ impl<'a> Address<'a> {
             Address::FetchFile(_) => Some(Needs::Looks),
             Address::Changes | Address::Words => Some(Needs::Shows),
             Address::Call => None,
-            Address::Health | Address::Page | Address::Asset(_) => None,
+            Address::Health | Address::Page | Address::Frame | Address::Asset(_) => None,
             Address::NoCall | Address::NoPage => None,
         }
     }
@@ -144,7 +151,11 @@ impl<'a> Address<'a> {
     /// Whether it matters whose key came along.
     pub(crate) fn needs_a_key(self) -> bool {
         match self {
-            Address::Health | Address::Page | Address::Asset(_) | Address::NoPage => false,
+            Address::Health
+            | Address::Page
+            | Address::Frame
+            | Address::Asset(_)
+            | Address::NoPage => false,
             Address::Call
             | Address::SaveFile
             | Address::FetchFile(_)
@@ -187,14 +198,16 @@ pub(crate) enum No {
 /// It says nothing about what they may do there. That is `Address::needs`, and for a call
 /// what the call itself needs.
 pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Result<(), No> {
-    use Address::{Asset, Call, Changes, FetchFile, Health, NoCall, NoPage, Page, SaveFile, Words};
+    use Address::{
+        Asset, Call, Changes, FetchFile, Frame, Health, NoCall, NoPage, Page, SaveFile, Words,
+    };
     use Source::{Elsewhere, OurPage, Program, Typed};
     match (address, from, who) {
         // Whatever it asks for and whatever it brings along.
         (_, Elsewhere, _) => Err(No::WebPage),
 
         // These hold nothing private. A browser has to have them before it has a key.
-        (Page | Asset(_), Program | OurPage | Typed, _) => Ok(()),
+        (Page | Frame | Asset(_), Program | OurPage | Typed, _) => Ok(()),
         (NoPage, Program | OurPage | Typed, _) => Err(No::Nothing),
 
         // For programs that look for the server.

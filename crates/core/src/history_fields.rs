@@ -75,6 +75,20 @@ pub(crate) fn field_words(
             (Some(name), Some(why)) => Some(format!("{name}: {why}")),
             _ => None,
         },
+        Field::Look => {
+            let text = |one: &Value, key: &str| one[key].as_str().unwrap_or_default().to_owned();
+            let mut all = Vec::new();
+            for color in value["colors"].as_array().into_iter().flatten() {
+                let [name, light, dark] = ["name", "light", "dark"].map(|key| text(color, key));
+                all.push(format!("{name} {light} / {dark}"));
+            }
+            for kind in ["fonts", "sizes", "corners"] {
+                for one in value[kind].as_array().into_iter().flatten() {
+                    all.push(format!("{} {}", text(one, "name"), text(one, "value")));
+                }
+            }
+            (!all.is_empty()).then(|| all.join(", "))
+        }
         Field::Touches | Field::Repos => list(value),
         // What came on after, and what came off before.
         Field::Owners => people(conn, &value["add"])?,

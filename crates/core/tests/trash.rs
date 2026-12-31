@@ -1907,6 +1907,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("canvas_changes", "say things touched"),
         ("canvas_files", "sha"),
         ("canvases", "created_by"),
+        ("canvas_screens", "author"),
         ("notes", "author for_who picture pin_kind state"),
         ("note_replies", "author change_ref"),
         ("note_seen", "who"),
@@ -2023,6 +2024,10 @@ fn every_column_with_a_text_is_thought_of() {
     let drawing = json!({"canvas":canvas,"seen":0,"say":WORD,"steps":[{"add":{"type":"text","name":WORD,"text":WORD}}]});
     b.store
         .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
+        .unwrap();
+    let screen = json!({"canvas":canvas,"name":"Screen","html":format!("<p>{WORD}</p>")});
+    b.store
+        .put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
         .unwrap();
     b.store
         .answer_note(&owner_ctx(), note, WORD, false, None)

@@ -280,6 +280,8 @@ pub fn projects_are_edited(b: &Bench, says: Says) {
         (Field::Orchestrator, null(), a(), "project.orchestrator", "", "agent-a"),
         (Field::ShownName, null(), json!("The boss"), "project.shown_name", "", "The boss"),
         (Field::Orchestrator, a(), z(), "project.orchestrator", "agent-a", "agent-b"),
+        (Field::Look, null(), json!({"colors":[{"name":"accent","light":"#123456","dark":"#abcdef"}],"fonts":[],"sizes":[],"corners":[]}),
+            "project.look", "", "accent #123456 / #abcdef"),
         (Field::State, json!("planned"), json!("paused"), "project.state", "planned", "paused"),
         (Field::Priority, json!(0), json!(1), "project.priority", "No priority", "Urgent"),
         (Field::Labels, null(), add(json!(["Size › Big"])), "project.labels", "", "Size › Big"),

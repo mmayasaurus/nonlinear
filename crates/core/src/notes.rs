@@ -109,40 +109,89 @@ pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
     )
 }
 
+/// Writes a note for this author, or for nobody.
+pub(crate) fn add_for(
+    tx: &Tx,
+    place: &canvas::Canvas,
+    pin: &PinnedTo,
+    body: &str,
+    who: Option<&str>,
+) -> Result<i64, CoreError> {
+    words(body)?;
+    let canvas = place.row.id;
+    tx.conn.execute(
+        "INSERT INTO notes(issue_id,project_id,pin_kind,pin_ref,pin,body,author,for_who,state,at)
+        VALUES(?1,?2,'canvas',?3,?4,?5,?6,?7,'open',?8)",
+        params![
+            place.issue,
+            place.project.filter(|_| place.issue.is_none()),
+            canvas,
+            serde_json::to_string(pin)?,
+            body,
+            tx.ctx.actor.author()?,
+            who,
+            tx.now
+        ],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    tx.event(
+        "note.add",
+        place.issue,
+        Value::Null,
+        json!({"note":id,"canvas":canvas}),
+    )?;
+    Ok(id)
+}
+
 impl Store {
+    /// Whether an agent may fetch this picture: it belongs to a canvas or a note that it may read.
+    pub fn is_on_a_canvas(&self, actor: Actor, sha: &str) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT DISTINCT f.canvas_id FROM canvas_files f LEFT JOIN notes n ON n.id=f.note_id
+                WHERE f.sha=?1 AND n.trashed_at IS NULL",
+            )?;
+            let mut rows = statement.query([sha.to_ascii_lowercase()])?;
+            while let Some(row) = rows.next()? {
+                match canvas::get(conn, actor, row.get(0)?) {
+                    Ok(_) => return Ok(true),
+                    Err(CoreError::NotFound(_)) => continue,
+                    Err(err) => return Err(err),
+                }
+            }
+            Ok(false)
+        })
+    }
+
     pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError> {
-        let hashes: Vec<_> = new.picture.as_deref().into_iter().collect();
-        let checked = new.picture.as_deref().map(|sha| self.checked(sha));
+        let hashes: Vec<_> = [&new.picture, &new.plain]
+            .into_iter()
+            .filter_map(Option::as_deref)
+            .collect();
+        let checked: Vec<_> = hashes.iter().map(|sha| self.checked(sha)).collect();
         self.write_naming(ctx, "add_note", &new, &hashes, |tx| {
-            words(&new.body)?;
             let author = ctx.actor.author()?;
-            let PinnedTo::Canvas { canvas, spot } = &new.pin;
-            let place = canvas::get(tx.conn, ctx.actor, *canvas)?;
+            let mut pin = new.pin.clone();
+            let PinnedTo::Canvas { canvas, spot } = &mut pin;
+            let canvas = *canvas;
+            let place = canvas::get(tx.conn, ctx.actor, canvas)?;
             let made_by = canvas::spots::check(tx.conn, &place, spot)?;
             let who = recipient(tx.conn, &place, new.for_who.as_deref(), made_by, &author)?;
-            tx.conn.execute(
-                "INSERT INTO notes(issue_id,project_id,pin_kind,pin_ref,pin,picture,body,author,for_who,state,at)
-                VALUES(?1,?2,'canvas',?3,?4,?5,?6,?7,?8,'open',?9)",
-                params![
-                    place.issue,
-                    place.project.filter(|_| place.issue.is_none()),
-                    canvas,
-                    serde_json::to_string(&new.pin)?,
-                    new.picture,
-                    new.body,
-                    author,
-                    who,
-                    tx.now
-                ],
-            )?;
-            let id = tx.conn.last_insert_rowid();
-            if let (Some(sha), Some(check)) = (&new.picture, checked) {
+            let id = add_for(tx, &place, &pin, &new.body, who.as_deref())?;
+            if !hashes.is_empty() {
                 if ctx.actor != Actor::Owner {
-                    return Err(CoreError::Forbidden("Only the window can attach a picture to a note.".into()));
+                    return Err(CoreError::Forbidden(
+                        "Only the window can attach a picture to a note.".into(),
+                    ));
                 }
-                self.keep_canvas_file(tx, *canvas, id, sha, check)?;
+                tx.conn.execute(
+                    "UPDATE notes SET picture=?1,plain=?2 WHERE id=?3",
+                    params![new.picture, new.plain, id],
+                )?;
+                for (sha, check) in hashes.iter().zip(checked) {
+                    self.keep_canvas_file(tx, canvas, id, sha, check)?;
+                }
             }
-            tx.event("note.add", place.issue, Value::Null, json!({"note":id,"canvas":canvas}))?;
             Ok(id)
         })
     }
@@ -162,7 +211,7 @@ impl Store {
                 NotesOf::For(name) => who = Some(people::person(conn, &json!(name))?.crew.map_or(Actor::Owner, Actor::Crew).author()?),
             }
             let mut stmt = conn.prepare(
-                "SELECT id,pin,state,body,author,at,for_who,picture FROM notes WHERE trashed_at IS NULL
+                "SELECT id,pin,state,body,author,at,for_who,picture,plain FROM notes WHERE trashed_at IS NULL
                 AND (?1 IS NULL OR (pin_kind='canvas' AND pin_ref=?1)) AND (?2 IS NULL OR issue_id=?2) AND (?3 IS NULL OR for_who=?3) ORDER BY id",
             )?;
             let mut rows = stmt.query(params![canvas, issue, who])?;
@@ -175,8 +224,11 @@ impl Store {
                     Err(err) => return Err(err),
                 }
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
-                let found = match &mut pin {
-                    PinnedTo::Canvas { canvas, spot } => canvas::spots::locate(conn, *canvas, spot)?,
+                let (found, to_fill) = match &mut pin {
+                    PinnedTo::Canvas { canvas, spot } => {
+                        let found = canvas::spots::locate(conn, *canvas, spot)?;
+                        (found, canvas::to_fill(conn, *canvas, spot)?)
+                    }
                 };
                 let state = match r.get::<_, String>(2)?.as_str() {
                     "settled" => NoteState::Settled,
@@ -193,6 +245,8 @@ impl Store {
                     at: r.get(5)?,
                     for_who: r.get::<_, Option<String>>(6)?.map(|s| shown(conn, s)).transpose()?,
                     picture: r.get(7)?,
+                    plain: r.get(8)?,
+                    to_fill,
                     replies: vec![],
                     seen_by: vec![],
                     issue: issue_of(conn, id)?,
