@@ -773,6 +773,7 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
             .unwrap();
         let goes = old.create_issue(&owner_ctx(), issue("Goes"), true).unwrap();
         old.comment(&owner_ctx(), &stays, "Said before.").unwrap();
+        let link = old.comment(&owner_ctx(), &stays, "See [[Notes]].").unwrap();
         old.trash(&owner_ctx(), TrashKind::Issue, &goes).unwrap();
         let events = |store: &Store| -> Vec<(i64, String, String)> {
             let read = store.read(|c| {
@@ -794,6 +795,19 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
         assert_eq!(events(&new), history, "{before}");
         let view = new.view_issue(&stays).unwrap();
         assert_eq!(view.comments[0].body, "Said before.");
+        let page = new
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: "Notes".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            new.issue_page_links(&owner_ctx(), &stays).unwrap(),
+            [(Some(link), "Notes".into(), page)]
+        );
         assert_eq!(new.search("upgrade", 0).unwrap().len(), 1);
         // Who put it in the trash is still found, by the index that was made anew.
         let trash = new.trashed().unwrap().items;

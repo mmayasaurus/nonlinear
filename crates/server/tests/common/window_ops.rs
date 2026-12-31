@@ -67,6 +67,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: 1,
         },
         WindowOp::PageNamedIn { page: 1 },
+        WindowOp::IssuePageLinks { id: word.into() },
         WindowOp::ProjectFiles { project: None },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {

@@ -244,10 +244,41 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
     s.change_page(&owner_ctx(), parent, &share).unwrap();
     assert!(s.page(&agent.ctx(), inside, None).is_ok());
     let issue = b.issue("Follows the plan");
-    s.comment(&owner_ctx(), &issue, "See [[Plan#Dates|the dates]].")
+    let comment = s
+        .comment(&owner_ctx(), &issue, "See [[Plan#Dates|the dates]].")
         .unwrap();
     assert_eq!(s.page_named_in(&owner_ctx(), parent).unwrap().len(), 1);
     assert!(s.page_named_in(&owner_ctx(), child).unwrap().is_empty());
+    s.change_page(
+        &owner_ctx(),
+        parent,
+        &PageAction::Rename {
+            from: "Plan".into(),
+            name: "Dates".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(s.page_named_in(&owner_ctx(), parent).unwrap().len(), 1);
+    let replacement = s
+        .new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: "Plan".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let newer = s.comment(&owner_ctx(), &issue, "[[Plan]]").unwrap();
+    let mut targets = s.issue_page_links(&owner_ctx(), &issue).unwrap();
+    targets.sort();
+    assert_eq!(
+        targets,
+        [
+            (Some(comment), "Plan".into(), parent),
+            (Some(newer), "Plan".into(), replacement)
+        ]
+    );
+    assert!(s.issue_page_links(&agent.ctx(), &issue).is_err());
     let linked = s.page(&owner_ctx(), child, None).unwrap();
     assert_eq!(linked.text, "See [[Plans]]");
     assert_eq!(linked.targets, vec![("Plans".to_string(), parent)]);

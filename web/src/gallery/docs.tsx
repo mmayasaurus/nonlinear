@@ -24,6 +24,7 @@ import './screens-waiting.css'
 // - `versions`: all versions of the page
 // - `empty`, `rows=5000`, `about`, `off`, `wiki` for the wiki home, and `home` for the pages of all projects together
 // - `later`: a page isn't there until an agent does `arrives`
+// - `writes`: the text is written where it is read, as in the app
 // - `slow` and `fails`, as in made-up-store.ts
 // A test says what an agent does meanwhile with the event `gallery-do`. What was sent stands at
 // the left.
@@ -192,7 +193,13 @@ export function DocsScreens() {
       })
       change(id, { text: to, changed: page?.changed && places ? { ...page.changed, places } : null })
     })
-    return { page: isLate ? undefined : (page ?? null), name, text, isSaving: name.isSaving || text.isSaving, about: needsAbout && !from.has('looking') ? about : undefined, writing: store.useDrafts(`page-${String(id)}`) }
+    const writes = {
+      enter: () => undefined,
+      onGo: (href: string) => { window.location.hash = href },
+      pageNames: all.map((one) => one.name),
+      issues: Object.entries(issues).map(([id, title]) => ({ id, title })),
+    }
+    return { page: isLate ? undefined : (page ?? null), name, text: from.has('writes') ? { ...text, ...writes } : text, isSaving: name.isSaving || text.isSaving, about: needsAbout && !from.has('looking') ? about : undefined, writing: store.useDrafts(`page-${String(id)}`) }
   }
   /** One change of a page: it is sent, and then the page is another one. */
   const does = (id: number, said: object, to: (page: PageView) => Partial<PageView>) =>

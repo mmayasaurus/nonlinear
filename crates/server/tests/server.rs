@@ -3458,6 +3458,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageNamedIn { .. }
+        | WindowOp::IssuePageLinks { .. }
         | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
         | WindowOp::CanGoBack { .. }

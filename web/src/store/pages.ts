@@ -61,7 +61,7 @@ export function usePageWriting(page: number, view: PageView | undefined): Omit<O
       saveTyped: () => { if (changedName === undefined) saveName() }, saveShown: saveName, reset: () => { writing.throwAway('name') },
     },
     text: {
-      value, enter: () => { hold(value) },
+      value, enter: (shown = value) => { hold(shown) },
       onChange: (words) => { writing.write(key, words, held ?? current) },
       saveTyped: () => { hold(undefined); save() },
       saveShown: save, reset: () => { writing.throwAway(key); hold(undefined) },

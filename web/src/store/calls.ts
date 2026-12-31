@@ -251,6 +251,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   export_pages: string | null
   page_compare: PageCompare
   page_named_in: PageNamedIn[]
+  issue_page_links: [number | null, string, number][]
   project_files: ProjectFile[]
   pick_folder: string | null
   save_as: string | null
@@ -480,6 +481,7 @@ const windowKinds = {
   export_pages: 'once',
   page_compare: 'looks',
   page_named_in: 'looks',
+  issue_page_links: 'looks',
   project_files: 'looks',
   pick_folder: 'once',
   save_as: 'once',

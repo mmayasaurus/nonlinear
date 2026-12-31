@@ -6,6 +6,7 @@ mod tree;
 mod write;
 
 mod around;
+pub(crate) use around::{index_issue_pages, issue_links};
 mod aside;
 mod check;
 mod compare;

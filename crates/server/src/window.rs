@@ -83,6 +83,7 @@ pub(crate) async fn answer(
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }
+                | WindowOp::IssuePageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::CanGoBack { .. }
@@ -502,6 +503,9 @@ pub(crate) async fn answer(
                 value(app.store.page_compare(&ctx, page, version))
             })
             .await
+        }
+        WindowOp::IssuePageLinks { id } => {
+            at_the_store(app, move |app| value(app.store.issue_page_links(&ctx, &id))).await
         }
         WindowOp::PageNamedIn { page } => {
             at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await

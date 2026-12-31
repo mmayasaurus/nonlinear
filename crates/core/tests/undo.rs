@@ -202,7 +202,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
-    chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
+    page.put_back page.trash chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
@@ -219,6 +219,7 @@ const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.r
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     trash.empty trash.finished
+    page.new page.version page.change page.check page.wrong page.settle
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
 

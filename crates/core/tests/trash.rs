@@ -289,6 +289,28 @@ fn putting_back_restores_every_link() {
     // A chat with a model is in no team, and goes and comes back like the rest.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                parent: Some(page),
+                name: "Details".into(),
+                text: "See [[Overview]]".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -316,6 +338,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Project, project.to_string()),
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
+        (TrashKind::Page, page.to_string()),
         (TrashKind::Chat, chat.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
@@ -1947,6 +1970,15 @@ fn every_column_with_a_text_is_thought_of() {
         ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
+        // The identities of writers and readers, access settings and version keys.
+        (
+            "pages",
+            "owner access checked_by changed_by wrong_by created_by",
+        ),
+        ("page_reads", "session_id"),
+        ("page_versions", "sha writers author session_id how"),
+        ("page_texts", "sha"),
+        ("page_beside", "author"),
         ("chats", "program"),
         // What the owner set up for all chats: the models of this Mac, and how new chats begin.
         ("mac_engines", "address kind listens name"),
@@ -2009,6 +2041,35 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    b.store
+        .comment(&owner_ctx(), &id, "See [[Overview]]")
+        .unwrap();
+    // The team also owns a page with a link, several versions and a disputed paragraph.
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                text: "First".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for text in ["Second", "See [[Details]]"] {
+        b.store
+            .write_page(
+                &owner_ctx(),
+                &nonlinear_wire::WritePage {
+                    page,
+                    start: Some("First".into()),
+                    text: text.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
     // And a chat, with a file and an answer that failed.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();

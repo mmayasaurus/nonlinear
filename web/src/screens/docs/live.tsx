@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useNotNow, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
 import type { PageAction } from '../../wire/PageAction.ts'
 import type { PageView } from '../../wire/PageView.ts'
@@ -28,14 +28,17 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const fields = usePageWriting(page, answer)
   const { answer: versions } = useAnswer({ page_versions: { page } }, follows)
   const { answer: all } = useAnswer({ pages: { project: null, words: '' } }, follows)
-  // Only while they show: each look goes over the words of all issues.
+  // About lists backlinks. The editor can suggest any issue.
   const { answer: named, problem: notNamed } = useAnswer(needsAbout ? { window: { page_named_in: { page } } } : { page_versions: { page } }, needsAbout ? { ...follows, anyIssue: true } : follows)
   const issues = named?.flatMap((one) => ('status_kind' in one ? [one] : []))
+  const rows = useRows()
+  const go = useGo()
   const targets = new Map(answer?.targets)
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
+    text: { ...fields.text, onGo: go.to, pageNames: all?.filter((line) => line.id !== page).map(({ name }) => name), issues: rows },
     linked: all && ((name) => {
       const id = targets.get(name)
       const found = all.filter((line) => id === undefined ? line.name === name : line.id === id)

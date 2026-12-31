@@ -211,10 +211,13 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
   // Its texts can link to a page by its title.
   const { answer: pages } = useAnswer({ pages: { project: null, words: '' } }, { parts: ['pages'] })
-  const pageOf = useCallback((title: string) => {
-    const [its, another] = pages?.filter(({ name }) => name === title) ?? []
+  const { answer: targets } = useAnswer({ window: { issue_page_links: { id } } }, { issues: [id], parts: ['pages'] })
+  const pageOf = useCallback((title: string, comment?: number) => {
+    if (!targets || !pages) return undefined
+    const target = targets.find(([source, name]) => source === (comment ?? null) && name === title)?.[2]
+    const [its, another] = pages.filter((page) => target === undefined ? page.name === title : page.id === target)
     return its && !another ? pageHref(its) : undefined
-  }, [pages])
+  }, [pages, targets])
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)

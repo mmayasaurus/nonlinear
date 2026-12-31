@@ -205,8 +205,14 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             }
             // What was counted and what the plans say are readings, and no event tells of them.
             Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
+            // A version or a settled conflict can change without changing the title or the time.
+            Part::Pages => format!(
+                "{:?} {} {}",
+                b.store.pages(&owner_ctx(), None, "").unwrap(),
+                rows("SELECT page_id,version FROM page_versions ORDER BY page_id,version"),
+                rows("SELECT id,settled FROM page_beside ORDER BY id")
+            ),
             // Which there are and how they are set. The words of an answer come another way.
-            Part::Pages => format!("{:?}", b.store.pages(&owner_ctx(), None, "").unwrap()),
             Part::Chats => {
                 let list = b.store.chats(&ChatFind::default()).unwrap();
                 let pages = list.chats.iter().map(|chat| b.store.chat(chat.id, None));

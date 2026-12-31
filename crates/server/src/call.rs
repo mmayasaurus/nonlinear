@@ -222,6 +222,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
         Op::Window(WindowOp::ExportPages { .. }) => ("export pages", Shows),
         Op::Window(WindowOp::PageCompare { .. }) => ("page compare", Shows),
+        Op::Window(WindowOp::IssuePageLinks { .. }) => ("issue page links", Shows),
         Op::Window(WindowOp::PageNamedIn { .. }) => ("page named in", Shows),
         Op::Window(WindowOp::ProjectFiles { .. }) => ("project files", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),

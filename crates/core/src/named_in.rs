@@ -66,13 +66,17 @@ fn count(text: &str, names: &mut BTreeMap<String, u32>) {
 pub(crate) fn issue(conn: &Connection, from: i64) -> Result<(), CoreError> {
     let mut names = BTreeMap::new();
     let mut texts = conn.prepare_cached(
-        "SELECT description FROM issues WHERE id = ?1
-         UNION ALL SELECT text FROM done_means WHERE issue_id = ?1
-         UNION ALL SELECT answer FROM asks WHERE issue_id = ?1 AND answer IS NOT NULL",
+        "SELECT description,1 FROM issues WHERE id = ?1
+         UNION ALL SELECT text,0 FROM done_means WHERE issue_id = ?1
+         UNION ALL SELECT answer,0 FROM asks WHERE issue_id = ?1 AND answer IS NOT NULL",
     )?;
     let mut rows = texts.query([from])?;
     while let Some(row) = rows.next()? {
-        count(&row.get::<_, String>(0)?, &mut names);
+        let text: String = row.get(0)?;
+        if row.get::<_, bool>(1)? {
+            crate::pages::issue_links(conn, from, None, &text)?;
+        }
+        count(&text, &mut names);
     }
     conn.prepare_cached("DELETE FROM named WHERE from_issue = ?1 AND comment_id IS NULL")?
         .execute([from])?;
@@ -87,6 +91,7 @@ pub(crate) fn comment(
     at: Ms,
 ) -> Result<(), CoreError> {
     let mut names = BTreeMap::new();
+    crate::pages::issue_links(conn, from, Some(comment), body)?;
     count(body, &mut names);
     conn.prepare_cached("DELETE FROM named WHERE comment_id = ?1")?
         .execute([comment])?;

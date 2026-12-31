@@ -412,6 +412,7 @@ fn changes_name_each_issue_once() {
         Part::Crew,
         Part::Names,
         Part::Brain,
+        Part::Pages,
         Part::Asks,
         Part::Inbox,
         Part::Trash,
@@ -1528,6 +1529,72 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.put_back(&owner(), TrashKind::Chat, "1").unwrap(),
         &[("owner", "chat.put_back", "", it)],
+    );
+
+    // Two windows start with the same paragraph. Each answer must reach the other.
+    let page = std::cell::Cell::new(0);
+    let notes = nonlinear_wire::NewPage {
+        name: "Notes".into(),
+        text: "First".into(),
+        ..Default::default()
+    };
+    says(
+        &|| page.set(b.store.new_page(&owner(), &notes).unwrap()),
+        &[("owner", "page.new", "", "Notes")],
+    );
+    let page = page.get();
+    let change_page = |change| b.store.change_page(&owner(), page, &change).unwrap();
+    says(
+        &|| {
+            change_page(nonlinear_wire::PageAction::Rename {
+                from: "Notes".into(),
+                name: "Plan".into(),
+            })
+        },
+        &[("owner", "page.change", "Notes", "Plan")],
+    );
+    for text in ["Second", "Third"] {
+        let w = nonlinear_wire::WritePage {
+            page,
+            start: Some("First".into()),
+            text: text.into(),
+            ..Default::default()
+        };
+        says(
+            &|| done(b.store.write_page(&owner(), &w).unwrap()),
+            &[("owner", "page.version", "", "Plan")],
+        );
+    }
+    let view = b.store.page(&owner(), page, None).unwrap();
+    says(
+        &|| {
+            change_page(nonlinear_wire::PageAction::Settle {
+                id: view.beside[0].id,
+                from: view.sha.clone(),
+                how: nonlinear_wire::Settle::Leave,
+            })
+        },
+        &[("owner", "page.settle", "", "Plan")],
+    );
+    says(
+        &|| b.store.page_wrong(&owner(), page, "Check dates").unwrap(),
+        &[("owner", "page.wrong", "", "Plan")],
+    );
+    says(
+        &|| {
+            b.store
+                .check_page(&owner(), page, None, "Checked dates")
+                .unwrap()
+        },
+        &[("owner", "page.check", "", "Plan")],
+    );
+    says(
+        &|| trash(b, TrashKind::Page, page),
+        &[("owner", "page.trash", "Plan", "")],
+    );
+    says(
+        &|| put_back(b, TrashKind::Page, page),
+        &[("owner", "page.put_back", "", "Plan")],
     );
 
     // The owner's own models, by their numbers.

@@ -147,3 +147,281 @@
     }
   }
 }
+
+/* The text of a page as it is written. The editor draws these by itself, so they go by what Milkdown
+   calls them. */
+@layer parts {
+  .page-editor {
+    /* The buttons of a block stand beside it, and the pointer may go there from the text. */
+    position: relative;
+    margin-inline-start: -50px;
+    padding-inline-start: 50px;
+  }
+  .page-text .page-write {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-variant-ligatures: none;
+    outline: none;
+
+    /* The last block keeps its room, so that nothing jumps when another one follows. */
+    > :last-child {
+      margin-bottom: 0;
+    }
+    .ProseMirror-separator {
+      display: inline;
+      width: 0;
+      height: 0;
+    }
+    .ProseMirror-selectednode {
+      border-radius: 5px;
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    .ProseMirror-gapcursor {
+      position: absolute;
+      display: none;
+      pointer-events: none;
+
+      &::after {
+        content: '';
+        position: absolute;
+        top: -2px;
+        display: block;
+        width: 20px;
+        border-top: 2px solid var(--acc);
+      }
+    }
+    &:focus .ProseMirror-gapcursor {
+      display: block;
+    }
+
+    > h1,
+    > h2,
+    > h3,
+    > h4,
+    > h5,
+    > h6,
+    blockquote > :is(h1, h2, h3, h4, h5, h6) {
+      font-family: inherit;
+      font-weight: 700;
+    }
+
+    li > p {
+      margin-bottom: 3px;
+    }
+    .page-task {
+      position: relative;
+      min-height: 32px;
+      padding-inline-start: 27px;
+      list-style: none;
+      line-height: 32px;
+
+      + .page-task {
+        margin-top: 0;
+      }
+    }
+    ul:has(> .page-task) {
+      padding-inline-start: 0;
+    }
+    .page-box {
+      position: absolute;
+      inset-inline-start: -4px;
+      top: 4px;
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      cursor: default;
+
+      .tick-box {
+        margin: 0;
+      }
+    }
+
+    table {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-spacing: 0;
+      border-collapse: separate;
+      border-radius: 9px;
+      margin-block: 0 16px;
+      table-layout: fixed;
+    }
+    :is(th, td) > p {
+      margin: 0;
+    }
+    /* Several cells that are chosen together. */
+    .selectedCell {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+
+    [data-as-text],
+    [data-type='frontmatter'] {
+      font-family: var(--font-code);
+      font-size: 13px;
+    }
+    [data-type='html'] {
+      color: var(--mut);
+      font-family: var(--font-code);
+      font-size: 0.88em;
+    }
+    [data-type='footnote_definition'] {
+      display: flex;
+      gap: 9px;
+      margin-block: 0 9px;
+      color: var(--mut);
+      font-size: 14px;
+
+      > dd {
+        flex: 1;
+        margin: 0;
+      }
+    }
+
+    .page-callout {
+      position: relative;
+      padding: 12px 18px 12px 47px;
+      border: 0;
+      border-radius: 9px;
+      background: var(--well);
+      color: inherit;
+      --ko: var(--well);
+    }
+    .page-callout-icon {
+      position: absolute;
+      inset-inline-start: 17px;
+      top: 15px;
+      display: flex;
+      color: var(--acc);
+    }
+  }
+
+  /* What an empty paragraph can become. */
+  .page-hint::before {
+    content: attr(data-hint);
+    float: inline-start;
+    height: 0;
+    color: var(--mut);
+    pointer-events: none;
+  }
+  .page-write:not(:focus) .page-hint:not(.page-hint-alone)::before {
+    content: none;
+  }
+
+  /* The signs around a link or a mark. They show while the cursor is in it. */
+  .page-quiet:not(.page-open) {
+    font-size: 0;
+  }
+  .page-open.page-quiet,
+  .page-hidden,
+  .page-mark {
+    color: var(--mut);
+  }
+  .page-turns {
+    display: none;
+  }
+  .page-marked {
+    padding-block: 1px;
+    border-radius: 3px;
+    background: var(--soft);
+    color: inherit;
+    --ko: var(--soft);
+  }
+  .page-tag {
+    color: var(--acc);
+  }
+  .page-leads,
+  .page-write a {
+    color: var(--acc);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  .page-issue {
+    color: var(--mut);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .page-issue-title {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .page-status {
+    display: inline-block;
+    margin-inline-end: 5px;
+    vertical-align: -3px;
+  }
+
+  /* Below the last block: a press there goes on writing. */
+  .page-end {
+    min-height: 96px;
+    cursor: text;
+  }
+
+  .page-tools {
+    position: absolute;
+    inset-inline-start: 0;
+    display: flex;
+    color: var(--mut);
+
+    .icon-button {
+      width: 24px !important;
+      height: 26px !important;
+    }
+  }
+  .page-grip {
+    cursor: grab;
+  }
+
+  .page-insert,
+  .page-format {
+    position: absolute;
+    z-index: 2;
+  }
+  .page-insert {
+    width: 348px;
+    max-height: 380px;
+
+    .page-insert-keys {
+      display: flex;
+      gap: 16px;
+    }
+  }
+  .page-format {
+    padding: 4px;
+    white-space: nowrap;
+  }
+  .page-format-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+
+    .button[aria-pressed='true'] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+  .page-format-link {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .page-format-rule {
+    width: 1px;
+    height: 20px;
+    margin-inline: 4px;
+    background: var(--line);
+  }
+  .page-only-read {
+    margin-bottom: 12px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .milkdown-drop-indicator {
+    z-index: 2;
+    background: var(--acc) !important;
+  }
+}

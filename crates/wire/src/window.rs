@@ -267,6 +267,10 @@ pub enum WindowOp {
     PageNamedIn {
         page: i64,
     },
+    /// Saved page targets for an issue, by comment (or its description) and title.
+    IssuePageLinks {
+        id: String,
+    },
     /// Answers a list of `ProjectFile`, newest first: those on the issues of one project or of all.
     ProjectFiles {
         project: Option<i64>,

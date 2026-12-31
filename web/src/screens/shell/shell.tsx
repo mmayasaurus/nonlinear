@@ -430,7 +430,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const issue = useCallback(
     (id: string) => {
       const found = store.row(id)
-      return found && { title: found.title, href: addressOf('/issue/:issue', { issue: found.id }) }
+      return found && { title: found.title, href: addressOf('/issue/:issue', { issue: found.id }), status: found.status_kind }
     },
     [store],
   )

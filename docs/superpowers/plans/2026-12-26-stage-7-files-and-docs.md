@@ -374,7 +374,7 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 
-**Live implementation (2026-12-30).** The tree, access checks, dates, page links and search by title and text are in `tree.rs` and `write.rs`. Subpages inherit the most restrictive access on the path. Trash counts the pages that would be removed. Restore puts parents back first. A link follows a renamed page and can find a new target after the old one is permanently removed. The shared access table, indexed search, briefs, issue links and reminders remain planned.
+**Live implementation (2026-12-30).** The tree, access checks, dates, page links and search by title and text are in `tree.rs` and `write.rs`. Subpages inherit the most restrictive access on the path. Trash counts the pages that would be removed. Restore puts parents back first. A link follows a renamed page and can find a new target after the old one is permanently removed. Issue descriptions and comments keep separate targets in `issue_page_links`. Migration 0004 indexes existing links by their current titles. The shared access table, indexed search, briefs and reminders remain planned.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 marks a page whose code changed, its Task 22 lists pages by their fields, and its Task 23 gives pages the labels of issues.*
 
@@ -387,7 +387,7 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_page_cant_lie_inside_itself()                  // also over five steps, and when two moves meet
-a_renamed_page_keeps_its_links()                 // on pages. In a folder of notes it only says how many point there
+a_renamed_page_keeps_its_links()                 // on pages, in issue descriptions and in comments
 a_link_to_nothing_says_so_and_can_become_a_page()   two_pages_of_one_name_ask_which()
 pages_that_link_here_are_named()                 // issues, comments and pages
 a_change_by_somebody_else_ends_the_check()       // "Changed since it was checked, by agent-a"; the checker's own doesn't
@@ -424,7 +424,7 @@ Checked until 2027-01-23.
 
 ### Task 7: Web: the page editor
 
-**Live implementation (2026-12-30).** The live screen uses the existing `PlainText` field and `PageText` preview. The trial’s 60 notes are absent from this checkout. The Milkdown editor and its round-trip checks below still need to be built.
+**Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Not built: pictures and files, a part that folds.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*
 
@@ -473,7 +473,7 @@ The slash menu: text, three headings, list, numbered list, boxes, quote, callout
 
 ### Task 8: Web: two at once
 
-**Live implementation (2026-12-30).** `web/src/store/pages.ts` uses the store’s draft and request queue. Each window keeps one draft per page. Leaving the page or closing the window sends any remaining edits after the current save finishes. The focused text waits as a whole until the field loses focus. The conflict panel uses saved alternatives. Per-piece updates, replay on reopening and the two change strips below are still planned.
+**Live implementation (2026-12-30).** `web/src/store/pages.ts` uses the store’s draft and request queue. Each window keeps one draft per page. Leaving the page or closing the window sends any remaining edits after the current save finishes. In the page editor only the piece with the cursor waits. As plain text all of it waits until the field loses focus. The conflict panel uses saved alternatives. Replay on reopening and the two change strips below are still planned.
 **Files:** Create: `web/src/store/pages.ts`, `web/src/screens/docs/Beside.tsx`. Modify: `web/src/store/{store,calls,carrier,listed,ops}.ts`, `web/src/parts/text/`, `web/src/not-saved.tsx`. Test: `web/src/store/pages.test.ts`, `web/tests/page-together.spec.ts` (against a real server, with `non` as the second writer)
 **Interfaces — Consumes:** `openPage`, `Op::WritePage`, 1b's live stream (`Part::Pages`). **Produces:** `follow(page: number, editor): Following`, which belongs to the window's store.
 
@@ -542,7 +542,7 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 
-**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” says which issue a reader works on, and names the issues that link to the page as `[[Title]]`. Reordering by drag and keyboard remains planned. Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
+**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. The list folds, begins with “Wiki home” and ends with the files on the project’s issues. Docs has a tab for files and a “Filter”. Versions stand beside each other piece by piece (`crates/core/src/pages/side_by_side.rs`), with who wrote each one. “About this page” names the issues that link here and the issue each reader is working on. The editor can suggest all issues while you type. Reordering by drag and keyboard remains planned. Mockups and “New mockup” come here with stage 8, rooms under “Pages that link here” with stage 5. Named sections such as “Guides” are only in the drawings: no table has them, so the list has “Pages”, “Only me” and “Files”.
 
 *(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
 

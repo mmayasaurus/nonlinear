@@ -508,7 +508,7 @@ fn holds(
         let which = if kind == TrashKind::Team {
             "team_id"
         } else {
-            "projects.id"
+            "project_id"
         };
         holds.pages = conn.query_row(
             &format!(

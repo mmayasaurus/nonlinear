@@ -52,14 +52,13 @@ export function AnyTexts() {
 }
 
 const nothing = () => undefined
-const none = {}
 
 function AsPage({ text, isChanged }: { text: string; isChanged: boolean }) {
   const places = useMemo(() => (isChanged ? changedLines(text) : []), [text, isChanged])
   return isChanged ? (
     <ChangedText name="A page" text={text} places={places} />
   ) : (
-    <PageText name="A page" text={text} onText={nothing} readOnly blocks={none} />
+    <PageText name="A page" text={text} onText={nothing} />
   )
 }
 

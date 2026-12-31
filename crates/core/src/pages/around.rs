@@ -40,46 +40,97 @@ pub(super) fn readers(c: &Connection, page: i64, now: i64) -> Result<Vec<PageRea
     Ok(readers)
 }
 
+/// Index the texts that already exist when the table is added, including those in the trash.
+pub(crate) fn index_issue_pages(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    let mut q = tx.prepare(
+        "SELECT id,NULL,description FROM issues WHERE instr(description,'[[')>0
+         UNION ALL SELECT issue_id,id,body FROM comments WHERE instr(body,'[[')>0",
+    )?;
+    let mut rows = q.query([])?;
+    while let Some(row) = rows.next()? {
+        issue_links(tx, row.get(0)?, row.get(1)?, &row.get::<_, String>(2)?)?;
+    }
+    Ok(())
+}
+
+/// Keep the target of every link still in this text. A new use of the title can point elsewhere.
+pub(crate) fn issue_links(
+    c: &Connection,
+    issue: i64,
+    comment: Option<i64>,
+    text: &str,
+) -> rusqlite::Result<()> {
+    // Upgrade tests also write issues with the schema of an earlier release.
+    #[cfg(test)]
+    if !c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='issue_page_links')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
+    let names = linked_names(text);
+    c.prepare_cached(
+        "DELETE FROM issue_page_links WHERE issue_id=?1 AND comment_id IS ?2
+         AND name NOT IN (SELECT value FROM json_each(?3))",
+    )?
+    .execute(params![
+        issue,
+        comment,
+        serde_json::json!(names).to_string()
+    ])?;
+    if names.is_empty() {
+        return Ok(());
+    }
+    let mut add = c.prepare_cached(&format!(
+        "{} INSERT OR IGNORE INTO issue_page_links(issue_id,comment_id,name,to_page)
+         VALUES(?1,?2,?3,(SELECT CASE WHEN count(*)=1 THEN min(id) END FROM live_pages WHERE name=?3))",
+        tree::LIVE
+    ))?;
+    for name in names {
+        add.execute(params![issue, comment, name])?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// The issues that link to a page by its title, in the description or in a comment. The newest
     /// first.
     pub fn page_named_in(&self, ctx: &Ctx, page: i64) -> Result<Vec<PageNamedIn>, CoreError> {
         only_the_owner(ctx)?;
         self.read(|c| {
-            let page = tree::find(c, ctx, page, self.now(), false)?;
-            // The window links a title only if a single page has it.
-            let is_only_one: bool = c.query_row(
-                &format!("{} SELECT count(*)=1 FROM live_pages WHERE name=?1", tree::LIVE),
-                [&page.name],
-                |r| r.get(0),
-            )?;
-            if !is_only_one {
-                return Ok(Vec::new());
-            }
+            tree::find(c, ctx, page, self.now(), false)?;
             let mut q = c.prepare_cached(
-                "SELECT i.id,t.prefix||'-'||i.number,i.title,s.kind,w.text FROM (
-                    SELECT id AS issue,description AS text FROM issues
-                    UNION ALL SELECT issue_id,body FROM comments WHERE trashed_at IS NULL
-                ) w JOIN issues i ON i.id=w.issue JOIN teams t ON t.id=i.team_id JOIN statuses s ON s.id=i.status_id
-                WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND instr(w.text,'[['||?1)>0 ORDER BY i.id DESC",
+                "SELECT DISTINCT i.id,t.prefix||'-'||i.number,i.title,s.kind
+                 FROM issue_page_links l JOIN issues i ON i.id=l.issue_id
+                 JOIN teams t ON t.id=i.team_id JOIN statuses s ON s.id=i.status_id
+                 LEFT JOIN comments c ON c.id=l.comment_id
+                 WHERE l.to_page=?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND c.trashed_at IS NULL
+                 ORDER BY i.id DESC",
             )?;
-            let mut rows = q.query([&page.name])?;
-            let mut found = Vec::new();
-            let mut last = None;
-            while let Some(r) = rows.next()? {
-                let id: i64 = r.get(0)?;
-                let text: String = r.get(4)?;
-                if last == Some(id) || !linked_names(&text).contains(&page.name.as_str()) {
-                    continue;
-                }
-                last = Some(id);
-                found.push(PageNamedIn {
-                    issue: r.get(1)?,
-                    title: r.get(2)?,
-                    status_kind: r.get(3)?,
-                });
-            }
-            Ok(found)
+            let rows = q.query_map([page], |r| Ok(PageNamedIn {
+                issue: r.get(1)?, title: r.get(2)?, status_kind: r.get(3)?,
+            }))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+    }
+
+    /// The owner’s window resolves old titles by number, even if a different page has that title now.
+    pub fn issue_page_links(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+    ) -> Result<Vec<(Option<i64>, String, i64)>, CoreError> {
+        only_the_owner(ctx)?;
+        self.read(|c| {
+            let issue = crate::issues::find_issue(c, id)?.id;
+            let mut q = c.prepare_cached(
+                "SELECT l.comment_id,l.name,l.to_page FROM issue_page_links l
+                 LEFT JOIN comments c ON c.id=l.comment_id
+                 WHERE l.issue_id=?1 AND l.to_page IS NOT NULL AND c.trashed_at IS NULL",
+            )?;
+            let rows = q.query_map([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
         })
     }
 

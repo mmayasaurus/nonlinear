@@ -12,7 +12,7 @@ export interface LinksAround {
   agent?: ((name: string) => string | undefined) | undefined
   /** What the window knows about an issue. Nothing if there is no such issue. A text asks this
       for its IDs each time that it is drawn, so it has to be a quick look at what is there. */
-  issue: (id: string) => { title: string; href: string } | undefined
+  issue: (id: string) => { title: string; href: string; status?: string } | undefined
 }
 
 const Around = createContext<LinksAround | undefined>(undefined)

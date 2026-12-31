@@ -106,6 +106,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Window(op) => match op {
             WindowOp::PageCompare { .. }
             | WindowOp::PageNamedIn { .. }
+            | WindowOp::IssuePageLinks { .. }
             | WindowOp::ProjectFiles { .. } => what_is_read,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
@@ -773,11 +774,14 @@ async fn what_is_read() {
     )
     .await;
     let issue = NewIssue {
-        description: "What it is about".into(),
+        description: "What it is about. See [[Notes]].".into(),
         done_means: vec!["It shines".into()],
         ..plain("A lamp")
     };
     let id = create(&s, issue).await;
+    let targets = WindowOp::IssuePageLinks { id: id.clone() };
+    let targets: Vec<(Option<i64>, String, i64)> = ask(&s, &window, Op::Window(targets)).await;
+    assert_eq!(targets, [(None, "Notes".into(), page)]);
     let other = create(&s, plain("A table")).await;
     let a = s.agent("agent-a").await;
     for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "Elsewhere")] {
