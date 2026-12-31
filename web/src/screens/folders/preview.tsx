@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -7,6 +7,7 @@ import { dayAt } from '../../parts/days.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { useNotNow } from '../../store/hooks.tsx'
 import type { DocsRead } from '../../wire/DocsRead.ts'
 import { Source } from '../code/changes.tsx'
 import '../code/code.css'
@@ -69,6 +70,7 @@ function Note({ name, text, links, hrefOf }: Pick<Props, 'name' | 'hrefOf'> & { 
 }
 
 function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'onClose'>) {
+  const off = useNotNow()
   // This component unmounts on navigation. The words never go to a field, a draft or a cache.
   const [text, show] = useState<string>()
   const { send, stateOf } = useSending()
@@ -78,11 +80,12 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
     send('show', () => reveal().then((result) => {
       if (typeof result !== 'object' || !('file' in result) || result.file.text === null) throw new Error('The file changed. Open it again.')
       show(result.file.text)
-      requestAnimationFrame(() => {
-        if (!document.activeElement || document.activeElement === document.body) close.current?.focus()
-      })
     }))
   }
+  // "Show file anyway" had the focus and is gone. Only once the page is drawn is there a next button.
+  useEffect(() => {
+    if (text !== undefined && (!document.activeElement || document.activeElement === document.body)) close.current?.focus()
+  }, [text])
   return (
     <div className="keys-file">
       <Scroller label={name} className="folder-scroll">
@@ -91,7 +94,7 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
           {text === undefined ? (
             <AskToShow name={name}>
               <Answers sending={isSending ? 'show' : undefined} answers={[
-                { id: 'show', name: 'Show it anyway', onPress: onShow },
+                { id: 'show', name: 'Show file anyway', off, onPress: onShow },
                 { id: 'closed', name: 'Keep closed', onPress: onClose },
               ]} />
             </AskToShow>

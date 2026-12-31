@@ -25,7 +25,7 @@ fn missing() -> CoreError {
 }
 
 /// Where a note is, for whoever may see it.
-enum Place {
+pub(crate) enum Place {
     Canvas(Box<canvas::Canvas>),
     /// On lines of the code of this issue.
     Code(crate::issues::Found),
@@ -47,6 +47,16 @@ impl Place {
             Place::Canvas(canvas) => canvas.issue,
             Place::Code(issue) => Some(issue.id),
         }
+    }
+
+    /// Whether what the note is about came from outside.
+    pub(crate) fn outside(&self, conn: &Connection) -> Result<bool, CoreError> {
+        Ok(match self {
+            Place::Canvas(canvas) => canvas.row.outside,
+            Place::Code(issue) => conn
+                .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
+                .query_row([issue.id], |r| r.get(0))?,
+        })
     }
 
     /// What the history says of a note here.
@@ -136,7 +146,7 @@ fn recipient(
     Ok(None)
 }
 
-fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Place, CoreError> {
+pub(crate) fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Place, CoreError> {
     let (kind, at): (String, i64) = conn
         .prepare_cached("SELECT pin_kind,pin_ref FROM notes WHERE id=?1 AND trashed_at IS NULL")?
         .query_row([note], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -448,12 +458,7 @@ impl Store {
                     Err(CoreError::NotFound(_)) => continue,
                     Err(err) => return Err(err),
                 };
-                let outside = match &place {
-                    Place::Canvas(canvas) => canvas.row.outside,
-                    Place::Code(issue) => conn
-                        .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
-                        .query_row([issue.id], |r| r.get(0))?,
-                };
+                let outside = place.outside(conn)?;
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
                 let (found, to_fill, part_by) = match &mut pin {
                     PinnedTo::Canvas { canvas, spot } => {

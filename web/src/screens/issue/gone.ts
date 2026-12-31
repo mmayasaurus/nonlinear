@@ -32,7 +32,7 @@ export function goneFrom(
   if (kind === undefined) return null
   // The field can be in the trash, or the issue is in another team now, which has other fields.
   if (kind === 'own') return !fields || fields.some(({ id }) => id === Number(number)) ? null : 'in a field no longer available on this issue'
-  if (kind === 'comment') return issue.comments.some(({ id }) => id === Number(number)) ? null : 'in a comment that was put in the trash since'
+  if (kind === 'comment') return issue.comments.some(({ id }) => id === Number(number)) ? null : 'in a comment that’s now in Trash'
   const line = issue.done_means.find(({ id }) => id === Number(number))
   if (kind === 'line') return line ? null : 'in a line of Done means that was taken away since'
   if (!line) return 'what you saw, for a line of Done means that was taken away since'

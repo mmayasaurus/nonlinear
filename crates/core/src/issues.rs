@@ -168,6 +168,16 @@ impl Store {
         let file = |tx: &Tx| {
             let (mut labels, touches) = checked?;
             let mut new = draft;
+            // Notes and their replies share the canvas's outside mark.
+            new.outside |= match from {
+                Some(MadeOf::Note(note)) => {
+                    crate::notes::place_of(tx.conn, ctx.actor, note)?.outside(tx.conn)?
+                }
+                Some(MadeOf::Pick(canvas, _)) => {
+                    crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
+                }
+                None => false,
+            };
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
             if labels.is_empty() && !new.labels.is_empty() {
                 labels = parse_labels(&new.labels)?;

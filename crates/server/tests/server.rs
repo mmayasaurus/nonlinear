@@ -995,6 +995,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 seen: 0,
                 say: text(),
                 note: None,
+                picture_was: None,
                 steps: vec![nonlinear_wire::CanvasStep::Add(
                     json!({"type":"rectangle","x":1,"y":2}),
                 )],

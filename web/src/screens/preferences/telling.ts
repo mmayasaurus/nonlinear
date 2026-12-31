@@ -60,7 +60,7 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
     case 'went_in_circles':
       return 'Two agents need your help in Rooms'
     case 'reported':
-      return `${who} passed on your answer`
+      return `${who} relayed your answer`
     case 'automation':
       return 'An automation sent you an alert'
   }

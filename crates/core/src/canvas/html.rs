@@ -509,7 +509,7 @@ fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> 
             ('"' | '\'', None) => quote = Some(c),
             (c, Some(q)) if c == q => quote = None,
             ('(', None) => deep += 1,
-            (')', None) => deep -= 1,
+            (')', None) if deep > 0 => deep -= 1,
             _ => (),
         }
         line.push(c);
@@ -689,6 +689,11 @@ mod tests {
         assert!(read(math).is_err());
         // What stood on both sides of it doesn't become one word.
         assert_eq!(css::clean("u@import 'x';rl(y)").unwrap().0, "u rl(y)");
+        // One picture in the brackets, and nothing beside it.
+        for more in ["x", "url(https://a.example/b)", "'https://a.example/b'"] {
+            let css = format!("a{{b:url('data:image/png;base64,AA' {more})}}");
+            assert_eq!(css::clean(&css).unwrap().0, "a{b:none}", "{css}");
+        }
         let fine = "<!DOCTYPE html><html class=\"a\"><head><style>:root{--a:#fff}p{background:url(\"data:image/png;base64,AA==\")}\
             /* a:b */ a::before{content:\"\\201C url(x)\"}@media (width>9px){a{color:red}}\
             </style></head><body><p style=\"color:var(--a)\">Hi</p><svg><use href=\"#a\"></use></svg></body></html>";
@@ -727,6 +732,13 @@ mod tests {
         assert_eq!(meant(&page.parts, "two").unwrap().path, "0/2/1");
         let to = |to| changed(&page.html, "0/1", &to).unwrap().html;
         assert!(to(PartTo::Text("A <b>".into())).contains("<svg></svg>A &lt;b&gt;</button>"));
+        let odd = changed(
+            "<main><p style='color:red);width:20px'>Hi</p></main>",
+            "0/0",
+            &PartTo::TextColor(Some("#2c4a86".into())),
+        )
+        .unwrap();
+        assert!(odd.html.contains("width:20px"), "{}", odd.html);
         let color = to(PartTo::TextColor(Some("var(--accent)".into())));
         assert!(
             color.contains("A;B') ;color:var(--accent)")

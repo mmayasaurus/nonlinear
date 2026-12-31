@@ -2686,6 +2686,7 @@ async fn a_drawing_in_two_places() {
             seen: 0,
             say: "A box".into(),
             note: None,
+            picture_was: None,
             steps: vec![step],
         })
     };
@@ -5367,6 +5368,7 @@ async fn what_is_said_in_a_chat() {
         chat,
         words: "How many?".into(),
         files: Vec::new(),
+        drawings: None,
     };
     let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
     let _: () = ask(&s, &window, chats(ChatOp::Stop { chat })).await;

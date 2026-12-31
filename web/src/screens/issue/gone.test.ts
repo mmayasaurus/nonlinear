@@ -22,7 +22,7 @@ test('a draft whose place has gone says where it was written', () => {
   expect(goneFrom(issue, 900, 'line 9')).toBe('in a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 9')).toBe('what you saw, for a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 2')).toBe('what you saw, for a line of Done means that was shown since')
-  expect(goneFrom(issue, 900, 'comment 8')).toBe('in a comment that was put in the trash since')
+  expect(goneFrom(issue, 900, 'comment 8')).toBe('in a comment that’s now in Trash')
   expect(goneFrom(issue, 900, 'answer 4')).toBe('an answer to a question that is answered now')
   expect(goneFrom(issue, 900, 'answer 5')).toBe('an answer to a question that is answered now')
 })

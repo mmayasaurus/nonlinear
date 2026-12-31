@@ -411,6 +411,7 @@ impl Ready {
                     seen: *seen,
                     say: say.clone().unwrap_or_default(),
                     note: *note,
+                    picture_was: None,
                     steps: steps(text)?,
                 };
                 self.change(command, Op::CanvasDraw(draw), drawn).map_err(|mut error| {

@@ -425,6 +425,7 @@ export default function PageEditor(props: PageEditorProps) {
               if (!files) return
               page.far.set(picture.src, await files.loadFar(url))
               page.lookAgain()
+              redraw()
             }}
             onTurning={setTurning}
             onDone={() => { page.view.focus() }}

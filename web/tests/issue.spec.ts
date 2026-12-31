@@ -2001,7 +2001,7 @@ test.describe('words whose place goes away', () => {
     const isInTheTrash = () => page.evaluate(() => {
       window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
     })
-    await typeBehind(page, isInTheTrash, () => expect(lost(page)).toContainText('in a comment that was put in the trash since', { timeout: 100 }), 'cd')
+    await typeBehind(page, isInTheTrash, () => expect(lost(page)).toContainText('in a comment that’s now in Trash', { timeout: 100 }), 'cd')
     await expect(lost(page)).toContainText('before you finish. Thanks.')
     expect(await reached(page)).toEqual([])
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
