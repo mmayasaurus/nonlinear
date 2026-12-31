@@ -160,6 +160,10 @@ https://github.com/tauri-apps/tauri/issues/8306 | only text, never called (tauri
 https://github.com/tauri-apps/wry/blob/a0403b9e2f1ff9d73be7dce1184f058afcaa1d82/src/lib.rs#L1130 | only text, never called (tauri crate inside nonlinear-app: source comment link in IPC script)
 https://github.com/whatwg/html/issues/7428 | only text, never called (tauri crate inside nonlinear-app: HTML spec issue link in IPC script)
 
+# Libraries: comrak (only text, never called)
+
+http://commonmark.org/xml/1.0 | only text, never called (comrak crate inside nonlinear-server and nonlinear-app: the XML namespace of CommonMark)
+
 # Libraries: urlpattern (only text, never called)
 
 http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)

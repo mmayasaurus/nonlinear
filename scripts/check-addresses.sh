@@ -646,6 +646,10 @@ def scan_bare_hosts(data, found, url_spans, extended_tlds=False, binary_mode=Tru
     span_count = len(url_spans)
     for match in pattern.finditer(data):
         tld_start, end = match.start(), match.end()
+        # In a program one text can stand right behind another: "or undo a change." and "Example:".
+        # An address is written in small letters there, and the check of the source knows both.
+        if not extended_tlds and data[tld_start + 1 : tld_start + 2].isupper() and data[tld_start - 1 : tld_start].islower():
+            continue
         start = tld_start
         limit = max(0, end - 253)
         while start > limit and data[start - 1] in HOST_BYTES:
