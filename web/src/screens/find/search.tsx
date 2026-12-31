@@ -19,6 +19,10 @@ import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { useToday } from '../brain/today.ts'
 import { fileIcon } from '../files/said.tsx'
+import { ClaimQuestion } from '../issues/claim-question.tsx'
+import type { IssuesProps } from '../issues/issues.tsx'
+import { useRowMenu, type RowActions } from '../issues/row-menu.tsx'
+import { nothingKnown } from '../issues/view.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { FlagWords } from '../issues/words.tsx'
 import { aboutFile, countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
@@ -32,6 +36,7 @@ export interface SearchProps {
       `MOST`, or let it say `more`. Until the answer for `words` is there, the page says that
       it is searching, and shows of the old answer only what fits the new words. */
   found: FoundHits
+  issues?: RowActions & Pick<IssuesProps, 'known' | 'off' | 'snoozing' | 'onEdit'>
   /** Why there is no answer for `words`, in one sentence. */
   problem?: string | undefined
   /** The key of the hit that is marked, for whoever comes back to it. Without `onMark` nobody
@@ -50,7 +55,7 @@ export interface SearchProps {
 }
 
 /** Search, as a whole page. */
-export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, ...props }: SearchProps) {
+export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, issues, ...props }: SearchProps) {
   const today = useToday()
   const [ownChoice, setOwnChoice] = useState<HitChoice>('all')
   const choice = props.choice ?? ownChoice
@@ -64,12 +69,29 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   const isBack = useRef(false)
   const field = useRef<HTMLInputElement>(null)
   const lines = useVirtualLines(`${choice}\n${words}`, groups.flatMap((group) => group.hits.map(({ key }) => key)), !isSearching)
+  const results = groups.find(({ id }) => id === 'issues')?.hits ?? []
+  const shown = results.flatMap(({ hit }) => hit.row ?? [])
+  const returnTo = () => field.current
+  const menu = useRowMenu({
+    ...issues, shown, returnTo, known: issues?.known ?? nothingKnown,
+    onOpen: (id) => {
+      const result = results.find(({ hit }) => hit.id === id)
+      if (result) onOpen(result.hit)
+    },
+  })
   return (
     <div
       className="search"
-      onKeyDownCapture={lines.onKeyDownCapture}
+      onContextMenuCapture={menu.events.onContextMenuCapture}
+      onKeyDownCapture={(event) => {
+        // The menu can have a search field and a marked line of its own.
+        if (!event.currentTarget.contains(event.target as Node)) return
+        lines.onKeyDownCapture(event)
+        menu.events.onKeyDownCapture(event)
+      }}
       // React Aria sends this to the line that it marks. The focus itself stays where one types.
       onFocusCapture={(event) => {
+        if (!event.currentTarget.contains(event.target)) return
         lines.onFocusCapture(event)
         const key = event.target.closest<HTMLElement>('[role=option]')?.dataset['key']
         if (key !== undefined) onMark?.(key)
@@ -136,6 +158,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                     key={key}
                     id={key}
                     className="search-hit"
+                    data-issue={issues && hit.kind === 'issue' ? hit.row?.id : undefined}
                     textValue={titleOf(hit)}
                     onAction={() => {
                       onOpen(hit)
@@ -149,6 +172,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           </ListBox>
         )}
       </Autocomplete>
+      {issues && <ClaimQuestion {...issues} rows={shown} shown={shown} returnTo={returnTo}>{menu.menu}</ClaimQuestion>}
       {isMore && groups.length > 0 && <p className="search-more">These are the first {MOST}. Add a word to find the others.</p>}
       {groups.length === 0 && (
         <div className="search-nothing">

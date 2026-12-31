@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import { useBasics, useRows } from '../../store/hooks.tsx'
+import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import type { Hit } from '../../wire/Hit.ts'
+import { useIssueActions } from '../issues/live-actions.tsx'
+import { useSaidEdit } from '../shell/noted.ts'
+import { useSnoozing } from '../yours/live-snooze.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
@@ -26,7 +29,10 @@ export function LiveSearch() {
   const go = useGo()
   const { step } = useAddress()
   const isBuilt = useIsBuilt()
-  const { crew } = useBasics()
+  const basics = useBasics()
+  const off = useNotNow()
+  const snoozing = useSnoozing()
+  const onEdit = useSaidEdit()
   const newIssues = useNewIssues()
   const { typed, asked, onType, flush } = useTyped()
 
@@ -48,6 +54,7 @@ export function LiveSearch() {
     return { words: last.words, hits: last.hits.map((hit) => ({ ...hit, ...(saysTitle(hit) && { snippet: '' }), where: placeOfHit(hit), row: known.get(hit.id) ?? finished.get(hit.id) })) }
   }, [last, known, older])
 
+  const { actions, moving } = useIssueActions(found.hits.flatMap((hit) => hit.kind === 'issue' && hit.row ? [hit.row] : []))
   const [marked, setMarked] = useKept<string | undefined>('marked', undefined)
   const [choice, setChoice] = useKept<HitChoice>('kind', 'all')
   const [fact, setFact] = useState<Hit>()
@@ -62,7 +69,8 @@ export function LiveSearch() {
         onMark={setMarked}
         choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
         onChoice={setChoice}
-        crew={crew}
+        crew={basics.crew}
+        issues={{ ...actions, known: basics, off, snoozing, onEdit }}
         onOpen={(hit) => {
           const address = leadsTo(hit, isBuilt)
           if (address === undefined && isFact(hit)) {
@@ -89,6 +97,7 @@ export function LiveSearch() {
           else go.back()
         }}
       />
+      {moving}
       {fact && <FactInFull hit={fact} onClose={() => { setFact(undefined) }} />}
     </>
   )

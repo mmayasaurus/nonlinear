@@ -9,7 +9,6 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
-import { hadOf } from '../../store/ops.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -23,7 +22,6 @@ import { useNewIssues } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { PauseAbove } from '../crew/live-pause.tsx'
 import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
-import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
@@ -33,7 +31,7 @@ import { useFields } from '../yours/live-fields.tsx'
 import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { LiveTable, tableFrom, useTableChoice } from '../table/live.tsx'
-import { MovingTeam } from '../team/moving.tsx'
+import { useIssueActions } from './live-actions.tsx'
 import { LiveTimeline } from '../timeline/live.tsx'
 import { arrange, rowsBySnooze, withHidden } from './arrange.ts'
 import { useWithFinished } from './finished.ts'
@@ -142,8 +140,6 @@ export function Place({ place, label, kept, team, project, saved, include, rende
   const [saving, setSaving] = useState(false)
   const work = useWorkBeside()
   const [open, onOpenColumns] = useKept<Readonly<Record<string, boolean>>>('columns', {})
-  /** The issues that are about to go to another team, by their IDs. */
-  const [moving, setMoving] = useState<readonly string[]>([])
   const today = useClock(dayAt)
 
   const { teams, projects, labels, crew } = basics
@@ -161,20 +157,17 @@ export function Place({ place, label, kept, team, project, saved, include, rende
   // Those of a shared project aren’t held back by its own team: Plan counts them all, too.
   const [prefix, of] = [project?.partner_teams?.length ? undefined : team?.prefix, project?.id]
   const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of) && (!include || include.has(row.id)), [prefix, of, include])
-  const all = useRows(prefix === undefined ? {} : { team: prefix })
-  const current = useMemo(() => (of === undefined && !include ? all : all.filter(isHere)), [all, of, include, isHere])
+  // A chain on the map can go through issues of any team.
+  const map = view.layout === 'map'
+  const all = useRows(prefix === undefined || map ? {} : { team: prefix })
+  const current = useMemo(() => (of === undefined && !include && !map ? all : all.filter(isHere)), [all, of, include, isHere, map])
   const rows = useWithFinished(current, view.layout !== 'map' && view.finished === 'all', isHere)
   const here = useMemo(() => project ? [project] : known.projects, [project, known])
 
   /** What was refused is said by the window, with the server's own words. */
   const said = (text: string, ids: readonly string[]) => (events: readonly number[] = []) => { undoing.changed(text, events, ids) }
   const onEdit = useSaidEdit()
-  const onTrash = (ids: string[]) => {
-    const has = new Map(rows.map(({ id, claim }) => [id, hadOf(claim)]))
-    // With whoever the question named: if somebody else has one of them by now, nothing goes.
-    const then = said(`Moved ${ids.length === 1 ? ids[0] ?? '' : counted(ids.length, 'issue')} to Trash.`, ids)
-    undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
-  }
+  const { actions, moving } = useIssueActions(map ? all : rows)
   const searchHere = useState<string | null>(null)
   const focusAfterSwitch = useRef<'segment' | 'main' | null>(null)
   const switcher = '.issues-bar > .segments-medium'
@@ -224,10 +217,9 @@ export function Place({ place, label, kept, team, project, saved, include, rende
         }} />}
     </>
   )
-  const toMove = rows.filter(({ id }) => moving.includes(id))
   const props: IssuesProps = {
     snoozing,
-    ...work, label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, onTrash, off, ways, searchHere,
+    ...work, label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, ...actions, off, ways, searchHere,
     usual: usualView,
     showsProject: project === undefined,
     looks: LiveLook,
@@ -237,11 +229,6 @@ export function Place({ place, label, kept, team, project, saved, include, rende
       const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
       undoing.sent(answer)
       return answer
-    },
-    onMove: basics.teams.length > 1 ? setMoving : undefined,
-    onCopy: (ids) => {
-      const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
-      copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
     },
     onSearchEverything: isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined,
     onNew: isBuilt('/new') ? onNew : undefined,
@@ -267,7 +254,7 @@ export function Place({ place, label, kept, team, project, saved, include, rende
       case 'calendar': return <LiveCalendar {...props} place={place} projects={here} />
       case 'timeline': return <LiveTimeline {...props} place={place} projects={here}
         onDates={project && isBuilt('/project/:project/settings') ? () => { go.to(addressOf('/project/:project/settings', { project: project.id })) } : undefined} />
-      case 'map': return <LiveMap {...props} place={place} />
+      case 'map': return <LiveMap {...props} all={all} place={place} />
       default: return <Issues {...props} />
     }
   }
@@ -275,7 +262,7 @@ export function Place({ place, label, kept, team, project, saved, include, rende
     <>
       {!renderIssues && <PauseAbove team={team?.prefix} project={of} />}
       {show()}
-      {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
+      {moving}
     </>
   )
 }

@@ -12,6 +12,15 @@ export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'project' | 
 /** What a key on a row opens. */
 export type RowKey = Changing | 'snooze'
 
+/** A menu or a question keeps the numbers it opened for, even if the list moves.
+    If one has gone, there is no longer an answer for the whole selection. */
+export function rowsFor(rows: readonly IssueRow[], ids: readonly string[]): IssueRow[] | null {
+  if (ids.length === 0) return []
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const found = ids.flatMap((id) => byId.get(id) ?? [])
+  return found.length === ids.length ? found : null
+}
+
 const keys: Record<string, Changing> = { s: 'status', p: 'priority', l: 'labels', a: 'owners' }
 
 export interface RowsProps extends RowsLook {

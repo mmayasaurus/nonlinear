@@ -133,14 +133,14 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       off: off ?? (!answer ? 'Favorites aren’t available yet' : sending.isSaving ? 'Saving Favorites…' : undefined),
     }
   }
-  const { isOn, toggle } = favoriteFor(here)
+  const favorite = favoriteFor(here)
   const show = answer && name && canKeepAddress(here)
   useOwnKey({ place: 'KeyF' }, show && !off ? () => {
     if (document.querySelector('.favorite-star')) return false
-    toggle()
+    favorite.toggle()
     return true
   } : undefined)
-  const star = show && name ? <FavoriteStar isOn={isOn} onChange={toggle} isGoing={sending.isSaving} off={off} /> : null
+  const star = show && name ? <FavoriteStar isOn={favorite.isOn} onChange={favorite.toggle} isGoing={sending.isSaving} off={off} /> : null
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}

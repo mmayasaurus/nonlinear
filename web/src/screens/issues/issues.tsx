@@ -21,6 +21,8 @@ import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
 import { LookPanel, LookSaid, useLooking, type Looks } from './look.tsx'
 import { cardLook, type RowsLook } from './row.tsx'
+import { useNoteTrashed } from './own-changes.ts'
+import { leavingHere, useRowMenu, type RowActions } from './row-menu.tsx'
 import type { RowKey } from './rows.ts'
 import { search } from './search.ts'
 import { SeveralBar } from './several.tsx'
@@ -30,7 +32,7 @@ import { SnoozeRow } from '../yours/snoozed-row.tsx'
 import { NoHits, NoMatches, SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
-export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
+export interface IssuesProps extends RowActions, Omit<RowsLook, 'show' | 'words' | 'onEdit' | 'onMore'> {
   /** They go in one call. If it gives a promise, that breaks when the server says no: then what an agent
       changes there later is never taken for the change that was made here. */
   onEdit: (edits: Edit[], then?: () => void) => unknown
@@ -50,9 +52,6 @@ export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'>
   onOpen: (id: string) => void
   /** They go into the trash, all at once. It was asked already. */
   onTrash: (ids: string[]) => void
-  /** Opens the question to which team. Without it the bar doesn't offer that. */
-  onMove?: ((ids: string[]) => void) | undefined
-  onCopy?: ((ids: string[]) => void) | undefined
   /** Which columns of the board somebody opened or folded, by their IDs. The others are as
       usual. Without these two it is forgotten when the screen goes. */
   open?: OpenColumns | undefined
@@ -311,16 +310,15 @@ export function Issues(props: IssuesProps) {
   })
 
   const filtering = { view, onView, rows, known, today, showsProject, canSnooze: snoozing !== undefined }
+  const { onTrash, snoozing: asleep } = leavingHere(props, useNoteTrashed(mine))
+  const menu = useRowMenu({
+    ...props, shown, picked, line, returnTo, onTrash, snoozing: asleep, snoozeKey: chosen.size === 0,
+    isDragging: carried !== null, onPreview: looks && looking.panel.onGo,
+  })
   const showing = {
     ...props,
-    // What goes because of a press here is one's own doing.
-    snoozing: snoozing && {
-      ...snoozing,
-      onWake: (id: string) => {
-        mine.current.trashed.set(id, Date.now())
-        snoozing.onWake(id)
-      },
-    },
+    snoozing: asleep,
+    onMore: menu.onMore,
     onEdit: send,
     returnTo,
     show: view.show,
@@ -423,7 +421,7 @@ export function Issues(props: IssuesProps) {
           />
         )}
         <div className="issues-beside">
-          <div className="issues-place" ref={place}>
+          <div className="issues-place" ref={place} {...menu.events}>
             {above}
             {instead ? (
               <InPlace className="issues-empty" returnTo={returnTo}>{instead}</InPlace>
@@ -447,10 +445,7 @@ export function Issues(props: IssuesProps) {
             <SeveralBar
               rows={picked}
               {...{ known, onMove, onCopy, off, returnTo }}
-              onTrash={(ids) => {
-                for (const id of ids) mine.current.trashed.set(id, Date.now())
-                props.onTrash(ids)
-              }}
+              onTrash={onTrash}
               onNone={() => {
                 choose(new Set())
               }}
@@ -465,18 +460,16 @@ export function Issues(props: IssuesProps) {
           </div>
           {beside && <IssuesStrip returnTo={returnTo}>{beside}</IssuesStrip>}
         </div>
+        {menu.menu}
         {looks && <LookSaid>{looking.said}</LookSaid>}
         {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} {...looking.panel} onOpen={props.onOpen} row={looking.row} around={place} isCard={isBoard} />}
-        {open?.what === 'snooze' && single && snoozing && (
+        {open?.what === 'snooze' && single && asleep && (
           <SnoozeRow
             row={single}
             {...{ known, off, returnTo }}
             anchor={line}
-            snoozing={snoozing}
-            onSnooze={(op) => {
-              mine.current.trashed.set(single.id, Date.now())
-              snoozing.onSnooze(single.id, op)
-            }}
+            snoozing={asleep}
+            onSnooze={(op) => { asleep.onSnooze(single.id, op) }}
             onClose={closeMenu}
           />
         )}

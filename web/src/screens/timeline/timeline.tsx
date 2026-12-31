@@ -28,6 +28,7 @@ import { markOf } from '../calendar/day.tsx'
 import type { PlannedRow } from '../calendar/moves.ts'
 import { Turner } from '../calendar/turner.tsx'
 import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { leavingHere, useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -44,7 +45,7 @@ import { cutsIn, headingsIn, leftOf, middleAt, monthsSaid, numbersIn, PIXELS, ra
 import { UndatedMenu } from './undated.tsx'
 import './timeline.css'
 
-export interface TimelineProps extends SearchHere {
+export interface TimelineProps extends RowActions, SearchHere {
   known: Known
   /** Like "2026-12-26". */
   today: string
@@ -342,6 +343,7 @@ export function Timeline(props: TimelineProps) {
     if (folded.includes(project)) fold(project)
     focusOn(bar.id)
   }
+  const menu = useRowMenu({ ...props, ...leavingHere(props, own.noteTrashed), shown, line, returnTo })
   const { around, list } = useRows({
     known, today, off, show: view.show, onEdit: send, onOpen, returnTo,
     groups: [{ id: 'timeline', of: { by: 'nothing' }, rows: shown }],
@@ -357,7 +359,7 @@ export function Timeline(props: TimelineProps) {
   const railCount = projects.length > 0 ? `${String(projects.length)} ${projects.length === 1 ? 'project' : 'projects'}` : counted(shown.length)
   return (
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
-      <div className="issues timeline">
+      <div className="issues timeline" {...menu.events}>
         <div className="issues-bar">
           {ways}
           <span className="issues-bar-end">
@@ -444,6 +446,7 @@ export function Timeline(props: TimelineProps) {
           <div className="timeline-width" ref={daysBox} aria-hidden="true" />
         </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
+        {menu.menu}
         {open && single && (
           <ChangeMenu what={open.what} rows={[single]} {...{ known, off, returnTo }} anchor={line} isOpen onOpenChange={() => { setOpen(null) }} />
         )}
