@@ -14,7 +14,7 @@ import { asLine, withLine } from './who-checks.ts'
 // here stays as it is, until the server says it.
 
 type Rows = ReadonlyMap<string, IssueRow>
-type Named = Pick<Basics, 'teams' | 'labels'>
+type Named = Pick<Basics, 'teams' | 'labels' | 'projects'>
 
 /** Whether two values say the same. */
 export function same(one: unknown, other: unknown): boolean {
@@ -241,7 +241,7 @@ function doneMeans(lines: readonly DoneMeans[], to: JsonValue, now: number): Don
   })
 }
 
-function changedView(view: IssueView, { field, to }: Change, { teams, labels: all }: Named, now: number): IssueView {
+function changedView(view: IssueView, { field, to }: Change, { teams, labels: all, projects }: Named, now: number): IssueView {
   // As in the row: a milestone is one of its project.
   if (field === 'project') {
     const { milestone, ...rest } = view
@@ -249,6 +249,12 @@ function changedView(view: IssueView, { field, to }: Change, { teams, labels: al
   }
   if (Object.hasOwn(plain, field)) return { ...view, [plain[field as keyof typeof plain]]: to }
   switch (field) {
+    case 'milestone': {
+      const its = projects.find(({ id }) => id === view.project)?.milestones?.find(({ id }) => id === to)
+      const left = { ...view }
+      delete left.milestone
+      return its ? { ...left, milestone: its } : left
+    }
     case 'description':
       return { ...view, description: typeof to === 'string' ? to : view.description }
     case 'estimate':
@@ -258,7 +264,7 @@ function changedView(view: IssueView, { field, to }: Change, { teams, labels: al
     case 'proof_level':
       return { ...view, own_proof_level: typeof to === 'string' ? to : null }
     case 'status': {
-      const status = statusOf(to, { teams, labels: all })
+      const status = statusOf(to, { teams, labels: all, projects })
       if (!status) return view
       const finished_at = isFinished(status.kind) ? (view.finished_at ?? now) : null
       const status_since = status.name === view.status ? view.status_since : now
@@ -266,7 +272,7 @@ function changedView(view: IssueView, { field, to }: Change, { teams, labels: al
     }
     case 'labels': {
       const numbers = view.labels.flatMap((name) => all.find((label) => labelName(label) === name)?.id ?? [])
-      const named = labels(numbers, to, { teams, labels: all })
+      const named = labels(numbers, to, { teams, labels: all, projects })
       return { ...view, labels: named.flatMap((id) => all.filter((label) => label.id === id).map(labelName)) }
     }
     case 'owners':

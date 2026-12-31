@@ -18,7 +18,7 @@ import { showThere, useKeptView } from '../issues/kept-view.ts'
 import type { Condition } from '../issues/view.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
-import type { Milestone, Which } from '../planning/made-of.ts'
+import type { Milestone } from '../planning/made-of.ts'
 import type { DraftsOver, OnShow, OnShowIssues } from '../planning/pieces.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
@@ -26,6 +26,7 @@ import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { IssuesBehind, type Behind } from '../usage/behind.tsx'
+import { statusesBehind } from './behind.ts'
 import { plannedOf, updateOf } from './from-server.ts'
 import { flowOf, paceOf } from './pace.ts'
 import { Overview, type ProjectDays } from './overview.tsx'
@@ -34,7 +35,6 @@ import type { PlanWay } from './ways.tsx'
 
 const PAGE = '/project/:project/:page?'
 const ways = ['overview', 'updates'] as const
-const begunKinds = ['progress', 'review', 'needs_check']
 
 /** What a project is for, how far it is and what was said about it, with what the server has. */
 export function LivePlan({ project }: { project: ProjectView }) {
@@ -115,19 +115,10 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
       })
       return
     }
-    const over = ['canceled', 'duplicate']
-    const byWhich: Record<Which, { kinds: string[]; is: boolean }> = {
-      all: { kinds: over, is: false },
-      begun: { kinds: begunKinds, is: true },
-      done: { kinds: ['done'], is: true },
-      not_begun: { kinds: ['done', ...over, ...begunKinds], is: false },
-      open: { kinds: ['done', ...over], is: false },
-    }
-    const { kinds, is } = byWhich[which]
-    const statuses = teams.flatMap((team) => ([project.team, ...(project.partner_teams ?? [])].includes(team.prefix) ? team.statuses.filter(({ kind }) => kinds.includes(kind)).map(({ id }) => id) : []))
+    const statuses = statusesBehind(which, project, teams)
     const filter: Condition[] = [
       ...('milestone' in of ? [{ by: 'milestone', is: true, any: [of.milestone] } as const] : []),
-      ...(statuses.length > 0 ? [{ by: 'status', is, any: statuses } as const] : []),
+      ...statuses,
     ]
     showThere(about, { ...view, filter, finished: 'all', snoozed: 'show' })
     go.to(addressOf(PAGE, { project: project.id, page: 'issues' }))

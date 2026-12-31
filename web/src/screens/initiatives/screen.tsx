@@ -3,7 +3,7 @@ import { dayInWords, useClock } from '../../parts/ago.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { same } from '../../store/shown.ts'
-import { useKeptView } from '../issues/kept-view.ts'
+import { showThere, useKeptView } from '../issues/kept-view.ts'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
 import { dayAt } from '../../parts/days.ts'
@@ -26,6 +26,7 @@ import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import type { Initiative as Goal, PlannedProject } from '../planning/made-of.ts'
 import { Ways } from '../planning/pieces.tsx'
+import { statusesBehind } from '../project/behind.ts'
 import { plannedOf } from '../project/from-server.ts'
 import { useKept } from '../shell/around.ts'
 import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
@@ -43,7 +44,7 @@ const empty: Initiative = { id: 0, parent: null, name: '', goal: '', projects: [
 
 export function LiveRoadmap() {
   const { answer, problem } = useAnswer('roadmap', { anyIssue: true, parts: ['projects', 'teams', 'names', 'trash'] })
-  const { projects: known } = useBasics()
+  const { projects: known, teams } = useBasics()
   const today = useClock(dayAt)
   const [way, onWay] = useChoice('road', 'list', ['list', 'timeline'])
   const [show, setShow] = useState<number>()
@@ -74,6 +75,9 @@ export function LiveRoadmap() {
       ways={['list', 'timeline']} onWay={onWay} projectHref={projectHref} onNew={() => { open(0) }} onEdit={open}
       dates={({ project }) => <Dates project={project} today={today} />}
       onShow={(of) => {
+        const its = 'project' in of && visible.find(({ id }) => id === of.project)
+        // All that the number counts, those that were finished long ago too.
+        if (its) showThere(`project-${String(its.id)}`, { ...usualView, filter: statusesBehind('all', its, teams), finished: 'all', snoozed: 'show' })
         if ('project' in of) go.to(addressOf('/project/:project/:page?', { project: of.project, page: 'issues' }))
         if ('initiative' in of) setShow(of.initiative)
       }} /> : <Screen title="Roadmap" right={<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button>}>

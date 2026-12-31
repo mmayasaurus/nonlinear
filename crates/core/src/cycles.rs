@@ -149,8 +149,23 @@ pub(crate) fn configure(
         "UPDATE cycles SET paused_on=NULL WHERE team_id=?1 AND paused_on IS NOT NULL",
         [team],
     )? > 0;
+    // Switched off and on again on one day: the plan goes on, by what was set before.
+    let mut before = before.clone();
+    if resumed {
+        let old: Option<String> = tx
+            .conn
+            .query_row(
+                "SELECT before -> 'fields' -> 'cycles' FROM events
+                 WHERE kind='team.cycles' AND after->>'team'=?1
+                   AND after -> 'fields' ->> 'cycles' IS NULL ORDER BY id DESC LIMIT 1",
+                [team],
+                |r| r.get(0),
+            )
+            .optional()?;
+        before = old.map_or_else(|| Ok(value.clone()), |old| serde_json::from_str(&old))?;
+    }
     // A change to carryover or the planning horizon keeps dates set by hand.
-    if resumed || before["weeks"] == settings.weeks && before["weekday"] == settings.weekday {
+    if before["weeks"] == settings.weeks && before["weekday"] == settings.weekday {
         return fill(tx, team, &settings);
     }
     let mut start = plus(now, -offset(now, &settings))?;

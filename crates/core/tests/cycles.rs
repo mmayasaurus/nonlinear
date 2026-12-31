@@ -605,3 +605,23 @@ fn undoing_the_switch_resumes_today_with_the_same_work() {
     assert_eq!(first.id, all[0].id);
     assert_eq!(first.state, nonlinear_wire::CycleState::Running);
 }
+
+#[test]
+fn switched_on_again_the_same_day_the_next_cycles_follow_the_new_settings() {
+    let (b, all, issue) = planned();
+    let team = What::Team("TST".into());
+    let was = json!({"weeks":1,"weekday":1,"ahead":2,"carry":true});
+    change_it(&b, team.clone(), Field::Cycles, was, Value::Null).unwrap();
+    let new = json!({"weeks":2,"weekday":1,"ahead":2,"carry":true});
+    change_it(&b, team, Field::Cycles, Value::Null, new).unwrap();
+    let now = b.store.cycles(Actor::Owner, "TST").unwrap();
+    // Today's work stays together, in the cycle that it was in.
+    assert_eq!((now[0].id, &now[0].ends_on), (all[0].id, &all[0].ends_on));
+    assert_eq!(now[0].left, [issue]);
+    let day = |text: &str| text.parse::<jiff::civil::Date>().unwrap();
+    for pair in now.windows(2) {
+        let begins = day(&pair[1].starts_on);
+        assert_eq!(day(&pair[0].ends_on).tomorrow().unwrap(), begins);
+        assert_eq!(begins.until(day(&pair[1].ends_on)).unwrap().get_days(), 13);
+    }
+}

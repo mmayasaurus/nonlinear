@@ -7318,4 +7318,7 @@ test('rowWith, basicsWith, and viewWith ignore names inherited from Object.proto
   // A milestone is one of its project, on the page of the issue as in the list.
   const inOne: IssueView = { ...beforeView, project: 1, milestone: { id: 5, name: 'First' } }
   expect(viewWith(inOne, { edit: edit('TST-1', 'project', 1, 2) }, fewBasics, 0)).not.toHaveProperty('milestone')
+  const known = { ...fewBasics, projects: [{ id: 1, milestones: [{ id: 5, name: 'First' }, { id: 6, name: 'Second' }] }] as unknown as typeof fewBasics.projects }
+  expect(viewWith(inOne, { edit: edit('TST-1', 'milestone', 5, 6) }, known, 0).milestone).toEqual({ id: 6, name: 'Second' })
+  expect(viewWith(inOne, { edit: edit('TST-1', 'milestone', 5, null) }, known, 0)).not.toHaveProperty('milestone')
 })

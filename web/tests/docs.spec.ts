@@ -222,11 +222,19 @@ test.describe('a new page', () => {
     await page.keyboard.press('Enter')
     await page.clock.runFor(2_000)
     await expect(title(page, 'What we decided')).toBeVisible()
-    // Enter leads into the text. On the name the first space would open it again.
+    await expect(title(page, 'What we decided').getByRole('button')).toBeFocused()
+    await expect(line(page, 'What we decided')).toBeVisible()
+  })
+
+  test('takes the next words into its text, once its name was given with Enter', async ({ page }) => {
+    await open(page, { page: '1', writes: '' })
+    await button(page, 'New page').click()
+    await page.getByRole('textbox', { name: 'Page name' }).fill('What we decided')
+    await page.keyboard.press('Enter')
+    // On the name the first space would open it again.
     await page.keyboard.type('One rule for each day.')
     await expect(page.locator('.page-write')).toContainText('One rule for each day.')
     await expect(title(page, 'What we decided')).toBeVisible()
-    await expect(line(page, 'What we decided')).toBeVisible()
   })
 
   test('opens its name only once, and not each time that somebody comes back', async ({ page }) => {

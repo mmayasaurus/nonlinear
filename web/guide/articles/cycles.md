@@ -20,4 +20,4 @@ In `screen:/team/:team/settings/general`, turn on **Cycles**. Choose the cycle l
 - Choose a day on the graph to see its issues. The dates follow your Mac’s local time. Reopening an issue or emptying Trash leaves the finished cycle’s counts intact.
 - Turn on **Move unfinished issues to the next cycle** to carry work over automatically. If you leave it off, open a finished cycle to choose what to move to the current cycle. Either way, issues in Backlog or Triage stay put. Check your Inbox for a summary.
 - `non:next` offers agents answers, then checks, then new work. In each group, urgent issues come first. Projects waiting on others come last among urgent issues and last again among the rest. Ties favor the current cycle, then higher priority, then the first unfinished milestone, then the oldest issue.
-- Agents can read the team’s plan with `non:cycles --team TST`. Only you can change it.
+- Agents can read the team’s plan with `non:cycles --team APP`. Only you can change it.

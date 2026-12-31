@@ -79,10 +79,14 @@ export function LiveAddKeyDialog({
   const [isSaving, setSaving] = useState(false)
   const [isAskingKey, setAskingKey] = useState(false)
   const [refused, setRefused] = useState<string>()
-  const [waitingForKey, setWaitingForKey] = useState<{ cancelled: boolean; rowId: number } | undefined>(() => {
-    const row = resumes ? data?.keys.find(({ state }) => state === 'waiting') : undefined
-    return row && { cancelled: false, rowId: row.id }
-  })
+  const [waitingForKey, setWaitingForKey] = useState<{ cancelled: boolean; rowId: number }>()
+  // Once, with the first answer: the list of keys can still be on its way when this opens.
+  const [looksForOne, setLooksForOne] = useState(resumes)
+  if (looksForOne && data) {
+    setLooksForOne(false)
+    const row = data.keys.find(({ state }) => state === 'waiting')
+    if (row) setWaitingForKey({ cancelled: false, rowId: row.id })
+  }
   const [changing, setChanging] = useState<'edit' | 'remove'>()
   const { drafts, write, throwAway } = useDrafts('crew')
   const draft = company === undefined ? KEY_FORM : `${KEY_FORM} ${company}`
