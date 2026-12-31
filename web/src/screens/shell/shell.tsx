@@ -9,12 +9,13 @@ import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { Keys } from '../../parts/keys.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { ChosenLook } from '../appearance/chosen.tsx'
-import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
+import { capsFor, isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
@@ -80,7 +81,7 @@ export function Shell(props: ShellProps) {
 }
 
 /** Under these names the window keeps what the owner chose about itself. */
-const prefs = { width: 'shell.sidebar', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
+const prefs = { width: 'shell.sidebar', hidden: 'shell.sidebar.hidden', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
 
 function useSideFold(key: string, notNow: string | undefined): SideFold {
   const [kept, keep] = usePref<boolean>(key, false)
@@ -344,6 +345,19 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const projectFold = useSideFold(prefs.projects, notNow)
   const shiftFold = useSideFold(prefs.shift, notNow)
+  const [hidden, setHidden] = useSideFold(prefs.hidden, notNow)
+  const canToggle = !isAlone && !isSettings
+  const sideButton = useRef<HTMLButtonElement>(null)
+  const [said, setSaid] = useState('')
+  const sideAction = hidden ? 'Show main sidebar' : 'Hide main sidebar'
+  const toggleSidebar = () => {
+    // Moving focus out of a rename can save an unfinished name.
+    if (!canToggle || (!hidden && document.querySelector('#sidebar .rename'))) return false
+    if (document.activeElement?.closest('#sidebar')) sideButton.current?.focus()
+    setHidden(!hidden)
+    setSaid(hidden ? 'Main sidebar shown.' : 'Main sidebar hidden.')
+    return true
+  }
   const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
@@ -466,6 +480,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     // From a screen that stands alone, such as the first start, only the screen leads on.
     if (isAlone) return false
+    if (does === 'main-sidebar') return toggleSidebar()
     const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
@@ -473,15 +488,21 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   const tools = (
-    <div className="window-tools">
+    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen ?? usual }}>
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
-      {always.some(({ key }) => key === 'command') && (
-        <Button look="quiet" size="small" onPress={() => { press('command') }}>Command menu</Button>
+      {canToggle && (
+        <SideButton button={sideButton} action={sideAction} hidden={hidden} onPress={toggleSidebar}
+          useCount={offered.find(({ address }) => address === '/waiting')?.useCount} />
       )}
-      {always.some(({ key }) => key === 'shortcuts') && (
-        <Button look="quiet" size="small" onPress={() => { press('shortcuts') }}>Shortcuts</Button>
-      )}
+      {always.map(({ key, name }) => key === 'command' || key === 'shortcuts' ? (
+        <TooltipTrigger key={key} delay={250} closeDelay={0}>
+          <Button look="quiet" size="small" label={name} onPress={() => { press(key) }}>
+            <Keys press={capsFor(key)} silent />
+          </Button>
+          <Tooltip className="off-why" placement="bottom" offset={7}>{name}</Tooltip>
+        </TooltipTrigger>
+      ) : null)}
     </div>
   )
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
@@ -558,11 +579,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           {linkedTeam && standing.is === 'here' && !shownPath.endsWith('/settings/github') && (
             <GitHubBar href={addressOf('/team/:team/settings/:page?', { team: linkedTeam.prefix, page: 'github' })} />
           )}
-          <div className="window-body">
+          <span className="unseen" role="status">{said}</span>
+          <div className="window-body" data-sidebar-hidden={(canToggle && hidden) || undefined}>
+            {!isAlone && tools}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
-                  tools={tools}
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
@@ -575,7 +597,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 />
               ) : (
                 <Sidebar
-                  tools={tools}
                   built={offered}
                   teams={basics.teams}
                   team={team}
@@ -633,6 +654,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 isOpen={open === piece}
                 onClose={onClose}
                 press={press}
+                sidebarAction={canToggle ? sideAction : undefined}
                 reach={reach}
                 offered={offered}
                 lately={lately}
@@ -766,8 +788,26 @@ function Arrow({ back = false, available, onPress }: { back?: boolean; available
   )
 }
 
+function SideButton({ button, action, hidden, onPress, useCount = () => undefined }: {
+  button: React.RefObject<HTMLButtonElement | null>
+  action: string
+  hidden: boolean
+  onPress: () => void
+  useCount: Built['useCount']
+}) {
+  const waiting = useCount() ?? 0
+  const dot = hidden && waiting > 0
+  const label = dot ? `${action}, ${String(waiting)} waiting on you` : action
+  return (
+    <TooltipTrigger delay={250} closeDelay={0}>
+      <IconButton ref={button} icon="sidepanel" size={26} label={label} again data-waiting={dot || undefined}
+        aria-controls="sidebar" aria-expanded={!hidden} aria-keyshortcuts="Control+Meta+S" onPress={onPress} />
+      <Tooltip className="off-why" placement="bottom" offset={7}>{label} ({capsFor('main-sidebar').join('')})</Tooltip>
+    </TooltipTrigger>
+  )
+}
+
 interface LiveSettingsSideProps {
-  tools: ReactNode
   shiftFold: SideFold
   offered: readonly Built[]
   team: string | undefined
@@ -797,14 +837,13 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 }
 
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
-function LiveSettingsSide({ tools, offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
+function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (
     <SettingsSide
-      tools={tools}
       groups={groups}
       current={current}
       onBack={onBack}
