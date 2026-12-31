@@ -1005,6 +1005,16 @@ test.describe('the page of an issue', () => {
     await undo(page)
     await has(nonlinear, id).toBe({ status: 'To do' })
     await expect(part(page, 'Linked issues')).toHaveCount(0)
+    // With the link there already, only the closing is new, and only that is undone.
+    await tie('Duplicate of')
+    await expect(part(page, 'Linked issues')).toContainText('Duplicate of')
+    await tie('Mark as duplicate and close')
+    await has(nonlinear, id).toBe({ status: 'Duplicate' })
+    await undo(page)
+    await has(nonlinear, id).toBe({ status: 'To do' })
+    await expect(part(page, 'Linked issues')).toContainText('Duplicate of')
+    await undo(page)
+    await expect(part(page, 'Linked issues')).toHaveCount(0)
 
     // What it belongs to, and what belongs to it: that is a change of the other issue.
     await tie('Sub-issue of')
