@@ -119,6 +119,7 @@ const changings: { what: Changing; words: string; icon: IconName | ReactElement;
   { what: 'labels', words: 'Add a label', icon: 'tag', key: 'label' },
   { what: 'project', words: 'Change project', icon: <ProjectMark color={null} /> },
   { what: 'owners', words: 'Change owner', icon: 'person', key: 'owner' },
+  { what: 'milestone', words: 'Set milestone…', icon: 'goal' },
   { what: 'starts_on', words: 'Set start date…', icon: 'calendar' },
   { what: 'due_on', words: 'Set due date…', icon: 'calendar' },
 ]

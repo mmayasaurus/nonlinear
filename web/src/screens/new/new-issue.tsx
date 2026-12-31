@@ -1123,6 +1123,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
   const { team, startsOn, dueOn } = draft
   const moreButton = useRef<HTMLButtonElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
+  const milestones = basics.projects.find(({ id }) => id === draft.project)?.milestones ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
@@ -1134,9 +1135,21 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         choices={[{ id: NO_PROJECT, name: 'No project' }, ...projectChoices(basics.projects, team)]}
         value={draft.project}
         onChange={(project) => {
-          set({ project: project === NO_PROJECT ? null : project })
+          set({ project: project === NO_PROJECT ? null : project, milestone: undefined })
         }}
       />
+      {milestones.length > 0 && (
+        <Picker
+          label="Milestone"
+          none="Milestone"
+          icon="goal"
+          choices={[{ id: NO_PROJECT, name: 'No milestone' }, ...milestones]}
+          value={milestones.some(({ id }) => id === draft.milestone) ? (draft.milestone ?? null) : null}
+          onChange={(milestone) => {
+            set({ milestone: milestone === NO_PROJECT ? undefined : milestone })
+          }}
+        />
+      )}
       <Picker
         label="Status"
         none="Status"

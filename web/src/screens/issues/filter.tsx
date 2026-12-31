@@ -97,7 +97,7 @@ function useDays(view: View, onView: FilterProps['onView']) {
 export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { anchor, open, question } = useDays(view, onView)
-  const kinds = [...filterKinds.filter((by) => by !== 'project' || showsProject), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
+  const kinds = [...filterKinds.filter((by) => (by !== 'project' || showsProject) && (by !== 'milestone' || known.projects.some(({ milestones = [] }) => milestones.length > 0))), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
   return (
     <>
       <Menu

@@ -550,6 +550,22 @@ fn owner_ops() -> Vec<OwnerOp> {
         id: "1".into(),
     };
     vec![
+        OwnerOp::SaveMilestone {
+            from: None,
+            to: nonlinear_wire::MilestoneForm {
+                project: 1,
+                name: "The first half".into(),
+                ..Default::default()
+            },
+            before: None,
+        },
+        // The one that the calls of the agents left there.
+        OwnerOp::PublishUpdate {
+            project: 1,
+            draft: Some(1),
+            health: nonlinear_wire::ProjectHealth::OnTrack,
+            text: "It goes on.".into(),
+        },
         OwnerOp::SettleNote {
             note: 1,
             settled: true,
@@ -767,6 +783,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 area: None,
                 priority: 0,
                 project: None,
+                milestone: None,
                 parent: None,
                 labels: Vec::new(),
                 done_means: Vec::new(),
@@ -865,6 +882,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -1198,6 +1216,20 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (
+            Op::ProjectPlan {
+                project: "1".into(),
+            },
+            true,
+        ),
+        (
+            Op::DraftUpdate {
+                project: "1".into(),
+                health: nonlinear_wire::ProjectHealth::AtRisk,
+                text: "It waits.".into(),
+            },
+            false,
+        ),
         (Op::Folders, true),
         (
             Op::Folder {
@@ -1329,6 +1361,18 @@ async fn with_a_file(s: &Server) {
             },
         )
         .unwrap();
+    let project = NewProject {
+        team: "TST".into(),
+        name: "The project".into(),
+        goal: String::new(),
+        color: None,
+        state: None,
+        priority: 0,
+        lead: None,
+        starts_on: None,
+        due_on: None,
+    };
+    s.store.add_project(&owner_ctx(), project).unwrap();
     let id = s.issue("one").await;
     let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
@@ -3079,6 +3123,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -3865,6 +3910,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::TryAutomation(_)
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
+        | WindowOp::ProjectCourse { .. }
+        | WindowOp::ProjectDay { .. }
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }

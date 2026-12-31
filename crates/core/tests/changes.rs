@@ -2078,6 +2078,51 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
     record(&|| trash(b, TrashKind::Automation, rule.id));
     record(&|| put_back(b, TrashKind::Automation, rule.id));
+    let newest = |table: &str| -> i64 {
+        let sql = format!("SELECT max(id) FROM {table}");
+        b.store
+            .read(|c| Ok(c.query_row(&sql, [], |r| r.get(0))?))
+            .unwrap()
+    };
+    let add = |name| {
+        b.store
+            .add_project(&owner(), common::edits::new_project(name))
+            .unwrap()
+    };
+    let (shop, first) = (add("Shop"), add("First"));
+    let mut form = nonlinear_wire::MilestoneForm {
+        project: shop,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    record(&|| done(b.store.save_milestone(&owner(), None, &form, None).unwrap()));
+    form.id = newest("milestones");
+    let id = b.issue("The door");
+    let edit =
+        |what, field, to| drop(common::edits::change_it(b, what, field, json!(null), to).unwrap());
+    record(&|| {
+        edit(
+            What::Project(shop),
+            Field::WaitsFor,
+            json!({ "add": [first] }),
+        )
+    });
+    edit(What::Issue(id.clone()), Field::Project, json!(shop));
+    record(&|| edit(What::Issue(id.clone()), Field::Milestone, json!(form.id)));
+    record(&|| trash(b, TrashKind::Milestone, form.id));
+    record(&|| put_back(b, TrashKind::Milestone, form.id));
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    record(&|| {
+        b.store
+            .draft_update(&agent, &shop.to_string(), fine, "The door opens.")
+            .unwrap();
+    });
+    let draft = newest("updates");
+    record(&|| {
+        b.store
+            .publish_update(&owner(), shop, Some(draft), fine, "The door opens.")
+            .unwrap();
+    });
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

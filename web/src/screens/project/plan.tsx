@@ -1,0 +1,181 @@
+import { useState } from 'react'
+import { dayInWords } from '../../parts/ago.tsx'
+import { later } from '../../parts/days.ts'
+import { toast } from '../../parts/toast.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, usePref, useStore, useUnsaved } from '../../store/hooks.tsx'
+import type { Change } from '../../wire/Change.ts'
+import type { MilestoneForm } from '../../wire/MilestoneForm.ts'
+import type { Op } from '../../wire/Op.ts'
+import type { ProjectPlan } from '../../wire/ProjectPlan.ts'
+import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { SavedMilestone } from '../../wire/SavedMilestone.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useToday } from '../brain/today.ts'
+import { copyLater } from '../copying.ts'
+import { showThere, useKeptView } from '../issues/kept-view.ts'
+import type { Condition } from '../issues/view.ts'
+import { useSaidHere } from '../panes/said-here.ts'
+import { Problem } from '../panes/sending.tsx'
+import type { Milestone, Which } from '../planning/made-of.ts'
+import type { DraftsOver, OnShow, OnShowIssues } from '../planning/pieces.tsx'
+import { useIsBuilt } from '../shell/around.ts'
+import { useNotedEdit, useNotedField } from '../shell/noted.ts'
+import { useChoice, useGo } from '../shell/router.tsx'
+import { addressOf } from '../shell/screen.ts'
+import { useUndoing } from '../shell/undoing.tsx'
+import { IssuesBehind, type Behind } from '../usage/behind.tsx'
+import { plannedOf, updateOf } from './from-server.ts'
+import { flowOf, paceOf } from './pace.ts'
+import { Overview, type ProjectDays } from './overview.tsx'
+import { Updates, type WrittenUpdate } from './updates.tsx'
+
+const PAGE = '/project/:project/:page?'
+const ways = ['overview', 'updates'] as const
+const begunKinds = ['progress', 'review', 'needs_check']
+
+/** What a project is for, how far it is and what was said about it, with what the server has. */
+export function LivePlan({ project }: { project: ProjectView }) {
+  // Another project begins anew: nothing of this one shows there.
+  return <Asked key={project.id} project={project} />
+}
+
+function Asked({ project }: { project: ProjectView }) {
+  // An issue that moves changes a count, and whoever waits for this project can be another one.
+  const { answer, problem } = useAnswer({ project_plan: { project: String(project.id) } }, { parts: ['projects', 'crew', 'trash'], anyIssue: true })
+  if (!answer) return <Problem>{problem}</Problem>
+  return <Shown plan={answer} />
+}
+
+/** After so many whole weeks a day is named on which it could be finished, in every project. 0 is never: without a
+    value the usual one counts. */
+const isWeeks = (value: JsonValue): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+const formOf = ({ id, project, name, note, due_on, due_by }: Milestone): MilestoneForm => ({ id, project, name, note, due_on, due_by })
+
+function Shown({ plan }: { plan: ProjectPlan }) {
+  const store = useStore()
+  const go = useGo()
+  const isBuilt = useIsBuilt()
+  const off = useNotNow()
+  const today = useToday()
+  const undoing = useUndoing()
+  const { crew, teams } = useBasics()
+  const edit = useNotedEdit()
+  const say = useSaidHere(true)
+  const planned = plannedOf(plan.planned)
+  const { project } = planned
+  const what = { project: project.id }
+  const about = `project-${String(project.id)}`
+  const goal = useNotedField(what, 'goal', project.goal)
+  const drafts = useDrafts(about)
+  const unsaved = useUnsaved(what)
+  const [view] = useKeptView(about)
+  const [way, onWay] = useChoice<'overview' | 'goal' | 'updates'>('way', 'overview', ways)
+  const [behind, setBehind] = useState<Behind | null>(null)
+  const isRunning = project.state !== 'planned'
+  const { answer: course, problem: noCourse } = useAnswer(way === 'overview' && isRunning ? { window: { project_course: { project: project.id } } } : undefined, { parts: ['projects', 'trash'], anyIssue: true })
+  const [weeks, setWeeks] = usePref<number>('plan.say_after', 3, isWeeks)
+  const sayAfter = weeks === 0 ? null : weeks
+
+  const writing: DraftsOver = { ...drafts, writeOver: (name, text, shown) => { store.write(about, name, text, shown) } }
+  const others = plan.others.map(plannedOf)
+  const updates = plan.updates.map(updateOf)
+  const [update = null] = updates
+
+  const onShowIssues: OnShowIssues = (issues, title) => { setBehind({ issues, title, isOpen: true }) }
+  /** The issues behind a number stand in the list of the project, with the filter that the number goes by. */
+  const onShow: OnShow = (of, which, day) => {
+    if (day !== null && day !== today) {
+      const title = `${{ all: 'In all', begun: 'Begun', done: 'Done', not_begun: 'Not begun', open: 'Open' }[which]} on ${dayInWords(day, today, 'plain')}`
+      store.call({ window: { project_day: { project: project.id, day, which } } }).then((issues) => { onShowIssues(issues, title) }, (why: unknown) => {
+        toast({ text: 'Couldn’t load those issues.', note: why instanceof Error ? why.message : String(why), wrong: true })
+      })
+      return
+    }
+    const over = ['canceled', 'duplicate']
+    const byWhich: Record<Which, { kinds: string[]; is: boolean }> = {
+      all: { kinds: over, is: false },
+      begun: { kinds: begunKinds, is: true },
+      done: { kinds: ['done'], is: true },
+      not_begun: { kinds: ['done', ...over, ...begunKinds], is: false },
+      open: { kinds: ['done', ...over], is: false },
+    }
+    const { kinds, is } = byWhich[which]
+    const statuses = teams.flatMap((team) => ([project.team, ...(project.partner_teams ?? [])].includes(team.prefix) ? team.statuses.filter(({ kind }) => kinds.includes(kind)).map(({ id }) => id) : []))
+    const filter: Condition[] = [
+      ...('milestone' in of ? [{ by: 'milestone', is: true, any: [of.milestone] } as const] : []),
+      ...(statuses.length > 0 ? [{ by: 'status', is, any: statuses } as const] : []),
+    ]
+    showThere(about, { ...view, filter, finished: 'all', snoozed: 'show' })
+    go.to(addressOf(PAGE, { project: project.id, page: 'issues' }))
+  }
+  const change = (changes: Change[]) => edit([{ what, changes }])
+  const onDays = (to: ProjectDays, from: ProjectDays) => change((['starts_on', 'due_on'] as const).filter((field) => to[field] !== from[field]).map((field) => ({ field, from: from[field], to: to[field] })))
+
+  /** `isInForm`: the form says itself what was refused. Otherwise the window does. */
+  const save = (from: Milestone | null, to: MilestoneForm, before: number | null, says: string, isInForm = true) => {
+    const op = { owner: { save_milestone: { from: from && formOf(from), to, before } } } satisfies Op
+    const then = (saved: SavedMilestone | undefined) => {
+      if (saved) undoing.changed(says, saved.events, [])
+    }
+    const answer = isInForm ? say(op, then) : store.send(op, then).answer
+    undoing.sent(answer)
+    return answer
+  }
+  const onPublish = ({ draft, health, text }: WrittenUpdate) =>
+    say({ owner: { publish_update: { project: project.id, draft, health, text } } }, () => { toast({ text: `Published the update of ${project.name}.` }) })
+  const shared = { planned, crew, today, ways, onWay, onShowIssues, off, onPublish }
+  return (
+    <>
+      {way === 'updates' ? (
+        <Updates
+          {...shared}
+          writing={writing}
+          draft={plan.draft}
+          since={plan.since}
+          earlier={updates}
+          onKeep={({ health, text }) => say({ draft_update: { project: String(project.id), health, text } }, () => { toast({ text: 'Saved the draft.' }) })}
+          onCopy={(markdown) => { copyLater('the update', Promise.resolve(markdown)) }}
+        />
+      ) : (
+        <Overview
+          {...shared}
+          others={others}
+          update={update}
+          waiting={plan.draft && { draft: plan.draft, since: plan.since }}
+          goal={goal}
+          isGoalSaving={unsaved.some(({ state }) => state === 'saving' || state === 'said')}
+          writing={drafts}
+          onShow={onShow}
+          projectHref={(id) => addressOf(PAGE, { project: id })}
+          roomHref={isBuilt(PAGE) ? addressOf(PAGE, { project: project.id, page: 'room' }) : undefined}
+          onWriteUpdate={() => { onWay('updates') }}
+          // Without an answer the page says how it stands now.
+          course={!isRunning || noCourse !== undefined ? undefined : course ? { flow: flowOf(course), pace: paceOf(course, weeks, today), needs: sayAfter } : null}
+          sayAfter={sayAfter}
+          onSayAfter={(to) => { setWeeks(to ?? 0) }}
+          onSaveMilestone={(to, from) => {
+            const next = from && planned.steps[planned.steps.findIndex(({ id }) => id === from.id) + 1]
+            return save(from, { id: from?.id ?? 0, project: project.id, ...to }, next?.id ?? null, from ? 'Milestone updated.' : 'Milestone added.')
+          }}
+          onMoveMilestone={(one, before) => save(one, formOf(one), before, 'Milestone moved.', false)}
+          onTrashMilestone={({ id, name }) => {
+            const { answer } = store.send({ owner: { trash: [{ kind: 'milestone', id: String(id) }] } }, (events) => {
+              undoing.changed(`Moved ${name} to Trash.`, events ?? [], [], 'Its issues stay in the project.')
+            })
+            undoing.sent(answer)
+            answer.catch(() => {
+              // The window says what was refused, and the list shows what is there.
+            })
+          }}
+          onState={(to, from) => change([{ field: 'state', from, to }])}
+          onLead={(to, from) => change([{ field: 'lead', from, to }])}
+          onDays={onDays}
+          onShift={(days) => onDays({ starts_on: project.starts_on && later(project.starts_on, { days }), due_on: project.due_on && later(project.due_on, { days }) }, project)}
+          onWaitsFor={(id, on) => change([{ field: 'waits_for', from: { add: planned.waits_for, remove: [] }, to: { add: on ? [id] : [], remove: on ? [] : [id] } }])}
+        />
+      )}
+      <IssuesBehind behind={behind} issueHref={(id) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : '')} onClose={() => { setBehind((now) => now && { ...now, isOpen: false }) }} />
+    </>
+  )
+}

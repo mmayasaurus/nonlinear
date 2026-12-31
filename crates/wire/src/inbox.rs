@@ -39,6 +39,8 @@ pub enum InboxKind {
     WentInCircles,
     Triage,
     Automation,
+    /// An agent wrote an update for a project. It waits as a draft.
+    UpdateDrafted,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -46,7 +48,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 16] = [
+    pub const ALL: [InboxKind; 17] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -63,6 +65,7 @@ impl InboxKind {
         InboxKind::WentInCircles,
         InboxKind::Triage,
         InboxKind::Automation,
+        InboxKind::UpdateDrafted,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -84,6 +87,7 @@ impl InboxKind {
             InboxKind::WentInCircles => "went_in_circles",
             InboxKind::Triage => "triage",
             InboxKind::Automation => "automation",
+            InboxKind::UpdateDrafted => "update_drafted",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -112,6 +116,7 @@ impl InboxKind {
             | InboxKind::Woke
             | InboxKind::Reaction
             | InboxKind::Automation
+            | InboxKind::UpdateDrafted
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -136,6 +141,7 @@ impl InboxKind {
             | InboxKind::Woke
             | InboxKind::Reaction
             | InboxKind::Automation
+            | InboxKind::UpdateDrafted
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -154,6 +160,10 @@ pub struct InboxLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub room: Option<crate::RoomId>,
+    /// The project that it is about, for an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub project: Option<i64>,
     pub id: i64,
     /// When it happened, or happened last.
     pub at: Ms,

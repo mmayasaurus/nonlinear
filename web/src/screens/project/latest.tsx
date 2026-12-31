@@ -1,7 +1,7 @@
-import type { Ref, RefObject } from 'react'
+import { useState, type Ref, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { When } from '../../parts/ago.tsx'
+import { Ago, dayInWords, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -9,12 +9,14 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
-import type { ProjectUpdate } from '../planning/made-of.ts'
+import type { Facts, PlannedProject, ProjectUpdate, UpdateDraft } from '../planning/made-of.ts'
 import { HealthWord, SaidBy, type OnShowIssues } from '../planning/pieces.tsx'
-import { capital, counted, lateWords, range } from '../planning/words.ts'
+import { capital, counted, lateSteps, lateWords, range } from '../planning/words.ts'
+import type { WrittenUpdate } from './updates.tsx'
 
 interface UpdateProps {
   today: string
@@ -51,7 +53,8 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
   )
 }
 
-function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'isPlanned' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
+/** One that is out, with all that belongs to it. */
+export function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'isPlanned' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
   const { health, text, facts, late_steps: late = [], drafted_by, published_by } = update
   const isOwn = drafted_by === published_by
   const who = isOwn ? `Written by ${inside(drafted_by)}` : `Written by ${inside(drafted_by)}, published by ${inside(published_by)}`
@@ -62,7 +65,7 @@ function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' 
       {health === 'on_track' && late.map((step) => (
         <p key={step.id} className="update-late">
           <Icon name="calendar" size={17} color="prog" />
-          <span>The step <strong><Words>{step.name}</Words></strong> {lateWords(step, today, 'date')}</span>
+          <span>The milestone <strong><Words>{step.name}</Words></strong> {lateWords(step, today, 'date')}</span>
         </p>
       ))}
       <div className="update-text"><Markdown text={text} /></div>
@@ -70,28 +73,92 @@ function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' 
         <Portrait name={whoName(drafted_by)} face={crew.find(({ name }) => name === drafted_by)?.portrait} owner={drafted_by === OWNER} size={20} silent />
         <span><Words>{who}</Words></span>
       </p>
-      <div className="update-counted">
-        <h3>Counted by Nonlinear, {days}</h3>
-        <ul>
-          {counted(facts).map(({ issues, what }) => (
-            <li key={what}>
-              {issues.length === 0 ? <><strong>0</strong> {what}</> : (
-                <Opens label={`${number(issues.length)} ${what}, ${days}: show the issues`} onPress={() => { onShowIssues(issues, `${capital(what)}, ${days}`) }}><strong>{number(issues.length)}</strong> {what}</Opens>
-              )}
-            </li>
-          ))}
-        </ul>
-      </div>
+      <Counts facts={facts} days={days} onShowIssues={onShowIssues} />
     </>
+  )
+}
+
+function Counts({ facts, days, onShowIssues }: { facts: Facts; days: string; onShowIssues: OnShowIssues }) {
+  return (
+    <div className="update-counted">
+      <h3>Counted by Nonlinear, {days}</h3>
+      <ul>
+        {counted(facts).map(({ issues, what }) => (
+          <li key={what}>
+            {issues.length === 0 ? <><strong>0</strong> {what}</> : (
+              <Opens label={`${number(issues.length)} ${what}, ${days}: show the issues`} onPress={() => { onShowIssues(issues, `${capital(what)}, ${days}`) }}><strong>{number(issues.length)}</strong> {what}</Opens>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+interface DraftWaitsProps {
+  ref?: Ref<HTMLElement>
+  draft: UpdateDraft
+  /** What was counted since the last update. It goes along. */
+  since: Facts
+  lastDay: ProjectUpdate | null
+  planned: PlannedProject
+  today: string
+  crew: readonly CrewView[]
+  /** The owner has begun to change its words. Then they go on there, and nothing is published from here. */
+  isBegun: boolean
+  onPublish: (update: WrittenUpdate) => Promise<unknown>
+  onWrite: () => void
+  onShowIssues: OnShowIssues
+  roomHref?: string | undefined
+  off: string | undefined
+}
+
+/** An update that somebody has written, and that only the owner can publish. */
+export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, isBegun, onPublish, onWrite, onShowIssues, roomHref, off }: DraftWaitsProps) {
+  const { id, health, text, drafted_by, at, done_since: { length: more } } = draft
+  const [isGoing, setGoing] = useState(false)
+  const [refused, setRefused] = useState<string>()
+  const publish = () => {
+    if (health === null || isGoing) return
+    setGoing(true)
+    setRefused(undefined)
+    onPublish({ draft: id, health, text }).then(() => { setGoing(false) }, (why: unknown) => {
+      setGoing(false)
+      setRefused(why instanceof Error && why.message ? why.message : 'Couldn’t send.')
+    })
+  }
+  return (
+    <section ref={ref} tabIndex={-1} aria-label="An update that waits to be published" className="update update-draft">
+      <div className="update-head"><h2><span className="step-now">Draft</span> Waiting to publish</h2><span className="plan-quiet"><Ago at={at} /></span></div>
+      {health !== null && <p><HealthWord health={health} size={17} /></p>}
+      {health === 'on_track' && lateSteps(planned.steps, today).map((one) => (
+        <p key={one.id} className="update-late">
+          <Icon name="calendar" size={17} color="prog" />
+          <span>The milestone <strong><Words>{one.name}</Words></strong> {lateWords(one, today)}</span>
+        </p>
+      ))}
+      <div className="update-text"><Markdown text={text} /></div>
+      <p className="update-who plan-quiet">
+        <Portrait name={whoName(drafted_by)} face={crew.find(({ name }) => name === drafted_by)?.portrait} owner={drafted_by === OWNER} size={20} silent />
+        <span><Words>{`Drafted by ${inside(drafted_by)}`}</Words>{more > 0 && ` · ${number(more)} more finished since`}</span>
+      </p>
+      <Counts facts={since} days={lastDay === null ? 'since the project began' : `since ${dayInWords(dayAt(lastDay.at), today, 'plain')}`} onShowIssues={onShowIssues} />
+      <div className="update-ways">
+        {!isBegun && <Button look="primary" off={off} isPending={isGoing} isDisabled={health === null} onPress={publish}>Publish</Button>}
+        <Button off={off} onPress={onWrite}>{isBegun ? 'Continue editing' : 'Edit draft…'}</Button>
+        {roomHref !== undefined && <Button look="quiet" icon="rooms" href={roomHref}>Say something</Button>}
+      </div>
+      <Refused what="Not published.">{refused}</Refused>
+    </section>
   )
 }
 
 /** Inside a sentence the owner is "you". */
 const inside = (name: string) => (name === OWNER ? 'you' : name)
 
-/** In a small window: one line above the steps. All of it stands further down. */
+/** In a small window: one line above the milestones. All of it stands further down. */
 export function UpdateInShort({ update, whole }: { update: ProjectUpdate; whole: RefObject<HTMLElement | null> }) {
-  // In a wider window it goes, and all of it stands beside the steps.
+  // In a wider window it goes, and all of it stands beside the milestones.
   const box = useGoesAway<HTMLElement>(() => whole.current)
   return (
     <section ref={box} aria-label="Latest update, in short" className="update-short">

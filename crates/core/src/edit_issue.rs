@@ -41,6 +41,14 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
         Field::StartsOn => column("starts_on")?,
         Field::DueOn => column("due_on")?,
         Field::Project => column("project_id")?,
+        Field::Milestone => conn.query_row(
+            &format!(
+                "SELECT {} FROM issues i WHERE i.id = ?1",
+                crate::milestones::SHOWN
+            ),
+            [issue.id],
+            |r| Ok(json!(r.get::<_, Option<i64>>(0)?)),
+        )?,
         Field::ProofLevel => column("proof_level")?,
         Field::Order => column("board_order")?,
         Field::Status => conn.query_row(
@@ -226,6 +234,15 @@ pub(crate) fn set(
                 }
             }
             ("project_id", to.clone())
+        }
+        Field::Milestone => {
+            // What a change is taken back to can be one of the project before. It shows again
+            // once the issue is back there.
+            if let (Some(milestone), Purpose::Change) = (to.as_i64(), purpose) {
+                let project = issue.column(tx.conn, "project_id")?.as_i64();
+                crate::milestones::fits_issue(tx.conn, milestone, project, &issue.name)?;
+            }
+            ("milestone_id", to.clone())
         }
         Field::Touches => {
             let (before, after) = (now(tx.conn, issue, field)?, to.clone());

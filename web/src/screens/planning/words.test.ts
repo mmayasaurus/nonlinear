@@ -21,7 +21,7 @@ test('a day says how sure it is', () => {
 })
 
 const step = (more: Partial<Milestone>): Milestone => ({
-  id: 1, project: 1, name: 'One', note: '', due_on: null, due_by: 'day', position: 1, all: 4, begun: 0, done: 1, finished_on: null, ...more,
+  id: 1, project: 1, name: 'One', note: '', due_on: null, due_by: 'day', all: 4, begun: 0, done: 1, finished_on: null, ...more,
 })
 
 test('a step says until when it is, when it was finished, or that its day has gone by', () => {

@@ -19,7 +19,7 @@ export function useNewIssueIn(project?: ProjectView) {
 }
 
 /** A page of a project below its head, which is the same on all of them. */
-export function ProjectPlace({ project, page, action, extra, children }: { project: ProjectView; page: 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; children: ReactNode }) {
+export function ProjectPlace({ project, page, action, extra, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; children: ReactNode }) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
@@ -35,7 +35,8 @@ export function ProjectPlace({ project, page, action, extra, children }: { proje
     <ProjectScreen
       project={project}
       tab={page}
-      issuesHref={addressOf(of, { project: project.id })}
+      issuesHref={addressOf(of, { project: project.id, page: 'issues' })}
+      planHref={addressOf(of, { project: project.id })}
       pagesHref={addressOf(of, { project: project.id, page: 'pages' })}
       roomHref={addressOf(of, { project: project.id, page: 'room' })}
       brainHref={addressOf(of, { project: project.id, page: 'brain' })}

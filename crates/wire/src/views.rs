@@ -53,6 +53,10 @@ pub struct IssueView {
     pub began_at: Option<Ms>,
     pub due_on: Option<String>,
     pub project: Option<i64>,
+    /// A milestone of that project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub milestone: Option<crate::MilestoneName>,
     /// The parent issue's ID.
     pub parent: Option<String>,
     pub labels: Vec<String>,
@@ -511,6 +515,10 @@ pub struct ProjectLine {
     pub state: String,
     /// How many of its issues are open.
     pub open: u32,
+    /// What its last update says. Nothing if there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub health: Option<crate::ProjectHealth>,
 }
 
 /// Why an issue is offered, in the order they come.

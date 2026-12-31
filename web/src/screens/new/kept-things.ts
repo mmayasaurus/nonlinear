@@ -36,6 +36,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
+  if (about.startsWith('project-')) return name.startsWith('update') ? 'update' : /^(new milestone|milestone \d+) /.exec(name)?.[1]
   if (about === 'crew' && name.startsWith('account ')) return 'account'
   if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT)) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
@@ -236,6 +237,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
     const [, kind] = /^new (rule|learned|decision)$/.exec(name) ?? []
     const called = its?.name ?? 'a project'
+    const [milestone] = /^(new milestone|milestone \d+) /.exec(name) ?? []
+    if (milestone !== undefined || name.startsWith('update')) return {
+      title: milestone === undefined ? `An update of ${called}` : `${milestone.startsWith('new') ? 'A new milestone' : 'A milestone'} of ${called}`,
+      words: milestone === undefined ? textOf('update') : all([`${milestone}name`, `${milestone}note`]),
+      at: { screen: '/project/:project/:page?', parts: { project: what.project }, ...(milestone === undefined && { choices: { way: 'updates' } }) },
+      ...(!its && { isGone: true }),
+    }
     const at: Said['at'] =
       name === 'agreement' || name === 'new rule' || name === 'new decision'
         ? { screen: '/project/:project/:page?', parts: { project: what.project, page: 'brain' } }

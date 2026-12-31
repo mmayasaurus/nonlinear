@@ -346,6 +346,8 @@ pub fn issue_fields() -> (Bench, Agent, Vec<Field>) {
     let (b, a, cases) = every_field_of_an_issue();
     let mut fields: Vec<_> = cases.into_iter().map(|case| case.0).collect();
     fields.push(Field::Own);
+    // One needs a project first. `projects.rs` and `undo.rs` hold what it does.
+    fields.push(Field::Milestone);
     (b, a, fields)
 }
 
@@ -438,6 +440,8 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("note_replies", &[], "id"),
         ("note_seen", &[], "note_id, who"),
         ("templates", &[], "id"),
+        ("project_links", &[], "then_id, first_id"),
+        ("updates", &[], "id"),
         ("looks", &[], "id"),
         ("fonts", &[], "id"),
         ("font_files", &[], "id"),
@@ -454,7 +458,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         all[name] = table(name, &columns(name, without), order);
     }
     // Undoing creation leaves the view or field in Trash. Clearing a value leaves its row.
-    for name in ["saved_views", "own_fields"] {
+    for name in ["saved_views", "own_fields", "milestones"] {
         all[name] = table(
             &format!("{name} WHERE trashed_at IS NULL"),
             &columns(name, &["revision"]),

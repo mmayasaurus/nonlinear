@@ -226,6 +226,18 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             none || number(value).is_some(),
             "the number of a project, or null for none",
         ),
+        Field::Milestone => (
+            none || number(value).is_some(),
+            "the number of a milestone, or null for none",
+        ),
+        Field::WaitsFor => (
+            is_from && none
+                || object::<Diff>(value).is_some_and(|diff| {
+                    let mut all = diff.add.iter().chain(&diff.remove);
+                    all.all(|project| number(project).is_some())
+                }),
+            "written as {\"add\": [...], \"remove\": [...]}, with the projects' numbers",
+        ),
         Field::Parent => (none || value.is_string(), "an issue's ID, or null for none"),
         Field::ProofLevel => (
             none || one_of(value, &LEVELS),

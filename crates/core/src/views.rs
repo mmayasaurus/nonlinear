@@ -237,6 +237,7 @@ pub(crate) fn issue_view_for(
         Actor::Crew(id) => Some(id),
         _ => None,
     };
+    let milestone = crate::milestones::SHOWN;
     let (mut view, touches, created_by) = conn.query_row(
         &format!(
             "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
@@ -245,7 +246,8 @@ pub(crate) fn issue_view_for(
              i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
-             i.status_since, i.starts_on, {FIRST_WORK}
+             i.status_since, i.starts_on, {FIRST_WORK},
+             {milestone}, (SELECT name FROM milestones WHERE id = {milestone})
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -277,6 +279,13 @@ pub(crate) fn issue_view_for(
                 estimate: r.get(11)?,
                 due_on: r.get(12)?,
                 project: r.get(13)?,
+                milestone: match r.get(28)? {
+                    Some(id) => Some(nonlinear_wire::MilestoneName {
+                        id,
+                        name: r.get(29)?,
+                    }),
+                    None => None,
+                },
                 parent: r.get(14)?,
                 outside: r.get(16)?,
                 created_at: r.get(18)?,

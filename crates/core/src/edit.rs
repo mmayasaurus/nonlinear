@@ -297,6 +297,8 @@ fn compare(
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change, purpose)?,
         // Two who link it to different places don't undo each other.
         (Kind::Canvas, Field::Links) => true,
+        // Neither do two who choose different projects that it waits for.
+        (Kind::Project, Field::WaitsFor) => true,
         (Kind::Project, Field::Labels) => {
             projects::labels(tx.conn, thing)?.as_seen(change, purpose)?
         }

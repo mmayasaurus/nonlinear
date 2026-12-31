@@ -70,6 +70,22 @@ pub(crate) fn field_words(
             )?,
             None => None,
         },
+        Field::Milestone => match value.as_i64() {
+            Some(id) => one(
+                conn,
+                "SELECT iif(emptied_at IS NULL, name, 'a milestone that was permanently removed')
+                 FROM milestones WHERE id = ?1",
+                id,
+            )?,
+            None => None,
+        },
+        Field::WaitsFor => {
+            let mut names = Vec::new();
+            for id in value["add"].as_array().into_iter().flatten() {
+                names.extend(field_words(conn, Field::Project, id)?);
+            }
+            (!names.is_empty()).then(|| names.join(", "))
+        }
         Field::Picked => match (value["name"].as_str(), value["why"].as_str()) {
             (Some(name), Some("") | None) => Some(name.to_owned()),
             (Some(name), Some(why)) => Some(format!("{name}: {why}")),

@@ -120,6 +120,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
+        Op::ProjectPlan { .. } => ("project plan", Looks),
+        Op::DraftUpdate { .. } => ("draft update", Works),
+        Op::Owner(OwnerOp::SaveMilestone { .. }) => ("save milestone", Owner),
+        Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
         Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
@@ -260,6 +264,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
+        Op::Window(WindowOp::ProjectCourse { .. }) => ("project course", Shows),
+        Op::Window(WindowOp::ProjectDay { .. }) => ("project day", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
@@ -1265,6 +1271,12 @@ impl Asked<'_> {
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
+            Op::ProjectPlan { project } => value(store.project_plan(ctx, &project)),
+            Op::DraftUpdate {
+                project,
+                health,
+                text,
+            } => value(store.draft_update(ctx, &project, health, &text)),
             Op::Folders => crate::docs_folders::list(self.app, ctx, self.caller == Caller::Window),
             Op::Folder { name, path, offset } => {
                 crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)
@@ -1513,6 +1525,15 @@ impl Asked<'_> {
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }
+            OwnerOp::SaveMilestone { from, to, before } => {
+                value(store.save_milestone(ctx, from.as_ref(), &to, before))
+            }
+            OwnerOp::PublishUpdate {
+                project,
+                draft,
+                health,
+                text,
+            } => value(store.publish_update(ctx, project, draft, health, &text)),
             OwnerOp::TriageRule { team, from, to } => {
                 value(store.set_triage_rule(ctx, &team, &from, &to))
             }

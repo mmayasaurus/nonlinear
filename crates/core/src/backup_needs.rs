@@ -335,7 +335,7 @@ fn named_by(conn: &Connection, version: i64) -> rusqlite::Result<Option<Vec<Hash
 
 fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<Option<Vec<Hash>>> {
     // A new version must say where it keeps files before anything can go.
-    if !matches!(version, 1..=24) {
+    if !matches!(version, 1..=26) {
         return Ok(None);
     }
     let mut all = Vec::new();

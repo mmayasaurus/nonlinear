@@ -117,6 +117,7 @@ export function valuesOf(row: IssueRow, by: Condition['by'], today: string): Exc
     case 'type': return all(row.type)
     case 'area': return all(row.area)
     case 'project': return all(row.project)
+    case 'milestone': return all(row.milestone ?? null)
   }
 }
 

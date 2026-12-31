@@ -28,7 +28,8 @@ Find and work on issues:
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues
-  projects     List your teams' projects and their numbers
+  projects     List your teams' projects, or show one with its milestones and updates
+  update       Draft an update on how a project is going. The owner publishes it
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions
   folders      List the folders in Docs that you can read

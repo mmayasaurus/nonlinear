@@ -17,6 +17,7 @@ import { useWords } from '../shell/router.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
 import { addEach, useAdding } from './adding.ts'
 import { ProjectNew } from './new.tsx'
+import { LivePlan } from './plan.tsx'
 import { ProjectPlace, TrashingProject } from './place.tsx'
 import { ProjectSettings } from './settings.tsx'
 
@@ -29,8 +30,9 @@ export function Project(props: ScreenProps) {
   if (page === 'pages') return <ProjectPlace project={project} page="pages"><ProjectPages project={project.id} /></ProjectPlace>
   if (page === 'canvases') return <ProjectPlace project={project} page="canvases" action={<NewProjectCanvas project={project} />}><ProjectCanvases project={project} /></ProjectPlace>
   if (page === 'room') return <ProjectRoom project={project} />
-  if (page !== 'brain') return <ProjectIssues {...props} />
-  return <ProjectPlace project={project} page="brain"><ProjectBrain project={project} /></ProjectPlace>
+  if (page === 'issues') return <ProjectIssues {...props} />
+  if (page === 'brain') return <ProjectPlace project={project} page="brain"><ProjectBrain project={project} /></ProjectPlace>
+  return <ProjectPlace project={project} page="plan"><LivePlan project={project} /></ProjectPlace>
 }
 
 export function SettingsOfProject({ project }: ScreenProps) {

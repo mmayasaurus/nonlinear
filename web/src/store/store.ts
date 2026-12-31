@@ -203,7 +203,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
   | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
-  | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
+  | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
 >
@@ -226,6 +226,7 @@ const issueValues = {
   starts_on: (view) => view.starts_on,
   due_on: (view) => view.due_on,
   project: (view) => view.project,
+  milestone: (view) => view.milestone?.id ?? null,
   parent: (view) => view.parent,
   proof_level: (view) => view.own_proof_level,
   touches: (view) => view.touches,
@@ -1358,6 +1359,7 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
+    if (field === 'milestone') return row.milestone ?? null
     return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] : undefined
   }
 

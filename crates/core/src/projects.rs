@@ -135,6 +135,7 @@ pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Va
         Field::Orchestrator => named(role.map(|(crew, _)| crew))?,
         Field::ShownName => json!(role.and_then(|(_, shown)| shown)),
         Field::Labels => shown_now(conn, On::Project(project.id))?,
+        Field::WaitsFor => json!(crate::milestones::waits_for(conn, project.id)?),
         Field::Name => project.column(conn, "name")?,
         Field::Goal => project.column(conn, "goal")?,
         Field::Agreement => project.column(conn, "agreement")?,
@@ -222,6 +223,7 @@ pub(crate) fn set(
         Field::Orchestrator => set_orchestrator(tx, project, rule, to, purpose),
         Field::ShownName => set_shown_name(tx, project, rule, to.as_str()),
         Field::Labels => set_labels(tx, project, rule, to),
+        Field::WaitsFor => crate::milestones::set_waits_for(tx, project, rule, to, purpose),
         _ => Err(nobody_knows(project, *field)),
     }
 }

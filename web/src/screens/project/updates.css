@@ -35,13 +35,16 @@
   .update-send .refused:not(:empty) {
     margin-top: 8px;
   }
+  .update-whole > * + * {
+    margin-top: 10px;
+  }
   .update-ways {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
 
-    > :last-child {
+    .updates & > :last-child {
       margin-left: auto;
     }
   }

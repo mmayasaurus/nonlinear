@@ -165,6 +165,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  project_plan: import('../wire/ProjectPlan.ts').ProjectPlan
+  draft_update: number
   folders: DocsPlace[]
   folder: DocsRead
   pages: PageLine[]
@@ -260,6 +262,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   skip_automation: null
   undo_automation: number[]
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
+  save_milestone: import('../wire/SavedMilestone.ts').SavedMilestone
+  publish_update: number
   triage_rule: number[]
   set_waits_for_me: number[]
   set_look: number[]
@@ -322,6 +326,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
+  project_course: import('../wire/ProjectCourse.ts').ProjectCourse
+  project_day: string[]
   named_in: NamedIn[]
   history: HistoryLine[]
   pauses: PauseView[]
@@ -492,6 +498,8 @@ const kinds = {
   next: 'looks',
   automations: 'looks',
   templates: 'looks',
+  project_plan: 'looks',
+  draft_update: 'changes',
   triage: 'looks',
   judge: 'changes',
   submit: 'changes',
@@ -593,6 +601,8 @@ const ownerKinds = {
   skip_automation: 'changes',
   undo_automation: 'changes',
   save_template: 'changes',
+  save_milestone: 'changes',
+  publish_update: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
   set_look: 'changes',
@@ -655,6 +665,8 @@ const windowKinds = {
   favorites: 'looks',
   snoozed: 'looks',
   waiting_on_you: 'looks',
+  project_course: 'looks',
+  project_day: 'looks',
   named_in: 'looks',
   history: 'looks',
   pauses: 'looks',

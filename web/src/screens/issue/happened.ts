@@ -129,6 +129,7 @@ const fields: Record<string, string> = {
   'issue.priority': 'priority',
   'issue.estimate': 'estimate',
   'issue.project': 'project',
+  'issue.milestone': 'milestone',
   'issue.status': 'status',
   'issue.starts_on': 'start date',
   'issue.due_on': 'due date',

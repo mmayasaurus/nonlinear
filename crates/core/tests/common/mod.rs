@@ -87,6 +87,7 @@ pub fn new_issue(title: &str) -> NewIssue {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -188,7 +189,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 basics.teams,
                 rows("SELECT * FROM automations ORDER BY id")
             ),
-            Part::Projects => format!("{:?}", basics.projects),
+            Part::Projects => format!(
+                "{:?} {} {}",
+                basics.projects,
+                rows("SELECT * FROM project_links ORDER BY then_id, first_id"),
+                rows("SELECT * FROM updates ORDER BY id")
+            ),
             Part::Labels => format!("{:?}", basics.labels),
             Part::Crew => {
                 // A session runs out by the clock, and no event tells that.

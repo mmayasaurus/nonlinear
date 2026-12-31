@@ -727,6 +727,10 @@ impl Going {
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
             ),
             (
+                TrashKind::Milestone,
+                "SELECT id FROM milestones WHERE project_id IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
                 TrashKind::DocsFolder,
                 "SELECT id FROM docs_folders WHERE project_id IN (SELECT value FROM json_each(:projects))",
             ),
@@ -1189,6 +1193,26 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Automation,
         "UPDATE automations SET name = '', body = '{}', next_day = NULL, next_at = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Milestone,
+        "UPDATE milestones SET name = '', note = '', due_on = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM project_links WHERE first_id IN (SELECT value FROM json_each(:these))
+             OR then_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM updates WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM inbox WHERE kind = 'update_drafted' AND event_id IN
+          (SELECT id FROM events WHERE kind = 'update.draft'
+           AND after ->> 'project' IN (SELECT value FROM json_each(:these)))",
     ),
     (
         TrashKind::Template,
@@ -2287,6 +2311,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for kind in [
         TrashKind::Project,
         TrashKind::Template,
+        TrashKind::Milestone,
         TrashKind::Automation,
         TrashKind::Label,
         TrashKind::Fact,
@@ -2329,6 +2354,13 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             conn,
             "kind LIKE 'room.%' AND after ->> 'room' IN
                  (SELECT id FROM rooms WHERE project_id IN (SELECT value FROM json_each(?2)))",
+            going.list(TrashKind::Project),
+        )?;
+    }
+    if going.of(TrashKind::Project).next().is_some() {
+        blank(
+            conn,
+            "kind LIKE 'update.%' AND after ->> 'project' IN (SELECT value FROM json_each(?2))",
             going.list(TrashKind::Project),
         )?;
     }

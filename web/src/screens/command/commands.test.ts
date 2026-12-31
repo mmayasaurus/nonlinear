@@ -169,7 +169,7 @@ test('for several selected issues it offers what their bar offers, and says who 
   expect(group.title).toBe('3 issues selected: TST-14, TST-21 and TST-35')
   expect(group.commands.map(({ words }) => words)).toEqual([
     'Change status', 'Change priority', 'Add a label', 'Change project', 'Change owner',
-    'Set start date…', 'Set due date…', 'Move them to Trash…', 'Move them to another team…', 'Flag them', 'Copy as Markdown', 'Deselect all',
+    'Set milestone…', 'Set start date…', 'Set due date…', 'Move them to Trash…', 'Move them to another team…', 'Flag them', 'Copy as Markdown', 'Deselect all',
   ])
   const trash = group.commands.find(({ words }) => words === 'Move them to Trash…')
   expect(trash?.note).toBe('agent-a has TST-14 and agent-b has TST-21. You’re asked before a claim ends.')

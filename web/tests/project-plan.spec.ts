@@ -2,18 +2,18 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { button, called, enter, expectGood, looks, open, others, shown, take, test } from './planning.ts'
 import { pointAt, press } from './gallery.ts'
 
-// The overview of a project: its steps, its graph, its latest update and what is set.
+// The overview of a project: its milestones, its graph, its latest update and what is set.
 
 for (const look of looks) {
   test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow()
-    await expectGood(page, look, ['ProjectPlan', 'ProjectPlanPartly', 'ProjectPlanNew', 'ProjectPlanComes'])
+    await expectGood(page, look, ['ProjectPlan', 'ProjectPlanPartly', 'ProjectPlanNew', 'ProjectPlanComes', 'ProjectBare', 'ProjectStepAdd'])
   })
 }
 
 const graph = (page: Page) => page.getByRole('slider', { name: 'Issues, week by week' })
 const says = (page: Page) => page.locator('.graph-says')
-const steps = (page: Page) => page.getByRole('region', { name: 'Steps' })
+const steps = (page: Page) => page.getByRole('region', { name: 'Milestones' })
 
 test('the plan is a tab of the project, and its views show only if there is more than one', async ({ page }) => {
   await open(page, 'ProjectPlan')
@@ -232,33 +232,87 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await expect(page.locator('.graph-key')).toHaveText('Unknown before November 8: how many had begun.')
 })
 
-test('a step says until when it is and how far it has come, and the present one is named', async ({ page }) => {
+test('a milestone says until when it is and how far it has come, and the present one is named', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  await expect(steps(page).getByRole('listitem')).toHaveText([
+  await expect(steps(page).getByRole('row')).toHaveText([
     'One agent for each issueFinished on December 414 of 14 done',
     'Everything out of the other trackerNowUntil Friday, December 189 of 16 done, 6 begun',
     'Undo and checks that holdUntil January 83 of 9 done',
     'The board without a mouseIn January1 of 5 done',
   ])
   await expect(steps(page)).toContainText('1 of 4 finished')
-  await expect(steps(page).getByRole('img', { name: 'Current step' })).toHaveCount(1)
+  await expect(steps(page).getByRole('img', { name: 'Current milestone' })).toHaveCount(1)
   await enter(page, '9 of 16 done in Everything out of the other tracker: show the issues')
   await enter(page, '6 begun in Everything out of the other tracker: show the issues')
-  await enter(page, 'Add a step')
-  expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now', 'onAddStep'])
+  expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now'])
 })
 
-test('a step that goes away gives the focus to the next one, and one that moves keeps it', async ({ page }) => {
+test('a milestone is added, changed and moved right there, and a month means its last day', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await enter(page, 'Add a milestone')
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await expect(name).toBeFocused()
+  await name.fill('Bring old comments across')
+  await enter(page, 'Set a due date')
+  await page.getByRole('combobox', { name: 'Enter a date' }).or(page.getByRole('textbox', { name: 'Enter a date' })).fill('Feb 3')
+  await page.keyboard.press('Enter')
+  await page.getByRole('radio', { name: 'Month' }).click()
+  // Esc leaves it, and what was written is still there.
+  await name.press('Escape')
+  await enter(page, 'Continue the new milestone')
+  await expect(name).toHaveValue('Bring old comments across')
+  await name.press('Enter')
+  await expect(steps(page).getByRole('row')).toHaveCount(5)
+  await expect(steps(page).getByRole('row').last()).toContainText('In February')
+
+  await enter(page, 'More about Undo and checks that hold')
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Undo that holds')
+  await enter(page, 'Save')
+  await expect(steps(page).getByRole('row').nth(2)).toContainText('Undo that holds')
+
+  // The grip takes it, the arrows lead to the place, and Enter puts it there.
+  await button(page, 'Move One agent for each issue').focus()
+  for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key)
+  expect((await called(page)).slice(0, 2)).toEqual(['onSaveMilestone new Bring old comments across  2027-02-28 month', 'onSaveMilestone 3 Undo that holds  2027-01-08 day'])
+  expect((await called(page)).at(-1)).toMatch(/^onMoveMilestone 1 /)
+})
+
+test('what the project is for is written where it stands, and saved when its field is left', async ({ page }) => {
+  await open(page, 'ProjectBare')
+  await enter(page, 'Describe what this project is for')
+  const field = page.getByRole('textbox', { name: 'What this project is for' })
+  await expect(field).toBeFocused()
+  await field.fill('Everybody finds what they look for.')
+  await field.press('Escape')
+  expect(await called(page)).toEqual(['onGoal Everybody finds what they look for.'])
+  await expect(page.locator('.overview-goal')).toContainText('Everybody finds what they look for.')
+  // Nobody counts from day to day yet, so it says how it stands now.
+  await enter(page, '3 of 11 done in Claims and status: show the issues')
+  expect((await called(page)).at(-1)).toBe('onShow project 1 all now')
+})
+
+test('a draft stands where the latest update does, and is published there', async ({ page }) => {
+  await open(page, 'ProjectStepAdd')
+  const draft = page.getByRole('region', { name: 'An update that waits to be published' })
+  await expect(draft).toContainText('Drafted by agent-e · 2 more finished since')
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toHaveCount(0)
+  await enter(page, 'Publish')
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeVisible()
+  expect((await called(page))[0]).toMatch(/^onPublish 2 on_track: /)
+})
+
+test('a milestone that goes away gives the focus to the next one, and one that moves keeps it', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const number = '3 of 9 done in Undo and checks that hold: show the issues'
   await button(page, number).focus()
   const planned = await shown(page)
   await others(page, { planned: { ...planned, steps: [...planned.steps].reverse() } })
-  await expect(steps(page).getByRole('listitem').first()).toContainText('The board without a mouse')
+  await expect(steps(page).getByRole('row').first()).toContainText('The board without a mouse')
   await expect(button(page, number)).toBeFocused()
   await others(page, { planned: { ...planned, steps: [...planned.steps].reverse().filter(({ id }) => id !== 3) } })
-  await expect(steps(page).getByRole('listitem')).toHaveCount(3)
-  await expect(steps(page).getByRole('listitem').filter({ hasText: 'Everything out of the other tracker' })).toBeFocused()
+  await expect(steps(page).getByRole('row')).toHaveCount(3)
+  await expect(steps(page).getByRole('row').filter({ hasText: 'Everything out of the other tracker' })).toBeFocused()
 })
 
 test('a number that somebody else brings to nothing leaves the focus where it stood', async ({ page }) => {
@@ -267,7 +321,7 @@ test('a number that somebody else brings to nothing leaves the focus where it st
   const planned = await shown(page)
   const none = planned.steps.map((step) => (step.id === 2 ? { ...step, begun: 0 } : step))
   await others(page, { planned: { ...planned, steps: none } })
-  await expect(steps(page).getByRole('listitem').nth(1)).toBeFocused()
+  await expect(steps(page).getByRole('row').nth(1)).toBeFocused()
 
   // In the table too: there a 0 is only a 0. The keys rest for a moment, and a press doesn't.
   await button(page, 'Show as a table').click()
@@ -339,23 +393,22 @@ test('an update keeps apart what somebody said, the words, and what was counted'
   expect(await called(page)).toEqual(['onShowIssues Added, December 7 to 13: TST-41, TST-42', 'onWriteUpdate'])
   await open(page, 'ProjectPlanNew')
   await expect(update).toContainText('No updates yet.')
-  await expect(steps(page).getByRole('heading', { name: 'No steps yet' })).toBeVisible()
-  await enter(page, 'Add a step')
-  expect(await called(page)).toEqual(['onAddStep'])
+  await expect(steps(page).getByRole('heading', { name: 'No milestones yet' })).toBeVisible()
+  await expect(button(page, 'Add a milestone')).toBeVisible()
 })
 
-test('a published "On track" update keeps the late step that stood beside it', async ({ page }) => {
+test('a published "On track" update keeps the late milestone that stood beside it', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const facts = { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 13, 12), done: ['TST-1'], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 }
   const late = [{ id: 2, name: 'Everything out of the other tracker', due_on: '2026-12-13', due_by: 'day', all: 16, done: 12 }]
   await others(page, { update: { id: 2, health: 'on_track', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
   const update = page.getByRole('region', { name: 'Latest update', exact: true })
-  await expect(update.locator('.update-late')).toHaveText('The step Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
+  await expect(update.locator('.update-late')).toHaveText('The milestone Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
   await others(page, { update: { id: 2, health: 'at_risk', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
   await expect(update.locator('.update-late')).toHaveCount(0)
 })
 
-test('the forecast gives the focus to Steps when the project goes back to planned, and the keys rest', async ({ page }) => {
+test('the forecast gives the focus to Milestones when the project goes back to planned, and the keys rest', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const planned = await shown(page)
   await enter(page, /^More options/)
@@ -395,11 +448,11 @@ test('the added issues and the first update leave the focus in their sections', 
   await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeFocused()
 })
 
-test('Add a step leaves the focus at Steps when the last step goes or the first arrives', async ({ page }) => {
+test('Add a milestone leaves the focus at Milestones when the last one goes or the first arrives', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const planned = await shown(page)
   for (const next of [[], planned.steps]) {
-    await button(page, 'Add a step').focus()
+    await button(page, 'Add a milestone').focus()
     await others(page, { planned: { ...planned, steps: next } })
     await expect(steps(page)).toBeFocused()
   }
@@ -527,9 +580,8 @@ test('a project can’t wait for one that waits for it', async ({ page }) => {
 test('while Nonlinear doesn’t answer nothing changes, and each thing says why', async ({ page }) => {
   await open(page, 'ProjectPlan', { off: '1' })
   await enter(page, '6 begun in Everything out of the other tracker: show the issues')
-  await enter(page, 'Add a step')
-  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await enter(page, 'Write update…')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await enter(page, /State$/)
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await graph(page).focus()
@@ -580,17 +632,17 @@ test('without anything in the graph there is no button for its table', async ({ 
   await expect(button(page, /^Show as a/)).toHaveCount(0)
 })
 
-test('a step that was finished stays finished when all of its issues go', async ({ page }) => {
+test('a milestone that was finished stays finished when all of its issues go', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const planned = await shown(page)
   const [first] = planned.steps
-  await expect(steps(page).getByRole('listitem').first()).toContainText('Finished on')
+  await expect(steps(page).getByRole('row').first()).toContainText('Finished on')
   await others(page, { planned: { ...planned, steps: planned.steps.map((step) => (step.id === first?.id ? { ...step, all: 0, begun: 0, done: 0 } : step)) } })
-  const line = steps(page).getByRole('listitem').first()
+  const line = steps(page).getByRole('row').first()
   await expect(line).toContainText('No issues left')
   await expect(line).toContainText('Finished on')
   await expect(line).not.toContainText('Now')
-  await expect(steps(page).getByRole('listitem').nth(1)).toContainText('Now')
+  await expect(steps(page).getByRole('row').nth(1)).toContainText('Now')
   await expect(steps(page)).toContainText('1 of 4 finished')
 })
 

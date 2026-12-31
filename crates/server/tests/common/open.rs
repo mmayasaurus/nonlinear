@@ -438,6 +438,7 @@ pub fn issue(store: &Store, title: &str) -> String {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),

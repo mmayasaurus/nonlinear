@@ -19,7 +19,9 @@ impl Store {
                 "SELECT projects.id, teams.prefix, projects.name, state,
                      (SELECT count(*) FROM issues JOIN statuses s ON s.id = status_id
                       WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open}),
-                     EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=projects.id)
+                     EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=projects.id),
+                     (SELECT health FROM updates WHERE project_id = projects.id AND state = 'out'
+                      ORDER BY id DESC LIMIT 1)
                  FROM projects JOIN teams ON teams.id = projects.team_id OR teams.id IN
                      (SELECT team_id FROM project_teams WHERE project_id = projects.id)
                  WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL
@@ -37,6 +39,9 @@ impl Store {
                         name: r.get(2)?,
                         state: r.get(3)?,
                         open: r.get(4)?,
+                        health: r
+                            .get::<_, Option<String>>(6)?
+                            .and_then(|word| crate::updates::health_of(word).ok()),
                     })
                 })?
                 .collect::<Result<_, _>>()?;

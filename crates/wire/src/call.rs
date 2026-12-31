@@ -276,6 +276,16 @@ pub enum Op {
     /// The projects of the teams that the caller works in, by team and name. Answers a list
     /// of `ProjectLine`.
     Projects,
+    /// The overview of a project, by its number or its name.
+    ProjectPlan {
+        project: String,
+    },
+    /// Writes the draft of an update for a project. The owner publishes it.
+    DraftUpdate {
+        project: String,
+        health: crate::ProjectHealth,
+        text: String,
+    },
     /// What the caller has claimed or owns, in any team, as `IssueView`.
     Mine,
     /// Answers an `IssueView`.
@@ -628,6 +638,20 @@ pub enum OwnerOp {
     SaveTemplate {
         from: Option<crate::IssueTemplate>,
         to: crate::IssueTemplate,
+    },
+    /// Adds a milestone, changes one or gives it another place. `before` is the one that it
+    /// stands before then, and without one it stands last.
+    SaveMilestone {
+        from: Option<crate::MilestoneForm>,
+        to: crate::MilestoneForm,
+        before: Option<i64>,
+    },
+    /// Publishes an update. `draft` is the one that it began with.
+    PublishUpdate {
+        project: i64,
+        draft: Option<i64>,
+        health: crate::ProjectHealth,
+        text: String,
     },
     TriageRule {
         team: String,
