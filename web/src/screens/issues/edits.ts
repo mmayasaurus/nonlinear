@@ -89,14 +89,24 @@ export function pickedLabels(labels: readonly LabelView[], picked: readonly numb
 }
 
 /** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
-export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known): Edit[] {
+export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known, seen: readonly IssueRow[] = rows): Edit[] {
   return rows.flatMap((row) => {
     if (row.labels.includes(label) === isOn) return []
+    // Only a label that was there when the menu opened may go from a group for this one.
+    const had = isOn ? (seen.find(({ id }) => id === row.id) ?? row).labels : row.labels
     const others = isOn ? replacedBy(label, labels, row.team) : []
-    const remove = isOn ? row.labels.filter((id) => others.includes(id)) : [label]
+    const remove = isOn ? had.filter((id) => others.includes(id)) : [label]
     // Even an empty list says what was seen. With null the core would take off a label
     // that somebody else put in the group meanwhile.
-    return [edit(row, 'labels', { add: row.labels, remove: [] }, { add: isOn ? [label] : [], remove })]
+    return [edit(row, 'labels', { add: had, remove: [] }, { add: isOn ? [label] : [], remove })]
+  })
+}
+
+/** The rows with a label put on or taken off, as `toLabel` does it. */
+export function withLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known): IssueRow[] {
+  return rows.map((row) => {
+    const goes = isOn ? [label, ...replacedBy(label, labels, row.team)] : [label]
+    return { ...row, labels: [...row.labels.filter((id) => !goes.includes(id)), ...(isOn ? [label] : [])] }
   })
 }
 

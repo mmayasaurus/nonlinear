@@ -91,6 +91,8 @@ test('of a group with only one label the other one goes', () => {
     { add: [2], remove: [1] }, { add: [2], remove: [] },
   ])
   expect(toLabel([busy], 3, true, known)[0]?.changes[0]?.to).toEqual({ add: [3], remove: [] })
+  // "Bug" came while the menu was open. It isn't taken off unasked: the core sees it, and refuses.
+  expect(toLabel([busy], 2, true, known, [{ ...busy, labels: [4] }])[0]?.changes[0]).toEqual({ field: 'labels', from: { add: [4], remove: [] }, to: { add: [2], remove: [] } })
   expect(toLabel([busy, free], 1, false, known)).toEqual([
     { what: { issue: 'TST-14' }, changes: [{ field: 'labels', from: { add: [1, 4], remove: [] }, to: { add: [], remove: [1] } }] },
   ])

@@ -22,4 +22,4 @@ Use the right-click menu to change one issue or apply the same change to several
 
 - A change to several issues counts as one step in `screen:/history`. `key:undo` takes the whole change back.
 - **Cycle** needs one team with [cycles](guide:cycles) turned on. **Set milestone…** needs one project with milestones.
-- If any issue lacks your flag, you can flag them all. Once all are flagged, choose `button:Take your flag off` in the three-dot menu or `button:Remove flag` in the [command menu](guide:command-menu).
+- If any issue lacks your flag, you can flag them all. Once all are flagged, choose `button:Take your flag off` in the bar’s three-dot menu, or `button:Remove flag` in the right-click menu or the [command menu](guide:command-menu).
