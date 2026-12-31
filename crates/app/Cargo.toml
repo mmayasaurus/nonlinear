@@ -75,6 +75,7 @@ objc2-app-kit = { workspace = true, features = [
     "NSMenu",
     "NSMenuItem",
     "NSResponder",
+    "NSScreen",
     "NSSecureTextField",
     "NSTextField",
     "NSView",
@@ -105,6 +106,7 @@ objc2-foundation = { workspace = true, features = [
     "NSOperation",
     "NSString",
     "NSURL",
+    "NSUserDefaults",
 ] }
 objc2-user-notifications = { workspace = true, features = [
     "UNNotification",

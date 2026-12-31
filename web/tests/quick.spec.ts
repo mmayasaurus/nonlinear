@@ -207,7 +207,7 @@ test.describe('its keys', () => {
     await page.keyboard.press('KeyN')
     for (const one of ['Meta', 'Alt', 'Shift']) await page.keyboard.up(one)
     await expect(box(page).getByRole('img', { name: 'Shift, Option, Command, N' })).toBeVisible()
-    await expect(box(page)).toContainText('Test the shortcutCheck that Nonlinear gets the shortcut. Another app may be using it.')
+    await expect(box(page)).toContainText('Test the shortcutPress the same keys again to check that Nonlinear gets the shortcut.')
     await expectSent(page, ['try', '⇧⌥⌘N', 'KeyN'])
     await expectNoBarriers(page)
     await others(page, 'says', 'works')
@@ -331,7 +331,7 @@ test.describe('its keys', () => {
     expect((await sent(page)).map(([what]) => what)).toEqual(['try', 'cancel', 'cancel'])
   })
 
-  test('"Leave it off" and "None" take them away', async ({ page }) => {
+  test('"Leave it off" removes the shortcut', async ({ page }) => {
     await open(page)
     await button(page, 'Leave it off').click()
     await expect(dialog(page)).toHaveCount(0)
@@ -341,9 +341,9 @@ test.describe('its keys', () => {
     await expectSent(page, ['off'])
   })
 
-  test('"None" on the page keeps the focus', async ({ page }) => {
+  test('"Turn off" on the page keeps the focus', async ({ page }) => {
     await openYours(page, 'keys')
-    await button(page, 'None').press('Enter')
+    await button(page, 'Turn off').press('Enter')
     await expectSent(page, ['none'])
     await expect(button(page, 'Change…')).toBeFocused()
   })
@@ -433,7 +433,7 @@ test('whoever closes a list with a press on the words gets to the pickers with T
   await expect(page.locator('.pop')).toHaveCount(0)
   await words(page).focus()
   await page.keyboard.press('Tab')
-  await expect(button(page, 'Claims and status Project')).toBeFocused()
+  await expect(button(page, 'Workshop Team')).toBeFocused()
 })
 
 test('nothing can be picked while it is being added', async ({ page }) => {

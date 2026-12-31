@@ -86,6 +86,10 @@ impl Outside for Noted {
 }
 
 impl Front for Noted {
+    fn quick(&self, _: nonlinear_wire::Quick) -> Result<nonlinear_wire::QuickReply, String> {
+        unreachable!()
+    }
+
     fn new_window(&self, address: &str) -> Result<(), String> {
         self.note(format!("window {address}"));
         Ok(())

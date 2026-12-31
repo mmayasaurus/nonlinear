@@ -126,6 +126,7 @@ pub struct Running {
     pub ours: Ours,
     /// The window's key in this run. It goes into our own page and nowhere else.
     pub key: String,
+    pub quick_key: String,
     /// Weak, because the folder is held as long as anybody has the store.
     pub store: Weak<Store>,
     stop: oneshot::Sender<()>,
@@ -171,6 +172,7 @@ pub fn begin(
     let running = Running {
         ours: Ours::on(port),
         key: window.key.clone(),
+        quick_key: window.quick_key.clone(),
         store: Arc::downgrade(&store),
         stop,
         over,
@@ -244,6 +246,7 @@ impl Running {
         Running {
             ours: Ours::on(1),
             key: String::new(),
+            quick_key: String::new(),
             store: Weak::new(),
             stop: oneshot::channel().0,
             over: mpsc::channel().1,

@@ -285,6 +285,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
+            | WindowOp::Quick(_)
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::NonLink
@@ -3630,6 +3631,11 @@ async fn what_the_window_asks_of_the_mac() {
     let url = "https://example.com/a?b#c".to_owned();
     let (answer, asked) = asks(WindowOp::OpenLink { url: url.clone() }).await;
     assert_eq!((answer, asked), (Value::Null, AskedOfMac::OpenLink { url }));
+    let quick = nonlinear_wire::Quick::Show;
+    assert_eq!(
+        asks(WindowOp::Quick(quick.clone())).await,
+        (json!("done"), AskedOfMac::Quick(quick))
+    );
     let address = "/issues/TST-1?a=b#c".to_owned();
     let op = WindowOp::NewWindow {
         address: address.clone(),

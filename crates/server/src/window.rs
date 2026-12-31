@@ -40,6 +40,8 @@ const CUTTING: Duration = Duration::from_secs(45);
 #[derive(Clone)]
 pub struct Window {
     pub key: String,
+    /// Only for the small window. It can't ask for any of the Mac's other tools.
+    pub quick_key: String,
     pub desk: Arc<dyn Desk>,
     pub copy: CopyKind,
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
@@ -54,6 +56,7 @@ impl Window {
     pub fn new(desk: Arc<dyn Desk>, copy: CopyKind) -> Result<Window, CoreError> {
         Ok(Window {
             key: new_key(STARTS)?,
+            quick_key: new_key(STARTS)?,
             desk,
             copy,
             server: Default::default(),
@@ -72,6 +75,20 @@ impl fmt::Debug for Window {
     }
 }
 
+// An older Quick Add draft has a plain ID. Only the one already open belongs here.
+fn quick_drafts(app: &App) -> Result<impl Fn(&str) -> bool + use<>, CoreError> {
+    let open = app.store.pref("quick.open")?;
+    Ok(move |key: &str| {
+        let Some((id, _)) = key
+            .strip_prefix("draft.new-")
+            .and_then(|key| key.split_once('.'))
+        else {
+            return false;
+        };
+        id.starts_with("quick-") || open.as_ref().and_then(Value::as_str) == Some(id)
+    })
+}
+
 /// Answers what the window asked for with its own key.
 pub(crate) async fn answer(
     app: &Arc<App>,
@@ -80,6 +97,7 @@ pub(crate) async fn answer(
     ctx: Ctx,
     link: Option<&Link>,
     newest: &mut Option<nonlinear_wire::Newest>,
+    quick: bool,
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     if app.is_practice()
@@ -308,7 +326,13 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::Rows(which) => at_the_store(app, move |app| {
+            if !quick {
+                return value(app.store.rows(which));
+            }
+            // The shared store asks for a first page. Only Alike returns matches here.
+            Ok(json!({"rows": [], "gone": [], "at": app.store.newest()?.event}))
+        }).await,
         WindowOp::AutomationRuns { team } => {
             at_the_store(app, move |app| value(app.store.automation_runs(&team))).await
         }
@@ -330,7 +354,46 @@ pub(crate) async fn answer(
         }
         WindowOp::Basics => {
             let copy = window.copy;
-            at_the_store(app, move |app| value(app.store.basics(copy))).await
+            at_the_store(app, move |app| {
+                let mut basics = app.store.basics(copy)?;
+                if quick {
+                    basics.prefs.retain(|key, _| matches!(key.as_str(), "quick.open" | "new.last" | "look"));
+                    basics.unread.clear();
+                    basics.retired.clear();
+                    basics.owner_name = None;
+                    for team in &mut basics.teams {
+                        team.related_by_name = false;
+                        team.statuses.clear();
+                        team.repos.clear();
+                        team.proof_rules.clear();
+                        team.who_checks.clear();
+                    }
+                    for project in &mut basics.projects {
+                        project.priority = 0;
+                        project.state.clear();
+                        project.goal.clear();
+                        project.agreement.clear();
+                        project.lead = None;
+                        project.orchestrator = None;
+                        project.shown_name = None;
+                        project.look = None;
+                        project.health = None;
+                        project.starts_on = None;
+                        project.due_on = None;
+                        project.labels.clear();
+                        project.partner_teams = None;
+                    }
+                    basics.crew.retain(|person| !person.teams.is_empty() || person.teams_in_trash.is_empty());
+                    for person in &mut basics.crew {
+                        person.teams_in_trash.clear();
+                        person.on_shift = false;
+                        person.strengths.clear();
+                        person.account = None;
+                        person.family.clear();
+                    }
+                }
+                value(Ok(basics))
+            }).await
         }
         WindowOp::NamedIn { id } => {
             at_the_store(app, move |app| value(app.store.named_in(&id))).await
@@ -372,7 +435,13 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.has_event(&seen))).await
         }
         WindowOp::ChangesSince { at } => {
-            at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
+            at_the_store(app, move |app| {
+                let mut changes = app.live.since(&app.store, at)?;
+                if quick {
+                    crate::live::for_quick(&mut changes);
+                }
+                value(Ok(changes))
+            }).await
         }
         // ---- What the screens read beside the rows ----
         WindowOp::Brain {
@@ -391,7 +460,14 @@ pub(crate) async fn answer(
             parent,
         } => {
             at_the_store(app, move |app| {
-                value(app.store.alike(&team, &title, parent.as_deref()))
+                let found = app.store.alike(&team, &title, parent.as_deref())?;
+                if quick {
+                    return Ok(found.iter().map(|row| json!({
+                        "id": row.id, "title": row.title, "outside": row.outside,
+                        "status_kind": row.status_kind, "claim": row.claim.as_ref().map(|claim| json!({"crew": claim.crew}))
+                    })).collect());
+                }
+                value(Ok(found))
             })
             .await
         }
@@ -451,7 +527,13 @@ pub(crate) async fn answer(
         WindowOp::BeforeJoin { from, into } => {
             at_the_store(app, move |app| value(app.store.before_join(from, into))).await
         }
-        WindowOp::Looks => at_the_store(app, |app| value(app.store.looks())).await,
+        WindowOp::Looks => at_the_store(app, move |app| {
+            let mut looks = app.store.looks()?;
+            if quick {
+                looks.saved.clear();
+            }
+            value(Ok(looks))
+        }).await,
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
@@ -462,6 +544,12 @@ pub(crate) async fn answer(
             copied_to,
         } => {
             at_the_store(app, move |app| {
+                if quick {
+                    let owns = quick_drafts(app)?;
+                    if !owns(&key) || copied_to.as_ref().is_some_and(|(copy, _)| !owns(copy)) {
+                        return Err(Refusal::forbidden("Open this draft in the main window."));
+                    }
+                }
                 value(
                     app.store
                         .set_draft(&ctx, &key, there.as_deref(), to, copied_to.as_ref()),
@@ -469,9 +557,24 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::Drafts => at_the_store(app, |app| value(app.store.drafts())).await,
+        WindowOp::Drafts => at_the_store(app, move |app| {
+            let mut drafts = app.store.drafts()?;
+            if quick {
+                let owns = quick_drafts(app)?;
+                drafts.retain(|draft| owns(&draft.key));
+            }
+            value(Ok(drafts))
+        }).await,
         WindowOp::DraftsNamed { keys } => {
-            at_the_store(app, move |app| value(app.store.drafts_named(&keys))).await
+            at_the_store(app, move |app| {
+                if quick {
+                    let owns = quick_drafts(app)?;
+                    if !keys.iter().all(|key| owns(key)) {
+                        return Err(Refusal::forbidden("Open this draft in the main window."));
+                    }
+                }
+                value(app.store.drafts_named(&keys))
+            }).await
         }
 
         WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
@@ -1016,6 +1119,27 @@ pub(crate) async fn answer(
             };
             ask(&app, window, turn, copy, |desk, copy| {
                 desk.show_in_finder(&copy).map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::Quick(what) => {
+            if app.is_only_looked_at() {
+                return Err(Refusal::invalid(
+                    "Backup previews use a single window. Open Quick Add from Nonlinear.",
+                ));
+            }
+            if let nonlinear_wire::Quick::Open { issue } = &what
+                && (issue.is_empty()
+                    || issue.len() > 64
+                    || !issue
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            {
+                return Err(Refusal::invalid("Choose an issue from the list."));
+            }
+            let turn = app.busy.soon_with("quick add").await?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.quick(what).map(|reply| json!(reply))
             })
             .await
         }

@@ -28,6 +28,32 @@ const board = (page: Page) => page.getByRole('radio', { name: 'Board' }).click({
 const seen = (page: Page) => page.waitForTimeout(500)
 const inOrder = (its: Locator) => its.locator('[data-issue]').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset['issue']))
 
+test('Quick Add resumes its draft, keeps it after a refusal and files it once', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/quick', mayComplain: true })
+  const title = page.getByRole('textbox', { name: 'Issue title' })
+  const text = 'Keep the window open'
+  await title.fill(text)
+  await title.press('Escape')
+  await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).some(({ value }) => JSON.stringify(value).includes(text))).toBe(true)
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['quick.open']).toBeTruthy()
+  await page.reload()
+  await expect(title).toHaveValue(text)
+  await expectRefusalIsSaid(page, () => title.press('Enter'))
+  await expect(title).toHaveValue(text)
+  await title.press('Enter')
+  await expect(page.locator('.quick-added')).toContainText('TST-1')
+  await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).some(({ value }) => JSON.stringify(value).includes(text))).toBe(false)
+  await page.reload()
+  await title.fill(text)
+  await expect(page.getByRole('option', { name: /TST-1/ })).toBeVisible()
+  await seen(page)
+  await title.press('ArrowDown')
+  const opens = page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('"open":{"issue":"TST-1"}'))
+  await title.press('Enter')
+  await opens
+  expect((await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })).rows).toHaveLength(1)
+})
+
 test.describe('the list and the board', () => {
   test('the issues of a team show, and what is filed comes by itself', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/team/TST/issues' })

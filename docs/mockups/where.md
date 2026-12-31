@@ -117,10 +117,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `SnoozedList` | Filtered list of snoozed issues with Wake buttons | page ready | snoozed-row.tsx, gallery/yours.tsx | Not connected to live `TeamIssues`/`ProjectIssues`. |
 | `SnoozedBoard`, `SnoozedBoardDark`, `SnoozedBoardSmall` | Snoozed cards on board and Snoozed filter | begun | filter.tsx, row.tsx | `CardInside` never renders moon/until/`Wake it` row on board cards; snooze filter is not wired live and omits choice subtitles/counts. |
 | `Reactions` | Emoji reactions and searchable picker on activity | page ready | reactions.tsx, gallery/yours.tsx | Not connected to live issue activity. |
-| `MenuBarWaiting` | Menu bar popover listing Waiting and Inbox items | not built | menu.rs | Native menu bar still shows Stage 1b summary items only, not per-item Waiting/Inbox lists. |
-| `QuickAdd`, `QuickStates`, `QuickStatesDark` | Floating global Quick-Add window and its states | page ready | quick-add.tsx, gallery/yours.tsx | No floating Mac window, global hotkey, or live wiring. |
-| `KeysChoose`, `KeysAnswers`, `KeysRecord` | Global Quick-Add shortcut picker and validation states | page ready | quick-keys.tsx, gallery/yours.tsx | Not wired into live Preferences, General. |
-| `YoursStates` | Edge states for snooze, fields, favorites, Quick-Add | page ready | gallery/yours.tsx | All four features remain gallery-only; bulk snooze warning not yet in `SeveralBar`. |
+| `MenuBarWaiting` | Menu bar popover listing Waiting and Inbox items | not built | menu.rs | The native menu has Quick Add and the summary. Individual Waiting and Inbox items are missing. |
+| `QuickAdd`, `QuickStates`, `QuickStatesDark` | Quick Add and its states | built | /quick, quick/live.tsx, app.rs | Full-screen placement and focus return still need a Mac try. |
+| `KeysChoose`, `KeysAnswers`, `KeysRecord` | Quick Add shortcut and validation states | built | Preferences → General, quick/shortcut.tsx, hotkey.rs | The global shortcut is off in test copies. |
+| `YoursStates` | Edge states for snooze, fields, favorites, Quick-Add | page ready | gallery/yours.tsx | Quick Add uses live data. The bulk snooze warning is missing from `SeveralBar`. |
 
 ## Setting up, accounts, preferences
 

@@ -252,6 +252,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: None,
             as_it_is: false,
         },
+        WindowOp::Quick(nonlinear_wire::Quick::Show),
+        WindowOp::Quick(nonlinear_wire::Quick::Off),
         WindowOp::NewWindow {
             address: format!("/{word}"),
         },

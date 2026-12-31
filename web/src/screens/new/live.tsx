@@ -307,7 +307,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
 /** The issues that may be the same one. While somebody types, the last answer stays. `isFor`: it
     is the answer for this very title, so whoever sits here has seen them before they press. */
-function useAlike(team: string, title: string, parent: string | null): { found: readonly IssueRow[]; isFor: boolean } {
+export function useAlike(team: string, title: string, parent: string | null): { found: readonly IssueRow[]; isFor: boolean } {
   const settled = useSettled(title)
   // A longer one is refused, and says so when it is sent.
   const isAsked = settled !== '' && settled.length <= 500 && team !== ''

@@ -130,8 +130,29 @@ fn add_parts(changes: &mut Changes, now: &[u64], before: &[u64]) {
     changes.parts.sort_unstable();
 }
 
+/// Refresh matches and drafts without sending the names of other issues or drafts.
+pub(crate) fn for_quick(changes: &mut Changes) {
+    changes.too_many |= !changes.issues.is_empty();
+    changes.issues.clear();
+    changes.drafts.clear();
+    changes.parts.retain(|part| {
+        matches!(
+            part,
+            Part::Teams
+                | Part::Projects
+                | Part::Labels
+                | Part::Crew
+                | Part::Names
+                | Part::Prefs
+                | Part::Drafts
+                | Part::Looks
+        )
+    });
+}
+
 /// One page that follows the changes.
 struct Following {
+    quick: bool,
     app: Arc<App>,
     news: watch::Receiver<News>,
     /// The last event that it was told of.
@@ -164,11 +185,13 @@ pub(crate) fn follow(
     app: &Arc<App>,
     query: Option<&str>,
     link: Option<&Link>,
+    quick: bool,
 ) -> Result<Response, Refusal> {
     let at = at(query)?;
     let live = &app.live;
     let place = place(live, link)?;
     let following = Following {
+        quick,
         app: Arc::clone(app),
         news: live.news.subscribe(),
         at,
@@ -270,6 +293,9 @@ impl Following {
             }
         };
         add_parts(&mut changes, &news.named, &self.named);
+        if self.quick {
+            for_quick(&mut changes);
+        }
         (self.at, self.named, self.first) = (changes.at, news.named, false);
         self.quiet_until = Instant::now() + PAUSE;
         let message = Reply {

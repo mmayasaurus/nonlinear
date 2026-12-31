@@ -1,5 +1,6 @@
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { LiveQuick } from '../quick/live.tsx'
 import { useFavorites } from '../yours/live-favorites.tsx'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
@@ -35,7 +36,7 @@ import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -57,13 +58,16 @@ export interface ShellProps {
 const isInGuide = () => !!document.activeElement?.closest('.guide')
 
 export function Shell(props: ShellProps) {
+  const [quick] = useState(() => isAt('/quick'))
   return (
     <ChosenLook>
       <Broke as="window" name="Nonlinear">
         <Router>
-          <UndoingProvider>
-            <Window {...props} />
-          </UndoingProvider>
+          {quick ? <LiveQuick /> : (
+            <UndoingProvider>
+              <Window {...props} />
+            </UndoingProvider>
+          )}
         </Router>
       </Broke>
     </ChosenLook>
@@ -99,7 +103,7 @@ function whereTo(built: readonly Built[], known: Known, path: string, home: stri
     return { to: 'nowhere', why: 'no team' }
   }
   const found = find(built, path)
-  return found ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
+  return found && found.screen.address !== '/quick' ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
 }
 
 function Window({ lines, copy: madeUp }: ShellProps) {

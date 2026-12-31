@@ -37,6 +37,7 @@ export interface QuickAddProps {
   onCreate: (draft: IssueDraft, opens: boolean) => void
   /** It is on its way to the server. Nothing can be written until the answer. */
   isCreating?: boolean
+  waiting?: string | undefined
   /** The server has it. This says so for a moment, and calls `onClose`. */
   added?: { id: string; title: string; hasOwner: boolean } | null
   /** Why it isn't saved, in one sentence. */
@@ -96,7 +97,7 @@ const copyHere = async (text: string) => {
   await navigator.clipboard.writeText(text)
 }
 
-function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, refused: no, keys, onCopy = copyHere }: QuickAddProps) {
+function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, waiting, refused: no, keys, onCopy = copyHere }: QuickAddProps) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const { title } = draft
   const words = useRef<HTMLInputElement>(null)
@@ -104,7 +105,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
   const hasWords = title.trim() !== ''
   /** Something else stands here since the server's no: that was about what was sent. */
   const [isOther, setOther] = useState(false)
-  const refused = isOther ? undefined : no
+  const refused = isOther || isCreating ? undefined : no
   const found = hasWords && refused === undefined && !isCreating ? all.slice(0, MOST) : []
   /** The one that the arrows are at. It may be gone by now, and then Enter does nothing: whoever
       meant to open it doesn't want a new issue. */
@@ -251,7 +252,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
               <strong>Unsaved changes</strong>
               <br />
               <Words>{refused}</Words> Your text stays here.
-              {copied?.worked === false && ' They couldn’t be copied. Select them, and press ⌘C.'}
+              {copied?.worked === false && ' Select the text and press ⌘C to copy it.'}
             </p>
             <Button onPress={copy} label={isCopied ? 'Copied' : 'Copy draft'}>{isCopied ? 'Copied' : 'Copy draft'}</Button>
             <Button look="primary" isPending={isCreating} onPress={() => { send(opens) }}>Try again</Button>
@@ -261,7 +262,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
       {refused === undefined && (
         <div className="quick-does">
           {isCreating ? (
-            <span role="status">It is being added</span>
+            <span role="status">{waiting ?? 'It is being added'}</span>
           ) : mark ? (
             <>
               <Does keys={['Enter']}>Open {mark.id}</Does>
@@ -305,10 +306,20 @@ interface PicksProps {
 
 function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
   const { team } = draft
-  // The project says which team it is. With several teams each stands under its name.
-  const teams = basics.teams.filter(({ prefix }) => prefix === team || basics.projects.some((one) => one.team === prefix))
+  const { teams } = basics
   return (
     <>
+      {(teams.length > 1 || !teams.some(({ prefix }) => prefix === team)) && (
+        <Picker
+          {...back}
+          off={off}
+          label="Team"
+          none="Choose a team"
+          choices={teams.map(({ prefix, name }) => ({ id: prefix, name }))}
+          value={team}
+          onChange={(prefix) => { onInto(intoTeam(draft, prefix, basics)) }}
+        />
+      )}
       <Picker
         {...back}
         off={off}

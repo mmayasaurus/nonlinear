@@ -29,6 +29,7 @@ mod bundle;
 mod cut_out;
 mod desk;
 mod given;
+mod hotkey;
 mod leaving;
 mod life;
 mod link;

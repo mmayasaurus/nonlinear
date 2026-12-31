@@ -20,6 +20,7 @@ pub const GUIDE: &str = "nonlinear:guide";
 pub enum Entry {
     Open,
     NewIssue,
+    QuickAdd,
     Waiting,
     BuiltInLook,
     Guide,
@@ -29,9 +30,10 @@ pub enum Entry {
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 7] = [
+    const ALL: [Entry; 8] = [
         Entry::Open,
         Entry::NewIssue,
+        Entry::QuickAdd,
         Entry::Waiting,
         Entry::BuiltInLook,
         Entry::Guide,
@@ -42,6 +44,7 @@ impl Entry {
     pub fn id(self) -> &'static str {
         match self {
             Entry::Open => "open",
+            Entry::QuickAdd => "quick-add",
             Entry::NewIssue => "new-issue",
             Entry::Waiting => "waiting",
             Entry::BuiltInLook => "built-in-look",
@@ -54,6 +57,7 @@ impl Entry {
     pub fn of(id: &str) -> Option<Entry> {
         Some(match id {
             "open" => Entry::Open,
+            "quick-add" => Entry::QuickAdd,
             "new-issue" => Entry::NewIssue,
             "waiting" => Entry::Waiting,
             "built-in-look" => Entry::BuiltInLook,
@@ -118,6 +122,7 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()?;
     let file = SubmenuBuilder::new(app, "File")
         .text(Entry::NewIssue.id(), "New issue")
+        .text(Entry::QuickAdd.id(), "Quick Add")
         .separator()
         .close_window_with_text("Close window")
         .build()?;
@@ -182,6 +187,7 @@ impl Bar {
             .separator()
             .item(&waiting)
             .text(Entry::NewIssue.id(), "New issue")
+            .text(Entry::QuickAdd.id(), "Quick Add")
             .text(Entry::Open.id(), "Open Nonlinear")
             .separator()
             .quit_with_text("Quit Nonlinear")
