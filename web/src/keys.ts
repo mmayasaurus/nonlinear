@@ -111,6 +111,7 @@ const all = [
       { words: 'Open the issue', does: [{ id: 'open', area: 'list', keys: ['Enter'] }] },
       { words: 'Preview issue', does: [{ id: 'look', area: 'list', keys: ['Space'] }] },
       { words: 'Select the issue', does: [{ id: 'select', area: 'list', keys: ['X'] }] },
+      { words: 'Change cycle', does: [{ id: 'cycle', area: 'list', keys: ['⇧C'] }] },
       { words: 'Select all', does: [{ id: 'select-all', area: 'list', keys: ['⌘A'] }] },
       // A card moves for as long as ⌥ is held, and stays where it is when that is let go.
       {

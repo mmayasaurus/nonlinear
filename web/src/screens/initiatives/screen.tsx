@@ -1,5 +1,9 @@
 import { useState } from 'react'
 import { dayInWords, useClock } from '../../parts/ago.tsx'
+import { BothValues } from '../../parts/both-values.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { same } from '../../store/shown.ts'
+import { useKeptView } from '../issues/kept-view.ts'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
 import { dayAt } from '../../parts/days.ts'
@@ -22,7 +26,7 @@ import { Problem } from '../panes/sending.tsx'
 import type { Initiative as Goal, PlannedProject } from '../planning/made-of.ts'
 import { Ways } from '../planning/pieces.tsx'
 import { useKept } from '../shell/around.ts'
-import { useNotedEdit } from '../shell/noted.ts'
+import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
 import { useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -41,6 +45,7 @@ export function LiveRoadmap() {
   const [way, onWay] = useChoice('road', 'list', ['list', 'timeline'])
   const [show, setShow] = useState<number>()
   const [selected, select] = useWords('initiative')
+  const writing = useDrafts(`initiative-${selected}`)
   const [folded, fold] = useKept<number[]>('folded', [])
   const go = useGo()
   const off = useNotNow()
@@ -72,7 +77,13 @@ export function LiveRoadmap() {
       <DatesAcross projects={visible} today={today} />
     </Screen>}
     {line && <GoalIssues name={line.goal.name} projects={line.projects} close={() => { setShow(undefined) }} />}
-    {editing && <EditGoal key={editing.id} from={editing} data={answer} close={() => { select('') }} />}
+    {selected && !editing && Object.keys(writing.drafts).length > 0 && (
+      <Dialog isOpen title="This initiative is in Trash or was removed" onClose={() => { select('') }}
+        actions={<Button href="/drafts">Open Drafts</Button>}>
+        <YouWereWriting {...writing} gone={(name) => `Initiative ${name}`} />
+      </Dialog>
+    )}
+    {editing && <EditGoal key={editing.id} writing={writing} from={editing} data={answer} close={() => { select('') }} />}
   </>
 }
 
@@ -99,10 +110,10 @@ function Dates({ project, today }: { project: ProjectView; today: string }) {
 
 function DatesAcross({ projects, today }: { projects: ProjectView[]; today: string }) {
   const known = useBasics()
-  const rows = useRows({})
-  const [view, onView] = useState(usualView)
+  const rows = useWithFinished(useRows(), true, () => true)
+  const [view, onView] = useKeptView('roadmap', usualView)
   const off = useNotNow()
-  const edit = useNotedEdit()
+  const edit = useSaidEdit()
   const go = useGo()
   return <LiveTimeline place="roadmap" projects={projects} known={known} today={today} off={off} rows={rows.filter((row) => row.project !== null)}
     view={view} onView={onView} usual={usualView} kept="Roadmap" showsProject
@@ -111,11 +122,11 @@ function DatesAcross({ projects, today }: { projects: ProjectView[]; today: stri
     empty={<Empty title="No projects yet" icon="goal">Add a project to see it here.</Empty>} />
 }
 
-function EditGoal({ from, data, close }: { from: Initiative; data: Data; close: () => void }) {
+function EditGoal({ from, data, close, writing }: { writing: ReturnType<typeof useDrafts>; from: Initiative; data: Data; close: () => void }) {
   const off = useNotNow()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
-  const writing = useDrafts(`initiative-${String(from.id)}`)
+  const [compare, setCompare] = useState(false)
   const name = writing.drafts['name']?.text ?? from.name
   const goal = writing.drafts['goal']?.text ?? from.goal
   const [trashing, trash] = useState(false)
@@ -131,14 +142,22 @@ function EditGoal({ from, data, close }: { from: Initiative; data: Data; close: 
     parent: previous ? Number(previous.from) || null : from.parent,
     projects: chosen ? chosen.from.split(' ').map(Number).filter((id) => id > 0) : from.projects,
   }
+  const to = { id: from.id, name, goal, parent: parent || null, projects: [...projects].sort((a, b) => a - b) }
+  const differs = (value: Initiative) => value.name !== from.name || value.goal !== from.goal ||
+    value.parent !== from.parent || !same(value.projects, from.projects)
+  const conflict = !!from.id && differs(before) && differs(to)
+  const describe = (version: Initiative) => [
+    version.name, version.goal,
+    `Parent initiative: ${data.initiatives.find((item) => item.id === version.parent)?.name ?? 'None'}`,
+    `Projects: ${data.projects.filter((p) => version.projects.includes(p.id)).map((p) => p.name).join(', ') || 'None'}`,
+  ].join('\n')
   const save = () => {
-    sending.send({ owner: { save_initiative: {
-      from: from.id ? before : null, to: { id: from.id, name, goal, parent: parent || null, projects },
-    } } }, (events) => {
-      writing.putAway('name', name)
+    setCompare(false)
+    sending.send({ owner: { save_initiative: { from: from.id ? from : null, to } } }, (events) => {
+      writing.putAway('name', name, name.trim())
       writing.putAway('goal', goal)
       if (previous) writing.putAway('parent', previous.text)
-      if (chosen) writing.putAway('projects', chosen.text)
+      if (chosen) writing.putAway('projects', chosen.text, to.projects.join(' '))
       if (events) undoing.changed('Initiative saved.', events, [])
       close()
     })
@@ -146,7 +165,17 @@ function EditGoal({ from, data, close }: { from: Initiative; data: Data; close: 
   if (trashing) return <PuttingInTrash what={{ kind: 'initiative', id: String(from.id) }} name={from.name}
     onClose={() => { trash(false) }} onGone={close} />
   return <Dialog title={from.id ? 'Edit initiative' : 'New initiative'} isOpen onClose={close}
-    actions={<><Button onPress={close}>Cancel</Button><Button look="primary" off={off} isPending={sending.isSaving} isDisabled={!name.trim()} onPress={save}>Save initiative</Button></>}>
+    actions={<><Button onPress={close}>Cancel</Button><Button look="primary" off={off} isPending={sending.isSaving} isDisabled={!name.trim()} onPress={conflict ? () => { setCompare(true) } : save}>{conflict ? 'Review changes…' : 'Save initiative'}</Button></>}>
+    {conflict && <p role="status">This initiative changed while you were editing. Review both versions before saving.</p>}
+    {conflict && <BothValues title="Review changes to this initiative" isOpen={compare} onClose={() => { setCompare(false) }}
+      texts={[
+        { title: 'Saved version', face: null, note: 'On the roadmap', text: describe(from), press: 'Use the saved version', onPress: () => {
+          for (const key of Object.keys(writing.drafts)) writing.throwAway(key)
+          sending.forget()
+          setCompare(false)
+        } },
+        { title: 'Your version', face: null, note: 'Not saved yet', text: describe(to), press: 'Replace it with mine', onPress: save, off },
+      ]} />}
     <Field label="Name" value={name} onChange={(text) => { writing.write('name', text, from.name); sending.changed() }} off={off} />
     <Field label="Goal" value={goal} onChange={(text) => { writing.write('goal', text, from.goal); sending.changed() }} off={off} />
     <Picker label="Parent initiative" showLabel none="None" value={parent} off={off}

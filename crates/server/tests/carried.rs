@@ -2021,7 +2021,15 @@ async fn what_is_added_to_a_team() {
         json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
     );
     let _: Vec<i64> = ask(&s, &s.owner(), settings).await;
-    let cycles: Vec<nonlinear_wire::Cycle> = ask(&s, &a, Op::Cycles { team: "TST".into() }).await;
+    let cycles: Vec<nonlinear_wire::Cycle> = ask(
+        &s,
+        &a,
+        Op::Cycles {
+            team: "TST".into(),
+            show: None,
+        },
+    )
+    .await;
     let next = &cycles[1];
     let dates = OwnerOp::CycleDates {
         cycle: next.id,

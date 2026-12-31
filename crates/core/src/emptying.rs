@@ -1172,6 +1172,12 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::Team,
+        "DELETE FROM inbox WHERE event_id IN
+          (SELECT id FROM events WHERE kind='cycle.end'
+           AND after ->> 'team' IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
         TrashKind::Automation,
         "DELETE FROM inbox WHERE kind='automation' AND event_id IN
           (SELECT id FROM events WHERE kind IN ('automation.stop','automation.tell')
@@ -1218,7 +1224,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
+        "UPDATE teams SET name = '', cycles = NULL, related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -2351,6 +2357,17 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         )?;
     }
     if going.of(TrashKind::Team).next().is_some() {
+        // The date changes name the cycle alone. Clear them before its row goes.
+        blank(
+            conn,
+            "kind IN ('cycle.end','cycle.dates') AND after ->> 'cycle' IN
+                 (SELECT id FROM cycles WHERE team_id IN (SELECT value FROM json_each(?2)))",
+            going.list(TrashKind::Team),
+        )?;
+        conn.execute(
+            "DELETE FROM cycles WHERE team_id IN (SELECT value FROM json_each(?1))",
+            [going.list(TrashKind::Team)],
+        )?;
         blank(
             conn,
             "kind LIKE 'status.%' AND coalesce(after ->> 'status', before ->> 'status') IN

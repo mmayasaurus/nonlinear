@@ -1153,7 +1153,7 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     let undone = undo(&b, moved).unwrap();
     assert_eq!(row(&b, &id).cycle, Some(cycle));
     assert_eq!(difference(&before, &all(&b)), [""; 0]);
-    assert!(undone.message.ends_with("OTH-1 is TST-2 again."));
+    assert_eq!(undone.message, "OTH-1 is TST-2 again.");
     assert_eq!(
         (&*undone.moved[0].from, &*undone.moved[0].to),
         ("OTH-1", "TST-2")
@@ -1201,6 +1201,27 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
         [""; 0]
     );
     assert_eq!(b.store.view_issue(&id).unwrap().claim, None);
+
+    change_it(
+        &b,
+        What::Team("OTH".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":1,"carry":true}),
+    )
+    .unwrap();
+    let other = b.store.cycles(Actor::Owner, "OTH").unwrap()[0].id;
+    let ids = [first.clone()];
+    let moved = event_of(&b, || {
+        b.store
+            .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+            .unwrap()
+    });
+    let there = b.store.view_issue(&first).unwrap().id;
+    set(&b, &there, Field::Cycle, json!(null), json!(other)).unwrap();
+    assert_eq!(since(undo(&b, moved))[0].field, Some(Field::Cycle));
+    undo_anyway(&b, moved).unwrap();
+    assert_eq!(row(&b, &first).cycle, None);
 }
 
 /// Moved on by hand, or back: then there is no way back from the first move.

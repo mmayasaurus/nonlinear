@@ -466,7 +466,10 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE c.trashed_at IS NOT NULL
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN automations a ON a.id=e.after ->> 'automation' JOIN teams t ON t.id=a.team_id
-        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
+        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        JOIN teams t ON t.id=e.after ->> 'team'
+        WHERE e.kind='cycle.end' AND t.trashed_at IS NOT NULL";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.

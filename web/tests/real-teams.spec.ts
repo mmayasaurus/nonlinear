@@ -50,10 +50,10 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
 })
 
 test('a cycle assignment and the projects in an initiative survive a reload', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/team/TST/settings' })
+  const page = await openWindow({ path: '/team/TST/settings', causes: [/^failed: \/v1\/(changes|call)$/] })
   const cycles = page.locator('#sidebar a[href="/team/TST/cycles"]')
   await expect(cycles).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Use cycles' }).press('Space')
+  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'On', exact: true }).press('Space')
   await expect(cycles).toBeVisible()
   const [current] = await nonlinear.call({ cycles: { team: 'TST' } })
   if (!current) throw new Error('No current cycle.')
@@ -72,8 +72,24 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await expect(page.getByRole('button', { name: 'First goal', exact: true })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('link', { name: 'First project' })).toBeVisible()
-  expect((await nonlinear.call('roadmap')).initiatives[0]?.projects).toHaveLength(1)
+  const [from] = (await nonlinear.call('roadmap')).initiatives
+  if (!from) throw new Error('No saved initiative.')
+  expect(from.projects).toHaveLength(1)
   expect((await nonlinear.call({ view: { id } })).cycle).toBe(current.id)
+
+  const edit = page.getByRole('dialog', { name: 'Edit initiative' })
+  const open = page.getByRole('button', { name: 'First goal', exact: true })
+  await open.click()
+  await edit.getByRole('textbox', { name: 'Goal' }).fill('Keep these changes')
+  await nonlinear.call({ owner: { save_initiative: { from, to: { ...from, goal: 'Another version' } } } })
+  await edit.getByRole('button', { name: 'Review changes…' }).click()
+  await page.getByRole('button', { name: 'Replace it with mine' }).click()
+  await expect(edit).toBeHidden()
+  expect((await nonlinear.call('roadmap')).initiatives[0]?.goal).toBe('Keep these changes')
+  await open.click()
+  await edit.getByRole('textbox', { name: 'Goal' }).fill('Copy these words')
+  await nonlinear.call({ owner: { trash: [{ kind: 'initiative', id: String(from.id) }] } })
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Copy these words')
 })
 
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {

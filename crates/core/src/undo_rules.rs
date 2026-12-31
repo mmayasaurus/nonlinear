@@ -620,6 +620,9 @@ impl Verdict {
                     None => Some(Refusal::Other(UNKNOWN)),
                     // Nobody asked it, so nobody went on from the answer.
                     Some((_, Err(_))) if row.get(8)? => Some(Refusal::Other(CLOSED)),
+                    Some(("cycle_dates", _)) if kind == "cycle.end" => {
+                        Some(Refusal::Other("Starting a cycle early can’t be undone."))
+                    }
                     Some(("remove_account", _)) => Some(Refusal::Account),
                     Some((_, Err(why))) => Some(Refusal::Other(why)),
                     Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),

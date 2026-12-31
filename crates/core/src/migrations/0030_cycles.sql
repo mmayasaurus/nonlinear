@@ -1,5 +1,7 @@
 -- Days are local calendar dates, including the last day. The event number
 -- separates work done before the end from changes made after the Mac woke.
+-- Earlier team moves didn't record a cycle.
+INSERT INTO settings(key,value) SELECT 'cycles.before',coalesce(max(id),0) FROM events;
 ALTER TABLE teams ADD COLUMN cycles TEXT;
 CREATE TABLE cycles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -8,6 +10,11 @@ CREATE TABLE cycles (
     starts_on TEXT NOT NULL,
     ends_on TEXT NOT NULL CHECK (starts_on <= ends_on),
     end_event INTEGER REFERENCES events(id),
+    paused_on TEXT,
+    -- The graph uses issue numbers from the database, never titles or team prefixes.
+    result TEXT,
+    total INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0,
     UNIQUE(team_id, number)
 ) STRICT;
 CREATE INDEX cycles_open ON cycles(ends_on, team_id) WHERE end_event IS NULL;

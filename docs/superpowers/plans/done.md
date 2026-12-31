@@ -164,9 +164,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/12 | begun | #0 | Daily, weekly and monthly filings from templates follow the Mac’s local time and support skipping and one catch-up after sleep. You can set due dates, rotate assignments and wait for the last issue to close. Wider intervals remain. |
 | 9a/14 | begun | #151 | The team tab uses the recurring issue page. The rest of its choices and live estimate voting remain. |
-| 9a/15 | begun | #0 | Team cycles, issue assignment, local dates, progress from history, catch-up and optional carryover, with agent reads. Breaks, automatic enrollment and recurring work remain. |
+| 9a/15 | begun | #0 | Team cycles, issue assignment, local dates, progress from history, fixed results at close, catch-up after sleep or restore, optional carryover and agent reads. Breaks, automatic enrollment and recurring work remain. |
 | 9a/16 | begun | #0 | Workspace initiatives, one parent, shared projects, issue counts, undo, Trash, agent reads and goals in briefs. Updates, health and search remain. |
-| 9a/17 | begun | #0 | Live cycle and roadmap pages, issue controls and project date edits. Calendar export, initiative updates and dragging between cycles remain. |
+| 9a/17 | begun | #0 | Live cycle and roadmap pages, issue controls, project date edits, initiative draft recovery and saved Timeline views. Calendar export, initiative updates and dragging between cycles remain. |
 | 9b/2 | begun | #0 | Seven issue triggers, schedules, configurable limits, a 30-day history check and read-only CLI and MCP access. Other triggers, replay on one issue and fuller history reconstruction remain. |
 | 9b/5 | begun | #0 | Schedules file from templates. Filing from events, grouping and the explanation in briefs remain. |
 | 9b/6 | begun | #0 | The team tab has suggestions, editing, ordering, run history, a stopped rule’s recovery actions and undo. Browser verification, filtering, copying and manual runs remain. |

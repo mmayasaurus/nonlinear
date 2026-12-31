@@ -910,7 +910,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             true,
         ),
         (Op::Roadmap, true),
-        (Op::Cycles { team: "TST".into() }, true),
+        (
+            Op::Cycles {
+                team: "TST".into(),
+                show: None,
+            },
+            true,
+        ),
         (Op::Automations { team: "TST".into() }, true),
         (Op::Templates { team: None }, true),
         (Op::Triage { team: None }, true),

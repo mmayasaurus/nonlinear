@@ -40,7 +40,7 @@ const changes: { what: Changing; name: string; icon: IconName | ReactElement; ke
   { what: 'status', name: 'Status', icon: <StatusMark kind="progress" size={16} silent />, key: 'S' },
   { what: 'priority', name: 'Priority', icon: <PriorityMark level={2} size={15} silent />, key: 'P' },
   { what: 'labels', name: 'Label', icon: 'tag', key: 'L' },
-  { what: 'cycle', name: 'Cycle', icon: 'cycle' },
+  { what: 'cycle', name: 'Cycle', icon: 'cycle', key: '⇧C' },
   { what: 'project', name: 'Project', icon: <ProjectMark color={null} /> },
   { what: 'owners', name: 'Owner', icon: 'person', key: 'A' },
 ]

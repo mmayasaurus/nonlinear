@@ -4,7 +4,7 @@
 
 **Goal:** The owner decides what work begins and in which order, and sees at any moment where a project really stands, without reading every issue that the agents write.
 
-**Architecture:** Nothing here is a second truth. What stood where on an earlier day is counted from the history, which nobody can change, so no snapshot is ever kept. Rules are the conditions of a saved view plus changes that `edit` already knows; they run inside the same change that set them off. A milestone, a cycle and an initiative are only new things to sort issues and projects by. One table says in which order `next` offers work, and every part of this stage that touches the order changes that table and nothing else.
+**Architecture:** Nothing here is a second truth. Daily progress comes from history. A cycle keeps its final counts when it ends, even after Trash is emptied. Rules are the conditions of a saved view plus changes that `edit` already knows; they run inside the same change that set them off. A milestone, a cycle and an initiative are only new things to sort issues and projects by. One table says in which order `next` offers work, and every part of this stage that touches the order changes that table and nothing else.
 
 **Tech Stack:** as in 1b and stage 4. **No new library.** Days and time zones: jiff, which the core has already. The lines of the graph are drawn as in 1b's "Usage and stats".
 
@@ -54,8 +54,8 @@ One table, in `next.rs`. Answered questions and waiting checks stay at the top, 
 |---|---|---|
 | 1 | Urgent first | 1a |
 | 2 | Issues whose project waits for another project come last | Task 8 |
-| 3 | Priority | 1a |
-| 4 | In the running cycle | Task 15 |
+| 3 | In the running cycle | Task 15 |
+| 4 | Priority | 1a |
 | 5 | In the project's present milestone | Task 8 |
 | 6 | Oldest first | 1a |
 
@@ -65,7 +65,7 @@ Left out completely, at first: Triage, projects in draft, paused projects. `next
 
 | Choice | Ways, and what each costs | Pick |
 |---|---|---|
-| Earlier days: keep or count | **A snapshot at the end of a cycle,** as Linear does: quick, but the list and the numbers drift apart. **Count from the history:** some milliseconds, and always the same answer, because `events` can't be changed | Count |
+| Earlier days: keep or count | Count from history while work is in progress. Keep the daily counts and issue numbers when a cycle ends. | Keep finished cycles |
 | How to count back | Play the history from the beginning: `issue.create` doesn't say which project or priority an issue began with. **Go back from today:** the value on a day is the `before` of the first change after it, or today's value if there was none | Back from today |
 | Issues without an estimate | Linear can count them as the team's default. **Say it:** "31 points, and 6 without an estimate" | Say it: a default would be a made-up number |
 | When rules run | After the change, by a job that remembers how far it got: a mark to keep, and for a moment an issue stands in the wrong place. **Inside the change:** all at once, one undo for all of it. A rule that fails is rolled back alone (a savepoint) and never stops the agent's change | Inside |
@@ -420,9 +420,9 @@ Commands: `non votes`, `non vote TST-12 5 --why "two screens and a table"`, `non
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: add recurring issues and votes"`
 
 ### Task 15: Core and `non`: cycles
-**First working version (#0).** `crates/core/src/cycles.rs`, `migrations/0030_cycles.sql`, `crates/wire/src/planning.rs`, `crates/core/tests/cycles.rs`. The store runs `cycles::advance` during housekeeping. Dates use the Mac’s local calendar. The cycle’s end event fixes the last change counted. A longer cycle shortens the next one. When a cycle ends with open work, one Inbox line reports the move or asks the owner to review it. The owner can remove issues one at a time. Automatic carryover has no single Undo yet.
+**First working version (#0).** `crates/core/src/cycles.rs`, `migrations/0030_cycles.sql`, `crates/wire/src/planning.rs`, `crates/core/tests/cycles.rs`. The store runs `cycles::advance` during housekeeping. Dates use the Mac’s local calendar. A cycle keeps its daily counts and issue numbers when it ends. Starting early cannot be undone. Turning cycles back on the same day resumes the same work. Restoring a backup moves open work directly to the current cycle and sends one notice per affected team. A longer cycle shortens the next one. When a cycle ends with open work, one Inbox line reports the move or asks the owner to review it. The owner can remove issues one at a time. Automatic carryover has no single Undo yet.
 
-**Interfaces in use.** `Field::Cycles` on a team takes `null` for off or `CycleSettings { weeks, weekday, ahead, carry }` (Sunday is zero, 1–8 weeks, 1–15 ahead). `Field::Cycle` and `NewIssue.cycle` take a cycle ID. `Op::Cycles { team }` returns the cycles with daily counts and changes, arrivals, outcomes and carryover. `OwnerOp::CycleDates` takes the dates shown and both new dates. Agents read with `non cycles --team TST`.
+**Interfaces in use.** `Field::Cycles` on a team takes `null` for off or `CycleSettings { weeks, weekday, ahead, carry }` (Sunday is zero, 1–8 weeks, 1–15 ahead). `Field::Cycle` and `NewIssue.cycle` take a cycle ID. `Op::Cycles { team, show }` gives daily counts and changes for the selected cycle (zero for the current one), plus summaries for the other cycles. Omitting `show` gives full details for all cycles. `OwnerOp::CycleDates` takes the dates shown and both new dates. Agents read with `non cycles --team TST`.
 
 **Further work.** The cases below describe the full plan. Breaks, notes and rules for adding work automatically have no settings yet. Extend the existing checks only where a regression could otherwise go unnoticed.
 
@@ -442,7 +442,7 @@ the_past_cant_be_moved();  beginning_the_next_one_early_ends_this_one();  turnin
 begun_without_a_cycle_joins_it_if_the_team_says_so();  another_team_takes_it_out_of_the_cycle()
 open_parts_go_along()                                      // those of the same team that are in no other cycle
 a_recurring_one_joins_the_cycle_of_its_due_day()
-next_offers_the_running_cycle_first();  an_agent_sees_the_cycle_and_cant_change_it()
+next_offers_urgent_then_the_running_cycle();  an_agent_sees_the_cycle_and_cant_change_it()
 usual_is_what_was_really_done()                            // fewer than three: "Not known yet"; a cycle without any issue doesn't count; never a guess from the number of agents
 ```
 - [ ] **Step 2: Run, implement, run.** Expected: 18 passed. There is no "success" in percent: Linear counts begun work as a quarter done, and that quarter is made up. We say "12 of 20 done, 3 begun". **Commit.** `git commit -m "core: add cycles"`

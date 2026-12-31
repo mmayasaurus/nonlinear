@@ -135,7 +135,12 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (/^initiative-\d+$/.test(about)) return {
     title: about === 'initiative-0' ? 'New initiative' : 'Edit initiative',
-    words: all(['name', 'goal']),
+    words: [all(['name', 'goal']), ...drafts.flatMap(({ name, text }) => {
+      if (name === 'parent') return [text === '0' ? 'No parent initiative' : `Parent initiative #${text}`]
+      if (name !== 'projects') return []
+      const names = text.split(' ').filter(Boolean).map((id) => known.projects.find((p) => String(p.id) === id)?.name ?? `#${id}`)
+      return [names.length ? `Projects: ${names.join(', ')}` : 'No projects']
+    })].filter(Boolean).join('\n'),
     at: { screen: '/roadmap', choices: { initiative: about.slice(11) } },
   }
   if (about === 'add-team') {

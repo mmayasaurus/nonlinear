@@ -56,6 +56,7 @@ interface AllGoesBy {
   issues: readonly string[]
   /** Any issue, also one that isn't known yet: such as for a list of what waits. */
   anyIssue: boolean
+  team: string
   parts: readonly Part[]
   /** For a page of what was finished longer than 14 days ago: any issue that was finished in that
       time and isn't among `issues`. It can come out of the trash, or get back the time that it
@@ -840,7 +841,7 @@ export class Store {
       // A claim’s age changes on the clock. Rooms follow the claim events themselves.
       if (clock && (asked.op === 'rooms' || callName(asked.op) === 'room_page')) continue
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
-      asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues.length > 0, parts)
+      asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues, parts)
     }
   }
 
@@ -1018,7 +1019,7 @@ export class Store {
       // What comes with everything else doesn't wait for a slow answer: that would hide newer news.
       const isShown = part !== undefined && part !== 'basics' && basicParts.has(part)
       return failed.some((one) => !(isShown && asksOthers(one.op)) && ((part === 'asks' && isView(one.op)) ||
-        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts)))
+        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues, parts)))
     })
     if (drafts || keys.length > 0) this.#takeAlong()
     this.#draw()
@@ -1359,7 +1360,7 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
-    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] : undefined
+    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] ?? null : undefined
   }
 
   /** The same for what is no issue. A comment is on the page of its issue, if a screen shows
@@ -2188,7 +2189,8 @@ const basicParts: ReadonlySet<Part> = new Set<Part>(['teams', 'projects', 'label
 /** A call that gives issues another ID. */
 const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner
 
-function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, any: boolean, parts: readonly Part[]): boolean {
+function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, issues: readonly string[], parts: readonly Part[]): boolean {
+  const any = issues.length > 0
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
     if (parts.includes('pulls') && (!view || view.pulls?.length)) return true
@@ -2215,6 +2217,7 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
   return [...watchers].some(
     (by) =>
       (by.anyIssue === true && any) ||
+      (by.team !== undefined && issues.some((id) => id.startsWith(`${by.team ?? ''}-`))) ||
       by.issues?.some(touches) === true ||
       by.parts?.some((part) => parts.includes(part)) === true,
   )

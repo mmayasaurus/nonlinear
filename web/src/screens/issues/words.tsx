@@ -48,7 +48,7 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
     case 'cycle': {
       const team = known.teams.find((one) => one.cycle_choices?.some(([id]) => id === of.cycle))
       const cycle = team?.cycle_choices?.find(([id]) => id === of.cycle)
-      return { title: cycle ? `${known.teams.length > 1 ? team?.prefix ?? '' : ''} Cycle ${String(cycle[1])}`.trim() : 'No cycle', mark: <Icon name="cycle" size={size} /> }
+      return { title: cycle ? `${known.teams.length > 1 ? team?.prefix ?? '' : ''} Cycle ${String(cycle[1])}`.trim() : of.cycle === null ? 'No cycle' : `Unavailable cycle #${String(of.cycle)}`, mark: <Icon name="cycle" size={size} /> }
     }
     case 'project': {
       const project = known.projects.find(({ id }) => id === of.project)

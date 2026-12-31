@@ -126,7 +126,7 @@ impl Store {
     }
 }
 
-/// The issues that are ready for somebody, urgent first: started on purpose, not
+/// The issues that are ready for somebody, urgent first, then the running cycle: started on purpose, not
 /// stuck, with no open question, and of no project that the owner has paused. One that
 /// only the human owner owns is theirs to do.
 fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
@@ -142,7 +142,7 @@ fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
            AND ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
                        WHERE o.issue_id = i.id), 1)
-         ORDER BY EXISTS(SELECT 1 FROM cycles c WHERE c.id=i.cycle_id AND c.end_event IS NULL
+         ORDER BY (i.priority=1) DESC, EXISTS(SELECT 1 FROM cycles c WHERE c.id=i.cycle_id AND c.end_event IS NULL
                    AND c.starts_on <= ?1 AND c.ends_on >= ?1 AND t.cycles IS NOT NULL) DESC, {BY_URGENCY}"
     ))?;
     let candidates = statement

@@ -7077,6 +7077,7 @@ test('valueNow ignores names inherited from Object.prototype', async () => {
     expect(store.valueNow(what, 'valueOf' as Field)).toBeUndefined()
     expect(store.valueNow(what, '__proto__' as Field)).toBeUndefined()
   }
+  expect(store.valueNow({ issue: 'TST-1' }, 'cycle')).toBeNull()
   expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
   expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
 })
@@ -7101,6 +7102,8 @@ test('rowWith, basicsWith, and viewWith ignore names inherited from Object.proto
   }
   const renamed = basicsWith(fewBasics, { what: { team: 'TST' }, changes: [{ field: 'name', from: 'Test', to: 'Renamed' }] })
   expect(renamed.teams[0]?.name).toBe('Renamed')
+  const cycles = { weeks: 1, weekday: 1, ahead: 1, carry: true }
+  expect(basicsWith(fewBasics, { what: { team: 'TST' }, changes: [{ field: 'cycles', from: null, to: cycles }] }).teams[0]?.cycles).toEqual(cycles)
 
   const beforeView = { id: 'TST-1', team: 'TST', title: 'The issue TST-1', comments: [] } as unknown as IssueView
   const nextView = viewWith(beforeView, { edit: [{ what: { issue: 'TST-1' }, changes: inherited }] }, fewBasics, 0)

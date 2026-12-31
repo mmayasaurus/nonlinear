@@ -1160,10 +1160,13 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// claims from that day aren't ended as "quiet": the restore ends them with its note.
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
-    crate::cycles::advance(tx)?;
+    let pending = put_back::skip_claims_through(tx.conn)?;
+    if pending.is_none() {
+        crate::cycles::advance(tx, None)?;
+    }
     crate::snooze::wake_due(tx)?;
     claims::catch_up(tx)?;
-    match put_back::skip_claims_through(tx.conn)? {
+    match pending {
         Some(None) => Ok(()),
         Some(Some(through)) => claims::end_quiet_after(tx, through),
         None => claims::end_quiet(tx),

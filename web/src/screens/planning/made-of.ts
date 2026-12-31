@@ -29,8 +29,9 @@ export interface Flow {
   /** The oldest first. The last one is how it stands now, or how it stood on the last day. */
   points: FlowPoint[]
   begun_known_from: string | null
-  /** So many issues were emptied from the trash, and are in no point. */
+  /** Issues removed when the owner emptied Trash. A finished cycle keeps its counts. */
   emptied: number
+  frozen?: boolean
 }
 
 /** When it is finished if it goes on like the last weeks. */

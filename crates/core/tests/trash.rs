@@ -249,6 +249,27 @@ fn template(b: &Bench, name: &str) -> i64 {
         .id
 }
 
+fn initiative(b: &Bench, project: i64) -> i64 {
+    b.store
+        .save_initiative(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::Initiative {
+                id: 0,
+                name: "Goal".into(),
+                goal: String::new(),
+                parent: None,
+                projects: vec![project],
+            },
+        )
+        .unwrap();
+    b.store
+        .roadmap(nonlinear_core::Actor::Owner)
+        .unwrap()
+        .initiatives[0]
+        .id
+}
+
 #[test]
 fn putting_back_restores_every_link() {
     let b = Bench::quick();
@@ -337,25 +358,7 @@ fn putting_back_restores_every_link() {
         .add_docs_folder(&owner_ctx(), &folder, Some(project), false, false)
         .unwrap();
     let form = template(&b, "Bug");
-    b.store
-        .save_initiative(
-            &owner_ctx(),
-            None,
-            &nonlinear_wire::Initiative {
-                id: 0,
-                name: "Goal".into(),
-                goal: String::new(),
-                parent: None,
-                projects: vec![project],
-            },
-        )
-        .unwrap();
-    let initiative = b
-        .store
-        .roadmap(nonlinear_core::Actor::Owner)
-        .unwrap()
-        .initiatives[0]
-        .id;
+    let initiative = initiative(&b, project);
     let rule = b
         .store
         .save_automation(
@@ -2398,6 +2401,15 @@ fn every_column_with_a_text_is_thought_of() {
             },
         )
         .unwrap();
+    let initiative = initiative(&b, project);
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks": 1, "weekday": 1, "ahead": 1, "carry": true}),
+    )
+    .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
             ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
@@ -2424,6 +2436,8 @@ fn every_column_with_a_text_is_thought_of() {
     }
     trash(&b, TrashKind::Message, &single);
     empty(&b, &[(TrashKind::Message, &single)]);
+    trash(&b, TrashKind::Initiative, initiative);
+    empty(&b, &[(TrashKind::Initiative, &initiative)]);
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);

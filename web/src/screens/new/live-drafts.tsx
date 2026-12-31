@@ -30,6 +30,7 @@ export function LiveDrafts() {
   const isStill = typeof basics.copy === 'object' && 'backup' in basics.copy
 
   const things = keptThings(all).filter((thing) => !isLeftOut(thing, now.creating, now.unsure))
+  const { answer: roadmap } = useAnswer(things.some(({ about }) => /^initiative-[1-9]\d*$/.test(about)) ? 'roadmap' : undefined, { parts: ['projects', 'trash'] })
   const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
   // The chat list only includes the most recent chats. Check older ones individually.
   const gone = useGone(things.flatMap(({ about }) => {
@@ -41,7 +42,8 @@ export function LiveDrafts() {
     const said = saidOf(thing, basics, now.begins, welcome)
     const isPage = /^page-\d+$/.test(about)
     const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
-    const isGone = said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
+    const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
+    const isGone = missing || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
     const isNew = idOfNew(about) !== undefined
     const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(said.at, isBuilt)
     return {

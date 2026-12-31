@@ -192,7 +192,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (notNow === undefined) keepTeam(prefix)
     // The same place of the other team, if this is a place of a team.
     if (shown.to === 'screen' && shown.parts['team'] !== undefined) {
-      go.to(addressOf(shown.screen.address, { ...shown.parts, team: prefix }) + address.choices)
+      const choices = shown.screen.address === '/team/:team/cycles' ? '' : address.choices
+      go.to(addressOf(shown.screen.address, { ...shown.parts, team: prefix }) + choices)
     }
   }
 

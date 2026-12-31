@@ -783,7 +783,10 @@ impl Ready {
             }
             Command::Cycles { team } => self.look(
                 command,
-                Op::Cycles { team: team.clone() },
+                Op::Cycles {
+                    team: team.clone(),
+                    show: None,
+                },
                 |_, all: Vec<nonlinear_wire::Cycle>| {
                     if all.is_empty() {
                         return "No cycles for this team.".into();
@@ -802,8 +805,8 @@ impl Ready {
                                 c.number,
                                 c.starts_on,
                                 c.ends_on,
-                                c.done.len(),
-                                ids.len() - c.canceled.len(),
+                                c.completed,
+                                c.total,
                                 ids.join(" ")
                             )
                         })

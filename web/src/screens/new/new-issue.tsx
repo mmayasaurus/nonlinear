@@ -240,6 +240,11 @@ function Writing({
   isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, own, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
+  // A draft can outlive its cycle. Let the owner choose where to file it.
+  const team = basics.teams.find((one) => one.prefix === given.team)
+  const cycles = team?.cycles ? cycleChoices(team) : []
+  const expired = given.cycle && !cycles.some(({ id }) => id === given.cycle)
+  const fileOff = off ?? (expired ? 'This cycle is no longer available. Choose another cycle or No cycle.' : undefined)
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
@@ -476,7 +481,7 @@ function Writing({
   )
   const tickedCount = selectedKeys.size
   const addLabel = tickedCount === 0 ? 'Add issues' : `Add ${countedIssues(tickedCount)}`
-  const addOff = off
+  const addOff = fileOff
     ?? (isReading ? 'Reading the list…' : undefined)
     ?? (readProblem !== undefined ? 'The list couldn’t be read' : undefined)
     ?? (tickedCount === 0 ? 'Select at least one line to add' : undefined)
@@ -521,7 +526,7 @@ function Writing({
   }
 
   const create = () => {
-    if (off !== undefined || isCreating) return
+    if (fileOff !== undefined || isCreating) return
     if (hasTitle) onCreate(draft)
     else goTo(title.current)
   }
@@ -736,7 +741,7 @@ function Writing({
               </div>
             )}
             {coming}
-            <Picks draft={draft} set={set} basics={basics} more={more} />
+            <Picks draft={draft} set={set} basics={basics} more={more} cycles={cycles} />
           </div>
           {/* Beside what scrolls: nobody has to look for it. */}
           <div className="new-issue-list-said">
@@ -886,7 +891,7 @@ function Writing({
         )}
         {own}
         {coming}
-        <Picks draft={draft} set={set} basics={basics} more={more} />
+        <Picks draft={draft} set={set} basics={basics} more={more} cycles={cycles} />
         {refused !== undefined && <Refused what="It wasn’t filed.">{refused}</Refused>}
         <div role="status">
           {unsure !== undefined && (
@@ -950,7 +955,7 @@ function Writing({
         <span className="new-issue-another">
           <Switch label="Create another" isSelected={another} onChange={onAnother} />
         </span>
-        <Button look="primary" keys="⌘ Enter" isDisabled={!hasTitle} isPending={isCreating} off={off} onPress={create}>
+        <Button look="primary" keys="⌘ Enter" isDisabled={!hasTitle} isPending={isCreating} off={fileOff} onPress={create}>
           Create issue
         </Button>
       </footer>
@@ -1116,21 +1121,21 @@ function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps)
 }
 
 interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
+  cycles: ReturnType<typeof cycleChoices>
   set: (change: Partial<IssueDraft>) => void
 }
 
 /** What else is known about it already. All of it can stay empty. */
-function Picks({ draft, set, basics, more }: PicksProps) {
+function Picks({ draft, set, basics, more, cycles }: PicksProps) {
   const { team, startsOn, dueOn } = draft
-  const cycles = cycleChoices(basics.teams.find((one) => one.prefix === team))
   const moreButton = useRef<HTMLButtonElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
     <div className="new-issue-picks">
-      {(cycles.length > 0 || !!draft.cycle) && <Picker label="Cycle" none="Cycle" icon="cycle"
-        choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={draft.cycle ?? null}
+      {(cycles.length > 0 || !!draft.cycle) && <Picker label="Cycle" none={draft.cycle ? 'Cycle unavailable' : 'Cycle'} icon="cycle"
+        choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={cycles.find(({ id }) => id === draft.cycle)?.id ?? null}
         onChange={(id) => { set({ cycle: id || null }) }} />}
       <Picker
         label="Project"

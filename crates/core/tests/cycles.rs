@@ -50,7 +50,21 @@ fn two_ends_while_asleep() {
     }
     b.clock.sleep(86_400_000);
     drag(&b, &done, status(&b, "TST", "done"), None).unwrap();
+    let urgent = b.issue("Urgent");
+    set(&b, &urgent, Field::Priority, json!(0), json!(1)).unwrap();
+    assert_eq!(
+        b.store.next(&agent.ctx(), None, 0).unwrap()[0].issue.id,
+        urgent
+    );
     b.clock.sleep(13 * 86_400_000);
+    let awake = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(
+        awake
+            .iter()
+            .filter(|c| c.state == nonlinear_wire::CycleState::Running)
+            .count(),
+        1
+    );
     b.store.tick().unwrap();
     b.store.tick().unwrap();
     assert_eq!(row(&b, &open).cycle, Some(first[2].id));
@@ -79,6 +93,25 @@ fn two_ends_while_asleep() {
             .count(),
         2
     );
+    let tab = b
+        .store
+        .cycles_showing(Actor::Owner, "TST", Some(now[2].id))
+        .unwrap();
+    assert_eq!(tab[0].completed, 1);
+    assert!(tab[0].days.is_empty());
+    assert_eq!(tab[2], now[2]);
+    b.clock.sleep(-21 * common::DAY);
+    assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap()[0], now[0]);
+    b.clock.sleep(21 * common::DAY);
+    let item = nonlinear_core::TrashKind::Issue;
+    common::bin::trash(&b, item, &done);
+    common::bin::empty(&b, &[(item, &done)]);
+    let finished = &b.store.cycles(Actor::Owner, "TST").unwrap()[0];
+    assert_eq!(
+        (finished.days.last().unwrap().done, finished.emptied),
+        (1, 1)
+    );
+    assert!(finished.done.is_empty());
     let upcoming = &now[3];
     let shorter = upcoming
         .ends_on
@@ -158,6 +191,8 @@ fn two_ends_while_asleep() {
     )
     .unwrap();
     let again = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(again[3].state, nonlinear_wire::CycleState::Running);
+    assert_eq!(again[3].id, upcoming.id);
     let next = &again[4];
     let from = (next.starts_on.clone(), next.ends_on.clone());
     assert!(
@@ -165,7 +200,7 @@ fn two_ends_while_asleep() {
             .cycle_dates(
                 &owner_ctx(),
                 next.id,
-                &again[3].ends_on,
+                &again[3].starts_on,
                 &next.ends_on,
                 &from
             )
@@ -180,6 +215,17 @@ fn two_ends_while_asleep() {
             &from,
         )
         .unwrap();
+    // The change to one end doesn't move every future Monday.
+    b.clock.sleep(21 * common::DAY);
+    b.store.tick().unwrap();
+    let after = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let start = after
+        .last()
+        .unwrap()
+        .starts_on
+        .parse::<jiff::civil::Date>()
+        .unwrap();
+    assert_eq!(start.weekday().to_sunday_zero_offset(), 1);
 }
 
 #[test]
@@ -250,4 +296,162 @@ fn undo_keeps_shared_projects_and_a_parent_cannot_be_a_child() {
     let left = b.store.roadmap(Actor::Owner).unwrap();
     assert_eq!(left.initiatives.len(), 1);
     assert_eq!(left.initiatives[0].projects, [project]);
+}
+
+fn planned() -> (Bench, Vec<nonlinear_wire::Cycle>, String) {
+    let b = Bench::quick();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    )
+    .unwrap();
+    let all = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let id = b.issue("Planned work");
+    set(&b, &id, Field::Cycle, Value::Null, json!(all[0].id)).unwrap();
+    (b, all, id)
+}
+
+#[test]
+fn a_teams_cycle_notices_follow_it_into_the_trash() {
+    let (b, _, _) = planned();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b.clock.sleep(7 * common::DAY);
+    b.store.tick().unwrap();
+    let team = nonlinear_core::TrashKind::Team;
+    common::bin::trash(&b, team, "TST");
+    let seen = b
+        .store
+        .inbox(nonlinear_core::InboxFilter::Happened, None, 20)
+        .unwrap()
+        .lines
+        .len();
+    common::bin::empty(&b, &[(team, &"TST")]);
+    let remaining: i64 = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT (SELECT count(*) FROM cycles) + (SELECT count(*) FROM inbox) +
+                (SELECT count(*) FROM events WHERE kind='cycle.end' AND after LIKE '%TST%')",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!((seen, remaining), (0, 0));
+}
+
+#[test]
+fn restoring_skips_the_gap_in_one_move() {
+    use nonlinear_core::{Home, Store, restore_into};
+    let (b, first, id) = planned();
+    let done = b.issue("Done before the backup");
+    set(&b, &done, Field::Cycle, Value::Null, json!(first[0].id)).unwrap();
+    drag(&b, &done, status(&b, "TST", "done"), None).unwrap();
+    let agent = b.agent("agent-a", "one");
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    let copy = b.store.back_up().unwrap();
+    let dir = tempfile::TempDir::new().unwrap();
+    let home = dir.path().join("restored");
+    restore_into(&copy.dir, &home).unwrap();
+    b.clock.sleep(21 * common::DAY);
+    let store = Store::open(Home::open(&home).unwrap(), b.clock.clone()).unwrap();
+    store.start_worked().unwrap();
+    store.tick().unwrap();
+    store.after_going_back().unwrap();
+    store.tick().unwrap();
+    let all = store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(store.view_issue(&id).unwrap().cycle, Some(all[3].id));
+    assert_eq!(
+        store
+            .inbox(nonlinear_core::InboxFilter::Happened, None, 20)
+            .unwrap()
+            .lines
+            .iter()
+            .filter(|l| l.kind == nonlinear_wire::InboxKind::Automation)
+            .count(),
+        1
+    );
+    assert!(all[1].days.iter().all(|d| d.all == 0));
+    assert_eq!(all[0].completed, 1);
+    assert_eq!(all[0].moved_to, Some(all[3].id));
+    assert_eq!(all[3].days.first().unwrap().all, 0);
+    assert_eq!(all[3].moves, [(id, 1)]);
+    assert!(all[3].days.iter().all(|d| d.begun == 0 && d.done == 0));
+}
+
+#[test]
+fn an_undo_cannot_end_the_current_cycle() {
+    let (b, all, _) = planned();
+    let next = &all[1];
+    let start = next.starts_on.parse::<jiff::civil::Date>().unwrap();
+    let later = start.tomorrow().unwrap().to_string();
+    let events = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            next.id,
+            &later,
+            &next.ends_on,
+            &(next.starts_on.clone(), next.ends_on.clone()),
+        )
+        .unwrap();
+    b.clock.sleep((8 - all[0].days.len() as i64) * common::DAY);
+    assert!(b.store.undo(&owner_ctx(), events[0], None).is_err());
+    let now = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(now[0].state, nonlinear_wire::CycleState::Running);
+    let today = &now[0].days.last().unwrap().day;
+    let early = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            next.id,
+            today,
+            &next.ends_on,
+            &(later, next.ends_on.clone()),
+        )
+        .unwrap();
+    let lines = b.store.history(None, None, 10).unwrap();
+    for event in early {
+        assert!(!lines.iter().find(|l| l.event == event).unwrap().can_undo);
+        assert!(b.store.undo(&owner_ctx(), event, None).is_err());
+    }
+}
+
+#[test]
+fn undoing_the_switch_resumes_today_with_the_same_work() {
+    let (b, all, issue) = planned();
+    let settings = json!({"weeks":1,"weekday":1,"ahead":2,"carry":true});
+    let team = What::Team("TST".into());
+    let off = change_it(
+        &b,
+        team.clone(),
+        Field::Cycles,
+        settings.clone(),
+        Value::Null,
+    )
+    .unwrap();
+    b.store.undo(&owner_ctx(), off[0], None).unwrap();
+    let now = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let first = &now[0];
+    assert_eq!(first.left, [issue]);
+    b.clock.sleep(-7 * common::DAY);
+    let error = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            now[1].id,
+            &now[0].starts_on,
+            &now[1].ends_on,
+            &(now[1].starts_on.clone(), now[1].ends_on.clone()),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error, nonlinear_core::CoreError::Invalid(_)),
+        "{error}"
+    );
+    assert_eq!(first.id, all[0].id);
+    assert_eq!(first.state, nonlinear_wire::CycleState::Running);
 }

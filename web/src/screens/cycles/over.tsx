@@ -41,6 +41,8 @@ export interface CycleOverProps extends CycleHrefs {
   flow: Flow | null
   /** What wasn't done and moved on when it ended, and to which cycle. */
   moved: { to: Cycle; issues: readonly string[]; rows: readonly IssueRow[] }
+  carried?: number
+  canceledCount?: number
   canceled: readonly string[]
   /** Those that were opened again after its end, and on which day. */
   reopened: readonly { issue: string; on: string }[]
@@ -158,12 +160,12 @@ function TakeOut({ id, onTakeOut, off }: { id: string } & Pick<CycleOverProps, '
   )
 }
 
-function How({ cycle, flow, moved, canceled, reopened, today, onShow, onShowIssues, off }: CycleOverProps & { cycle: Cycle }) {
+function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, today, onShow, onShowIssues, off }: CycleOverProps & { cycle: Cycle }) {
   const [asTable, setAsTable] = useState(false)
   const { id, number: n, starts_on, ends_on } = cycle
   const last = flow?.points.at(-1)
-  const part = (ids: readonly string[], what: string): ReactNode => ids.length > 0 && (
-    <>, <span className="plan-whole"><Opens label={`${number(ids.length)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Carried over'}, cycle ${String(n)}`) }}>{number(ids.length)} {what}</Opens></span></>
+  const part = (ids: readonly string[], what: string, count = ids.length): ReactNode => count > 0 && (
+    <>, <span className="plan-whole"><Opens label={`${number(count)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Carried over'}, cycle ${String(n)}`) }}>{number(count)} {what}</Opens></span></>
   )
   return (
     <section aria-label="Progress">
@@ -174,7 +176,7 @@ function How({ cycle, flow, moved, canceled, reopened, today, onShow, onShowIssu
           <div className="cycle-sum">
             <p>
               <Opens label={`${number(last.done.issues)} of ${number(last.all.issues)} done: show the issues`} off={off} onPress={() => { onShow({ cycle: id }, 'all', ends_on) }}><strong>{number(last.done.issues)} of {number(last.all.issues)} done</strong></Opens>
-              {part(moved.issues, 'moved on')}{part(canceled, 'canceled')}
+              {part(moved.issues, 'moved on', carried)}{part(canceled, 'canceled', canceledCount)}
             </p>
             <TableButton asTable={asTable} onChange={setAsTable} />
           </div>

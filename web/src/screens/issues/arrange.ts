@@ -254,7 +254,13 @@ function groupsBy(
   switch (by) {
     case 'status': return statuses.of
     case 'who': return ({ claim }) => place({ by, crew: claim?.crew ?? null }, claim?.crew ?? null)
-    case 'cycle': return ({ cycle }) => place({ by, cycle: cycle ?? null }, cycle ?? null, cycle == null ? null : String(cycle))
+    case 'cycle': {
+      const numbers = new Map(known.teams.flatMap((team) => (team.cycle_choices ?? []).map(([id, number]) => [id, number] as const)))
+      return ({ team, cycle }) => ({
+        ...place({ by, cycle: cycle ?? null }, cycle ?? null),
+        rank: cycle == null ? [LAST] : [team, numbers.get(cycle) ?? cycle, cycle],
+      })
+    }
     case 'project': {
       const names = new Map(projects.map(({ id, name }) => [id, name]))
       return ({ project }) => place({ by, project }, project, project === null ? null : names.get(project))

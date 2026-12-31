@@ -152,8 +152,8 @@ pub(crate) fn move_one(
         status_since,
         order: top_of(tx.conn, there.id)?,
         project: None,
+        cycle: None,
     };
-    crate::cycles::assign(tx, issue.id, None, None)?;
     put_there(tx, issue, &place, [&labels.before, &labels.after])?;
     if kind == NEEDS_CHECK {
         check_after_move(tx, issue.id, &kind)?;
@@ -178,6 +178,7 @@ struct Place<'a> {
     status_since: Ms,
     order: f64,
     project: Option<i64>,
+    cycle: Option<i64>,
 }
 
 /// The status can stay the same while the new team lets agents check the work.
@@ -193,18 +194,21 @@ fn check_after_move(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
 /// Puts an issue there, and says so in the history. Its labels are changed already: those
 /// that it had and those that it has.
 fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Result<(), CoreError> {
-    let (status, order, project, finished_at, since): (i64, f64, Option<i64>, Option<Ms>, Ms) =
+    let (status, order, project, finished_at, since, cycle) =
         tx.conn.query_row(
-            "SELECT status_id, board_order, project_id, finished_at, status_since FROM issues WHERE id = ?1",
+            "SELECT status_id, board_order, project_id, finished_at, status_since, cycle_id FROM issues WHERE id = ?1",
             [issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((
+                r.get::<_, i64>(0)?, r.get::<_, f64>(1)?, r.get::<_, Option<i64>>(2)?,
+                r.get::<_, Option<Ms>>(3)?, r.get::<_, Ms>(4)?, r.get::<_, Option<i64>>(5)?,
+            )),
         )?;
     let was_below = above(tx.conn, issue.id)?;
     // That stays as it is. It says what the label for the owner's own look had brought.
     let own_level = own_level(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
-             project_id = ?5, finished_at = ?6, status_since = ?8 WHERE id = ?7",
+             project_id = ?5, finished_at = ?6, status_since = ?8, cycle_id = ?9 WHERE id = ?7",
         params![
             to.team,
             to.number,
@@ -213,7 +217,8 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
             to.project,
             to.finished_at,
             issue.id,
-            to.status_since
+            to.status_since,
+            to.cycle
         ],
     )?;
     tx.conn.execute(
@@ -231,12 +236,12 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         json!({
             "issue": issue.name, "team": issue.team, "status": status,
             "finished_at": finished_at, "status_since": since, "order": order,
-            "above": was_below, "project": project, "labels": had, "own_level": own_level,
+            "above": was_below, "project": project, "cycle": cycle, "labels": had, "own_level": own_level,
         }),
         json!({
             "issue": to.id, "team": to.team, "status": to.status,
             "finished_at": to.finished_at, "status_since": to.status_since, "order": to.order,
-            "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
+            "above": above(tx.conn, issue.id)?, "project": to.project, "cycle": to.cycle, "labels": has,
             "own_level": own_level,
         }),
     )
@@ -324,6 +329,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         status_since,
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
+        cycle: then["cycle"].as_i64(),
     };
     let had = numbers(&then["labels"]);
     let looks = own_looks(conn, issue.id)?;
@@ -434,7 +440,7 @@ fn changed_there(
     // Going back would make something else of it: open, or finished in another way.
     let turns = status_kind(conn, issue.id)? != back.kind;
     let mut over = Vec::new();
-    for field in [Field::Status, Field::Project, Field::Labels] {
+    for field in [Field::Status, Field::Project, Field::Cycle, Field::Labels] {
         let name = name_of(field);
         let now = now(conn, &its, field)?;
         // A finished one has the time beside it.

@@ -82,7 +82,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
         <Line name={sortLabel}>
           {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames).filter(({ id }) => id !== 'cycle' || known.teams.some((team) => team.cycles)), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
+            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames).filter(({ id }) => id !== 'cycle' || (!columns && known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
             value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
               if (columns) columns.onSortBy(sortBy)

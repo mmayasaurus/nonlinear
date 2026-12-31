@@ -10,7 +10,6 @@ import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { PlanFacts } from './plan-facts.tsx'
-import { useNotedEdit } from '../shell/noted.ts'
 import { cycleChoices } from '../issues/choices.tsx'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -224,7 +223,6 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
-  const changeCycle = useNotedEdit()
   const cycleTeam = teams.find((team) => team.prefix === issue.team)
   const crew = useCrewNow(issue)
   const [allNames, setAllNames] = useState(false)
@@ -449,7 +447,11 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         planning={{ facts: cycleTeam?.cycles && <PlanFacts off={off} cycle={{
           value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
-          onChange: (to, from) => changeCycle([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }]),
+          onChange: (to, from) => {
+            const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })
+            undoing.sent(answer)
+            return answer
+          },
         }} /> }}
         onEdit={edit}
         onMeans={(change, then) => {

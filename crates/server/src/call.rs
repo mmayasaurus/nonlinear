@@ -1242,7 +1242,7 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
-            Op::Cycles { team } => value(store.cycles(ctx.actor, &team)),
+            Op::Cycles { team, show } => value(store.cycles_showing(ctx.actor, &team, show)),
             Op::Roadmap => value(store.roadmap(ctx.actor)),
             Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),

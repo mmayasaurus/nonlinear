@@ -187,6 +187,9 @@ pub enum Op {
     },
     Cycles {
         team: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        show: Option<i64>,
     },
     Roadmap,
     Automations {
