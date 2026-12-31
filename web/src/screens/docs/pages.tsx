@@ -168,7 +168,7 @@ export function Pages(props: PagesProps) {
     if (isLost) closeVersions()
   }, [isLost])
   if (isNothing) {
-    return <None onMake={make} {...{ isSending, off, refused }} />
+    return <None onMake={() => { make() }} {...{ isSending, off, refused }} />
   }
   const linked = (to: string) => {
     const matches = pages.filter((one) => one.name === to)
