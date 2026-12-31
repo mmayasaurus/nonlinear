@@ -614,7 +614,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `UpdateWrite`, `UpdateWriteDark`, `UpdateWriteSmall` | Project update composer beside counted facts, earlier updates | built | `/project/:project?way=updates` (plan.tsx, updates.tsx) | Nobody is asked for an update every week, and hours of work aren’t counted. |
 | `GraphNoDay` | Burn-up chart when too young or growing | built | `/project/:project` (course.tsx, pace.ts) | |
 | `ProjectWaits` | Project overview warning of overlapping prerequisite project | built | `/project/:project` (waits.tsx) | The link to a timeline of all projects is missing. |
-| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Cycles, Custom fields and Automations are live; Estimates, folded `More options`, `Own fields` and `Automations` tabs missing on live page (gallery `More options` still lists old Triage rules/Recurring) |
+| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Cycles, Custom fields and Automations are live. Estimates and folded `More options` are missing (gallery `More options` still lists old Triage rules/Recurring) |
 | `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
 | `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
 | `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
