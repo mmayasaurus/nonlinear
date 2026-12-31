@@ -1,4 +1,4 @@
-/* What an agent is working on. 320 pixels wide, wherever it stands. */
+/* What an agent is working on. 320 pixels wide outside the sidebar. */
 @layer screens {
   .work-strip {
     flex: none;
@@ -9,7 +9,7 @@
     --ko: var(--panel);
   }
 
-  .stabs-overview > .work-strip {
+  .stabs-overview .work-strip {
     flex: 1;
     width: auto;
     min-width: 0;

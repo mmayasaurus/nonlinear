@@ -17,7 +17,7 @@ test('an issue and its room share one draft and one saved comment across windows
   await room.getByRole('link', { name: /TST-1,/ }).click()
   await expect(field).toHaveValue('Keep these words')
   await room.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(issue.getByText('Keep these words', { exact: true })).toBeVisible()
+  await expect(issue.getByRole('paragraph').filter({ hasText: /^Keep these words$/ })).toBeVisible()
   await expect(draft).toHaveValue('')
   await expect(field).toHaveValue('')
   const saved = await nonlinear.call({ comments: { id } })

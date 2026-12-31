@@ -219,7 +219,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
               onPress={() => { act(chat, isFloat || isFilled ? dockAgain(chat) : fillPage(chat)) }}
               isOwn={isLeading}
               returnTo={() => {
-                const more = root.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-panes button`)
+                const more = root.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-panes [aria-haspopup="true"]`)
                 return more && more.getClientRects().length > 0 && getComputedStyle(more).visibility === 'visible' ? more : root.current?.closest<HTMLElement>('main')
               }}
             />

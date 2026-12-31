@@ -92,7 +92,8 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   await page.goto(
     `http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`,
   )
-  await expect(page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
+  const standalone = look['only'] === 'rooms' || look['only'] === 'chats'
+  await expect(standalone ? page.getByRole('main') : page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   return said
 }

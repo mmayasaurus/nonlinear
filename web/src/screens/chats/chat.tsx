@@ -140,7 +140,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           </span>
         </div>
         <div>
-          <h3>Follow code beside this chat</h3>
+          <h2>Follow code beside this chat</h2>
           <p>Open a Changes tab to inspect an issue’s work folder and quote lines into your messages.</p>
         </div>
         <div>

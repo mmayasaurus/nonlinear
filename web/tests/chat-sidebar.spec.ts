@@ -35,8 +35,8 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   await expect(page.getByRole('heading', { level: 1, name: 'agent-a' })).toBeVisible()
 
   // Make sure the sidebar is open, then add Changes from the "+" menu.
-  const toggle = page.getByRole('button', { name: /sidebar/i })
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+  const show = page.getByRole('button', { name: /^Show sidebar/, pressed: false })
+  if (await show.isVisible()) await show.click()
   await page.getByRole('button', { name: 'Open a tab' }).click()
   await page.getByRole('menuitem', { name: /Changes/ }).click()
 
@@ -72,14 +72,16 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
 
   // Reloading restores the sidebar tabs and active state.
   await page.reload()
-  await expect(page.getByRole('tab', { name: 'claims.rs' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'claims.rs', selected: true })).toBeVisible()
+  // At the default width one of the three tabs can be in the overflow menu.
+  await page.getByRole('separator', { name: 'Sidebar width' }).press('End')
   await expect(page.getByRole('tab', { name: /Changes/ })).toBeVisible()
 
   // The server can hide a file by content alone. Revealing it here must not allow a quote
   // or reveal it in another tab, even when the path stays the same.
   await expect(code).toContainText('updated_two')
   save('claims.rs', '// PRIVATE KEY-----\nkeep this local\n')
-  const reveal = page.getByRole('button', { name: 'Show it anyway' })
+  const reveal = page.getByRole('button', { name: 'Show it anyway', exact: true })
   const quote = page.getByRole('button', { name: 'Quote in chat' })
   await expect(reveal).toBeVisible()
   await expect(page.locator('.code-summary')).toHaveCount(0)
@@ -147,6 +149,7 @@ for (const { name, theme, colorScheme, size, ...look } of looks) {
     for (const only of ['rooms', 'chats'] as const) {
       for (const show of sidebarStates) {
         const said = await openGallery(page, { only, show, theme, mode: colorScheme, ...look })
+        await expect(page.getByRole('tabpanel')).toBeVisible()
         await expectNoBarriers(page)
         await expectNothingCutOff(page)
         await expectBigEnough(page)

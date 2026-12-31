@@ -98,7 +98,7 @@ for (const [name, look] of [['the smallest window', {}], ['the smallest window, 
     await expect(page.getByRole('heading', { level: 1, name: 'TST-21, the import' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Rooms' })).toBeHidden()
     await expect(page.getByRole('complementary')).toBeHidden()
-    await expect(page.locator('.room-head p')).toHaveText('4 agents, and you', { useInnerText: true })
+    await expect(button(page, 'Show who’s in this room, 4 agents and you')).toContainText('4')
     for (const room of rooms) {
       await open(page, room, look)
       await expect(scrolls(page)).toBeVisible()

@@ -93,7 +93,7 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 
 /** The rest, by the name of the call. `id` is the issue that it names. */
 const calls: Record<string, (id: string) => string> = {
-  decide_from: () => 'Save a decision from a room',
+  decide_from: () => 'A decision from a room',
   say: () => 'A message in Rooms',
   seen_room: () => 'Mark messages as read',
   list_room: () => 'Change the list of issue rooms',

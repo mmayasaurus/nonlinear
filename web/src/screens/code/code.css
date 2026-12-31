@@ -22,6 +22,37 @@
     align-items: center;
     gap: 6px 12px;
   }
+  .code-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    align-items: center;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+
+    .code-compare {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      max-width: 100%;
+
+      .picker {
+        flex-shrink: 1;
+        min-width: 0;
+      }
+    }
+    .code-picker {
+      padding-left: 9px;
+    }
+  }
+  .code-compare .code-follow,
+  .scode-follow .code-follow {
+    padding: 0;
+    border: 0;
+  }
   .code-who {
     font-weight: 600;
   }
@@ -32,6 +63,14 @@
     max-height: 5em;
     overflow: auto;
     color: var(--mut);
+  }
+
+  .code-folder-short {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    font-family: var(--font-code);
+    overflow-wrap: anywhere;
   }
 
   .code-main,
@@ -339,6 +378,7 @@
     }
   }
   .code-reading[data-markable] .code-gutter {
+    min-height: 24px;
     cursor: pointer;
   }
   .code-cell [data-token='comment'] {

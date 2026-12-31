@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -23,7 +24,7 @@ import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { asOneLine } from '../said/folders.ts'
+import { asOneLine, lastOf } from '../said/folders.ts'
 import { Changes, type LineRange, type QuotedLines, type Side } from './changes.tsx'
 import { first, inOrder, isHidden, nameOf, newest, placeOf } from './files.ts'
 import './code.css'
@@ -58,6 +59,8 @@ export interface Details {
 
 export interface CodeTabProps {
   compact?: boolean
+  /** A sidebar with an issue picker or a pin has its own first row. */
+  followIn?: HTMLDivElement | null | undefined
   /** A single-file tab keeps the issue and comparison in place of the list. */
   single?: string | undefined
   onOpenOwnTab?: ((file: CodeChange) => void) | undefined
@@ -85,7 +88,7 @@ export interface CodeTabProps {
   open: (file: CodeChange, details: Details) => ReactNode
 }
 
-export function CodeTab({ compact = false, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, open }: CodeTabProps) {
+export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, open }: CodeTabProps) {
   const box = useGoesAway<HTMLDivElement>()
   const narrow = useMedia(compact ? '(max-width: 1199px)' : '(max-width: 1100px)')
   const [smallPane, setSmallPane] = useState(false)
@@ -145,6 +148,12 @@ export function CodeTab({ compact = false, single, onOpenOwnTab, issue, crew, fo
   const portrait = (name: string | undefined) => name && <Portrait name={name} face={crew?.find((one) => one.name === name)?.portrait} size={22} />
 
   const comparison = <Picker<Against> label="Compare changes" none="Compare changes" look="plain" caret choices={comparisons} value={against} onChange={onAgainst} />
+  const follow = files.length > 0 && (
+    <WhileHere className="code-follow">
+      <Switch label="Follow along" isSelected={follows} onChange={(on) => { if (on || !current) onFollow(on); else onOpen(current.path) }} />
+      {!compact && !isSmall && <small>Opens each file as it’s saved.</small>}
+    </WhileHere>
+  )
   const picker = !single && isSmall && files.length > 0 && (
     <WhileHere className="code-picker">
       <Picker label="Changed files" none="Choose a file" look="plain" caret width={320} search="Find a file"
@@ -158,22 +167,24 @@ export function CodeTab({ compact = false, single, onOpenOwnTab, issue, crew, fo
   )
   return (
     <div className="code" ref={box} data-small={isSmall || undefined}>
+      {compact && !single && <div className="code-bar">
+        <div className="code-compare">
+          {comparison}
+          {followIn ? createPortal(follow, followIn) : follow}
+        </div>
+        {picker}
+      </div>}
       <div className="code-work">
-        {!single && <section className="code-files" aria-label="Files">
+        {!single && !(compact && isSmall) && <section className="code-files" aria-label="Files">
           <div className="code-base">
-            {comparison}
+            {!compact && comparison}
             {!isSmall && <Field label="Find a file" hideLabel placeholder="Find a file" icon="search" look="medium" value={query} onChange={search} />}
           </div>
-          {picker}
+          {!compact && picker}
           {!isSmall && query.trim() !== '' && matches.length === 0 && look && <p className="code-message" role={statusRole}>No matching files.</p>}
           {!isSmall && <Files files={matches} selected={current?.path} onOpen={onOpen} onShow={show} {...{ active, author, portrait, onOpenOwnTab }} />}
           {!isSmall && look && look.more > 0 && <p className="code-message">{look.more.toLocaleString('en-US')} more files aren’t listed.</p>}
-          {files.length > 0 && (
-            <WhileHere className="code-follow">
-              <Switch label="Follow along" isSelected={follows} onChange={(on) => { if (on || !current) onFollow(on); else onOpen(current.path) }} />
-              {!isSmall && <small>Opens each file as it’s saved.</small>}
-            </WhileHere>
-          )}
+          {!compact && follow}
         </section>}
         <div className="code-main">
           {single ? (
@@ -186,7 +197,12 @@ export function CodeTab({ compact = false, single, onOpenOwnTab, issue, crew, fo
               <Picker label="Work folder" none="Choose a folder" value={folder.n} onChange={onFolder} caret width={420}
                 choices={folders.map(({ n, path: place, crew }) => ({ id: n, name: asOneLine(crew.join(', ')), note: asOneLine(place) }))} />
             ) : <span className="code-who"><AsNamed>{folder.crew.join(', ')}</AsNamed></span>}
-            <div className="code-folder"><FolderPath>{folder.path}</FolderPath></div>
+            {compact ? (
+              <div className="code-folder code-folder-short" title={asOneLine(folder.path)}>
+                <span aria-hidden="true"><AsNamed>{lastOf(folder.path)}</AsNamed></span>
+                <span className="unseen"><FolderPath>{folder.path}</FolderPath></span>
+              </div>
+            ) : <div className="code-folder"><FolderPath>{folder.path}</FolderPath></div>}
             {look && <div className="code-branch"><strong><AsNamed>{look.branch ?? 'No branch'}</AsNamed></strong><small>{look.compared_with}</small></div>}
             {openIn}
           </div>}
@@ -253,7 +269,7 @@ function Files({ files, selected, onOpen, onShow, active, author, portrait, onOp
                   <small>{active === id ? <span className="code-active">Writing now</span> : <>{did[file.how]}{file.at !== null && <>, <Ago at={file.at} short /></>}</>}</small>
                 ) : placeOf(id) !== '' && <small><AsNamed>{placeOf(id)}</AsNamed></small>}
               </div>
-              {!file.how && <Button size="small" look="plain" label={`Show ${asOneLine(id)} anyway`} onPress={() => { onShow(file) }}>Show it anyway</Button>}
+              {!file.how && <Button size="small" look="plain" label={`Show it anyway, ${asOneLine(id)}`} onPress={() => { onShow(file) }}>Show it anyway</Button>}
             </GridListItem>
           ) : (
             <GridListItem id={id} isDisabled className="code-place" textValue={asOneLine(head ?? '')}><AsNamed>{head ?? ''}</AsNamed></GridListItem>

@@ -64,6 +64,7 @@ export interface LiveChangesTabProps {
 
 /** Live "Changes" sidebar tab. Only mounted while active, so inactive tabs never poll or watch files. */
 export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuote }: LiveChangesTabProps) {
+  const [followIn, setFollowIn] = useState<HTMLDivElement | null>(null)
   const rows = useRows()
   const visibleIds = useMemo(() => new Set(rows.map((row) => row.id)), [rows])
   const calledTabIssue = useCalledNow(tab.issue ?? '')
@@ -110,7 +111,7 @@ export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuot
       <span className="scode-issue-label">
         <Words>{pinned ? `Pinned to ${effectiveIssue}` : `Following ${context.agentName} · ${effectiveIssue}`}</Words>
       </span>
-      <span className="stasks-spacer" />
+      <div ref={setFollowIn} className="scode-follow" />
       <Button
         size="snug"
         look="quiet"
@@ -145,7 +146,7 @@ export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuot
   return (
     <div className="sfile-pane">
       {pinBar}
-      <IssueChangesBody issueId={effectiveIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
+      <IssueChangesBody followIn={followIn} issueId={effectiveIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
     </div>
   )
 }
@@ -165,6 +166,7 @@ function PickedChangesTab({
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
 }) {
   const store = useStore()
+  const [followIn, setFollowIn] = useState<HTMLDivElement | null>(null)
   const rows = useRows()
   const candidates = useMemo(() => {
     const filtered = projectId === undefined ? rows : rows.filter((row) => row.project === projectId)
@@ -240,21 +242,24 @@ function PickedChangesTab({
           value={activeIssue ?? null}
           onChange={onPickIssue}
         />
+        <div ref={setFollowIn} className="scode-follow" />
       </div>
       {activeIssue && (
-        <IssueChangesBody issueId={activeIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
+        <IssueChangesBody followIn={followIn} issueId={activeIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
       )}
     </div>
   )
 }
 
 function IssueChangesBody({
+  followIn,
   issueId,
   tab,
   onOpenOwnTab,
   onQuote,
 }: {
   issueId: string
+  followIn?: HTMLDivElement | null | undefined
   tab?: LiveDiffTabProps['tab'] | undefined
   onOpenOwnTab?: ((issue: string, folder: string, change: CodeChange) => void) | undefined
   onQuote?: ((payload: SidebarQuotePayload) => void) | undefined
@@ -279,6 +284,7 @@ function IssueChangesBody({
     <SidebarCodeWork
       key={JSON.stringify([data, issueId, folder.n, against])}
       issueId={issueId}
+      followIn={followIn}
       tab={tab}
       folders={answer}
       folder={folder}
@@ -292,6 +298,7 @@ function IssueChangesBody({
 }
 
 function SidebarCodeWork({
+  followIn,
   issueId,
   tab,
   folders,
@@ -303,6 +310,7 @@ function SidebarCodeWork({
   onQuote,
 }: {
   issueId: string
+  followIn?: HTMLDivElement | null | undefined
   tab?: LiveDiffTabProps['tab'] | undefined
   folders: readonly CodeFolder[]
   folder: CodeFolder
@@ -336,6 +344,7 @@ function SidebarCodeWork({
     <CodeTab
       compact
       single={tab && issueId}
+      followIn={followIn}
       crew={crew}
       issue={issue}
       folders={folders}

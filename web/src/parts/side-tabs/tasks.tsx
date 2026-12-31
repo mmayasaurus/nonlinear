@@ -233,6 +233,7 @@ export function TasksView({ source, agentName, selectedId, onSelectId }: TasksVi
 
   return (
     <div className="stasks-pane">
+      <h2 className="unseen">Background tasks</h2>
       {source.problem && <p role="alert">{source.problem}</p>}
       <p className="stasks-quiet">Since <When at={source.data.since} form="at" /></p>
       <TasksSummary

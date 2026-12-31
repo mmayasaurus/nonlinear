@@ -174,7 +174,8 @@
   }
 
   .stabs-tab {
-    flex: 0 1 164px;
+    flex: 0 1 auto;
+    max-width: 220px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -193,7 +194,7 @@
     }
 
     > .title {
-      flex: 1;
+      flex: 1 1 auto;
       min-width: 0;
       word-break: break-all;
     }
@@ -293,7 +294,7 @@
     gap: 14px;
     padding: 16px;
 
-    h3 {
+    h2 {
       font-size: 13px;
       color: var(--mut);
       margin-bottom: 4px;
@@ -579,9 +580,7 @@
   .stasks-last-cmd {
     color: var(--mut);
     font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .stasks-last-cmd {
@@ -946,6 +945,17 @@
     background: var(--panel);
     font-size: 13px;
     --ko: var(--panel);
+  }
+
+  .scode-follow {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .scode-head-bar:has(.scode-follow) > :is(.picker, .scode-issue-label) {
+    flex: 1 1 80px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .scode-issue-label {

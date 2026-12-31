@@ -385,7 +385,7 @@ test('copying an answer gives its Markdown', async ({ page }) => {
 
 test('VoiceOver hears an answer once, when it is whole', async ({ page }) => {
   await open(page, 'chats/writes')
-  const heard = page.locator('.chat > [role=status]')
+  const heard = page.locator('.chat-main > [role=status]')
   await tell(page, 'gallery-words', 'Deep Kale,')
   await expect(page.locator('.said-coming')).toContainText('Deep Kale,')
   await expect(heard).toHaveText('')
@@ -396,7 +396,7 @@ test('VoiceOver hears an answer once, when it is whole', async ({ page }) => {
 
 test('VoiceOver hears an answer also if it is whole when it comes, and nothing of one without words', async ({ page }) => {
   await open(page, 'chats/second')
-  const heard = page.locator('.chat > [role=status]')
+  const heard = page.locator('.chat-main > [role=status]')
   await expect(heard).toHaveText('')
   await tell(page, 'gallery-comes', 'All of it **at once**.')
   await expect(heard).toHaveText('GPT-6.3-Astra: All of it at once.')

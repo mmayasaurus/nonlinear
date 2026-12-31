@@ -126,13 +126,19 @@ interface KeepsPlaceProps {
   of: unknown
 }
 
+// A reply can become the first message on the page. Its label and the unread line
+// can come and go above it, so keep the message itself in place.
+function lineTop(line: HTMLElement) {
+  return (line.querySelector('[data-message]') ?? line).getBoundingClientRect().top
+}
+
 /** The lines that begin on the screen, from the top on, or else the one that goes over all of it. */
 function placesIn(box: HTMLElement): Map<string, number> {
   const { top, bottom } = box.getBoundingClientRect()
   const places = new Map<string, number>()
   let above: [string, number] | undefined
   for (const line of box.querySelectorAll<HTMLElement>('[data-key]')) {
-    const { top: at } = line.getBoundingClientRect()
+    const at = lineTop(line)
     const key = line.dataset['key'] ?? ''
     if (at < top) above = [key, at]
     else if (at < bottom) places.set(key, at)
@@ -170,7 +176,7 @@ export class KeepsPlace extends Component<KeepsPlaceProps> {
     for (const [key, before] of places) {
       const line = now.get(key)
       if (!line) continue
-      at.scrollTop += line.getBoundingClientRect().top - before
+      at.scrollTop += lineTop(line) - before
       return
     }
   }

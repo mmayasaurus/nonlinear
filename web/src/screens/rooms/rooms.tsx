@@ -285,7 +285,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
       <h1><Title lines={1}>{here.name}</Title></h1>
       {list && sidebar ? (
         <div className="room-faces">
-          <Button size="small" label="Show who’s in this room" onPress={() => { sidebar.controller.open({ kind: 'overview' }) }}>
+          <Button size="small" label={`Show who’s in this room, ${many}${many.includes('you') ? '' : ' and you'}`} onPress={() => { sidebar.controller.open({ kind: 'overview' }) }}>
             {here.agents.slice(0, 2).map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={18} silent />)}
             {here.agents.length}
           </Button>
