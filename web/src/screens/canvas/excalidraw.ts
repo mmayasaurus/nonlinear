@@ -170,9 +170,16 @@ export async function begun(api: Api): Promise<void> {
   while (performance.now() < until && (api.getAppState().isLoading || ![...document.fonts].some(({ family }) => /Excalifont/.test(family)))) await nextPicture()
 }
 
-/** The names of screens stand above them in our own letters, with who made them. */
+/** The names of screens stand above them in our own letters, with who made them, and their edge is ours too. */
 // eslint-disable-next-line no-restricted-syntax -- `outline` is a setting of Excalidraw, and no color
-export const quietFrames = (api: Api) => { api.updateFrameRendering({ enabled: true, clip: true, name: false, outline: true }) }
+export const quietFrames = (api: Api) => { api.updateFrameRendering({ enabled: true, clip: true, name: false, outline: false }) }
+
+/** Brings some shapes into sight, or all of them. A screen has its name above it and a button below it, and
+    the tools stand at the bottom. */
+export function show(api: Api, those?: readonly Shape[], maxZoom = 1): void {
+  const hasScreen = (those ?? asShapes(api.getSceneElements())).some(({ type }) => type === 'frame')
+  api.scrollToContent(those && asElements(those), { fitToContent: true, animate: false, maxZoom, ...(hasScreen && { canvasOffsets: { top: 62, right: 16, bottom: 112, left: 16 } }) })
+}
 
 /** Waits for the letters of these texts: before that they would be measured in others, and cut off. */
 export async function lettersFor(things: readonly CanvasThing[]): Promise<void> {

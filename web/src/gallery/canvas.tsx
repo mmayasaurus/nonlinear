@@ -49,15 +49,21 @@ const NOW = Date.now()
 const drawn = new CanvasServer('Answer from the lock screen', () => undefined)
 fill(drawn)
 const inIt = drawn.view().things
+/** Screens, one more that waits, and a drawing beside them. */
+const designed = new CanvasServer('Screens', () => undefined)
+fillScreens(designed)
+designed.save('owner', designed.row.change, 'Drew', [{ add: { type: 'rectangle', id: 'idea', x: 940, y: 60, width: 390, height: 700, roundness: { type: 3 }, label: 'my idea' } }])
+designed.askScreens({ who: ['agent-a'], size: [390, 700] }).catch(() => undefined) // Nothing holds it.
 const rows: readonly CanvasRow[] = [
   { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' } },
+  { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null },
   { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null },
   { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null },
 ]
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
   const all = has === 'none' ? [] : rows
-  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: () => inIt, getPicture: () => Promise.reject(new Error('There is no picture.')) }
+  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: (id: number) => (id === 9 ? designed.view().things : inIt), getPicture: () => Promise.reject(new Error('There is no picture.')), getScreen: (_: number, thing: number) => designed.screen(thing), look: beginning }
   if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue {...common} canvases={all} /></div>
   return <AllCanvases {...common} {...{ shows, onShows }} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
 }

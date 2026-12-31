@@ -451,4 +451,22 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     assert!(put(&other.ctx(), "#4", "<p>Mine</p>", None).is_err());
     let filled = put(&a.ctx(), "#4", "<p>Mine</p>", None).unwrap();
     assert_eq!((filled.thing, fills(1)), (4, vec![6]));
+
+    // The owner pastes a screen on another canvas, and it is all there. No agent can name one.
+    let of = CanvasOf::Issue(b.issue("Another"));
+    let title = "Second".into();
+    let there = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let mut pasted = view().things[0].body.clone();
+    pasted["id"] = json!("pasted");
+    s.draw(&owner_ctx(), drawing(there, 0, json!([{"whole":pasted}])))
+        .unwrap();
+    let copy = s
+        .screen_view(Actor::Owner, there, "#1", None, None)
+        .unwrap();
+    assert_eq!((copy.version, copy.html), (1, html("#1")));
+    let stolen = json!({"type":"frame","x":0,"y":0,"customData":pasted["customData"]});
+    assert!(
+        s.draw(&a.ctx(), drawing(there, 1, json!([{"add":stolen}])))
+            .is_err()
+    );
 }

@@ -176,7 +176,6 @@ export function Canvas(props: CanvasProps) {
   const [hasLook, setHasLook] = useState(false)
   /** The next note asks for a change, so its field says so. */
   const [isChange, setIsChange] = useState(false)
-  const ring = useRef<HTMLSpanElement>(null)
   /** Where a press on the drawing began. */
   const pressed = useRef<{ x: number; y: number } | null>(null)
   const maker = useRef<HTMLSpanElement>(null)
@@ -214,7 +213,7 @@ export function Canvas(props: CanvasProps) {
     await all.lettersFor(first.things)
     if (isOver()) return
     sync.open(all.boardOf(to), first.things, first.canvas.change)
-    if (first.things.length > 0) to.scrollToContent(undefined, { fitToContent: true, maxZoom: 1 })
+    if (first.things.length > 0) all.show(to)
     bringPictures(all, to, first.things)
     setThere(true)
   })
@@ -396,8 +395,8 @@ export function Canvas(props: CanvasProps) {
   }
   const showArea = useCallback((all: readonly (Shape | undefined)[]) => {
     const those = all.filter((one) => one !== undefined)
-    if (api && those.length > 0) api.scrollToContent(those as unknown as Parameters<Api['scrollToContent']>[0], { fitToContent: true, animate: false, maxZoom: Math.max(1, view.zoom) })
-  }, [api, view.zoom])
+    if (its && api && those.length > 0) its.show(api, those, Math.max(1, view.zoom))
+  }, [its, api, view.zoom])
 
   // ---- Notes ----
 
@@ -492,6 +491,15 @@ export function Canvas(props: CanvasProps) {
     const screen = its && shownScreens.get(its.thing.id)
     return screen ? areaOfPart(screen.doc, path) : null
   }
+  /** Where the small window of a note opens: past all of the part that it is about, so that it covers nothing of it. */
+  const past = (mark: CanvasMark, [first]: readonly On[]) => {
+    const spot = spotOf(mark, view)
+    const shape = first?.part && byN.get(first.thing)
+    const its = first?.part && partOn(first.thing, first.part.path)
+    if (!shape || !its) return spot
+    const from = placeOf(shape).x + its.x
+    return { ...spot, x: Math.max(spot.x, onScreen({ x: from + its.w, y: 0 }, view).x), left: onScreen({ x: from, y: 0 }, view).x }
+  }
   const shown = notes.map((note) => ({ note, mark: markNow(note, byN, partOn) }))
   const thread = shown.find(({ note }) => note.id === openNote)
   const isOpenNote = ({ state }: NoteView) => state !== 'settled'
@@ -543,7 +551,7 @@ export function Canvas(props: CanvasProps) {
     send('ask', async () => { await props.onAskScreens({ text, who, size: [Math.round(w), Math.round(h)], of }) }, () => {
       drafting.putAway('ask', typed)
       setAsks(null)
-      requestAnimationFrame(() => { api?.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom: 1 }) })
+      requestAnimationFrame(() => { if (its && api) its.show(api) })
     })
   }
   const addScreen = ({ name, w, h }: ScreenSize) => {
@@ -558,7 +566,7 @@ export function Canvas(props: CanvasProps) {
     const free = [name, ...Array.from({ length: things.length + 1 }, (_, i) => `${name} ${String(i + 2)}`)].find((one) => !names.has(one.toLowerCase())) ?? name
     choose('selection')
     its.addScreen(api, free, { ...at, w, h })
-    api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom: 1 })
+    its.show(api)
   }
   const addIssue = ({ id, title }: Begins) => {
     if (!its || !api || readOnly !== undefined) return
@@ -641,6 +649,8 @@ export function Canvas(props: CanvasProps) {
   const canDraw = readOnly === undefined
   const isBare = isThere && byN.size === 0 && view.tool === 'selection' && !isMarking && canDraw
   const openCount = notes.filter(isOpenNote).length
+  /** The one that is chosen, or else the newest: what more versions would be versions of. */
+  const lastScreen = (chosen && thingsById.get(chosen.id)) ?? selected.find(({ screen }) => typeof screen?.html === 'number') ?? things.findLast(({ screen }) => typeof screen?.html === 'number')
   const asksFor = isBare ? notes.findLast((note) => isOpenNote(note) && isWhole(note.pin.canvas.spot.mark)) : undefined
   const pointedThing = pointed === null ? undefined : thingsById.get(pointed)
   const pointedPart = pointed === null ? null : chosenOf(pointed)
@@ -659,19 +669,30 @@ export function Canvas(props: CanvasProps) {
     // A drawing can bring live pages along. Those stay out, and so do links.
     if (data.elements) {
       const fine = data.elements.filter(({ type }) => !['iframe', 'embeddable', 'magicframe'].includes(type))
-      // The HTML of a screen stays on its canvas. What comes from another one is only an empty screen.
-      const own = new Set(things.map((thing) => (thing.body as { customData?: { screen?: { id?: number } } }).customData?.screen?.id))
-      const isStrange = (one: object) => {
-        const { screen } = ((one as { customData?: { screen?: { id?: number } } }).customData ?? {})
-        return screen !== undefined && !own.has(screen.id)
-      }
-      if (fine.some(isStrange)) toast({ text: 'A screen was pasted without its design.', note: 'Screens can’t be copied to another canvas yet.', wrong: true })
-      Object.assign(data, { elements: fine.map((one) => ({ ...one, link: null, ...(isStrange(one) && { customData: {} }) })) })
+      // A screen only names its HTML. The server brings that along, also from another canvas.
+      Object.assign(data, { elements: fine.map((one) => ({ ...one, link: null })) })
       // Of a picture that comes with it only a smaller copy is there, so it is kept as it is.
       for (const { id, dataURL } of Object.values(data.files ?? {})) keepUnder(id, dataURL)
     }
     return true
   }
+  /** Excalidraw takes something only while its drawing has the focus and lies right below the pointer. On an empty
+      canvas the cards lie there, and ⌘V would do nothing, without a word. */
+  const lets = useEffectEvent(() => {
+    const [on, active] = [ground.current, document.activeElement]
+    if (!on || !canDraw || !isThere || (active !== document.body && !on.contains(active)) || active?.matches('input, textarea, [contenteditable]') === true) return
+    focusDrawing()
+    on.dataset['pastes'] = ''
+    setTimeout(() => { delete on.dataset['pastes'] })
+    if (on.matches(':hover')) return
+    const { left, top, width, height } = on.getBoundingClientRect()
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: left + width / 2, clientY: top + height / 2, bubbles: true }))
+  })
+  useEffect(() => {
+    const hear = () => { lets() }
+    window.addEventListener('paste', hear, true)
+    return () => { window.removeEventListener('paste', hear, true) }
+  }, [])
   const paste = useRef(pasteNow)
   const clearNow = () => { send('pick', async () => { await onPick(null) }) }
   const notePartNow = (part: Chosen) => {
@@ -829,7 +850,7 @@ export function Canvas(props: CanvasProps) {
             place={place}
             openNote={openNote}
             part={chosen && pointed === lineOf(chosen) ? null : part}
-            picked={pickedShape ? placeOf(pickedShape) : null}
+            picked={pickedShape && pickedShape.type !== 'frame' ? placeOf(pickedShape) : null}
             arrived={arrived && { ...arrived, areas: arrived.things.flatMap((n) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] }) }}
             onArrivedEnd={() => { setArrived(null) }}
             onOpen={(id) => { setOpenNote(id === openNote ? null : id) }}
@@ -837,6 +858,8 @@ export function Canvas(props: CanvasProps) {
             {isThere && (
               <ScreenLabels
                 {...{ places, notes, people, readOnly, off }}
+                picked={canvas.picked?.thing}
+                isMarking={isMarking}
                 onScreen={(area) => ({ ...onScreen(area, view), w: area.w * view.zoom, h: area.h * view.zoom })}
                 versions={shownScreens}
                 onSelect={(id) => {
@@ -855,12 +878,10 @@ export function Canvas(props: CanvasProps) {
               />
             )}
             {chosen && chosenPart && !place && (
-              <span ref={ring} className="canvas-ring" data-chosen style={{ left: onScreen(chosenPart.area, view).x - 4, top: onScreen(chosenPart.area, view).y - 4, width: chosenPart.area.w * view.zoom + 8, height: chosenPart.area.h * view.zoom + 8 }}>
+              <span className="canvas-ring" data-chosen style={ringOf(chosenPart.area, view)}>
                 <span><Words>{chosenPart.name}</Words></span>
                 <PartMenu
                   part={chosenPart.part}
-                  anchor={ring}
-                  withButton
                   look={props.look}
                   isOpen={hasPartMenu}
                   onOpenChange={setHasPartMenu}
@@ -933,7 +954,7 @@ export function Canvas(props: CanvasProps) {
             off={readOnly ?? off}
           />
           {place && (
-            <Beside spot={spotOf(place, view)} ground={ground}>
+            <Beside spot={past(place, lies)} ground={ground}>
               <NewNoteForm
                 where={whereIs(place, lies, things)}
                 asks={isChange ? 'What should change?' : 'What do you think?'}
@@ -953,7 +974,7 @@ export function Canvas(props: CanvasProps) {
             </Beside>
           )}
           {thread && !place && (
-            <Beside key={thread.note.id} spot={isWhole(thread.mark) ? AT_THE_EDGE : spotOf(thread.mark, view)} ground={ground}>
+            <Beside key={thread.note.id} spot={isWhole(thread.mark) ? AT_THE_EDGE : past(thread.mark, thread.note.pin.canvas.spot.on)} ground={ground}>
               <Thread
                 key={thread.note.id}
                 {...{ note: thread.note, people, useDrafts, send }}
@@ -984,7 +1005,7 @@ export function Canvas(props: CanvasProps) {
             <Zoom
               zoom={view.zoom}
               onZoom={(zoom) => { its.zoomTo(api, zoom, room()) }}
-              onAll={() => { api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom: 1 }) }}
+              onAll={() => { its.show(api) }}
             />
           )}
           <input // eslint-disable-line no-restricted-syntax -- never shown: the button of the tool bar opens it
@@ -1031,6 +1052,7 @@ export function Canvas(props: CanvasProps) {
               {side === 'notes' && props.notes !== undefined && (notes.length === 0
                 ? <Empty title="No notes yet" actions={canDraw && <Button icon="comment" onPress={() => { choose('note') }}>Write a note</Button>}>Point at something and say what you think. The agent who made it gets your note.</Empty>
                 : <NoteList notes={[...notes].sort((one, other) => Number(isOpenNote(other)) - Number(isOpenNote(one)) || other.id - one.id)} where={whereOf} now={openNote} onOpen={goToNote} />)}
+              {side === 'notes' && lastScreen && <Button icon="crew" off={readOnly ?? off} onPress={() => { setAsks({ what: 'versions', thing: lastScreen }) }}>Ask for more versions…</Button>}
               {side === 'changes' && <Changes changes={changes} people={people} off={readOnly ?? off} onTakeBack={({ event }) => { props.onTakeBack(event) }} onShow={(change) => { showArea(change.things.map((n) => byN.get(n))) }} />}
               {side === 'things' && list}
             </div>
@@ -1387,11 +1409,15 @@ function Marks({ shown: all, view, place, openNote, part, picked, arrived, onArr
   )
 }
 
+/** Where such a frame is. Its name also has to know that: it stays in sight, however wide the part is. */
+const ringOf = (area: Area, view: View) => {
+  const { x, y } = onScreen(area, view)
+  return { left: x - 4, top: y - 4, width: area.w * view.zoom + 8, height: area.h * view.zoom + 8, '--x': `${String(x)}px`, '--y': `${String(y)}px` } as CSSProperties
+}
 /** A frame around one thing, with its name beside it, so that it hides nothing. */
 function Ring({ area, view, name }: { area: Area; view: View; name: string }) {
-  const { x, y } = onScreen(area, view)
   return (
-    <span className="canvas-ring" style={{ left: x - 4, top: y - 4, width: area.w * view.zoom + 8, height: area.h * view.zoom + 8 }}>
+    <span className="canvas-ring" style={ringOf(area, view)}>
       <span><Words>{name}</Words></span>
     </span>
   )
@@ -1476,7 +1502,7 @@ function Marker({ marking, at, view, onMark, onStroke, partUnder, onPart, onStop
 const AT_THE_EDGE = { x: 100_000, y: 42 }
 
 /** A small window beside a spot, always inside of the ground. */
-function Beside({ spot, ground, children }: { spot: { x: number; y: number }; ground: { current: HTMLDivElement | null }; children: ReactNode }) {
+function Beside({ spot, ground, children }: { spot: { x: number; y: number; left?: number }; ground: { current: HTMLDivElement | null }; children: ReactNode }) {
   const [room, setRoom] = useState<{ w: number; h: number }>()
   const [high, setHigh] = useState(0)
   const back = useFocusBack(true, () => ground.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw'))
@@ -1501,7 +1527,7 @@ function Beside({ spot, ground, children }: { spot: { x: number; y: number }; gr
   }, [ground, own])
   const WIDE = 330
   const fits = room === undefined || spot.x + 26 + WIDE + 12 <= room.w
-  const left = room === undefined ? 0 : Math.min(Math.max(12, fits ? spot.x + 26 : spot.x - WIDE - 40), Math.max(12, room.w - WIDE - 12))
+  const left = room === undefined ? 0 : Math.min(Math.max(12, fits ? spot.x + 26 : spot.left === undefined ? spot.x - WIDE - 40 : spot.left - WIDE - 14), Math.max(12, room.w - WIDE - 12))
   // The tool bar keeps its place below.
   const lowest = room === undefined ? 0 : Math.max(12, room.h - high - 84)
   return <div ref={own} className="canvas-beside" style={{ left, top: Math.min(Math.max(12, spot.y - 30), lowest), width: WIDE, visibility: room === undefined ? 'hidden' : undefined }}>{children}</div>

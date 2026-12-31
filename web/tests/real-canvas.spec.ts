@@ -9,7 +9,8 @@ const saved = (page: Page) => page.locator('.canvas-saved')
 
 test('the owner and an agent draw on one canvas, and a note on a spot reaches the agent', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Answer from the lock screen')
-  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/] })
+  // Playwright wants to run something in every frame, and in that of a screen nothing runs.
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/, /Blocked script execution in '.*\/frame'/] })
   await page.getByRole('button', { name: 'New canvas' }).click()
   await page.getByRole('textbox', { name: 'Title' }).fill('First sketch')
   await page.keyboard.press('Enter')
@@ -69,4 +70,18 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await expect(page.getByRole('row')).toHaveCount(5)
   await page.goBack()
   await expect(page.getByRole('link', { name: /Lock screen/ })).toBeVisible()
+
+  // Pasted into another canvas, the screen brings its HTML along.
+  const screen = (await agent.call({ canvas: { id: canvas, at: null } })).things.find(({ name }) => name === 'Sign in')
+  const other = await agent.call({ canvas_new: { of: { issue: id }, title: 'Second sketch' } })
+  await page.goto(`${new URL(page.url()).origin}/canvas/${String(other)}`)
+  await expect(drawing(page)).toBeVisible()
+  // Also while the pointer rests on the cards of an empty canvas.
+  await page.getByRole('button', { name: /Start drawing/ }).hover()
+  await page.evaluate((copied) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', copied)
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, JSON.stringify({ type: 'excalidraw/clipboard', elements: [screen?.body], files: {} }))
+  await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
 })

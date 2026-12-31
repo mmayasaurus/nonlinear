@@ -316,6 +316,9 @@ impl<'a> Save<'a> {
             self.last
         };
         let whole = whole || old.as_ref().is_some_and(|i| i.whole);
+        if old.is_none() {
+            super::screens::bring(self.tx, self.canvas, n, &mut body)?;
+        }
         super::screens::keep_mark(conn, canvas, old.as_ref(), &mut body)?;
         validate(&body, whole)?;
         if actor != Actor::Owner && body.to_string().len() > 200_000 {

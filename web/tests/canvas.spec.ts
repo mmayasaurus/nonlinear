@@ -123,7 +123,9 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect.poll(() => page.evaluate(() => window.canvased.server.notes.map(({ body, pin, picture }) => [body, pin.canvas.spot.on.length, picture !== null]))).toEqual([['Say more here.', 1, true]])
   // What is ours. Excalidraw's own menus have names that axe doesn't like.
   await expectNoBarriers(page, '.canvas-side')
-  await page.getByRole('radio', { name: 'Things' }).click()
+  // The window rests for a moment after the note has gone.
+  await page.waitForTimeout(500)
+  await page.locator('.canvas-side-head').getByText('Things', { exact: true }).first().click()
   await page.getByRole('row', { name: /First step/ }).focus()
   await page.keyboard.press('Backspace')
   await expect.poll(async () => (await x())?.[2]).toBe(true)

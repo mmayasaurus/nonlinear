@@ -266,7 +266,11 @@ function useCards() {
   const store = useStore()
   const { owner_name: owner, crew } = useBasics()
   const people: People = { owner: owner ?? 'You', crew }
-  return { people, useThings, getPicture: async (sha: string) => (await store.fetchFile(sha)).blob }
+  return {
+    people, useThings,
+    getPicture: async (sha: string) => (await store.fetchFile(sha)).blob,
+    getScreen: (canvas: number, thing: number) => store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version: null, part: null } }),
+  }
 }
 const useThings = (id: number) => useAnswer({ canvas: { id, at: null } }, { parts: drawingBy }).answer?.things
 
@@ -291,6 +295,7 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
       onAdd={useAdd({ project: project.id })}
       off={useNotNow()}
       titleOf={(id) => issues.get(id)}
+      look={project.look ?? null}
       {...{ shows, onShows, ...useCards() }}
     />
   )
@@ -299,5 +304,7 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 /** What the page of an issue shows of its canvases. */
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
-  return <CanvasesOfIssue canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
+  const { projects } = useBasics()
+  const its = useRows().find(({ id }) => id === issue)?.project
+  return <CanvasesOfIssue look={projects.find(({ id }) => id === its)?.look ?? null} canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
 }

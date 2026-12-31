@@ -48,6 +48,14 @@ test('a part is found, chosen and noted, and the note follows it into the next v
   await page.keyboard.press('Meta+Enter')
   await expect.poll(async () => (await notes(page)).map(({ body, picture, plain }) => [body, picture !== null, typeof plain === 'string'])).toEqual([['Taller, please.', true, true]])
   const [note] = await notes(page)
+  // The screen itself is in the picture, and not only the stroke: WebKit could stop drawing HTML into pictures.
+  const blue = await page.evaluate(async (sha) => {
+    const drawn = await createImageBitmap(window.canvased.server.files.get(sha) ?? new Blob())
+    const on = new OffscreenCanvas(drawn.width, drawn.height).getContext('2d')
+    on?.drawImage(drawn, 0, 0)
+    return [...(on?.getImageData(60, drawn.height / 2, 1, 1).data ?? [])]
+  }, note?.plain ?? '')
+  expect(blue).toEqual([44, 74, 134, 255])
   expect(note?.pin.canvas.spot.on[0]?.part?.name).toBe('keep')
   expect(await page.evaluate(() => [...window.canvased.server.things.values()].length)).toBe(2)
 
@@ -101,6 +109,14 @@ test('with the keyboard alone: change the words of a part, and ask two agents fo
   await page.waitForTimeout(500)
   await page.keyboard.press('Enter')
   await page.getByRole('menuitem', { name: 'Edit text…' }).press('Enter')
+  // Esc closes it, and the words stay.
+  await page.getByRole('textbox', { name: 'Text' }).fill('Yes')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('textbox', { name: 'Text' })).toBeHidden()
+  await page.waitForTimeout(500)
+  await line.press('Enter')
+  await page.getByRole('menuitem', { name: 'Edit text…' }).press('Enter')
+  await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue('Yes')
   await page.getByRole('textbox', { name: 'Text' }).fill('Yes, keep them')
   await page.keyboard.press('Enter')
   await expect(inside(page, 1).getByText('Yes, keep them')).toBeVisible()

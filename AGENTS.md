@@ -1347,6 +1347,9 @@ When you build a screen:
   is below the pointer. A part goes by its path, counted by elements from the body, in the core and in the
   window alike. Only the window knows where a part is, and only the core (`find_again`) which one it is in
   another version. The look of a project is a field of the project (`Field::Look`).
+  Every picture of a screen, for a note or a list, is its page written into an SVG by `addressOf` in
+  `frames.ts`, from a real frame: only there the styles are worked out, and the page's own policy refuses
+  them elsewhere. The owner can paste a screen into another canvas. Then `bring` copies its HTML there.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

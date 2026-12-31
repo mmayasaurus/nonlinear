@@ -11,6 +11,8 @@ import { Face, type People } from '../../parts/notes/notes.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { Look } from '../../wire/Look.ts'
+import type { ScreenView } from '../../wire/ScreenView.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { Sketch } from './sketch.tsx'
@@ -29,6 +31,9 @@ interface CanvasesProps {
   /** What is on one of them. Asked for only once its picture is in sight. */
   useThings: (id: number) => readonly CanvasThing[] | undefined
   getPicture: (sha: string) => Promise<Blob>
+  /** The HTML of a screen on one of them, and how the screens here look. */
+  getScreen: (canvas: number, thing: number) => Promise<ScreenView>
+  look: Look | null
   /** Makes one, and leads to it. */
   onAdd: (title: string) => Promise<unknown>
   off: string | undefined
@@ -72,10 +77,11 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
   )
 }
 
-type CardProps = Pick<CanvasesProps, 'people' | 'useThings' | 'getPicture'> & { canvas: CanvasRow; notes: number; href: string }
+type Fills = Pick<CanvasesProps, 'useThings' | 'getPicture' | 'getScreen' | 'look'>
+type CardProps = Pick<CanvasesProps, 'people'> & Fills & { canvas: CanvasRow; notes: number; href: string }
 
 /** The small picture. Nothing is asked of the server before it is in sight. */
-function Preview({ canvas, useThings, getPicture }: Pick<CardProps, 'canvas' | 'useThings' | 'getPicture'>) {
+function Preview({ canvas, ...fills }: Pick<CardProps, 'canvas'> & Fills) {
   const place = useRef<HTMLSpanElement>(null)
   const [isSeen, setSeen] = useState(false)
   useEffect(() => {
@@ -89,13 +95,13 @@ function Preview({ canvas, useThings, getPicture }: Pick<CardProps, 'canvas' | '
   }, [])
   return (
     <span className="canvas-preview" ref={place}>
-      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} picked={canvas.picked?.thing} {...{ useThings, getPicture }} />}
+      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen id={canvas.id} picked={canvas.picked?.thing} {...fills} />}
     </span>
   )
 }
-function Seen({ id, picked, useThings, getPicture }: { id: number; picked: number | undefined } & Pick<CardProps, 'useThings' | 'getPicture'>) {
+function Seen({ id, picked, useThings, getScreen, ...fills }: { id: number; picked: number | undefined } & Fills) {
   const things = useThings(id)
-  return things && <Sketch things={things} picked={picked} getPicture={getPicture} />
+  return things && <Sketch things={things} picked={picked} getScreen={(thing) => getScreen(id, thing)} {...fills} />
 }
 
 const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => (
@@ -106,11 +112,11 @@ const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: Peo
 const Dot = () => <span className="canvas-dot" aria-hidden="true" />
 const Picked = () => <Icon name="check" size={16} color="done" />
 
-function Card({ canvas, notes, href, people, useThings, getPicture, from }: CardProps & { from: string | undefined }) {
+function Card({ canvas, notes, href, people, from, ...fills }: CardProps & { from: string | undefined }) {
   const { title, things, picked, who, at } = canvas
   return (
     <li className="canvas-card" data-key={canvas.id}>
-      <Preview {...{ canvas, useThings, getPicture }} />
+      <Preview canvas={canvas} {...fills} />
       <div>
         <p className="canvas-card-title"><TextLink href={href}><Words>{title}</Words></TextLink><Faces who={who} people={people} /></p>
         {from !== undefined && <p className="canvas-card-from"><Words>{from}</Words></p>}

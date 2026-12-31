@@ -283,7 +283,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       {now && open.what === 'name' && (
         <Popup label={`Name ${called(now)}`} anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
           <div className="canvas-ask">
-            <Field label="Name" look="medium" autoFocus value={name} onChange={setName} hint="Agents can call it by this name." onKeyDown={({ key }) => { if (key === 'Enter') sayName() }} />
+            <Field label="Name" look="medium" autoFocus value={name} onChange={setName} hint="Agents can call it by this name." onKeyDown={(event) => { if (event.key === 'Enter') sayName(); else event.continuePropagation() /* Esc closes the window around it. */ }} />
             <Button look="primary" off={off} onPress={sayName}>Save</Button>
           </div>
         </Popup>
@@ -291,7 +291,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       {adding && (
         <Popup label={adding === 'text' ? 'Add text' : 'Add a box'} anchor={adder} isOpen onOpenChange={(isOpen) => { if (!isOpen) setAdding(null) }}>
           <div className="canvas-ask">
-            <Field label={adding === 'text' ? 'Text' : 'Words in the box (optional)'} look="medium" autoFocus value={words} onChange={setWords} onKeyDown={({ key }) => { if (key === 'Enter') add() }} />
+            <Field label={adding === 'text' ? 'Text' : 'Words in the box (optional)'} look="medium" autoFocus value={words} onChange={setWords} onKeyDown={(event) => { if (event.key === 'Enter') add(); else event.continuePropagation() }} />
             <Button look="primary" off={off} isDisabled={adding === 'text' && words.trim() === ''} onPress={add}>Add</Button>
           </div>
         </Popup>

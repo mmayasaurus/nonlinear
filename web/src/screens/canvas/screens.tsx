@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, SubMenu } from '../../parts/menu.tsx'
@@ -10,7 +11,7 @@ import type { NoteView } from '../../wire/NoteView.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { counted } from '../said/said.ts'
-import { cssOf, fill, FRAME } from './frames.ts'
+import { cssOf, fill, FRAME, isPhone } from './frames.ts'
 import { placeOf } from './marks.ts'
 import { nameOf, typeOf } from './said.ts'
 import type { Shape } from './sync.ts'
@@ -47,14 +48,14 @@ export function Screens({ places, view, look, getScreen, onShown }: {
   onShown: (id: string, shown: Shown | null) => void
 }) {
   return (
-    <div className="canvas-screens" aria-hidden="true" style={{ transform: `scale(${String(view.zoom)}) translate(${String(view.x)}px, ${String(view.y)}px)` }}>
+    <div className="canvas-screens" aria-hidden="true" style={{ transform: `scale(${String(view.zoom)}) translate(${String(view.x)}px, ${String(view.y)}px)`, '--zoom': view.zoom } as CSSProperties}>
       {places.map(({ thing, shape }) => {
         const { x, y, w, h } = placeOf(shape)
         const mark = thing.screen
-        if (!mark) return null
+        const is = !mark ? 'bare' : mark.html === null ? 'waits' : isDark(shape) ? 'dark' : 'light'
         return (
-          <div key={thing.id} className="canvas-page" data-waits={mark.waits_for === null ? undefined : true} style={{ left: x, top: y, width: w, height: h }}>
-            {mark.html === null
+          <div key={thing.id} className="canvas-page" data-is={is} data-phone={isPhone(w, h) || undefined} style={{ left: x, top: y, width: w, height: h }}>
+            {!mark ? null : mark.html === null
               ? <><i style={{ width: '34%' }} /><i style={{ width: '58%', height: 34 }} /><i style={{ height: 120 }} /><i style={{ height: 52 }} /></>
               : <Page id={thing.id} n={thing.n} html={mark.html} look={look} isDark={isDark(shape)} getScreen={getScreen} onShown={onShown} />}
           </div>
@@ -96,11 +97,15 @@ function Page({ id, n, html, look, isDark: dark, getScreen, onShown }: { id: str
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, notes, onScreen, people, versions, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
+export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
   places: readonly Place[]
   notes: readonly NoteView[]
   onScreen: (area: Area) => Area
   people: People
+  /** The number of the design that was picked. */
+  picked: number | undefined
+  /** Somebody says what a note is on. Nothing here can be pressed then, and another bar stands at the bottom. */
+  isMarking: boolean
   versions: ReadonlyMap<string, Shown>
   onSelect: (id: string) => void
   onVersions: (thing: CanvasThing) => void
@@ -112,8 +117,14 @@ export function ScreenLabels({ places, notes, onScreen, people, versions, onSele
   off: string | undefined
   readOnly: string | undefined
 }) {
+  const canChoose = places.filter(({ thing }) => typeof thing.screen?.html === 'number').length > 1
   return places.map(({ thing, shape }) => {
     const { x, y, w, h } = onScreen(placeOf(shape))
+    const isPicked = thing.n === picked
+    const [dark, onOther] = [isDark(shape), () => { onDark(thing.id, !isDark(shape)) }]
+    const other = dark ? 'Show in light mode' : 'Show in dark mode'
+    // On a screen that is far away there is only room for one button, so the menu has it then.
+    const hasRoom = w >= 230
     const mark = thing.screen
     const name = nameOf(thing)
     const older = versions.get(thing.id)?.view.versions.filter(({ version }) => version !== mark?.version).toReversed() ?? []
@@ -123,32 +134,33 @@ export function ScreenLabels({ places, notes, onScreen, people, versions, onSele
     const authors = [...new Set(said.map(({ author }) => author))]
     return (
       <div key={thing.id}>
-        <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w, 150) }}>
+        <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w + 24, 150) }}>
           {by !== null && <Face who={by} people={people} size={28} />}
-          <Button look="plain" label={`Select ${name}`} onPress={() => { onSelect(thing.id) }}>
+          <Button look="plain" label={`Select ${name}${isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
-              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(mark.version)}` : `Waiting for ${mark.waits_for}`}</Words></span>}
+              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(mark.version)}${isPicked && hasRoom ? ', picked' : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
             </span>
           </Button>
+          {isPicked && <Icon name="check" size={18} color="done" />}
+          {mark?.waits_for === null && hasRoom && <IconButton icon={dark ? 'sun' : 'moon'} label={`${other}: ${name}`} size={28} off={readOnly} onPress={onOther} />}
           {mark?.waits_for === null && (
             <Menu label={`More about ${name}`} width={250} button={<IconButton icon="more" label={`More about ${name}`} size={28} />}>
               <MenuItem icon="mock" off={readOnly ?? off} onAction={() => { onVersions(thing) }}>Ask for versions…</MenuItem>
               <MenuItem icon="crew" off={readOnly ?? off} onAction={() => { onOpinions(thing) }}>Ask for opinions…</MenuItem>
-              <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>Pick this design…</MenuItem>
+              {!isPicked && <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>Pick this design…</MenuItem>}
               <MenuRule />
-              <MenuItem icon="moon" off={readOnly} onAction={() => { onDark(thing.id, !isDark(shape)) }}>{isDark(shape) ? 'Show in light mode' : 'Show in dark mode'}</MenuItem>
+              {!hasRoom && <MenuItem icon={dark ? 'sun' : 'moon'} off={readOnly} onAction={onOther}>{other}</MenuItem>}
               <SubMenu label="Go back to" icon="undo" off={readOnly ?? off ?? (older.length === 0 ? 'This is the only version' : undefined)}>
                 {older.slice(0, 20).map(({ version, by: maker }) => <MenuItem key={version} right={<span className="canvas-size"><Words>{maker === 'owner' ? 'You' : maker}</Words></span>} onAction={() => { onBack(thing, version) }}>{`Version ${String(version)}`}</MenuItem>)}
               </SubMenu>
             </Menu>
           )}
         </div>
-        {said.length > 0 && (
-          <div className="canvas-said-of" style={{ left: x, top: y + h, maxWidth: Math.max(w, 150) }}>
-            <Button size="small" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>
-          </div>
-        )}
+        {!isMarking && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
+          {canChoose && !isPicked && mark?.waits_for === null && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
+          {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
+        </div>}
       </div>
     )
   })

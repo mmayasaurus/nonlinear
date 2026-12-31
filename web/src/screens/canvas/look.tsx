@@ -62,6 +62,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
       <div className="canvas-form canvas-look">
         <section aria-label="Colors">
           <h3>Colors</h3>
+          {now.colors.length > 0 && <div className="canvas-look-line canvas-look-heads" aria-hidden="true"><span>Name</span><span>Light mode</span><span>Dark mode</span></div>}
           {now.colors.map((color, i) => {
             const to = (more: Partial<typeof color>) => { write({ ...now, colors: now.colors.map((one, at) => (at === i ? { ...one, ...more } : one)) }) }
             return (

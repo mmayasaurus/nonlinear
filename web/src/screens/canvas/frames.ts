@@ -9,16 +9,16 @@ import { clean } from './clean.ts'
 /** Where the empty page is. It has a policy of its own: see `FRAME_POLICY` in crates/server/src/pages.rs. */
 export const FRAME = '/frame'
 
-/** The look as CSS. Everything in it was checked by the server when it was saved. */
+/** The mode and the look as CSS. Everything in the look was checked by the server when it was saved. */
 export function cssOf(look: Look | null | undefined, isDark: boolean): string {
-  if (!look) return ''
-  const lines = [
+  const lines = [`color-scheme:${isDark ? 'dark' : 'light'}`]
+  if (look) lines.push(
     ...look.colors.map(({ name, light, dark }) => `--${name}:${isDark ? dark : light}`),
     ...look.fonts.map(({ name, value }) => `--font-${name}:${value}`),
     ...look.sizes.map(({ name, value }) => `--size-${name}:${value}`),
     ...look.corners.map(({ name, value }) => `--corner-${name}:${value}`),
-  ]
-  return lines.length === 0 ? '' : `:root{${lines.join(';')}}`
+  )
+  return `:root{${lines.join(';')}}`
 }
 
 /** Puts a screen into its frame. It is read inside of the frame, so the policy of the frame counts for it. */
@@ -28,13 +28,22 @@ export function fill(doc: Document, html: string, css: string, isDark: boolean):
   for (const { name } of [...root.attributes]) root.removeAttribute(name)
   for (const [name, value] of own) root.setAttribute(name, value)
   root.innerHTML = inside
-  // A screen can ask for the mode in its own CSS, with `[data-mode=dark]`.
-  root.dataset['mode'] = isDark ? 'dark' : 'light'
+  // A screen can ask for the mode in its own CSS, with `[data-mode=dark]`, or as every page does. Then it gets
+  // the mode that somebody chose for this screen, and not that of the Mac.
+  const mode = isDark ? 'dark' : 'light'
+  root.dataset['mode'] = mode
+  for (const one of root.querySelectorAll('style')) {
+    const asks = /\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi
+    if (asks.test(one.textContent)) one.textContent = one.textContent.replace(asks, (_, which: string) => (which.toLowerCase() === mode ? '(min-width: 0px)' : '(max-width: 0px)'))
+  }
   const sheet = doc.createElement('style')
   sheet.textContent = css
   // First, so that what the screen says itself counts more.
   doc.head.prepend(sheet)
 }
+
+/** Whether a screen is one of a phone, which has round corners. */
+export const isPhone = (w: number, h: number) => w <= 500 && h > 1.5 * w
 
 /** The place of an element among its brothers, from the body down. The server counts the same way. */
 export function pathOf(element: Element): string {
@@ -83,18 +92,76 @@ export function partHolding(doc: Document, parts: ReadonlyMap<string, ScreenPart
 /** How long a picture may take. The words of a note count more than its picture. */
 const PATIENCE = 3_000
 
-/** A picture of a screen as it stands in its frame. Its page goes into an SVG, which every web view can draw
-    and which loads nothing by itself. It is exactly as big as the screen, or `100vh` would mean something else in
-    it. Nothing comes back if this screen can't be written that way. */
-export async function drawnScreen(doc: Document, w: number, h: number): Promise<HTMLImageElement | null> {
-  const inside = new XMLSerializer().serializeToString(doc.documentElement)
+/** The address of a picture of the page in a frame. The page goes into an SVG, which every web view can draw, and
+    which runs nothing and loads nothing. It is exactly as big as the screen, or `100vh` would mean something
+    else in it. */
+function addressOf(doc: Document, w: number, h: number): string {
+  const all = doc.documentElement.cloneNode(true) as HTMLElement
+  const page = doc.createElement('div')
+  const styleOf = (one: Element) => doc.defaultView?.getComputedStyle(one)
+  const [root, body] = [styleOf(doc.documentElement), styleOf(doc.body)]
+  // eslint-disable-next-line no-restricted-syntax -- the ground of a page that has none of its own, as in every browser
+  Object.assign(page.style, { width: `${String(w)}px`, height: `${String(h)}px`, overflow: 'hidden', colorScheme: root?.colorScheme, backgroundColor: 'canvas' })
+  // The ground of a page covers all of its window, and not only its text. In an SVG nobody does that for us.
+  const isBare = (one: CSSStyleDeclaration | undefined) => !one || (one.backgroundImage === 'none' && /^(?:transparent|rgba\(.*, 0\))$/.test(one.backgroundColor))
+  const [from, its] = isBare(root) ? [body, all.querySelector('body')] : [root, all]
+  if (from && its && !isBare(from)) {
+    const { backgroundColor, backgroundImage, backgroundPosition, backgroundRepeat, backgroundSize } = from
+    const high = doc.documentElement.getBoundingClientRect().height
+    Object.assign(page.style, { backgroundColor, backgroundImage, backgroundPosition, backgroundRepeat, backgroundSize: backgroundSize === 'auto' && backgroundImage.includes('gradient(') ? `${String(w)}px ${String(high)}px` : backgroundSize })
+    its.style.setProperty('background', 'none', 'important')
+  }
+  // The margin of what stands first would else move the page and not what is on it.
+  if (root?.display === 'block') all.style.display = 'flow-root'
+  page.append(all)
+  const inside = new XMLSerializer().serializeToString(page)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(w)}" height="${String(h)}"><foreignObject width="${String(w)}" height="${String(h)}">${inside}</foreignObject></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+/** One frame at a time: a list of canvases can have many screens. */
+let before: Promise<unknown> = Promise.resolve()
+/** The same for a screen that nobody has opened, for the small pictures. It stands in a frame for a moment, out
+    of sight: only there it looks as it will. */
+export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number): Promise<string> {
+  const next = before.then(() => new Promise<string>((done, fail) => {
+    const frame = document.createElement('iframe')
+    frame.setAttribute('sandbox', 'allow-same-origin')
+    frame.inert = true
+    // eslint-disable-next-line no-restricted-syntax -- a frame without a border, and no color of the window
+    Object.assign(frame.style, { position: 'fixed', left: '0', top: '0', width: `${String(w)}px`, height: `${String(h)}px`, border: '0', visibility: 'hidden', pointerEvents: 'none', colorScheme: isDark ? 'dark' : 'light' })
+    const end = (then: () => void) => {
+      clearTimeout(late)
+      frame.remove()
+      then()
+    }
+    const late = setTimeout(() => { end(() => { fail(new Error('The screen didn’t load.')) }) }, PATIENCE)
+    frame.onload = () => {
+      try {
+        const doc = frame.contentDocument
+        if (!doc) throw new Error('The screen didn’t load.')
+        fill(doc, html, css, isDark)
+        const address = addressOf(doc, w, h)
+        end(() => { done(address) })
+      } catch (why) {
+        end(() => { fail(why instanceof Error ? why : new Error(String(why))) })
+      }
+    }
+    frame.src = FRAME
+    document.body.append(frame)
+  }))
+  before = next.catch(() => undefined)
+  return next
+}
+
+/** A picture of a screen as it stands in its frame. Nothing comes back if this screen can't be written that way. */
+export async function drawnScreen(doc: Document, w: number, h: number): Promise<HTMLImageElement | null> {
   const picture = new Image()
   const isThere = new Promise<boolean>((done) => {
     picture.onload = () => { done(true) }
     picture.onerror = () => { done(false) }
     setTimeout(() => { done(false) }, PATIENCE)
   })
-  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  picture.src = addressOf(doc, w, h)
   return (await isThere) ? picture : null
 }

@@ -32,8 +32,14 @@
     --ko: var(--well);
     user-select: none;
   }
+  /* What lies over the drawing lets something through that is being pasted. */
+  .canvas-ground[data-pastes] > :not(.canvas-drawing),
+  .canvas-ground[data-pastes] > :not(.canvas-drawing) * {
+    pointer-events: none;
+  }
   /* Screens that are HTML lie below the drawing, which has no ground of its own. */
   .canvas-screens {
+    --zoom: 1;
     position: absolute;
     top: 0;
     left: 0;
@@ -43,19 +49,40 @@
     pointer-events: none;
   }
   .canvas-page {
+    /* Its edge is as wide on the window however near the screen is. In a dark window a light screen gets a dark
+       edge with a line around it, or it would glare. */
+    --dark-edge: light-dark(transparent, var(--side));
+    --edge: calc(1px / var(--zoom)) color-mix(in srgb, var(--mut) 60%, transparent);
     position: absolute;
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow:
+      0 0 0 calc(4px / var(--zoom)) var(--dark-edge),
+      0 0 0 calc(5px / var(--zoom)) light-dark(transparent, color-mix(in srgb, var(--mut) 70%, transparent)),
+      0 0 0 var(--edge),
+      0 calc(6px / var(--zoom)) calc(24px / var(--zoom)) light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
     overflow: hidden;
-    /* A page without a ground of its own is white, whatever the window wears. */
-    background: canvas;
-    color-scheme: light;
-    box-shadow: 0 6px 24px color-mix(in srgb, var(--ink) 14%, transparent);
 
+    &[data-phone] {
+      --edge: calc(3px / var(--zoom)) light-dark(var(--ink), transparent);
+      border-radius: 36px;
+    }
+    /* Somebody draws on this one, so it is seen through. */
+    &[data-is='bare'] {
+      background: none;
+      box-shadow: 0 0 0 calc(2px / var(--zoom)) var(--mut);
+    }
     iframe {
       display: block;
       width: 100%;
       height: 100%;
       border: 0;
+      /* A page without a ground of its own is white, whatever the window wears. */
       background: canvas;
+      color-scheme: light;
+    }
+    &[data-is='dark'] iframe {
+      color-scheme: dark;
     }
     > p {
       position: absolute;
@@ -66,14 +93,13 @@
       color: var(--mut);
     }
     /* What will stand there, while an agent works on it. */
-    &[data-waits] {
+    &[data-is='waits'] {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 22px;
       padding: 60px 28px;
-      border: 2px dashed var(--mut);
-      background: var(--card);
+      border: calc(2px / var(--zoom)) dashed var(--mut);
       box-shadow: none;
 
       i {
@@ -91,10 +117,14 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    translate: 0 calc(-100% - 8px);
+    translate: 0 calc(-100% - 10px);
     pointer-events: auto;
 
-    .button {
+    > .mark {
+      flex: none;
+    }
+    > .button {
+      flex: 0 1 auto;
       min-width: 0;
       height: auto;
       padding: 2px 5px;
@@ -118,10 +148,16 @@
       font-weight: 400;
     }
   }
-  .canvas-said-of {
+  .canvas-below {
     position: absolute;
-    margin-top: 10px;
-    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
+
+    > * {
+      pointer-events: auto;
+    }
   }
   .canvas-drawing {
     position: absolute;
@@ -253,7 +289,7 @@
       border-radius: 14px;
       background: var(--card);
       --ko: var(--card);
-      box-shadow: 0 8px 26px color-mix(in srgb, var(--ink) 8%, transparent);
+      box-shadow: 0 8px 26px light-dark(color-mix(in srgb, var(--ink) 8%, transparent), transparent);
     }
     h2 {
       font-size: 17px;
@@ -331,6 +367,8 @@
 
   /* The one that the list or the pointer is on. */
   .canvas-ring {
+    --x: 0px;
+    --y: 0px;
     position: absolute;
     border: 2px solid var(--acc);
     border-radius: 10px;
@@ -339,9 +377,10 @@
 
     > span {
       position: absolute;
-      top: -2px;
-      left: calc(100% + 4px);
-      max-width: 240px;
+      /* It stays in sight, also beside a part as wide as the window. */
+      top: max(-2px, 6px - var(--y));
+      left: min(calc(100% + 4px), calc(100cqw - var(--x) - 200px));
+      max-width: 190px;
       padding: 1px 7px 2px;
       border-radius: 5px;
       background: var(--acc);
@@ -355,10 +394,9 @@
     &[data-chosen] {
       background: none;
 
-      > .icon-button {
-        position: absolute;
-        top: 24px;
-        left: calc(100% + 4px);
+      > .canvas-ring-more {
+        top: max(24px, 32px - var(--y));
+        padding: 0;
         border: 1px solid var(--line);
         background: var(--card);
         --ko: var(--card);
@@ -587,7 +625,7 @@
     border-radius: 12px;
     background: var(--card);
     --ko: var(--card);
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+    box-shadow: 0 4px 16px light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
   }
   .canvas-tool {
     display: flex;
@@ -606,10 +644,11 @@
     }
   }
 
+  /* Only what is drawn on it: there are icons and faces in it too. */
   .canvas-marks,
-  .canvas-marks svg,
+  .canvas-marks > svg,
   .canvas-marker,
-  .canvas-marker svg {
+  .canvas-marker > svg {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -617,6 +656,7 @@
   }
   .canvas-marks {
     z-index: 3;
+    container-type: size;
     overflow: clip;
     pointer-events: none;
   }
@@ -625,8 +665,8 @@
     outline: none;
     cursor: crosshair;
   }
-  .canvas-marks path,
-  .canvas-marker path {
+  .canvas-marks > svg path,
+  .canvas-marker > svg path {
     fill: none;
     stroke: var(--stuck);
     stroke-width: 2;
@@ -696,7 +736,7 @@
     border-radius: 12px;
     background: var(--card);
     --ko: var(--card);
-    box-shadow: 0 10px 34px color-mix(in srgb, var(--ink) 22%, transparent);
+    box-shadow: 0 10px 34px light-dark(color-mix(in srgb, var(--ink) 22%, transparent), transparent);
     user-select: text;
   }
   .canvas-new-note {
@@ -738,7 +778,7 @@
     border-radius: 11px;
     background: var(--card);
     --ko: var(--card);
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+    box-shadow: 0 4px 16px light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
     pointer-events: auto;
 
     p {
@@ -748,6 +788,7 @@
 
   .canvas-side {
     flex: 0 0 318px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -769,6 +810,10 @@
 
     > .nothing {
       margin: 20px 16px;
+    }
+    > .button {
+      width: calc(100% - 32px);
+      margin: 14px 16px;
     }
   }
   .canvas-changes {
@@ -833,7 +878,11 @@
     padding: 2px 8px 10px;
   }
   .canvas-thing {
-    display: block;
+    /* React Aria takes the box away from the cell in it, so the line itself holds what stands on it. */
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
     padding: 0 9px;
     border-radius: 8px;
     outline: none;
@@ -851,11 +900,12 @@
       background: var(--soft);
       --ko: var(--soft);
     }
-    > [role='gridcell'] {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-height: 36px;
+    &[aria-level='2'] {
+      min-height: 32px;
+    }
+    > .mark,
+    > * > .mark {
+      flex: none;
     }
   }
   .canvas-folds {
@@ -1007,6 +1057,20 @@
       flex: 1;
       min-width: 0;
     }
+    /* Above the fields of a color, past its swatch and before the cross. */
+    &.canvas-look-heads {
+      padding-right: 36px;
+      color: var(--mut);
+      font-size: 13px;
+
+      > span {
+        flex: 1;
+
+        &:not(:first-child) {
+          padding-left: 30px;
+        }
+      }
+    }
     code {
       flex: 0 1 130px;
       overflow: hidden;
@@ -1025,7 +1089,7 @@
       bottom: 0;
       z-index: 8;
       width: 300px;
-      box-shadow: -8px 0 24px color-mix(in srgb, var(--ink) 12%, transparent);
+      box-shadow: -8px 0 24px light-dark(color-mix(in srgb, var(--ink) 12%, transparent), transparent);
     }
   }
 }
@@ -1058,7 +1122,7 @@
   --default-border-color: var(--line);
   --text-primary-color: var(--ink);
   --color-border-outline: var(--line);
-  --shadow-island: 0 4px 16px color-mix(in srgb, var(--ink) 14%, transparent);
+  --shadow-island: 0 4px 16px light-dark(color-mix(in srgb, var(--ink) 14%, transparent), transparent);
   --lg-button-size: 28px;
   font-family: var(--font-app);
 

@@ -38,8 +38,30 @@ fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
+/// The owner pastes a screen from another canvas: its HTML comes along as the first version here. Only
+/// for the owner, who sees every canvas. An agent could name a screen of a team that it can't see.
+pub(super) fn bring(tx: &Tx, canvas: &Canvas, n: u32, body: &mut Value) -> Result<(), CoreError> {
+    let Some(from) = body["customData"]["screen"]["id"].as_i64() else {
+        return Ok(());
+    };
+    if tx.ctx.actor != Actor::Owner {
+        return Ok(());
+    }
+    // Of a canvas that was emptied for good only the line is left.
+    let made = tx.conn.execute(
+        "INSERT INTO canvas_screens(canvas_id,n,version,change_no,author,at,html,parts)
+         SELECT ?1,?2,1,?3,author,?4,html,parts FROM canvas_screens WHERE id=?5 AND canvas_id<>?1 AND html<>''",
+        params![canvas.row.id, n, canvas.row.change + 1, tx.now, from],
+    )?;
+    if made > 0 {
+        body["customData"]["screen"]["id"] = json!(tx.conn.last_insert_rowid());
+    }
+    Ok(())
+}
+
 /// What stands in the body belongs to the server. Whatever a window sends there, the thing keeps its
-/// own. Only a copy brings a name along, and only of a screen on the same canvas.
+/// own. Only a copy brings a name along, and only of a screen on the same canvas: `bring` has made
+/// one there of what the owner pasted from another.
 pub(super) fn keep_mark(
     conn: &Connection,
     canvas: i64,

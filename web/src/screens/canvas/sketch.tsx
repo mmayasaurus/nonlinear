@@ -1,11 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
-import { boxOf, typeOf, wordsOf } from './said.ts'
+import type { Look } from '../../wire/Look.ts'
+import type { ScreenView } from '../../wire/ScreenView.ts'
+import { cssOf, isPhone, pictureOfHtml } from './frames.ts'
+import { boxOf, nameOf, typeOf, wordsOf } from './said.ts'
 
 // A small picture of a canvas, for the lists of canvases. Drawn from what the server has, so it is always
 // as new as the canvas. Excalidraw stays out of it: it is big, and only an open canvas needs it.
 
 type Point = readonly [number, number]
+/** What fills a small picture. */
+export interface Fills {
+  getPicture: (sha: string) => Promise<Blob>
+  /** The HTML of a screen on this canvas. */
+  getScreen: (thing: number) => Promise<ScreenView>
+  look: Look | null
+}
 interface Drawn {
   thing: CanvasThing
   x: number
@@ -40,7 +50,7 @@ const usual: ReadonlySet<unknown> = new Set(['#1e1e1e', '#000000'])
 const inkOf = (color: unknown) => (typeof color !== 'string' || usual.has(color) ? 'var(--ink)' : color)
 const groundOf = (color: unknown) => (typeof color !== 'string' || color === 'transparent' ? 'none' : color)
 
-function One({ drawn: { thing, x, y, w, h, points }, inside, getPicture }: { drawn: Drawn; inside: string | undefined; getPicture: (sha: string) => Promise<Blob> }) {
+function One({ drawn: { thing, x, y, w, h, points }, inside, ...fills }: { drawn: Drawn; inside: string | undefined } & Fills) {
   const body = bodyOf(thing)
   const type = typeOf(thing)
   const stroke = inkOf(body['strokeColor'])
@@ -48,7 +58,8 @@ function One({ drawn: { thing, x, y, w, h, points }, inside, getPicture }: { dra
   const lines = type === 'text' ? wordsOf(thing).split('\n') : (inside ?? wordsOf(thing)).split('\n')
   const shape = { stroke, fill: groundOf(body['backgroundColor']), strokeWidth: Math.max(1.5, number(body['strokeWidth'])) }
   const middle = { x: x + w / 2, y: y + h / 2 }
-  if (type === 'image') return <Picture sha={String(body['fileId'])} {...{ x, y, w, h, getPicture }} />
+  if (type === 'image') return <Picture sha={String(body['fileId'])} {...{ x, y, w, h }} getPicture={fills.getPicture} />
+  if (type === 'frame' && thing.screen) return <Screen {...{ thing, x, y, w, h }} {...fills} />
   if (type === 'text') return <text x={x} y={y + size} fill={stroke} fontSize={size}>{lines.map((line, i) => <tspan key={i} x={x} dy={i === 0 ? 0 : size * 1.25}>{line}</tspan>)}</text>
   const path = points.map(([px, py]) => `${(x + px).toFixed(1)} ${(y + py).toFixed(1)}`).join('L')
   const [end, before] = [points.at(-1), points.at(-2)]
@@ -66,6 +77,44 @@ function One({ drawn: { thing, x, y, w, h, points }, inside, getPicture }: { dra
           {lines.map((line, i) => <tspan key={i} x={middle.x} dy={i === 0 ? 0 : size * 1.25}>{line}</tspan>)}
         </text>
       )}
+    </>
+  )
+}
+
+/** A screen as it is now, or its name while its page isn't there: on the way, waiting for an agent, or broken. */
+function Screen({ thing, x, y, w, h, getScreen, look }: { thing: CanvasThing; x: number; y: number; w: number; h: number } & Fills) {
+  const [page, setPage] = useState<{ html: number; text: string }>()
+  const [drawn, setDrawn] = useState<{ html: number; picture: string }>()
+  const html = thing.screen?.html ?? null
+  const { customData } = bodyOf(thing) as { customData?: { dark?: boolean } }
+  const isDark = customData?.dark === true
+  const get = useRef(getScreen)
+  useEffect(() => { get.current = getScreen })
+  useEffect(() => {
+    if (html === null) return
+    let isOver = false
+    get.current(thing.n).then((view) => { if (!isOver) setPage({ html, text: view.html }) }, () => undefined) // Its name stays.
+    return () => { isOver = true }
+  }, [html, thing.n])
+  const css = cssOf(look, isDark)
+  useEffect(() => {
+    if (!page) return
+    let isOver = false
+    pictureOfHtml(page.text, css, isDark, w, h).then((picture) => { if (!isOver) setDrawn({ html: page.html, picture }) }, () => undefined) // The same.
+    return () => { isOver = true }
+  }, [page, css, isDark, w, h])
+  const picture = drawn?.html === html ? drawn.picture : undefined
+  const round = isPhone(w, h) ? 36 : 8
+  const clip = useId()
+  const name = nameOf(thing)
+  const size = Math.min(56, (1.6 * w) / Math.max(8, name.length))
+  return (
+    <>
+      <clipPath id={clip}><rect x={x} y={y} width={w} height={h} rx={round} /></clipPath>
+      <rect x={x} y={y} width={w} height={h} rx={round} fill="var(--card)" stroke="var(--mut)" strokeWidth={5} strokeDasharray={html === null ? '14 12' : undefined} />
+      {picture === undefined
+        ? <text x={x + w / 2} y={y + h / 2 + size * 0.35} fill="var(--ink)" fontSize={size} textAnchor="middle">{name}</text>
+        : <image href={picture} x={x} y={y} width={w} height={h} preserveAspectRatio="none" clipPath={`url(#${clip})`} />}
     </>
   )
 }
@@ -98,7 +147,7 @@ export function usePicture(sha: string | null, getPicture: (sha: string) => Prom
 }
 
 /** `picked`: the number of the design that was picked. The others are paler then. */
-export function Sketch({ things, picked, getPicture }: { things: readonly CanvasThing[]; picked?: number | undefined; getPicture: (sha: string) => Promise<Blob> }) {
+export function Sketch({ things, picked, ...fills }: { things: readonly CanvasThing[]; picked?: number | undefined } & Fills) {
   const all = things.map(placeOf)
   const boxes = new Set(all.map(({ thing }) => thing.id))
   /** Words that stand in a box are drawn with it. */
@@ -118,7 +167,7 @@ export function Sketch({ things, picked, getPicture }: { things: readonly Canvas
   const isPale = ({ thing, x, y }: Drawn) => best !== undefined && thing.n !== picked && !(x >= best.x && y >= best.y && x <= best.x + best.w && y <= best.y + best.h)
   return (
     <svg className="canvas-sketch" viewBox={`${String(left)} ${String(top)} ${String(right - left)} ${String(bottom - top)}`} aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
-      {shown.map((drawn) => <g key={drawn.thing.id} opacity={isPale(drawn) ? 0.4 : undefined}><One drawn={drawn} inside={inside.get(drawn.thing.id)} getPicture={getPicture} /></g>)}
+      {shown.map((drawn) => <g key={drawn.thing.id} opacity={isPale(drawn) ? 0.4 : undefined}><One drawn={drawn} inside={inside.get(drawn.thing.id)} {...fills} /></g>)}
     </svg>
   )
 }
