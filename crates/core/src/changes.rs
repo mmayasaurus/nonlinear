@@ -150,6 +150,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
+        "house_rule.save" => (&[Part::Rules], Others::None),
+        "house_rule.trash" | "house_rule.put_back" => (&[Part::Rules, Part::Trash], Others::None),
         "team.triage" => (&[Part::Teams], Others::None),
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
@@ -242,8 +244,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
-        | "session.watch" => (&[], Others::None),
+        "house_rule.told" | "triage.told" | "claim.ask_handoff" | "claim.told"
+        | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.

@@ -348,20 +348,20 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PreferencesInfo` | Preferences settings with little `i` popover open | not built | | |
 | `IssueSteps` | Issue showing its progress through a way | replaced | Replaced by `IssueStepsNow` | |
 | `IssueRunsOn` | Issue side panel showing what it runs on | replaced | Replaced by `IssueRunsOnNow` | |
-| `RulePage`, `RulePageSmall`, `RulePageDark` | Unified Rules page with protections below | not built | | |
-| `RulePagePick`, `RulePagePickDark` | Rules target dropdown with five groups | not built | | |
-| `RulePageFirst` | Rules page on first day with examples | not built | | |
-| `RulePageNew` | Writing a rule for two targets at once | not built | | |
+| `RulePage`, `RulePageSmall`, `RulePageDark` | Unified Rules page with protections below | begun | `/crew/rules`, house-rules/ | “What protects you”, “More options” and the other ways to keep a rule wait for 6d 45 to 54 |
+| `RulePagePick`, `RulePagePickDark` | Rules target dropdown with five groups | begun | `/crew/rules`, house-rules/ | Kinds of work and accounts can’t be chosen yet |
+| `RulePageFirst` | Rules page on first day with examples | begun | `/crew/rules`, house-rules/ | Nonlinear’s own part has no text to read yet |
+| `RulePageNew` | Writing a rule for two targets at once | begun | `/crew/rules`, house-rules/ | No choice yet of how agents hear of it |
 | `RulePageModel` | Model's company text under Rules More options | not built | | |
 | `CustomPick` | New chat model, effort, custom instructions popover | begun | `/chats`, tune.tsx | Inline instructions link exists; no new-chat empty inline composer flow |
 | `CustomBox`, `CustomBoxDark` | Custom instructions modal for a new chat | begun | `/chats`, tune.tsx | Inline subview in Tune popover; missing `Goes for` scope picker and `Also hears N rules` + `Show them` |
-| `CustomBoxGoes` | Custom instructions scope menu pointing to Rules | not built | | |
+| `CustomBoxGoes` | Custom instructions scope menu pointing to Rules | begun | `/crew/rules`, house-rules/ | On the page Rules only. The model selector of a chat doesn’t open it |
 | `CustomRunning` | Custom instructions modal in a running chat | begun | `/chats`, tune.tsx | Missing `• On` indicator dot on model button, `Goes for` picker, `Also hears N rules`, and `Turn off for this conversation` |
 | `CustomAgent` | New agent form with model, effort, instructions | not built | | |
 | `CustomPhone` | Phone custom instructions sheet | not built | | |
 | `JobWhoNow` | Updated Who does one job with helpers | not built | | |
 | `JobsTurnOnNow` | Updated confirmation before main agent picks | not built | | |
-| `InstructionsSeenNow`, `InstructionsSeenNowSmall`, `InstructionsSeenNowDark` | Everything one agent receives with copy button | not built | | |
+| `InstructionsSeenNow`, `InstructionsSeenNowSmall`, `InstructionsSeenNowDark` | Everything one agent receives with copy button | begun | `/crew/rules`, house-rules/ | No company’s own text, no part of Nonlinear’s own, no “Look for contradictions” |
 | `RevisePane` | Native pane confirming Revise it / Use mine | not built | | |
 | `IssueRunsOnNow` | Issue runs-on with wait-for-plan toggle | not built | | |
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |

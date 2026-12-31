@@ -94,6 +94,9 @@ pub(crate) async fn answer(
                 | WindowOp::ListRoom { .. }
                 | WindowOp::AutomationRuns {..}
                 | WindowOp::TryAutomation(_)
+                | WindowOp::HouseRules
+                | WindowOp::HouseRuleVersions { .. }
+                | WindowOp::RulesOf { .. }
                 | WindowOp::SavedViews
                 | WindowOp::Favorites
                 | WindowOp::Snoozed
@@ -311,6 +314,13 @@ pub(crate) async fn answer(
         }
         WindowOp::TryAutomation(rule) => {
             at_the_store(app, move |app| value(app.store.try_automation(&rule))).await
+        }
+        WindowOp::HouseRules => at_the_store(app, move |app| value(app.store.house_rules())).await,
+        WindowOp::HouseRuleVersions { id } => {
+            at_the_store(app, move |app| value(app.store.house_rule_versions(id))).await
+        }
+        WindowOp::RulesOf { crew, project } => {
+            at_the_store(app, move |app| value(app.store.rules_of(crew, project))).await
         }
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
         WindowOp::Favorites => at_the_store(app, move |app| value(app.store.favorites())).await,

@@ -727,6 +727,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             rule: 1,
             events: vec![1],
         },
+        OwnerOp::SaveHouseRule {
+            from: None,
+            to: nonlinear_wire::HouseRule {
+                id: 0,
+                words: "Let me merge".into(),
+                is_for: vec![nonlinear_wire::RuleFor::Everybody],
+                on: true,
+            },
+            not_a_key: true,
+        },
         OwnerOp::SaveTemplate {
             from: None,
             to: nonlinear_wire::IssueTemplate {
@@ -840,6 +850,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let notice = Notice {
         pulls: Vec::new(),
         notes: Vec::new(),
+        rules: Vec::new(),
         triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
@@ -899,6 +910,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Automations { team: "TST".into() }, true),
         (Op::Templates { team: None }, true),
+        (Op::Rules, true),
         (Op::Triage { team: None }, true),
         (
             Op::Judge {
@@ -3862,6 +3874,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::SavedViews
         | WindowOp::Favorites
         | WindowOp::AutomationRuns { .. }
+        | WindowOp::HouseRules
+        | WindowOp::HouseRuleVersions { .. }
+        | WindowOp::RulesOf { .. }
         | WindowOp::TryAutomation(_)
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou

@@ -33,6 +33,10 @@ non --agent NAME brief ABC-12 # all you need, with the last handoff
 - You are on shift in one folder at a time. A git worktree is a folder of its own: sign on
   where you work.
 
+**The owner's rules** come with the answer to your sign-on, or from your hooks, and stand in each
+brief. Follow them: they are the owner's own words. If the owner changes one while you work, the
+next answer says so, once. `non rules` prints all that apply to you.
+
 ## While you work
 
 For text by somebody outside the crew, even in a file, use `non create --outside`, `non edit --outside` or

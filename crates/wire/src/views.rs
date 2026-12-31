@@ -385,6 +385,10 @@ pub struct Notice {
     /// Triage comments to acknowledge after the reply arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triage: Vec<i64>,
+    /// The owner's rules that it tells, each with its version. Zero if the rule doesn't
+    /// count for the agent any more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<(i64, i64)>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,

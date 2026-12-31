@@ -191,6 +191,8 @@ pub enum Op {
     Templates {
         team: Option<String>,
     },
+    /// The owner's rules that count for whoever asks. Answers `RulesTold`.
+    Rules,
     Triage {
         team: Option<String>,
     },
@@ -628,6 +630,14 @@ pub enum OwnerOp {
     SaveTemplate {
         from: Option<crate::IssueTemplate>,
         to: crate::IssueTemplate,
+    },
+    /// Answers `SavedHouseRule`. `not_a_key`: the owner has looked at what seemed to be a key
+    /// or a password in it, and says that it is none.
+    SaveHouseRule {
+        from: Option<crate::HouseRule>,
+        to: crate::HouseRule,
+        #[serde(default)]
+        not_a_key: bool,
     },
     TriageRule {
         team: String,

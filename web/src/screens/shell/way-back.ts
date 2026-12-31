@@ -50,6 +50,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   skip_automation: isGone,
   undo_automation: isGone,
   save_template: 'goes back',
+  save_house_rule: 'goes back',
   triage_rule: 'goes back',
   create: 'goes back',
   create_many: 'goes back',

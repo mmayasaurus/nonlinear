@@ -262,6 +262,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let picks = b.store.key_picks().unwrap();
                 format!("{list:?} {pages:?} {usual} {mac} {keys:?} {picks:?}")
             }
+            Part::Rules => format!("{:?}", b.store.house_rules().unwrap()),
             Part::Looks => format!("{:?}", b.store.looks().unwrap()),
             // Kept in `lately.json` by the server, not in the database.
             Part::Lately | Part::Running | Part::Pulls => String::new(),

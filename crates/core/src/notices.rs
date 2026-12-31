@@ -194,6 +194,13 @@ impl Store {
                     return Ok(true);
                 }
             }
+            if !notice.rules.is_empty() {
+                let unheard =
+                    crate::house_rules::unheard(conn, crew, recipient.session.as_deref())?;
+                if unheard.rules.iter().any(|one| notice.rules.contains(one)) {
+                    return Ok(true);
+                }
+            }
             Ok(!notice.notes.is_empty() || !notice.rooms.is_empty())
         })?;
         if !left {
@@ -203,6 +210,10 @@ impl Store {
             crate::notes::heard(tx, crew, &notice.notes)?;
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
+            if !notice.rules.is_empty() {
+                let session = recipient.session.as_deref();
+                crate::house_rules::heard(tx, crew, session, &notice.rules)?;
+            }
             for &comment in &notice.triage {
                 let issue = tx.conn.query_row(
                     "UPDATE comments SET triage_for=NULL WHERE id=?1 AND triage_for=?2 RETURNING issue_id",
@@ -346,6 +357,10 @@ fn notice(
             }
         }
     }
+    let mut rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref())?;
+    if said.is_some_and(crate::house_rules::has_all) {
+        rules.line = String::new();
+    }
     if pulls.is_empty()
         && news.is_empty()
         && moves.is_empty()
@@ -353,6 +368,7 @@ fn notice(
         && notes.is_empty()
         && rooms.is_empty()
         && triage.is_empty()
+        && rules.rules.is_empty()
     {
         return Ok(None);
     }
@@ -393,8 +409,13 @@ fn notice(
         });
     }
     parts.extend(words);
+    // They are for all that the agent does, so nothing stands before them.
+    if !rules.line.is_empty() {
+        parts.insert(0, rules.line);
+    }
     Ok(Some(Notice {
         pulls,
+        rules: rules.rules,
         triage,
         notes: notes.into_iter().map(|one| (one.note, one.reply)).collect(),
         rooms,

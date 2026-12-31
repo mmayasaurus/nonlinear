@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 52] = [
+const TOOLS: [&str; 53] = [
     "areas",
     "ask",
     "ask_answered",
@@ -75,6 +75,7 @@ const TOOLS: [&str; 52] = [
     "read",
     "resolve",
     "rooms",
+    "rules",
     "say",
     "search",
     "set",
@@ -126,6 +127,7 @@ fn it_offers_exactly_these_tools() {
         "next",
         "automations",
         "templates",
+        "rules",
         "list",
         "areas",
         "projects",
@@ -163,7 +165,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
-            Some("fields" | "set" | "react" | "templates") => extra += length,
+            Some("fields" | "set" | "react" | "templates" | "rules") => extra += length,
             _ => size += length,
         }
     }

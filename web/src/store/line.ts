@@ -626,7 +626,8 @@ export class Line {
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
     const updatesTemplate = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
-      && 'save_template' in op.owner && op.owner.save_template.from !== null
+      && (('save_template' in op.owner && op.owner.save_template.from !== null)
+        || ('save_house_rule' in op.owner && op.owner.save_house_rule.from !== null))
     const repeat = mayBeDone && !updatesTemplate && one.choice === undefined && !withExpectations.has(callName(op))
     return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }), ...(keepsNumber(op) && { id: one.id }) }
   }

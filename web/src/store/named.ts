@@ -113,6 +113,7 @@ const calls: Record<string, (id: string) => string> = {
   skip_automation: () => 'Skipping a scheduled issue',
   undo_automation: () => 'Undoing an automation',
   save_template: () => 'An issue template',
+  save_house_rule: () => 'A rule',
   triage_rule: () => 'Triage settings',
   create: () => 'A new issue',
   create_many: () => 'New issues',

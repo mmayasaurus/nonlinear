@@ -206,10 +206,12 @@ pub enum Part {
     Looks,
     /// Fresh observations of linked pull requests.
     Pulls,
+    /// What agents have to follow.
+    Rules,
 }
 
 impl Part {
-    pub const ALL: [Part; 25] = [
+    pub const ALL: [Part; 26] = [
         Part::Canvases,
         Part::Notes,
         Part::Teams,
@@ -235,6 +237,7 @@ impl Part {
         Part::Running,
         Part::Looks,
         Part::Pulls,
+        Part::Rules,
     ];
 }
 

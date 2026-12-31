@@ -234,6 +234,9 @@ pub(crate) fn reverse(
             Way::Automation => said
                 .also
                 .push((None, crate::automations::take_back(tx, &event)?)),
+            Way::HouseRule => said
+                .also
+                .push((None, crate::house_rules::take_back(tx, &event)?)),
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),

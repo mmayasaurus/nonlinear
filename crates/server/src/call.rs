@@ -112,6 +112,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::UndoAutomation { .. }) => ("undo automation", Owner),
         Op::Templates { .. } => ("templates", Looks),
         Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
+        Op::Rules => ("rules", Looks),
+        Op::Window(WindowOp::HouseRules) => ("house rules", Shows),
+        Op::Window(WindowOp::HouseRuleVersions { .. }) => ("house rule versions", Shows),
+        Op::Window(WindowOp::RulesOf { .. }) => ("rules of", Shows),
+        Op::Owner(OwnerOp::SaveHouseRule { .. }) => ("save house rule", Owner),
         Op::Triage { .. } => ("triage", Looks),
         Op::Judge { .. } => ("judge", Works),
         Op::Submit { .. } => ("submit", Works),
@@ -1240,6 +1245,7 @@ impl Asked<'_> {
             }
             Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
+            Op::Rules => value(store.rules_for(ctx)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1510,6 +1516,11 @@ impl Asked<'_> {
                 events,
                 anyway,
             } => value(store.undo_automation(ctx, rule, &events, anyway.as_deref())),
+            OwnerOp::SaveHouseRule {
+                from,
+                to,
+                not_a_key,
+            } => value(store.save_house_rule(ctx, from.as_ref(), &to, not_a_key)),
             OwnerOp::SaveTemplate { from, to } => {
                 value(store.save_template(ctx, from.as_ref(), &to))
             }

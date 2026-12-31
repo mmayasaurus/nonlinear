@@ -427,6 +427,10 @@ fn only_what_was_chosen_goes() {
                 });
                 id.to_string()
             }
+            TrashKind::HouseRule => {
+                let [id, _] = [SAID, SAID].map(|words| common::edited::house_rule(&b, words).id);
+                id.to_string()
+            }
             TrashKind::Template => one.template.to_string(),
             TrashKind::Chat => one.chat.to_string(),
             TrashKind::Message => {
@@ -599,6 +603,13 @@ const GOES: &[(TrashKind, &[&str])] = &[
     (
         TrashKind::Automation,
         &["automations 1: body emptied_at name trashed_at"],
+    ),
+    (
+        TrashKind::HouseRule,
+        &[
+            "house_rule_versions 1: body",
+            "house_rules 1: body emptied_at trashed_at",
+        ],
     ),
     (
         TrashKind::Fact,

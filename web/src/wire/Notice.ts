@@ -21,6 +21,11 @@ notes?: Array<[number, number]>,
  */
 triage?: Array<number>, 
 /**
+ * The owner's rules that it tells, each with its version. Zero if the rule doesn't
+ * count for the agent any more.
+ */
+rules?: Array<[number, number]>, 
+/**
  * One line for the agent. Empty if the answer that it comes with says all of it
  * already: then it is only there to be marked as heard.
  */

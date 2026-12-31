@@ -757,6 +757,7 @@ fn words(
         "automation.run" | "automation.save" | "template.save" => {
             return its(text("name"), Text::Own);
         }
+        "house_rule.save" => return its(text("words"), Text::Own),
         "team.triage" => {
             let rule = &side["rule"];
             let intake = if rule["agents_wait"] == true {

@@ -1,0 +1,64 @@
+import { expect, expectRefusalIsSaid, expectWellMade, looks, test } from './nonlinear.ts'
+
+// The page "Rules" from end to end: what the owner writes here is what an agent reads.
+
+const rule = (words: string, on = true) => ({ id: 0, words, is_for: ['everybody' as const], on })
+
+test('a rule is written, changed, switched off, thrown away and brought back, and its agent hears it', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/crew/rules' })
+  const agent = await nonlinear.asAgent('agent-a')
+  const told = async () => (await agent.call('rules')).text
+
+  await page.getByRole('button', { name: /^Explain new words/ }).click()
+  await expect(page.getByRole('textbox', { name: 'What should be different?' })).toHaveValue('Explain new words the first time you use them')
+  await page.getByRole('button', { name: 'Add rule' }).click()
+  const every = page.getByRole('list', { name: 'Rules for every agent' })
+  await expect(every.getByRole('listitem')).toHaveCount(1)
+  expect(await told()).toContain('for every agent:\n> Explain new words the first time you use them')
+
+  await every.getByRole('button', { name: /^Edit rule/ }).click()
+  await page.getByRole('textbox', { name: 'Edit rule' }).fill('Explain every new word')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(every).toContainText('Explain every new word')
+  expect(await told()).toContain('> Explain every new word')
+
+  await every.getByRole('switch').click()
+  await expect.poll(told).toBe('')
+  await page.keyboard.press('Meta+z')
+  await expect.poll(told).toContain('> Explain every new word')
+
+  await every.getByRole('button', { name: /^More about this rule/ }).click()
+  await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
+  await expect(page.getByText('Nothing written yet')).toBeVisible()
+  await page.getByRole('button', { name: 'Undo' }).last().click()
+  await expect(every.getByRole('listitem')).toHaveCount(1)
+  await expectRefusalIsSaid(page, () => every.getByRole('switch').click())
+})
+
+test('a rule for one agent stands under it, and the page says what that agent gets', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/crew/rules?for=crew-1' })
+  await page.getByRole('button', { name: 'Write a rule' }).click()
+  await page.getByRole('textbox', { name: 'What should be different?' }).fill('Slow down at dates')
+  await page.getByRole('button', { name: 'Add rule' }).click()
+  await expect(page.getByRole('list', { name: /^Rules for agent-a/ })).toContainText('Slow down at dates')
+  await page.getByRole('link', { name: /really gets$/ }).click()
+  const { text } = await (await nonlinear.asAgent('agent-a')).call('rules')
+  await expect(page.getByRole('region', { name: 'Word for word' }).locator('.house-exact')).toHaveText(text)
+  expect((await (await nonlinear.asAgent('agent-b')).call('rules')).text).toBe('')
+})
+
+for (const { name, ...look } of looks) {
+  test(`the rules: ${name}`, async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { save_house_rule: { from: null, to: rule('Explain new words the first time you use them'), not_a_key: false } } })
+    await nonlinear.call({ owner: { save_house_rule: { from: null, to: rule('Write a short note before changing an older test', false), not_a_key: false } } })
+    const page = await openWindow({ path: '/crew/rules', ...look })
+    await expect(page.getByRole('list', { name: 'Rules for every agent' })).toBeVisible()
+    await expectWellMade(page)
+    await page.getByRole('button', { name: 'Custom instructions…' }).click()
+    await expect(page.getByRole('dialog', { name: 'Custom instructions' })).toBeVisible()
+    await expectWellMade(page)
+    const gets = await openWindow({ path: '/crew/rules?gets=1', ...look })
+    await expect(gets.getByRole('region', { name: 'Word for word' })).toBeVisible()
+    await expectWellMade(gets)
+  })
+}

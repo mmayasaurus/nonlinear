@@ -1,0 +1,174 @@
+import type { Ref } from 'react'
+import { whileAway } from '../../parts/away.ts'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import { EVERY, Mark, namedOf, type RulesKnown } from './who.tsx'
+
+/** The name of the draft: the words of one rule. */
+export const WORDS = 'words'
+
+export interface ComposerProps {
+  /** Says what is written here, and for VoiceOver what the field is. */
+  label: string
+  placeholder?: string
+  /** Its words as they stand, for one that is there. */
+  from?: string
+  /** For whom it is, as `keyOf` says it. */
+  whom: readonly string[]
+  onWhom: (keys: readonly string[]) => void
+  choices: readonly PickerChoice<string>[]
+  known: RulesKnown
+  writing: Drafting
+  sending: Sending
+  /** What something in the words looks like, such as a password. It isn't saved yet. */
+  looksLike: string | undefined
+  /** `notAKey`: the owner has looked at that and says that it is none. */
+  onSave: (words: string, notAKey: boolean) => void
+  onCancel: () => void
+  save: string
+  off: string | undefined
+  /** Opens the same words in a larger box. */
+  onLarger?: (() => void) | undefined
+  fieldRef?: Ref<HTMLTextAreaElement> | undefined
+  /** What has the focus once this has gone: what opens it again. */
+  returnTo?: ReturnTo
+  autoFocus?: boolean
+}
+
+const wordsIn = ({ writing, from = '' }: Pick<ComposerProps, 'writing' | 'from'>) => writing.drafts[WORDS] ? textOf(writing, WORDS) : from
+
+/** The field with the words, and for whom they are. */
+function Inside({ lines, look, ...of }: ComposerProps & { lines: number; look: 'large' | 'bare' }) {
+  const { label, placeholder, from, whom, onWhom, choices, known, writing, sending, looksLike, onSave, off, fieldRef, autoFocus = false } = of
+  const words = wordsIn(of)
+  const every = whom.includes(EVERY)
+  return (
+    <>
+      <div className="house-words">
+        <Field
+          label={label}
+          hideLabel
+          {...(placeholder !== undefined && { placeholder })}
+          lines={lines}
+          look={look}
+          value={words}
+          onChange={(text) => {
+            sending.changed?.()
+            writing.write(WORDS, text, from)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.metaKey && words.trim() !== '' && off === undefined) onSave(words, false)
+          }}
+          off={whileAway(off)}
+          {...(fieldRef && { inputRef: fieldRef })}
+          autoFocus={autoFocus}
+        />
+      </div>
+      <div className="house-for" role="group" aria-label="Who this rule is for">
+        <span className="house-for-word" aria-hidden="true">For:</span>
+        {whom.map((key) => {
+          const { name, icon } = namedOf(key, known)
+          return (
+            <span key={key} className="house-chip">
+              <Mark icon={icon} />
+              <Words>{name}</Words>
+              {key !== EVERY && (
+                <IconButton
+                  icon="close"
+                  size={26}
+                  iconSize={12}
+                  label={`Remove ${name}`}
+                  onPress={() => {
+                    const left = whom.filter((one) => one !== key)
+                    onWhom(left.length > 0 ? left : [EVERY])
+                  }}
+                />
+              )}
+            </span>
+          )
+        })}
+        <Picker
+          several
+          label={every ? 'Choose some agents' : 'Add another'}
+          none=""
+          says={every ? 'Choose some agents…' : 'Add another…'}
+          icon="plus"
+          choices={choices}
+          value={every ? [] : whom}
+          onChange={(keys) => { onWhom(keys.length > 0 ? keys : [EVERY]) }}
+          search="Find an agent, model, project or team"
+          nothing="Nothing found."
+          width={360}
+        />
+        {whom.length > 1 && <span className="house-once">Shows under {whom.length === 2 ? 'both' : 'each'}, so you only write it once.</span>}
+      </div>
+      {looksLike !== undefined && (
+        <div className="house-key" role="alert">
+          <p>
+            <strong>This might contain a password or key.</strong> It would go to the AI company of every agent this rule is for, and stay in your backups.
+          </p>
+          <Button size="small" off={off} onPress={() => { onSave(words, true) }}>Save anyway</Button>
+        </div>
+      )}
+      <Refused what="Not saved.">{sending.refused}</Refused>
+    </>
+  )
+}
+
+export const countWords = (text: string) => text.trim() === '' ? 0 : text.trim().split(/\s+/).length
+
+const WHEN = 'Agents get it when they start, and those at work hear it with their next command.'
+
+/** Writing a rule, right where it will stand. */
+export function Composer(props: ComposerProps) {
+  const { onCancel, onSave, onLarger, save, sending, off, returnTo } = props
+  const words = wordsIn(props)
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="house-composer">
+      <Inside {...props} lines={2} look="bare" />
+      <div className="house-foot">
+        <span>{WHEN}</span>
+        {onLarger && <IconButton icon="write" label="Open in a larger box" onPress={onLarger} />}
+        <Button size="small" onPress={onCancel}>Cancel</Button>
+        <Button size="small" look="primary" isPending={sending.isSaving} isDisabled={words.trim() === ''} off={off} onPress={() => { onSave(words, false) }}>{save}</Button>
+      </div>
+    </div>
+  )
+}
+
+/** The same in a box over the page, with room for a longer text. */
+export function CustomInstructions(props: ComposerProps & { isOpen: boolean }) {
+  const { isOpen, onCancel, onSave, save, sending, off } = props
+  const words = wordsIn(props)
+  const count = countWords(words)
+  return (
+    <Dialog
+      title="Custom instructions"
+      sub="Agents get your words exactly as you write them."
+      isOpen={isOpen}
+      onClose={onCancel}
+      width={620}
+      stays={sending.isSaving}
+      note={count > 0 ? `${count.toLocaleString('en-US')} ${count === 1 ? 'word' : 'words'}` : undefined}
+      actions={
+        <>
+          <Button onPress={onCancel}>Cancel</Button>
+          <Button look="primary" isPending={sending.isSaving} isDisabled={words.trim() === ''} off={off} onPress={() => { onSave(words, false) }}>{save}</Button>
+        </>
+      }
+    >
+      <div className="house-custom">
+        <Inside {...props} lines={7} look="large" autoFocus />
+        <p className="house-when">{WHEN}</p>
+      </div>
+    </Dialog>
+  )
+}
+

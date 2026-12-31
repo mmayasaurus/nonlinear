@@ -126,7 +126,7 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  automation: 'an automation', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  automation: 'an automation', house_rule: 'a rule for agents', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', page: 'a page', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
@@ -150,6 +150,8 @@ const deeds: Record<string, string> = {
   'automation.tell': 'sent an Inbox notification',
   'automation.undo': 'undid an automation',
   'template.save': 'saved an issue template',
+  'house_rule.save': 'saved a rule for agents',
+  'house_rule.told': 'told an agent your rules',
   'team.triage': 'changed Triage settings',
   'triage.told': 'notified the agent who filed the issue',
   'issue.create': 'filed it',

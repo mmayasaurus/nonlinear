@@ -1191,6 +1191,15 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::HouseRule,
+        "UPDATE house_rules SET body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::HouseRule,
+        "UPDATE house_rule_versions SET body = '{}' WHERE rule_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Template,
         "UPDATE templates SET name = '', body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
@@ -2288,6 +2297,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Project,
         TrashKind::Template,
         TrashKind::Automation,
+        TrashKind::HouseRule,
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,

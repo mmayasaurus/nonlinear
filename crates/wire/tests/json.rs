@@ -427,7 +427,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         json!([
             "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "pages",
             "asks", "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "views",
-            "fields", "snooze", "rooms", "lately", "running", "looks"
+            "fields", "snooze", "rooms", "lately", "running", "looks", "rules"
         ])
     );
 }
@@ -704,6 +704,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "label",
             "template",
             "automation",
+            "house_rule",
             "fact",
             "crew",
             "team",
