@@ -100,7 +100,7 @@ test('a no of the Mac is said with its reason, and can be tried again or let go'
   await tap(page, band(page))
   await expect(page.getByRole('dialog')).toContainText('agent-d is retired, so nobody reads this any more.')
   await tap(page, button(page, /^Try again/))
-  await tap(page, button(page, /^Let it go/))
+  await tap(page, button(page, /^Discard/))
   await expect.poll(() => asked(page)).toEqual(['again w2', 'letGo w2'])
 })
 
