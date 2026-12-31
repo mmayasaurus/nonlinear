@@ -72,23 +72,24 @@ export const FAR_HINT = 'The image host can see when you load this picture.'
 export function PagePicture({ to, caption, children }: { to: string; caption: string; children: ReactNode }) {
   const files = use(FilesAround)
   const [far, setFar] = useState<string>()
-  const [src, setSrc] = useState<string>()
+  const [src, setSrc] = useState<{ sha: string; address: string }>()
   const [problem, setProblem] = useState<string>()
   const [isLoading, setLoading] = useState(false)
   const at = fileIn(to)
   const file = at && files?.one(at.id)
   const id = file?.isPicture ? at?.id : undefined
+  const sha = file?.sha
   const load = files?.load
   useEffect(() => {
-    if (id === undefined || !load) return
+    if (id === undefined || sha === undefined || !load) return
     let isGone = false
     load(id).then(
-      (address) => { if (!isGone) setSrc(address) },
+      (address) => { if (!isGone) setSrc({ sha, address }) },
       () => { if (!isGone) setProblem('This picture couldn’t be loaded.') },
     )
     return () => { isGone = true }
-  }, [id, load])
-  const shown = id === undefined ? far : src
+  }, [id, sha, load])
+  const shown = id === undefined ? far : src && src.sha === sha ? src.address : undefined
   if (shown !== undefined) {
     return (
       <span className="page-shot" style={{ width: `${String(at?.width ?? 100)}%` }}>

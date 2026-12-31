@@ -168,7 +168,8 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
-  const before = was === null ? null : choiceOf(was).answer
+  // Who pressed a choice gave its first line. Own words can begin like one and go on.
+  const before = was === null ? null : was.trim()
   const choices = ask.choices.map(choiceOf)
   const going = onItsWay?.answer ?? null
   const mayNot = off !== undefined || allOff !== undefined
@@ -252,9 +253,16 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
         </p>
       )}
       {before !== null && !choices.some(({ answer }) => answer === before) && (
-        <p className="question-note">
-          <Words>{`Your current answer is “${before}”`}</Words>
-        </p>
+        before.includes('\n') ? (
+          <div>
+            <p className="question-note">Your current answer:</p>
+            <Markdown text={before} />
+          </div>
+        ) : (
+          <p className="question-note">
+            <Words>{`Your current answer is “${before}”`}</Words>
+          </p>
+        )
       )}
       <OwnAnswer
         hasChoices={choices.length > 0}

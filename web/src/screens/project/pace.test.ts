@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { CoursePoint } from '../../wire/CoursePoint.ts'
 import { later } from '../../parts/days.ts'
+import type { CoursePoint } from '../../wire/CoursePoint.ts'
 import { paceOf } from './pace.ts'
 
 const today = '2026-12-16'

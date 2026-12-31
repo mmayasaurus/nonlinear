@@ -25,7 +25,7 @@ import type { InTriage, SentAnswer, Settle, TriageAnswer, TriageTeam, TriageVerd
 import { Filed, filedBy } from './filed.tsx'
 import { Shown } from './shown.tsx'
 import { TAKE, takingIn, takingSaid } from './taking.ts'
-import { awaySays, comesBack, countTriage, isGone, isOf, nextOf, QUESTION, sortTriage, WHY } from './sort.ts'
+import { awaySays, comesBack, countTriage, draftPlaces, isGone, isOf, isTriageDraft, nextOf, sortTriage } from './sort.ts'
 // The lines of the list look as those of "Waiting on you" do.
 import '../waiting/waiting.css'
 // The head of a team is that of a group there.
@@ -35,6 +35,7 @@ import './triage.css'
 export interface TriageProps extends OfTeams {
   /** Those that have Triage, in their order. With several the page has a part for each. */
   teams: readonly TriageTeam[]
+  settingsHref?: string | undefined
   show?: typeof Shown
 }
 
@@ -341,11 +342,11 @@ function Goes({ returnTo, isOwn, children }: { returnTo: ReturnTo; isOwn: () => 
 }
 
 /** What somebody began to write to an issue that isn't in Triage any more. */
-function Lost({ waiting, sent, teams, known, useAllDrafts, write }: TriageProps) {
+function Lost({ waiting, sent, known, useAllDrafts, write }: TriageProps) {
   const all = useAllDrafts()
-  const places: Record<string, string> = { [WHY]: 'why you decline', [QUESTION]: 'a question about', [TAKE]: 'what you chose for' }
   const inWords = (name: string, text: string) => (name === TAKE ? takingSaid(takingIn(text), known.projects) : text)
-  const mine = all.filter(({ about, name }) => Object.hasOwn(places, name) && teams.some(({ team }) => isOf(about, team)))
+  // A team can leave the list with its last issue. Its unsent words still belong here.
+  const mine = all.filter(isTriageDraft)
   const drafts = Object.fromEntries(mine.map(({ about, name, from, text }) => [JSON.stringify([about, name]), { from: name === TAKE ? text : from, text: inWords(name, text) }]))
   const of = (key: string) => JSON.parse(key) as [string, string]
   const thrown = useRef<Record<string, string>>({})
@@ -356,7 +357,7 @@ function Lost({ waiting, sent, teams, known, useAllDrafts, write }: TriageProps)
         gone={(key) => {
           const [about, name] = of(key)
           if (isGone(sent[about]) || waiting.some(({ id }) => id === about)) return null
-          return `${places[name] ?? ''} ${about}, which is no longer in Triage`
+          return `${draftPlaces[name] ?? ''} ${about}, which is no longer in Triage`
         }}
         write={(key, text) => {
           const [about, name] = of(key)
@@ -385,7 +386,12 @@ function TeamHead({ team, count }: { team: TeamView; count: number }) {
 
 /** Nothing waits. At first it asks whether what agents find should wait here, one team after the
     other. */
-function Nothing({ teams, onWait, off }: TriageProps) {
+function Nothing({ teams, onWait, off, settingsHref }: TriageProps) {
+  if (!teams.length && settingsHref) return (
+    <Empty icon="triage" title="Triage is off" actions={<Button href={settingsHref}>Open team settings</Button>}>
+      Turn on Triage in team settings to review issues here.
+    </Empty>
+  )
   const asking = teams.find(({ isAsking }) => isAsking)
   const named = (words: string, { name }: TeamView) => (teams.length > 1 ? `${name}: ${words}` : words)
   if (asking && onWait) {

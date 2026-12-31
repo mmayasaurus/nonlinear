@@ -709,7 +709,16 @@ fn a_notice_of_a_restored_project_stays_unread_until_somebody_saw_it() {
     b.store
         .draft_update(&a.ctx(), "Shop", None, fine, "It goes on.")
         .unwrap();
+    let number = id.to_string();
+    b.store
+        .add_project(&owner_ctx(), new_project(&number))
+        .unwrap();
     trash(&b, TrashKind::Project, id);
+    // A late save by number must not become a draft on the namesake.
+    let late = b
+        .store
+        .draft_update(&owner_ctx(), &number, None, fine, "Still going.");
+    assert!(matches!(late, Err(CoreError::NotFound(_))));
     let page = b.store.inbox(InboxFilter::Happened, None, 9).unwrap();
     put_back(&b, TrashKind::Project, id);
     let all = |page_at| nonlinear_wire::ReadLines::All { page_at };

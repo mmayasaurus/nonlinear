@@ -139,6 +139,7 @@ export const compared = (version: number): PageCompare => {
   const same = (text: string) => ({ was: text, now: text, places: [] })
   return {
     version,
+    sha: 'now',
     stretches: [
       { was: first, now: last, places: [place(first, 0, last, 0)] },
       same('> A claim ends after 30 quiet minutes. The notes stay, so the next agent starts where the last one stopped.\n\n# When it ends'),

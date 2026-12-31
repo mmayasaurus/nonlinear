@@ -1,8 +1,25 @@
 import type { IconName } from '../../icons/icons.ts'
 import type { Color } from '../../theme/palettes.ts'
+import type { AgentWork } from '../../wire/AgentWork.ts'
+import type { PullMark } from '../../wire/PullMark.ts'
 import type { PullSaid } from './types.ts'
 
 // What GitHub says about a pull request, in the same words on the Mac and on the phone.
+
+export const pullKey = ({ repo, number }: PullMark) => `${repo}#${String(number)}`
+
+/** The agent's list carries check results, even when the issue rows have just the state. */
+export function workPulls({ pulls, has, checks, owns, lately }: AgentWork) {
+  const byKey = new Map(pulls.map((pull) => [pullKey(pull), pull]))
+  const listed = new Set<string>()
+  for (const row of [...has, ...checks, ...owns, ...lately.map(({ row }) => row)]) {
+    for (const pull of row.pulls) listed.add(pullKey(pull))
+  }
+  return {
+    onIssue: (pull: PullMark) => byKey.get(pullKey(pull)) ?? pull,
+    others: pulls.filter((pull) => !listed.has(pullKey(pull))),
+  }
+}
 
 export interface PullWords {
   icon: IconName

@@ -24,5 +24,5 @@ const always: readonly Does[] = ['command', 'shortcuts', 'guide', 'undo', 'back'
 export function LiveShortcuts({ isOpen, onClose, reach, openGuide }: AlwaysProps) {
   const isBuilt = useIsBuilt()
   const isThere = (does: Does) => always.includes(does) || (needs[does]?.some((address) => isBuilt(address)) ?? reach.some(({ line }) => line.key === does))
-  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} onGuide={() => { openGuide() }} />
+  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} hasIssue={isBuilt('/issue/:issue')} onGuide={() => { openGuide() }} />
 }

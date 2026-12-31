@@ -22,6 +22,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useSelected } from '../command/selected.ts'
 import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { leavingHere, useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -46,7 +47,7 @@ import { Turner } from './turner.tsx'
 import { WeekDay, WeekHeads } from './week.tsx'
 import './calendar.css'
 
-export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
+export interface CalendarProps extends RowActions, SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
   /** All that the place has, with their planned starts if there are any. The view decides which
       of them show. */
   rows: readonly PlannedRow[]
@@ -60,6 +61,7 @@ export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'word
   kept: string
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   /** The day that a week begins with. Without it, it is as in the Mac's region. */
   begins?: Begins | undefined
   onBegins?: ((begins: Begins | undefined) => void) | undefined
@@ -72,8 +74,6 @@ export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'word
   onOpen: (id: string) => void
   /** They go into the trash, all at once. It was asked already. */
   onTrash: (ids: string[]) => void
-  onMove?: ((ids: string[]) => void) | undefined
-  onCopy?: ((ids: string[]) => void) | undefined
   /** Instead of the month, if the place has no issue and no project with dates: an `Empty`. */
   empty: ReactNode
 }
@@ -458,6 +458,8 @@ export function Calendar(props: CalendarProps) {
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const single = open?.on == null ? undefined : shown.find(({ id }) => id === open.on)
   if (open && open.on !== null && !single) setOpen(null)
+  const leaving = leavingHere(props, own.noteTrashed)
+  const menu = useRowMenu({ ...props, ...leaving, shown, picked, line, returnTo, isDragging })
   const looks = {
     known, today, off, chosen, onOpen, onEdit: send, returnTo, show: view.show, showsProject,
     onChoose: (ids: ReadonlySet<string>) => {
@@ -525,7 +527,7 @@ export function Calendar(props: CalendarProps) {
             />
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
         {hasDays && (
           <Turner
@@ -544,6 +546,7 @@ export function Calendar(props: CalendarProps) {
             <div
               className="calendar-place issues-place"
               ref={place}
+              {...menu.events}
               onKeyDown={onDate}
               // Before React Aria hears of it. If something came down somewhere, that was before.
               onDragStartCapture={() => { isByPointer.current = true }}
@@ -659,10 +662,7 @@ export function Calendar(props: CalendarProps) {
               <SeveralBar
                 rows={picked}
                 {...{ known, onMove, onCopy, off, returnTo }}
-                onTrash={(ids) => {
-                  own.noteTrashed(ids)
-                  props.onTrash(ids)
-                }}
+                onTrash={leaving.onTrash}
                 onNone={() => { choose(new Set()) }}
                 onGone={() => { focusBack() }}
                 open={open?.on === null ? open.what : null}
@@ -670,6 +670,7 @@ export function Calendar(props: CalendarProps) {
               />
             </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
+        {menu.menu}
         {open && single && (
           <ChangeMenu what={open.what} rows={[single]} {...{ known, off, returnTo }} anchor={line} isOpen onOpenChange={() => { setOpen(null) }} />
         )}

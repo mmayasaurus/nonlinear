@@ -55,7 +55,7 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
   /** One that is over holds nobody back. What is set for it stays as it is, and isn't shown. */
   const over = new Set(others.filter(isOver).map((one) => one.project.id))
   const waits = useChoice<readonly number[]>(waits_for.filter((id) => !over.has(id)), sameList)
-  const list = useNextLine()
+  const dependencies = others.filter((one) => waits.now.includes(one.project.id))
   const waiting = others.filter((one) => one.waits_for.includes(project.id) && !isOver(one))
   /** Its choices open beside the column, so that its lines stay in sight. */
   const side = 'left top'
@@ -104,23 +104,31 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
             const note = isCircle ? 'Blocks' : one.project.team === project.team ? undefined : one.project.team
             return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(note !== undefined && { note }), ...(isCircle && { isDisabled: true }) }
           })}
-          value={waits.now}
+          value={waits.now} says={dependencies.length ? 'Edit…' : undefined}
           onOpenChange={waits.onOpenChange}
           onChange={(to) => {
             const changed = [...to.filter((id) => !waits.now.includes(id)), ...waits.now.filter((id) => !to.includes(id))]
             waits.choose(to, () => Promise.all(changed.map((id) => onWaitsFor(id, to.includes(id)))))
           }} />
+        <ProjectLinks others={dependencies} projectHref={projectHref} />
       </Fact>
       <Fact name="Blocks">
-        {waiting.length === 0 ? <span className="project-facts-none">None</span> : (
-          <ul ref={list}>
-            {waiting.map(({ project: { id, name, color } }) => (
-              <li key={id} data-key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>
-            ))}
-          </ul>
-        )}
+        {waiting.length === 0 && <span className="project-facts-none">None</span>}
+        <ProjectLinks others={waiting} projectHref={projectHref} />
       </Fact>
     </dl>
+  )
+}
+
+function ProjectLinks({ others, projectHref }: Pick<AboutProps, 'others' | 'projectHref'>) {
+  const list = useNextLine()
+  if (others.length === 0) return null
+  return (
+    <ul ref={list}>
+      {others.map(({ project: { id, name, color } }) => (
+        <li key={id} data-key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>
+      ))}
+    </ul>
   )
 }
 

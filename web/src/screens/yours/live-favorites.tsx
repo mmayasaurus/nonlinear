@@ -98,12 +98,11 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     }
     if (!target && older.isLoading && latelyIds([item.href], store.calledNow).issues.length) return loading
     if (!target || !icon) return unavailable
-    const page = { ...item, href: target.address, name: target.words }
+    const page = { ...item, href: target.address, name: target.note ? `${target.words} · ${target.note}` : target.words }
     if (typeof icon === 'string') return { ...page, kind: 'view', icon }
     return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
   })
   const here = normalizeAddress(address)
-  const selected = favorites.find(({ href }) => href === here)
   const change = (to: FavoriteItem[], message: string, then?: () => void) => {
     const form = then ? folderForm : sending
     form.send({ owner: { set_favorites: { from, to } } }, (events) => {
@@ -126,24 +125,36 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
     }), 'Moved a favorite.')
   }
-  const toggle = () => { if (selected) remove(selected.id); else add(here, '') }
+  const favoriteFor = (href: string) => {
+    const selected = favorites.find((one) => one.href === href)
+    return {
+      isOn: !!selected,
+      toggle: () => { if (selected) remove(selected.id); else add(href, '') },
+      off: off ?? (!answer ? 'Favorites aren’t available yet' : sending.isSaving ? 'Saving Favorites…' : undefined),
+    }
+  }
+  const favorite = favoriteFor(here)
   const show = answer && name && canKeepAddress(here)
   useOwnKey({ place: 'KeyF' }, show && !off ? () => {
     if (document.querySelector('.favorite-star')) return false
-    toggle()
+    favorite.toggle()
     return true
   } : undefined)
-  const star = show && name ? <FavoriteStar isOn={!!selected} onChange={toggle} isGoing={sending.isSaving} off={off} /> : null
+  const star = show && name ? <FavoriteStar isOn={favorite.isOn} onChange={favorite.toggle} isGoing={sending.isSaving} off={off} /> : null
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
+      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving Favorites…' : undefined}
       onOpen={(href) => {
         if (canKeepAddress(href)) go.to(href)
         else toast({ text: 'This page is unavailable.' })
       }}
       onFold={(id, close) => { const next = new Set(closed); if (close) next.add(id); else next.delete(id); fold(next) }}
+      onRename={(id, name) => {
+        change(from.map((one) => one.id === id ? { ...one, name } : one), 'Renamed the folder.')
+      }}
       onNewFolder={(folder, then) => { add(null, folder, then) }}
       isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
   )
-  return { star, list, hasFavorites }
+  return { star, list, hasFavorites, favoriteFor }
 }

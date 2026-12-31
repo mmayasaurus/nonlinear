@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
 import { canCarry, pickUp, putDown, statusIn, step, withCarried, type Carried } from './carry.ts'
+import { fromSeen, toStatus } from './edits.ts'
 import { nothingKnown, usualView, type Known } from './view.ts'
 
 const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
@@ -39,6 +40,9 @@ test('an agent moves it, or takes it off the board: it stays in the hand, and sh
   const moved = [column('todo', [1, 11], [row('TST-1', 1)]), column('progress', [2, 12], []), column('review', [3], [row('TST-2', 3, { title: 'New' })])]
   expect(ids(withCarried(moved, held))).toEqual(['TST-1 TST-2', '', ''])
   expect(withCarried(moved, held)[0]?.rows[1]?.title).toBe('New')
+  const both = pickUp(groups, 'TST-1', 'pointer', new Set(['TST-1', 'TST-2']))
+  const edits = toStatus(moved.flatMap(({ rows }) => rows), [2], known)
+  expect(fromSeen(edits, both?.together ?? []).map(({ changes }) => changes[0]?.from)).toEqual([1, 1])
   expect(ids(withCarried([column('todo', [1, 11], []), column('progress', [2], []), column('review', [3], [])], held))).toEqual(['TST-2', '', ''])
 })
 

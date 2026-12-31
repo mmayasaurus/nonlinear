@@ -77,6 +77,12 @@ test('a draft with two labels of a pick-one group sends the last choice, in eith
     const draft = { ...full, labels: [first, 1, last] }
     expect(toNewIssue(draft, sizes, []).labels).toEqual(['label 1', `Size › label ${String(last)}`])
   }
+  // The shared label comes first in the menu, but was picked last.
+  const mixed = [label(5, null, 'size'), ...sizes]
+  expect(toNewIssue({ ...full, labels: [3, 5] }, mixed, []).labels).toEqual(['size › label 5'])
+  const bothShared = [...mixed, label(6, null, 'size')]
+  expect(toNewIssue({ ...full, labels: [6, 5] }, bothShared, []).labels).toEqual(['size › label 5'])
+  expect(toNewIssue({ ...full, team: 'OTH', labels: [6, 5] }, bothShared, []).labels).toHaveLength(2)
 })
 
 test('a title is one line, whatever is pasted', () => {

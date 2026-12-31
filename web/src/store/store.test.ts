@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Drafting } from '../parts/drafts.ts'
+import { CODE_QUOTES_DRAFT, readQuotesDraft } from '../parts/side-tabs/code-quote.ts'
 import { noteOnFile } from '../screens/code/use-notes.tsx'
 import { writeRuleWords, WORDS } from '../screens/house-rules/composer.tsx'
 import { ruleScope, WHOM } from '../screens/house-rules/who.tsx'
@@ -3679,6 +3680,23 @@ test('two windows begin the same draft while Nonlinear is away: both texts are i
   expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
 })
 
+test('two windows adding code to one message keep both quotes and the one they started with', async () => {
+  const server = one()
+  const a = await open(server)
+  const b = await open(server, { typing: 60_000 })
+  const quote = (key: string) => ({ key, path: 'file', from: 1, to: 1, code: key })
+  const [first, second, third] = ['first', 'second', 'third'].map(quote)
+  a.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first]))
+  await until('the shared quote', () => readQuotesDraft(b.drafts('chat-1')).length === 1)
+  b.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first, third]))
+  a.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first, second]))
+  await until('the first window to save', () => !a.hasUnsaved())
+  b.saveDrafts()
+  await until('both windows to save', () => !b.hasUnsaved())
+  const reopened = await open(server)
+  expect(readQuotesDraft(reopened.drafts('chat-1'))).toEqual([first, second, third])
+})
+
 test('of two choices for one thing the newer one stays, whichever window comes first, and they are never joined', async () => {
   for (const isFirstNewer of [true, false]) {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -7286,6 +7304,14 @@ test('valueNow ignores names inherited from Object.prototype', async () => {
   expect(store.valueNow({ issue: 'TST-1' }, 'cycle')).toBeNull()
   expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
   expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
+})
+
+test('removing a label shows at once even when another team uses the same name', () => {
+  const label = { id: 1, team: 'OTH', name: 'Small', color: null, group: 'Size', pick_one: true }
+  const known = { ...fewBasics, labels: [label, { ...label, id: 2, team: 'TST' }] }
+  const view = { id: 'TST-1', team: 'TST', labels: ['Size › Small'], comments: [] } as unknown as IssueView
+  const remove = edit('TST-1', 'labels', { add: [2], remove: [] }, { add: [], remove: [2] })
+  expect(viewWith(view, { edit: remove }, known, 0).labels).toEqual([])
 })
 
 test('rowWith, basicsWith, and viewWith ignore names inherited from Object.prototype', () => {

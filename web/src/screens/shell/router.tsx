@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { RouterProvider } from 'react-aria-components'
 import { BrowserRouter, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
 import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hanging.ts'
@@ -116,6 +116,22 @@ export function useAddress(): Address {
   const { pathname, search, key } = useLocation()
   const came = cameBy[useNavigationType()]
   return useMemo(() => ({ path: pathname, choices: search, entry: key, came, step: stepNow() }), [pathname, search, key, came])
+}
+
+// A new step drops every step ahead of it. Replacing a choice on this page keeps them.
+// Remember the end on the current entry too, in case the window reloads after going back.
+export function useCanGoForward({ came, entry, step }: Address) {
+  const [end, setEnd] = useState(() => {
+    if (step === undefined) return 0
+    const kept = readEntry('forwardUntil')
+    return typeof kept === 'number' ? kept : 0
+  })
+  const last = step === undefined || came === 'new' ? step ?? 0 : Math.max(end, step)
+  if (last !== end) setEnd(last)
+  useLayoutEffect(() => {
+    if (step !== undefined && last > step && entryNow() === entry) keepInEntry('forwardUntil', last)
+  }, [entry, last, step])
+  return step !== undefined && step < last
 }
 
 export interface Going {

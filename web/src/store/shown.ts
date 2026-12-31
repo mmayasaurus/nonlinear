@@ -1,9 +1,11 @@
+import { sameName } from '../parts/pieces.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
+import type { LabelView } from '../wire/LabelView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { WhoChecksLine } from '../wire/WhoChecksLine.ts'
@@ -78,19 +80,28 @@ function changed<T>(list: readonly T[], { add, remove }: { add: T[]; remove: T[]
 
 const labelName = ({ group, name }: { group: string | null; name: string }) => (group ? `${group} › ${name}` : name)
 
+/** As in Labels::of_team, one label can limit the whole group, even when the two
+    picked are shared and the team spells the group with different capitals. */
+export function replacedBy(id: number, labels: readonly LabelView[], team?: string) {
+  const picked = labels.find((one) => one.id === id)
+  const group = picked?.group
+  if (group == null) return []
+  const others = labels.filter((one) => one.id !== id && (team === undefined || one.team === null || one.team === team) &&
+    one.group !== null && sameName(one.group, group))
+  const single = picked?.pick_one || (team !== undefined && others.some((one) => one.pick_one))
+  return others.filter((one) => single || one.pick_one).map((one) => one.id)
+}
+
 /** The labels of an issue by number. A new one of a group that allows only one takes the old
     one off. */
-function labels(list: readonly number[], to: JsonValue, { labels: all }: Named): number[] {
+function labels(list: readonly number[], to: JsonValue, { labels: all }: Named, team?: string): number[] {
   const known = (named: JsonValue) =>
     all.find((label) => label.id === named || (typeof named === 'string' && labelName(label) === named))
   const { add, remove } = addAndRemove(to)
   const more = add.map(known).filter((label) => label !== undefined)
-  const less = remove.map(known).map((label) => label?.id)
-  const ousts = (old: number) => {
-    const group = all.find(({ id }) => id === old)?.group
-    return group != null && more.some((label) => label.group === group && label.pick_one)
-  }
-  const left = list.filter((id) => !less.includes(id) && !ousts(id))
+  const less = new Set(remove.map(known).map((label) => label?.id))
+  for (const label of more) for (const old of replacedBy(label.id, all, team)) less.add(old)
+  const left = list.filter((id) => !less.has(id))
   return [...new Set([...left, ...more.map(({ id }) => id)])].sort((a, b) => a - b)
 }
 
@@ -133,7 +144,7 @@ function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Na
     case 'order':
       return typeof to === 'number' ? { ...row, order: to } : row
     case 'labels':
-      return { ...row, labels: labels(row.labels, to, basics) }
+      return { ...row, labels: labels(row.labels, to, basics, row.team) }
     case 'owners':
       return { ...row, owners: names(row.owners, to) }
     case 'flagged': {
@@ -271,9 +282,11 @@ function changedView(view: IssueView, { field, to }: Change, { teams, labels: al
       return { ...view, status: status.name, status_kind: status.kind, status_since, finished_at }
     }
     case 'labels': {
-      const numbers = view.labels.flatMap((name) => all.find((label) => labelName(label) === name)?.id ?? [])
-      const named = labels(numbers, to, { teams, labels: all, projects })
-      return { ...view, labels: named.flatMap((id) => all.filter((label) => label.id === id).map(labelName)) }
+      // The page names labels, but an edit names their numbers. Other teams can use the same words.
+      const here = all.filter(({ team }) => team === null || team === view.team)
+      const numbers = view.labels.flatMap((name) => here.find((label) => labelName(label) === name)?.id ?? [])
+      const named = labels(numbers, to, { teams, labels: here, projects }, view.team)
+      return { ...view, labels: named.flatMap((id) => here.filter((label) => label.id === id).map(labelName)) }
     }
     case 'owners':
       return { ...view, owners: names(view.owners, to) }

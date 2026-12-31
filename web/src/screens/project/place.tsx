@@ -1,6 +1,9 @@
 import { useState, type ReactNode } from 'react'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import { copyLater } from '../copying.ts'
+import { rulesPageOf } from '../house-rules/live.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { isAt, useGo } from '../shell/router.tsx'
@@ -18,13 +21,26 @@ export function useNewIssueIn(project?: ProjectView) {
   }
 }
 
-/** A page of a project below its head, which is the same on all of them. */
-export function ProjectPlace({ project, page, action, extra, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; children: ReactNode }) {
+/** A project link always opens the plan, whichever tab the owner copied it from. */
+export function useProjectLinks(project: ProjectView) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
+  const planHref = addressOf('/project/:project/:page?', { project: project.id })
+  return {
+    planHref, off,
+    onNew: isBuilt('/new') ? onNew : undefined,
+    settingsHref: isBuilt('/project/:project/settings') ? addressOf('/project/:project/settings', { project: project.id }) : undefined,
+    rulesHref: isBuilt('/crew/:page?', 'rules') ? rulesPageOf('for', `project-${String(project.id)}`) : undefined,
+    onCopy: () => { copyLater('the project link', Promise.resolve(planHref)) },
+  }
+}
+
+/** A page of a project below its head, which is the same on all of them. */
+export function ProjectPlace({ project, page, action, extra, isQuiet = false, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; isQuiet?: boolean; children: ReactNode }) {
+  const links = useProjectLinks(project)
   const { crew } = useBasics()
-  const rows = useRows({ team: project.team })
+  const rows = useRows(project.partner_teams?.length ? {} : { team: project.team })
   const [isAsking, setAsking] = useState(false)
   // Who works in it now, and first who leads it.
   const working = new Set(rows.flatMap(({ project: of, claim }) => (of === project.id && claim ? [claim.crew] : [])))
@@ -35,20 +51,18 @@ export function ProjectPlace({ project, page, action, extra, children }: { proje
     <ProjectScreen
       project={project}
       tab={page}
+      isQuiet={isQuiet}
       issuesHref={addressOf(of, { project: project.id, page: 'issues' })}
-      planHref={addressOf(of, { project: project.id })}
+      {...links}
       pagesHref={addressOf(of, { project: project.id, page: 'pages' })}
       roomHref={addressOf(of, { project: project.id, page: 'room' })}
       brainHref={addressOf(of, { project: project.id, page: 'brain' })}
       canvasesHref={addressOf(of, { project: project.id, page: 'canvases' })}
-      settingsHref={isBuilt('/project/:project/settings') ? addressOf('/project/:project/settings', { project: project.id }) : undefined}
       onTrash={() => {
         setAsking(true)
       }}
       crew={here}
       action={action}
-      onNew={isBuilt('/new') ? onNew : undefined}
-      off={off}
       extra={extra}
     >
       {children}
@@ -58,12 +72,13 @@ export function ProjectPlace({ project, page, action, extra, children }: { proje
 }
 
 /** Asks before a project goes into the trash. Put it on the page only while that is open. */
-export function TrashingProject({ project, onClose }: { project: ProjectView; onClose: () => void }) {
+export function TrashingProject({ project, onClose, returnTo }: { project: ProjectView; onClose: () => void; returnTo?: ReturnTo }) {
   const go = useGo()
   return (
     <PuttingInTrash
       what={{ kind: 'project', id: String(project.id) }}
       name={project.name}
+      {...(returnTo && { returnTo })}
       onClose={onClose}
       onGone={() => {
         // Whoever has gone somewhere else by then stays there.

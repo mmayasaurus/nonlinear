@@ -1,4 +1,4 @@
-import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
@@ -6,12 +6,14 @@ import { Logo, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { useProjectActions, type ActionProps } from '../projects/actions.tsx'
 import { Broke } from './broke.tsx'
 import { addressOf, entryOf, type Built } from './screen.ts'
 import type { OnShiftAgent } from './settings-find.ts'
@@ -42,7 +44,9 @@ export function useSmallWindow(): boolean {
 
 export type SideFold = [folded: boolean, setFolded: (folded: boolean) => void]
 
-function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo }: {
+function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo, href, current }: {
+  href?: string | undefined
+  current?: boolean
   id?: string
   name: string
   count: number
@@ -52,15 +56,17 @@ function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo }: {
   const heading = useGoesAway<HTMLHeadingElement>(returnTo)
   const number = useId()
   return (
-    <h2 ref={heading} id={id} className="side-label">
+    <h2 ref={heading} id={id} className="side-label" aria-label={href ? name : undefined}>
+      {href && <Link className="side-list-link" href={href} aria-current={current ? 'page' : undefined}>{name}</Link>}
       <MayBeOff
         className="side-fold"
         again
+        aria-label={href ? `${folded ? 'Expand' : 'Collapse'} projects` : undefined}
         aria-expanded={!folded}
         aria-describedby={number}
         onPress={() => { setFolded(!folded) }}
       >
-        {name}
+        {!href && name}
         <Icon name="chevron" size={13} />
         {folded && <span className="side-count" aria-hidden="true">{count}</span>}
       </MayBeOff>
@@ -70,6 +76,7 @@ function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo }: {
 }
 
 export interface SidebarProps {
+  tools?: ReactNode
   /** The screens that are built. */
   built: readonly Built[]
   teams: readonly TeamView[]
@@ -79,8 +86,12 @@ export interface SidebarProps {
   /** The projects of that team. */
   projects: readonly ProjectView[]
   projectFold: SideFold
+  /** The menu of a project. Without it the projects are only links. */
+  ProjectActions?: ComponentType<ActionProps>
   /** Every issue that the window has, for the numbers beside a team. */
   rows: readonly IssueRow[]
+  /** Snoozed issues are still open, but don't wait for the owner. */
+  snoozed?: ReadonlyMap<string, unknown> | undefined
   /** The line of the screen that is shown, and its project if it is about one. */
   here: { line: Built; project?: number | undefined } | undefined
   /** How wide it is, in pixels. */
@@ -96,11 +107,14 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, projectFold, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ tools, built, teams, team, onTeam, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
+  const allProjects = built.find((line) => line.address === '/projects')
   const [folded] = projectFold
   const shown = folded ? projects.filter(({ id }) => id === here?.project) : projects
+  const list = useNextLine()
+  const actions = useProjectActions(shown, allProjects && ProjectActions, () => document.querySelector('#side-projects a'))
   // Where the projects will be, as long as the team has none.
   const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
   const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
@@ -116,10 +130,11 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
     ...news.filter((line) => line.address === '/roadmap')]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
+      {tools}
       <div className="side">
         <div className="side-head">
           <Logo />
-          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} />
+          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} snoozed={snoozed} />
           {entries('head').map((line) => (
             <Link
               key={line.address}
@@ -151,17 +166,17 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
             </ul>
           )}
           {favorites}
-          {((ofProject && projects.length > 0) || firstProject) && (
+          {(allProjects || (ofProject && projects.length > 0) || firstProject) && (
             <section className="side-group" aria-labelledby="side-projects">
               <div className="side-label-line">
-                <SideHeading id="side-projects" name="Projects" fold={projectFold} count={folded ? projects.length - shown.length : projects.length} />
+                <SideHeading id="side-projects" name="Projects" href={allProjects?.address} current={!!allProjects && isHere(allProjects)} fold={projectFold} count={folded ? projects.length - shown.length : projects.length} />
                 {makesProject && (!firstProject || folded) && (
                   <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
                     <Icon name="plus" size={15} />
                   </Link>
                 )}
               </div>
-              {(!folded || shown.length > 0) && <ul className="side-group">
+              {(!folded || shown.length > 0) && <ul ref={list} className="side-group" {...actions.events}>
                 {firstProject && (
                   <li>
                     <Link className="side-entry" href={addressOf(firstProject.address)}>
@@ -170,19 +185,21 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
                     </Link>
                   </li>
                 )}
-                {ofProject && shown.map(({ id, name, color }) => (
-                  <li key={id}>
+                {ofProject && shown.map((project) => (
+                  <li key={project.id} data-key={project.id} data-project-id={project.id}>
                     <Link
                       className="side-entry side-project"
-                      href={addressOf(ofProject.address, { project: id })}
-                      aria-current={isHere(ofProject) && here?.project === id ? 'page' : undefined}
+                      href={addressOf(ofProject.address, { project: project.id })}
+                      aria-current={isHere(ofProject) && here?.project === project.id ? 'page' : undefined}
                     >
-                      <ProjectMark color={color} size={18} />
-                      <span className="side-name"><Title lines={1}>{name}</Title></span>
+                      <ProjectMark color={project.color} size={18} />
+                      <span className="side-name"><Title lines={1}>{project.name}</Title></span>
                     </Link>
+                    {actions.more(project)}
                   </li>
                 ))}
               </ul>}
+              {actions.menu}
             </section>
           )}
           {onShift}
@@ -227,10 +244,10 @@ export function Count({ useCount, loud }: { useCount: () => number | undefined; 
   return <span className={loud ? 'side-count side-count-loud' : 'side-count'}>{count}</span>
 }
 
-type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' | 'rows'>
+type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' | 'rows' | 'snoozed'>
 
 /** The name of the team at the top, and the menu that leads to another one. */
-function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
+function TeamSwitch({ built, teams, team, onTeam, rows, snoozed }: TeamSwitchProps) {
   const here = teams.find(({ prefix }) => prefix === team)
   const settings = built.find(({ is }) => is === 'team-settings')
   const add = built.find(({ is }) => is === 'new-team')
@@ -239,7 +256,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
   }
   const counts = (prefix: string) => {
     const open = rows.filter((row) => row.team === prefix && row.finished_at === null)
-    const waiting = open.filter(({ flags }) => flags.includes('waiting_on_you') || flags.includes('needs_your_check'))
+    const waiting = open.filter(({ id, flags }) => !snoozed?.has(id) && (flags.includes('waiting_on_you') || flags.includes('needs_your_check')))
     return { open: open.length, waiting: waiting.length }
   }
   return (

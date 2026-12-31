@@ -89,8 +89,9 @@ test('G and then a letter goes somewhere, and that letter means nothing else', (
   expect(after('m')).toEqual({ does: 'mine', took: true })
   expect(after('a')).toEqual({ does: 'all', took: true })
   expect(after('c')).toEqual({ does: 'crew', took: true })
+  expect(after('p')).toEqual({ does: 'projects', took: true })
   // Not "select it", and not "status".
-  for (const key of ['x', 's', 'p', 'j', '/', 'Escape']) expect(after(key), key).toEqual({ took: true })
+  for (const key of ['x', 's', 'j', '/', 'Escape']) expect(after(key), key).toEqual({ took: true })
   // A second G begins anew.
   expect(after('g')).toEqual({ begun: 1_300 })
   // With ⌘ it is a shortcut of its own.

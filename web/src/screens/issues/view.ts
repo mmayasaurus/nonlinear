@@ -43,7 +43,7 @@ export const sorts = ['hand', 'priority', 'updated', 'created', 'oldest', 'due',
 export type SortBy = (typeof sorts)[number] | OwnBy
 
 /** What a row or a card says beside its title. Flags always show. */
-export const shows = ['number', 'priority', 'who', 'labels', 'due', 'done_means', 'files', 'comments', 'in_status'] as const
+export const shows = ['number', 'priority', 'who', 'owner', 'labels', 'due', 'done_means', 'files', 'comments', 'in_status'] as const
 export type Show = (typeof shows)[number]
 
 export interface View {

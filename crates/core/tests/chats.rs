@@ -1491,6 +1491,27 @@ fn so_far(b: &Bench, chat: i64, most: usize) -> String {
 }
 
 #[test]
+fn a_queued_question_hears_the_answer_to_the_one_before_it() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let first = say(&b, chat, "One?");
+    let second = say(&b, chat, "Two?");
+    let reply = take(&b, first);
+    add(&b.store, &[(reply, "First answer.")]);
+    assert!(b.store.chat_said(reply, SaidState::Whole).unwrap());
+    take(&b, second);
+
+    let turns = b.store.chat_turns_before(chat, second).unwrap();
+    assert_eq!(
+        turns.iter().map(|s| s.id).collect::<Vec<_>>(),
+        [first, reply]
+    );
+    let copy = b.store.chat_before(chat, second, 1000).unwrap();
+    assert!(copy.ends_with("The model:\n  First answer."));
+    assert!(so_far(&b, chat, 1000).ends_with("First answer.\n\nThe owner:\n  Two?"));
+}
+
+#[test]
 fn so_far_says_when_an_answer_failed_without_giving_the_reason() {
     let b = Bench::quick();
     let chat = new_chat(&b);

@@ -708,19 +708,8 @@ fn so_far(
     before: i64,
     shorter: &mut Vec<(usize, Turn)>,
 ) -> Result<Vec<Turn>, Ended> {
-    let mut before = Some(before);
-    let mut pages = Vec::new();
-    loop {
-        let page = store.chat(chat, before)?;
-        before = page.said.first().map(|said| said.id);
-        let is_last = !page.more || before.is_none();
-        pages.push(page.said);
-        if is_last {
-            break;
-        }
-    }
     let mut turns = Vec::new();
-    for said in pages.into_iter().rev().flatten() {
+    for said in store.chat_turns_before(chat, before)? {
         let is_owner = match said.by {
             SaidBy::Owner if said.state == SaidState::Whole => true,
             SaidBy::Model if said.state != SaidState::Coming => false,

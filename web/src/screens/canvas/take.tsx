@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Picker } from '../../parts/picker.tsx'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { counted } from '../said/said.ts'
-import { insideOf, kindOf, nameOf, titled, typeOf } from './said.ts'
+import { kindOf, nameOf, titled, typeOf } from './said.ts'
 
 // What of a canvas is saved or sent, and how that looks: the same in both dialogs.
 
@@ -24,11 +24,11 @@ export const fileNameOf = (name: string, otherwise: string) =>
   Array.from(name.replace(/[\p{C}“”/:\\]/gu, '')).slice(0, 60).join('').trim().replace(/^\./, '') || otherwise
 
 /** Everything, what is selected, and each screen and picture. */
-export function partsOf(things: readonly CanvasThing[], selected: readonly CanvasThing[]): Part[] {
-  const inside = insideOf(things)
+export function partsOf(things: readonly CanvasThing[], selected: readonly CanvasThing[], inside: ReadonlyMap<string, string>): Part[] {
   const one = (thing: CanvasThing): Part => {
     const kind = kindOf(thing)
-    return { id: thing.id, name: nameOf(thing, inside.get(thing.id)).name, note: `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`, ids: [thing.id], thing: thing.n, hasHtml: typeof thing.screen?.html === 'number' }
+    // A shape's own ID can be "all" or "selected".
+    return { id: `#${String(thing.n)}`, name: nameOf(thing, inside.get(thing.id)).name, note: `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`, ids: [thing.id], thing: thing.n, hasHtml: typeof thing.screen?.html === 'number' }
   }
   const [first] = selected
   const chosen: Part[] = !first ? []

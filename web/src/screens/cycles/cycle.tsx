@@ -43,7 +43,7 @@ export interface CycleNowProps extends CycleHrefs {
   /** The list, as it stands everywhere else, with the issues of this cycle. */
   issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today' | 'empty'>
   /** Opens the issues that could be put into it. */
-  chooseButton?: React.RefObject<HTMLButtonElement | null>
+  chooseButton?: React.RefObject<HTMLButtonElement | null> | undefined
   onChoose: () => void
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
@@ -56,7 +56,7 @@ export interface CycleNowProps extends CycleHrefs {
 export function CycleNow(props: CycleNowProps) {
   const { cycle, next } = props
   return (
-    <CycleFrame page="now" tabs={cycleTabs(props, cycle, next?.cycle ?? null)}>
+    <CycleFrame chooser={props.issues.rows.length > 0 || props.issues.view.layout === 'board' ? props : undefined} page="now" tabs={cycleTabs(props, cycle, next?.cycle ?? null)}>
       <Inside key={cycle.id} {...props} />
     </CycleFrame>
   )
@@ -70,8 +70,14 @@ export function cycleTabs({ nowHref, nextHref, finishedHref }: CycleHrefs, now: 
   ]
 }
 
+export type CycleChooser = Pick<CycleNowProps, 'chooseButton' | 'onChoose' | 'off'>
+
+function ChooseIssues({ chooseButton, onChoose, off }: CycleChooser) {
+  return <WhileHere><Button ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>
+}
+
 /** What the running cycle, the next one and the finished ones have around them. */
-export function CycleFrame({ tabs, page, children }: { tabs: readonly PageTab[]; page: string; children: ReactNode }) {
+export function CycleFrame({ tabs, page, children, chooser }: { chooser?: CycleChooser | undefined; tabs: readonly PageTab[]; page: string; children: ReactNode }) {
   return (
     <div className="screen cycle">
       <div className="screen-inside">
@@ -85,7 +91,7 @@ export function CycleFrame({ tabs, page, children }: { tabs: readonly PageTab[];
               <AboutCycles />
             </>
           }
-        />
+        >{chooser && <ChooseIssues {...chooser} />}</PageHead>
         {children}
       </div>
     </div>
@@ -108,7 +114,7 @@ function Inside({ chooseButton, ...props }: CycleNowProps) {
         <Issues
           {...issues}
           empty={
-            <Empty title="No issues in this cycle yet" icon="cycle" actions={<WhileHere><Button ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
+            <Empty title="No issues in this cycle yet" icon="cycle" actions={issues.view.layout !== 'board' && <ChooseIssues {...{ chooseButton, off, onChoose }} />}>
               Choose what to finish by {dayInWords(cycle.ends_on, today, 'plain')}.
             </Empty>
           }

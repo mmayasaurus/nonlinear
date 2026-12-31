@@ -94,6 +94,38 @@
     }
   }
 
+  /* The targets stay put as the pointer moves, also on a card being dragged. */
+  .issue-more {
+    display: flex;
+    flex: none;
+  }
+  .issue-row > .tick-field {
+    margin: 0 -6px 0 -10px;
+  }
+  .issue-row > .issue-more {
+    margin: 0 -10px 0 -6px;
+  }
+  .issue-card-top > .tick-field {
+    margin: -3px -3px -3px -5px;
+  }
+  .issue-card-top > .issue-card-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+  }
+  .issue-card-top:has(> .issue-more) {
+    margin-right: -6px;
+  }
+  .issue-card-top > .issue-more {
+    margin: -4px 0 -4px -4px;
+  }
+  @media (hover: hover) {
+    :is(.issue-row, .issue-card):not(:hover, :focus-within) .issue-more,
+    :is(.issue-list, .issue-cards, .mine):not([data-choosing]) :is(.issue-row, .issue-card):not(:hover, :focus-within) .tick-field {
+      opacity: 0;
+    }
+  }
+
   .issue-number {
     flex: none;
     min-width: 58px;
@@ -412,6 +444,9 @@
     &[data-stuck] {
       border-color: var(--stuck);
     }
+    &[data-snoozed] {
+      border-style: dashed;
+    }
     &[data-allows-dragging] {
       cursor: grab;
     }
@@ -475,6 +510,21 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px 12px;
+  }
+  .issue-card-snooze {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+
+    .snooze-until {
+      width: auto;
+      flex: 1 1 110px;
+      min-width: 0;
+    }
   }
   .issue-card-flags {
     display: flex;

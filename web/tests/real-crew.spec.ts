@@ -1291,7 +1291,7 @@ test.describe('AI accounts', () => {
     await name.press(toEndOfLine)
     await name.pressSequentially('!')
     await name.press('Backspace')
-    await expect(button(page, 'Back')).toBeDisabled()
+    await expect(dialog(page).getByRole('button', { name: 'Back', exact: true })).toBeDisabled()
     await late.no('Not this time.')
     await late.end()
     await expect(dialog(page).getByRole('alert')).toHaveText('Not this time.')

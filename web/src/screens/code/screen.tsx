@@ -11,7 +11,7 @@ import { useKept } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
-import { useCodeNotes, type CodeNotes } from './use-notes.tsx'
+import { UnplacedNote, useCodeNotes, type CodeNotes } from './use-notes.tsx'
 
 // The Code tab of an issue, with what the store has.
 
@@ -27,7 +27,7 @@ export default function Code({ id }: { id: string }) {
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
   if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-  if (!folder) return <NoFolder issue={id} />
+  if (!folder) return <><div className="pane-lost"><UnplacedNote id={id} /></div><NoFolder issue={id} /></>
   return (
     <Work key={key} {...{ id, folder, against }}
       folders={answer} onFolder={choose} onAgainst={compare} />
@@ -61,7 +61,7 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
     open(there.path)
   }
   const notes = useCodeNotes({
-    id, issue, folder, look,
+    id, issue, folder, folders: rest.folders, look, path: follows ? undefined : path,
     goTo: (to, n) => {
       follow(false)
       // Each folder remembers its own open file.

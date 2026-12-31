@@ -5,14 +5,13 @@ import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { hadOf } from '../../store/ops.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import { LiveCalendar } from '../calendar/live.tsx'
-import { copyLater } from '../copying.ts'
 import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
 import { DisplayMenu } from '../issues/display.tsx'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
+import { useWithFinished } from '../issues/finished.ts'
 import { Issues, type IssuesProps } from '../issues/issues.tsx'
 import { useKeptView } from '../issues/kept-view.ts'
 import { LiveFlagWhy } from '../issues/live-why.tsx'
@@ -21,7 +20,6 @@ import { usualView, type View } from '../issues/view.ts'
 import { useViewSearch, ViewSearch } from '../issues/view-search.tsx'
 import { OWNER } from '../issues/words.tsx'
 import { Screen } from '../panes/panes.tsx'
-import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
@@ -30,11 +28,12 @@ import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { useFields } from '../yours/live-fields.tsx'
 import { LiveTable, useTableChoice } from '../table/live.tsx'
-import { MovingTeam } from '../team/moving.tsx'
+import { useIssueActions } from '../issues/live-actions.tsx'
 import { groupMine } from './group.ts'
 import { MyIssues } from './mine.tsx'
 
 const HOUR = 60 * 60_000
+const everyTeam = () => true
 const usualMine: View = { ...usualView, layout: 'list', show: ['priority', 'number', 'who'] }
 
 /** "My issues", of all teams, with what the store has. */
@@ -44,7 +43,6 @@ export function Mine() {
   const { fields } = useFields()
   const known = useMemo(() => ({ ...basics, fields }), [basics, fields])
   const choice = useTableChoice('mine')
-  const rows = useRows()
   const snoozing = useSnoozing()
   const off = useNotNow()
   const go = useGo()
@@ -54,18 +52,20 @@ export function Mine() {
   // For what got done in the last 2 weeks: to the hour is enough.
   const now = useClock((at) => Math.floor(at / HOUR) * HOUR)
   const [view, onView] = useKeptView('mine')
+  const allDone = view.finished === 'all'
+  const rows = useWithFinished(useRows(), allDone, everyTeam)
   const layout = mineViews.some(({ id }) => id === view.layout) ? view.layout : 'list'
   const effectiveView = useMemo(() => ({ ...view, layout }), [view, layout])
   const [open, onOpenColumns] = useKept<Readonly<Record<string, boolean>>>('mine-columns', {})
   const work = useWorkBeside()
-  const [moving, setMoving] = useState<readonly string[]>([])
   const searchHere = useState<string | null>(null)
+  const focusFirst = useRef<() => void>(null)
 
   const all = useMemo(() => {
     const filed = new Set(rows.filter(({ created_by }) => created_by === OWNER).map(({ id }) => id))
-    const { own, flagged, filed: others, done } = groupMine(rows, { you: OWNER, isFiled: (id) => filed.has(id), now })
+    const { own, flagged, filed: others, done } = groupMine(rows, { you: OWNER, isFiled: (id) => filed.has(id), now, allDone })
     return [...own, ...flagged, ...others, ...done]
-  }, [rows, now])
+  }, [rows, now, allDone])
 
   const onSearchEverything = isBuilt('/search') ? (typed: string) => { go.to(searchFor(typed)) } : undefined
   const hasPage = isBuilt('/issue/:issue')
@@ -75,8 +75,8 @@ export function Mine() {
   const groups = useMemo(() => {
     const byId = new Map(all.map((row) => [row.id, row]))
     const ordered = searched.matches.flatMap((row) => (byId.has(row.id) ? [row] : []))
-    return groupMine(ordered, { you: OWNER, isFiled: () => true, now })
-  }, [all, searched.matches, now])
+    return groupMine(ordered, { you: OWNER, isFiled: () => true, now, allDone })
+  }, [all, searched.matches, now, allDone])
 
   const focusAfterSwitch = useRef<'segment' | 'main' | null>(null)
   const switcher = '.issues-bar > .segments-medium'
@@ -105,19 +105,10 @@ export function Mine() {
 
   const said = (text: string, ids: readonly string[]) => (events: readonly number[] = []) => { undoing.changed(text, events, ids) }
   const onEdit = useSaidEdit()
-  const onTrash = (ids: string[]) => {
-    const has = new Map(all.map(({ id, claim }) => [id, hadOf(claim)]))
-    const then = said(ids.length === 1 ? `Moved ${ids[0] ?? ''} to Trash.` : `Moved ${counted(ids.length, 'issue')} to Trash.`, ids)
-    undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
-  }
-  const onCopy = (ids: string[]) => {
-    const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
-    copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
-  }
+  const { actions, moving } = useIssueActions(all)
   const ways = <Segments label="How to look at your issues" size="medium" choices={mineViews} value={layout} onChange={changeView} />
   const filtering = { view: effectiveView, onView, rows: all, known, today, showsProject: true, canSnooze: true }
   const onNew = isBuilt('/new') ? () => { go.to('/new') } : undefined
-  const toMove = all.filter(({ id }) => moving.includes(id))
   const why: IssuesProps['why'] = (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />
 
   const allSnoozed = all.length > 0 && all.every(({ id }) => snoozing.of.has(id))
@@ -135,25 +126,23 @@ export function Mine() {
     open,
     onOpenColumns,
     onEdit,
-    onTrash,
+    ...actions,
     off,
     ways,
     searchHere,
     showsProject: true,
     looks: LiveLook,
     why,
-    onOpen: (id) => { if (hasPage) go.to(addressOf('/issue/:issue', { issue: id })) },
+    onOpen: openIssue,
     onPlace: (to) => {
       const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
       undoing.sent(answer)
       return answer
     },
-    onMove: known.teams.length > 1 ? setMoving : undefined,
-    onCopy,
     onSearchEverything,
     empty: (
       <Empty icon="person" title="No issues yet">
-        Issues you own, flag, or create appear here, including those completed in the last 2 weeks.
+        Issues you own, flag, or create appear here.
       </Empty>
     ),
   }
@@ -165,22 +154,20 @@ export function Mine() {
         <MyIssues
           {...work}
           {...groups}
-          {...{ known, today, off, onEdit, onTrash, onCopy, why, snoozing }}
+          allDone={allDone}
+          {...{ known, today, off, onEdit, ...actions, why, snoozing }}
           show={effectiveView.show}
           words={searched.word}
           looks={LiveLook}
-          onOpen={hasPage ? (id) => { go.to(addressOf('/issue/:issue', { issue: id })) } : undefined}
-          onMove={known.teams.length > 1 ? setMoving : undefined}
+          onOpen={hasPage ? openIssue : undefined}
           onNew={onNew}
-          bar={all.length > 0 && (
+          focusFirst={focusFirst}
+          bar={(
             <>
               <div className="issues-bar">
                 {ways}
                 <span className="issues-bar-end">
-                  {searched.control && <ViewSearch {...searched.control} onFirst={() => {
-                    const first = searched.matches[0]
-                    if (first) openIssue(first.id)
-                  }} />}
+                  {searched.control && <ViewSearch {...searched.control} onFirst={() => focusFirst.current?.()} />}
                   <FilterMenu {...filtering} />
                   <DisplayMenu view={effectiveView} onView={onView} usual={usualMine} kept="Kept for My issues" known={known} showsProject without={['groups']} />
                 </span>
@@ -206,7 +193,7 @@ export function Mine() {
               : <Issues {...shared} />}
         </Screen>
       )}
-      {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
+      {moving}
     </>
   )
 }

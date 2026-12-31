@@ -4,6 +4,11 @@ import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { useWithFinished } from '../issues/finished.ts'
+import { showThere } from '../issues/kept-view.ts'
+import { usualView, type OwnBy } from '../issues/view.ts'
+import { useGo } from '../shell/router.tsx'
+import { IssuesBehind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -22,9 +27,7 @@ export function useFields(team?: string) {
   return { fields, problem, loading: answer === undefined }
 }
 
-export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
-  const { fields, problem, loading } = useFields(team.prefix)
-  const rows = useRows()
+export function useFieldEditor(team: TeamView, fields: readonly Pick<OwnField, 'position' | 'name'>[]) {
   const off = useNotNow()
   const undoing = useUndoing()
   const writing = useDrafts(aboutOf({ team: team.prefix }))
@@ -43,6 +46,29 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
       }
     })
   }
+  const onAdd = () => { sending.forget(); set(true) }
+  const dialog = (
+    <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
+      onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value), undefined, 'choice') }}
+      taken={fields.map(({ name }) => name)} off={off} refused={sending.refused} isSaving={sending.isSaving}
+      onAdd={(field) => {
+        save({ ...field, id: 0, revision: 0, team: draft.allTeams ? null : team.prefix,
+          choices: field.choices.map((c, i) => ({ ...c, id: i + 1, position: i + 1 })),
+          position: (fields.at(-1)?.position ?? 0) + 1024 })
+      }} />
+  )
+  return { dialog, onAdd, open, sending, save, undoing, off }
+}
+
+export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
+  const { fields, problem, loading } = useFields(team.prefix)
+  const rows = useWithFinished(useRows(), true, () => true)
+  const go = useGo()
+  /** The field whose issues are shown. Its list grows while the older ones are still coming. */
+  const [behind, setBehind] = useState<number | null>(null)
+  const filled = (field: number) => rows.filter((row) => row.fields?.[String(field)] !== undefined)
+  const shown = fields.find(({ id }) => id === behind)
+  const { dialog, onAdd, open, sending, save, undoing, off } = useFieldEditor(team, fields)
   if (loading) return <>
     <PageHead title={`${team.name} settings`} tabs={tabs} page="fields" />
     {problem ? <Refused what="Couldn’t load custom fields.">{problem}</Refused> : <p role="status">Loading custom fields…</p>}
@@ -51,9 +77,20 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
     <>
       <Refused what="Couldn’t refresh custom fields.">{problem}</Refused>
       <TeamFields team={team.name} tabs={tabs} page="fields" fields={fields} off={off}
-        used={(field) => rows.filter((row) => row.fields?.[String(field)] !== undefined).length}
-        issuesOf={() => addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table'}
-        onAdd={() => { sending.forget(); set(true) }}
+        used={(field) => filled(field).length}
+        issuesOf={(id) => () => {
+          const field = fields.find((one) => one.id === id)
+          if (!field) return
+          // A shared field counts issues from other teams too. No one team's table can show them all.
+          if (field.team === null) {
+            setBehind(id)
+            return
+          }
+          const by = `own ${String(id)}` as OwnBy
+          showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', finished: 'all', snoozed: 'show', filter: [{ by, is: false, any: [null] }] })
+          go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
+        }}
+        onAdd={onAdd}
         onName={(id, name, from) => {
           const f = fields.find((f) => f.id === id && f.name === from)
           if (f) save({ ...f, name })
@@ -75,15 +112,9 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             undoing.changed('Moved the field to Trash.', events ?? [], [])
           })
         }} />
+      <IssuesBehind behind={shown ? { title: `Issues with ${shown.name}`, issues: filled(shown.id).map((row) => row.id), isOpen: true } : null} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
-      <FieldNew team={team.name} chooseTeam isOpen={open} draft={draft}
-        onClose={() => { set(false) }} onDraft={(value) => { writing.write('new-field', JSON.stringify(value)) }}
-        taken={fields.map(({ name }) => name)} off={off} refused={sending.refused} isSaving={sending.isSaving}
-        onAdd={(field) => {
-          save({ ...field, id: 0, revision: 0, team: draft.allTeams ? null : team.prefix,
-            choices: field.choices.map((c, i) => ({ ...c, id: i + 1, position: i + 1 })),
-            position: (fields.at(-1)?.position ?? 0) + 1024 })
-        }} />
+      {dialog}
     </>
   )
 }

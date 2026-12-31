@@ -32,6 +32,7 @@ export type Way = 'agent' | 'program' | 'account' | 'model' | 'issue'
 export interface TokensProps {
   /** What was counted, or that nothing is. Nothing at all while it comes. */
   tokens: Counted | NotCounting | null
+  tokenProblem?: string | undefined
   span: Span
   onSpan: (span: Span) => void
   by: Way
@@ -57,7 +58,7 @@ export interface TokensProps {
 }
 
 /** What the agents read and wrote. */
-export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, refused, issueHref, shownAbove = [], off }: TokensProps) {
+export function Tokens({ tokens, tokenProblem, span, onSpan, by, onBy, asTable, onAsTable, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, refused, issueHref, shownAbove = [], off }: TokensProps) {
   // The section stays whatever is in it, and has the focus when a button in it goes.
   const section = useRef<HTMLElement>(null)
   const notCounting = tokens !== null && 'folders' in tokens ? tokens : null
@@ -80,7 +81,8 @@ export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onC
         {!notCounting && <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />}
       </div>
       {refused !== undefined && <Refused>{refused}</Refused>}
-      {notCounting ? <NotCounted {...notCounting} onCount={onCount} isTurningOn={isTurningOn} off={off} section={section} /> : !counted ? <NotYet off={off} /> : (
+      {tokenProblem && <Refused what="Couldn’t load token counts.">{tokenProblem}</Refused>}
+      {notCounting ? <NotCounted {...notCounting} onCount={onCount} isTurningOn={isTurningOn} off={off} section={section} /> : !counted ? !tokenProblem && <NotYet off={off} /> : (
         <>
           {counted.is_reading && (
             <p className="muted">

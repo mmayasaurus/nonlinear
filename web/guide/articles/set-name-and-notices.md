@@ -21,7 +21,7 @@ Set the name your agents call you, choose whether Nonlinear launches when you lo
 ## Good to know
 
 - Five notices start on by default: **Agent question**, **Agent stuck**, **Work needs your review**, **Nonlinear problem**, and **Agent in a new folder**.
-- Five start off by default: **Issue completed**, **Pull request merged**, **Work sent back**, **An issue is unclaimed**, and **Answer relayed**.
+- The other notifications start off. Select the **i** beside a switch to see when you’ll get that notification.
 - Your name cannot be empty. Press `key:back` while typing to revert unsaved letters, or `key:undo` after saving to restore your previous name.
 - Notice switches save automatically and are changed back here rather than with `key:undo`.
 - Under **Send with**, choose the default (`key:send` in comments and Enter in chats), `key:send` everywhere, or Enter everywhere; `screen:/new` and editing in place always keep `key:send`.

@@ -3,7 +3,7 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { checkedSince } from '../issue/issue-page.tsx'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote } from './sort.ts'
+import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, visibleWaiting, waitingSince, whoWrote } from './sort.ts'
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
@@ -31,6 +31,10 @@ test('everything is where it belongs, the newest first', () => {
   expect(keys(sorted.check)).toEqual(['check-TST-7', 'check-TST-6'])
   expect(keys(sorted.said)).toEqual(['ask-3'])
   expect(keys(sorted.over)).toEqual(['ask-6', 'ask-4'])
+  // A check belongs to the agent who finished it. The next item must stay inside the filter.
+  const filtered = visibleWaiting(all, checks, { agent: 'agent-b' }, () => undefined)
+  expect(nextWaiting([...filtered.question, ...filtered.check], 'check-TST-6')).toBe('check-TST-7')
+  expect(filtered.question).toHaveLength(0)
 })
 
 test('a question about a folder is to be answered, and no trouble of Nonlinear’s', () => {

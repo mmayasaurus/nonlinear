@@ -14,7 +14,7 @@ import { toast } from '../../parts/toast.tsx'
 import { PaneList } from '../panes/panes.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import type { OldVersions, PageStretch } from './made-of.ts'
+import type { OldVersions, PageChanges, PageStretch } from './made-of.ts'
 import { versionInWords, whoIs } from './words.ts'
 
 export interface VersionsProps {
@@ -24,7 +24,7 @@ export interface VersionsProps {
   /** All versions of the page, and one of them beside the page as it is now. It is a hook of the
       store. */
   usePageVersions: (page: number, version: number | null) => OldVersions
-  onPutBack: (page: number, version: number) => Promise<void>
+  onPutBack: PageChanges['onPutBack']
   /** Back to the page. */
   onClose: () => void
   pages?: PageHref | undefined
@@ -39,10 +39,10 @@ export interface VersionsProps {
     is now. Pieces that belong together stand at the same height. */
 export function Versions({ page, name, usePageVersions, onPutBack, onClose, pages, returnTo, ownerName, faceOf, off }: VersionsProps) {
   const [chosen, setChosen] = useState<number | null>(null)
-  const { versions, compare, problem: notLoaded } = usePageVersions(page, chosen)
+  const { versions, compare, from, problem: notLoaded } = usePageVersions(page, chosen)
   // At first the one before the page as it is now.
   const [newest, before] = versions ?? []
-  if (chosen === null && before) setChosen(before.version)
+  if (chosen === null && newest) setChosen((before ?? newest).version)
   const one = versions?.find(({ version }) => version === chosen)
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
@@ -55,7 +55,12 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   const face = (who: string, size: number) =>
     who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />
   const says = useClock((now) => (one ? when(one.at, now, 'line') : ''))
-  if (!versions || !newest) return <section ref={box} className="docs-waits" aria-busy={notLoaded === undefined} aria-label="Versions" tabIndex={-1}>{notLoaded ? <Problem>{notLoaded}</Problem> : 'Loading versions…'}</section>
+  if (!versions || !newest) return (
+    <section ref={box} className="docs-waits" aria-busy={notLoaded === undefined} aria-label="Versions" tabIndex={-1}>
+      <Button look="quiet" onPress={onClose}>Back to page</Button>
+      {notLoaded ? <Problem>{notLoaded}</Problem> : 'Loading versions…'}
+    </section>
+  )
   return (
     <section ref={box} className="docs-versions" aria-label={`Versions of ${name}`} tabIndex={-1}>
       <div className="docs-versions-list">
@@ -120,10 +125,10 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
               <Button
                 look="primary"
                 icon="undo"
-                off={off}
+                off={off ?? (compare?.version === chosen ? undefined : notLoaded ?? 'Wait for the comparison.')}
                 isPending={isSending}
                 onPress={() => {
-                  send('back', () => onPutBack(page, one.version), () => {
+                  send('back', () => onPutBack(page, one.version, from), () => {
                     toast({ text: `The page is as it was ${says.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`, note: 'Earlier content is still available in Versions.', icon: 'undo' })
                     onClose()
                   })
@@ -143,7 +148,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
         {problem !== undefined && <div className="docs-panel-no"><Refused what="No version was restored.">{problem}</Refused></div>}
         <Scroller key={chosen} label="The two versions" className="docs-versions-scroll">
           {isNow ? (
-            <p className="docs-versions-says">This is the current page. Choose an earlier version to compare changes.</p>
+            <p className="docs-versions-says">{before ? 'This is the current page. Choose an earlier version to compare changes.' : 'This is the only version of this page.'}</p>
           ) : compare?.version !== chosen ? (
             notLoaded ? <Problem>{notLoaded}</Problem> : <p className="docs-versions-says" aria-busy="true">Looking it up…</p>
           ) : (

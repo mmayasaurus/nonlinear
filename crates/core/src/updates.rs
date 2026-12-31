@@ -267,14 +267,23 @@ pub(crate) fn health_of(word: String) -> Result<ProjectHealth, CoreError> {
 /// A project by its number or its name, among those that somebody may see.
 fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, CoreError> {
     let named = named.trim();
+    // A number is never a guess. If the project went to Trash while a draft was on its
+    // way, the words must not go to a different project named after that number.
+    if let Ok(id) = named.parse::<i64>()
+        && id > 0
+        && id.to_string() == named
+    {
+        return all.iter().find(|one| one.id == id).ok_or_else(|| {
+            CoreError::NotFound(format!(
+                "Couldn’t find project {id}. Check the project number and try again."
+            ))
+        });
+    }
+    let key = name_key(named);
     let found: Vec<&ProjectView> = all
         .iter()
-        .filter(|one| one.id.to_string() == named || name_key(&one.name) == name_key(named))
+        .filter(|one| name_key(&one.name) == key)
         .collect();
-    // A number is never a guess, even if another project is called like that.
-    if let Some(one) = found.iter().find(|one| one.id.to_string() == named) {
-        return Ok(one);
-    }
     match found[..] {
         [one] => Ok(one),
         [] => Err(CoreError::NotFound(format!(

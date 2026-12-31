@@ -5,7 +5,7 @@ import { Button } from '../button.tsx'
 import { Field } from '../field.tsx'
 import { webAddress } from '../link.tsx'
 import { Menu, MenuItem, MenuSection } from '../menu.tsx'
-import { hasLook, kindOf, linkAt, setLink, toggleHighlight, toggleLook, turnInto, type Kind, type Look } from './commands.ts'
+import { codeOff, hasLook, kindOf, linkAt, setLink, toggleHighlight, toggleLook, turnInto, type Kind, type Look } from './commands.ts'
 import { kinds } from './insert-menu.tsx'
 import type { OpenedPage } from './milkdown.ts'
 
@@ -64,7 +64,7 @@ export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; a
           <>
             <Menu label="Turn into" side="bottom start" onOpenChange={onTurning} button={<Button look="quiet" size="small" label={`Turn into, currently ${nameOf(kind)}`}>{nameOf(kind)}</Button>} returnTo={() => page.view.dom}>
               <MenuSection label="Turn into" value={kind} onChange={(to: Kind) => { run(turnInto(to)); onDone() }}>
-                {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon}>{one.words}</MenuItem>)}
+                {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon} off={one.kind === 'code' ? codeOff(state) : undefined}>{one.words}</MenuItem>)}
               </MenuSection>
             </Menu>
             <span className="page-format-rule" />

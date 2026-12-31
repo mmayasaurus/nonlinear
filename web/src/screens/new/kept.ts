@@ -110,7 +110,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   const { title, description, done_means, picks } = texts
   const pairs = (text: string) =>
     text.split('\n').flatMap((line) => {
-      const [, name, value] = /^(\w+) (.+)$/.exec(line.trim()) ?? []
+      // A field is read back after every letter, including the space before the next word.
+      const [, name, value] = /^(\w+) (.+)$/s.exec(line.startsWith('field ') ? line : line.trim()) ?? []
       return name !== undefined && value !== undefined ? [{ name, value }] : []
     })
   const last = pairs(lastOf(picks))

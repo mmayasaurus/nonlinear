@@ -15,7 +15,7 @@ import './agent.css'
 export interface AgentRetireProps {
   crew: CrewView
   /** What it has now. That goes on changing while the question is open. */
-  work: Pick<AgentWork, 'has' | 'checks' | 'owns'>
+  work: Pick<AgentWork, 'has' | 'checks' | 'owns' | 'lately'>
   /** Why the server said no, in its own words: it has other issues than those that were shown,
       for example. It belongs to this question: drop it when the question closes and when it
       sends again, or it stands in the next one. */
@@ -33,11 +33,12 @@ export interface AgentRetireProps {
 
 /** The question before an agent is retired, with what becomes of its issues. */
 export function AgentRetire({ crew, work, refused, isSaving = false, off, onRetire, onClose, returnTo }: AgentRetireProps) {
-  const becomes = whenRetired(work)
-  const { back, stays, checks, owns, seen } = becomes
   const { name } = crew
-  // The issues that the question names, and what becomes of each.
-  const { begins, isStill } = useRestsForNewWords(JSON.stringify(becomes))
+  const becomes = whenRetired(work, name)
+  const { back, stays, checks, owns, shared, seen } = becomes
+  // A new claim on the same issue is a different claim too.
+  const claims = [...work.has, ...work.checks].map(({ claim }) => claim?.since)
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([name, becomes, claims]))
   // Once it is retired, the focus stands on the line of another agent. A second Enter that
   // was meant for this question isn't for that one.
   const said = useRef(false)
@@ -104,6 +105,7 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
             <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${few(checks)}. Another reviewer will need to take over.`}</Words></p>
           )}
           {owns.length > 0 && <p>{few(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
+          {shared.length > 0 && <p><Words>{`${name} will no longer own ${few(shared)}. The other owners won’t change.`}</Words></p>}
           <p>The agent can no longer sign on. Its name stays on all its past work.</p>
         </div>
       </div>

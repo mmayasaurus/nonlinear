@@ -36,7 +36,7 @@ const sortNames: Record<SortBy, string> = {
 }
 const showNames: Record<Show, string> = {
   number: 'Number', priority: 'Priority', who: 'Claimed by', labels: 'Labels', due: 'Due', done_means: 'Done means', files: 'Files', comments: 'Comments',
-  in_status: 'Time in status',
+  owner: 'Owner', in_status: 'Time in status',
 }
 const finishedNames: Record<View['finished'], string> = { none: 'None', '2 weeks': 'Last 2 weeks', all: 'All' }
 

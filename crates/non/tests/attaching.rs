@@ -131,9 +131,18 @@ fn a_file_from_elsewhere_needs_a_word_and_is_written_down() {
     symlink(&shot, a.folder.join("-notes.txt")).unwrap();
     let why = a.fails(
         1,
-        &["attach", &id, "--name", "other.txt", "--", "-notes.txt"],
+        &[
+            "--agent=agent-a",
+            "attach",
+            &id,
+            "--name",
+            "other.txt",
+            "--",
+            "-notes.txt",
+        ],
     );
     let (_, line) = why.lines().last().unwrap().split_once(": ").unwrap();
+    assert!(line.starts_with("non --agent=agent-a attach "), "{line}");
     assert!(line.ends_with("-- -notes.txt"), "{line}");
     a.types(line);
     // In JSON it says as much.

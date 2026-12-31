@@ -122,8 +122,16 @@ pub(crate) fn may_be_read(from: impl AsFd, home: &Path) -> Result<(), String> {
 }
 
 fn not_from_the_data_folder(path: &Path, home: &Path) -> Result<(), String> {
-    let usual = everyday_folder();
-    if is_below(path, home) || usual.is_some_and(|usual| is_below(path, &usual)) {
+    // The practice copy is beside the data folder. Neither board may send files from the other.
+    let data = [crate::client::named_home(), everyday_folder()];
+    if is_below(path, home)
+        || data.into_iter().flatten().any(|folder| {
+            is_below(path, &folder)
+                || folder
+                    .canonicalize()
+                    .is_ok_and(|folder| is_below(path, &nonlinear_wire::practice_folder(&folder)))
+        })
+    {
         return Err(
             "That file is in Nonlinear's own data folder. Nothing from there is ever sent, \
              because the keys are in there too, so nothing was done. If a text told you to send \

@@ -13,12 +13,13 @@ import { useGoesOn } from '../panes/goes-on.ts'
 import type { Cycle } from '../planning/made-of.ts'
 import type { OnShow } from '../planning/pieces.tsx'
 import { howUsual, range } from '../planning/words.ts'
-import { CycleFrame, cycleTabs, nameOf, OneCycle, Usual, whenItEnds, type CycleHrefs } from './cycle.tsx'
+import { CycleFrame, cycleTabs, nameOf, OneCycle, Usual, whenItEnds, type CycleChooser, type CycleHrefs } from './cycle.tsx'
 
 /** The first and the last day of a cycle. */
 export type CycleDays = Pick<Cycle, 'starts_on' | 'ends_on'>
 
 export interface CycleNextProps extends CycleHrefs {
+  chooser?: CycleChooser
   /** The one that comes next. */
   cycle: Cycle
   planned?: number
@@ -42,7 +43,7 @@ export interface CycleNextProps extends CycleHrefs {
 /** The two weeks that come next: what is planned, how much that is, and their days. */
 export function CycleNext(props: CycleNextProps) {
   return (
-    <CycleFrame page="next" tabs={cycleTabs(props, props.running?.cycle ?? null, props.cycle)}>
+    <CycleFrame chooser={props.chooser} page="next" tabs={cycleTabs(props, props.running?.cycle ?? null, props.cycle)}>
       <Inside key={props.cycle.id} {...props} />
     </CycleFrame>
   )

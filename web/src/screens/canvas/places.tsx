@@ -11,6 +11,7 @@ import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit } from '../shell/noted.ts'
 import { addressOf } from '../shell/screen.ts'
+import { canvasHref } from './called.ts'
 import type { Destination, ToSend } from './send-to.tsx'
 
 // Where a canvas can be sent and linked, with what the store has. The agents are added by the page
@@ -41,7 +42,7 @@ export function useDestinations(canvas: CanvasRow, typed: string) {
   const rooms = useLook(built('/rooms') ? 'rooms' : undefined, { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] })?.answer
   const pages = useLook(built('/docs') ? { pages: { project: null, words: typed } } : undefined, { parts: ['pages'] })?.answer
   const hasChats = built('/chats')
-  const withLink = ({ text }: ToSend) => [text, `[Open canvas ${String(canvas.id)}](${addressOf('/canvas/:canvas', { canvas: String(canvas.id) })})`].filter(Boolean).join('\n\n')
+  const withLink = ({ text }: ToSend) => [text, `[Open canvas ${String(canvas.id)}](${canvasHref(canvas.id)})`].filter(Boolean).join('\n\n')
   const chats = useLook(hasChats ? { window: { chats: { list: { words: typed, limit: 20 } } } } : undefined, { parts: ['chats'] })?.answer?.chats
   // All names, whatever is looked for in "Send to".
   const named = useLook(hasChats && canvas.links.some(({ to }) => 'chat' in to) ? { window: { chats: { list: { words: '', limit: 0 } } } } : undefined, { parts: ['chats'] })?.answer?.chats

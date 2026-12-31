@@ -4,7 +4,7 @@ import { deleteColumn, deleteRow, deleteTable, selectedRect } from '@milkdown/ki
 import type { Command } from '@milkdown/kit/prose/state'
 import { callCommand } from '@milkdown/kit/utils'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../menu.tsx'
-import { isInTable, kindOf, moveBy, removeBlock, turnInto, type Kind } from './commands.ts'
+import { codeOff, indent, isInTable, kindOf, moveBy, outdent, removeBlock, turnInto, type Kind } from './commands.ts'
 import { kinds } from './insert-menu.tsx'
 import type { OpenedPage } from './milkdown.ts'
 
@@ -30,18 +30,21 @@ export function BlockMenu({ page, pos, button, isOpen, onOpenChange, onDone }: B
   }
   const kind = kindOf(state)
   const inTable = isInTable(state)
+  const inList = kind === 'list' || kind === 'numbers' || kind === 'boxes'
   return (
     <Menu label="Change this block" width={230} side="bottom start" button={button} isOpen={isOpen} onOpenChange={onOpenChange} returnTo={() => view.dom}>
       {inTable && <TableLines page={page} onDone={onDone} />}
       {kind !== undefined && (
         <SubMenu label="Turn into" icon="text">
           <MenuSection label="Turn into" value={kind} onChange={(to: Kind) => { run(turnInto(to))() }}>
-            {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon}>{one.words}</MenuItem>)}
+            {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon} off={one.kind === 'code' ? codeOff(state) : undefined}>{one.words}</MenuItem>)}
           </MenuSection>
         </SubMenu>
       )}
       {!inTable && <MenuItem off={moveBy(-1)(state) ? undefined : 'It’s already first'} right="⌥⇧↑" onAction={run(moveBy(-1))}>Move up</MenuItem>}
       {!inTable && <MenuItem off={moveBy(1)(state) ? undefined : 'It’s already last'} right="⌥⇧↓" onAction={run(moveBy(1))}>Move down</MenuItem>}
+      {inList && <MenuItem off={indent(state) ? undefined : 'There’s no list item above this one.'} right="⌘]" onAction={run(indent)}>Indent</MenuItem>}
+      {inList && <MenuItem off={outdent(state) ? undefined : 'Can’t unindent this item'} right="⌘[" onAction={run(outdent)}>Unindent</MenuItem>}
       <MenuRule />
       <MenuItem icon="trash" onAction={run(inTable ? deleteTable : removeBlock(pos))}>{inTable ? 'Delete table' : 'Delete block'}</MenuItem>
     </Menu>

@@ -9,7 +9,7 @@ import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { chatCommandsNow } from '../chats/live.tsx'
-import { copyLater } from '../copying.ts'
+import { useIssueCopies } from '../issues/live-actions.tsx'
 import { plainName } from '../files/kinds.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { leadsTo, pageHref, searchFor } from '../find/leads.ts'
@@ -17,7 +17,6 @@ import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { find, useAddress, useGo } from '../shell/router.tsx'
@@ -121,10 +120,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const save = useSaidEdit()
   // The window says what isn't saved, and why.
   const edit = (edits: Edit[]) => { save(edits).catch(() => undefined) }
-  const copy = (these: readonly string[]) => {
-    const text = Promise.all(these.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
-    copyLater(these.length === 1 ? (these[0] ?? '') : counted(these.length, 'issue'), text)
-  }
+  const { onCopy: copy, onCopyBranch } = useIssueCopies()
   const withOne = (row: IssueRow) => (does: OnIssue) => {
     switch (does.what) {
       case 'look':
@@ -137,7 +133,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         copy([row.id])
         return
       case 'branch':
-        copyLater('Branch name', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
+        onCopyBranch(row.id)
         return
       case 'flag':
         edit(toFlagged([row], does.on))
@@ -177,6 +173,14 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     name, address, icon: line.icon ?? icons[line.address] ?? 'point', key: line.key, makes: line.makes === true, isSearch: line.key === 'search',
   }))
   // From a screen that stands alone, such as a chat in its own window, only the screen leads on.
+  if (isOpen && !isSettingUp && reach.length > 0 && isBuilt('/project/:project/:page?')) {
+    for (const { id, name, color, team } of basics.projects) {
+      places.push({
+        name, address: addressOf('/project/:project/:page?', { project: id }), icon: <ProjectMark color={color} />,
+        note: basics.teams.find(({ prefix }) => prefix === team)?.name ?? team, onlyTyped: true, makes: false, isSearch: false,
+      })
+    }
+  }
   if (reach.length > 0 && isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
     places.push({
       name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',

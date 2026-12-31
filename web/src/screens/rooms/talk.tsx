@@ -25,7 +25,7 @@ import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
 import { becomeDraft } from './become.tsx'
-import { MOST, seenUpTo, useInSight } from './in-sight.ts'
+import { MOST, seenUpTo, unreadFrom, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
 import { newsOf } from './news.ts'
@@ -80,9 +80,9 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
         onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
-          return props.onSay({ room: here.room, text, names: all, answers }, going, () => {
+          return props.onSay({ room: here.room, text, names: all, answers }, going, (current) => {
             if (reply) writing.putAway('room reply', reply)
-            then()
+            then(current)
           })
         }}
       />
@@ -97,6 +97,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   const shown = useMemo(() => (hidesSettled ? entries.filter((one) => !isSettled(one)) : entries), [entries, hidesSettled])
   const unread = page?.unread
   const first = unread && saidKey(unread[0])
+  const inOrder = useMemo(() => first ? unreadFrom(page.lines, first) : undefined, [first, page])
   // Keep the separator in place while the messages below it are being read.
   const [divider, setDivider] = useState(first)
   if (first && !divider) setDivider(first)
@@ -112,7 +113,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     onVisible: (at) => {
       setOutOfSight(!!first && !isShownIn(at, first))
       if (off !== undefined || (!first && (hasLater || page?.unread === null))) return
-      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded), first ?? undefined)
+      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded), inOrder)
       if (!seen) return
       reported.current = { key: saidKey(seen.id), at: seen.at }
       props.onSeen(seen.id)
@@ -128,7 +129,8 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     const frame = requestAnimationFrame(() => {
       const line = messageIn(box.current, target.key)
       if (line) {
-        reached.current = target
+        // Once the local jump ends, the link or search result behind it mustn't take us back.
+        reached.current = props.jump
         line.scrollIntoView({ block: 'center' })
         if (jump) {
           box.current?.focus({ preventScroll: true })
@@ -143,7 +145,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
         goTo(Math.max(0, index - 20))
       } else if (index < 0 && page.more) props.onEarlier()
       else {
-        reached.current = target
+        reached.current = props.jump
         if (jump) setJump(undefined)
       }
     })
@@ -175,7 +177,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       <div ref={box} className="room-scrolls" role="group" aria-label={`Messages in ${here.name}`} tabIndex={0}>
         <div>
           {(hasEarlier || page?.more === true) && (
-            <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { leave(); if (!earlier()) props.onEarlier() }}>Show earlier messages</Further>
+            <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { leave(); if (!earlier()) props.onEarlier(true) }}>Show earlier messages</Further>
           )}
           <ol ref={list} className="room-lines">
             {page?.lines.length === 0 && circle === null && <NothingYet name={here.name} isEveryone={here.room === 'everyone'} />}
@@ -575,17 +577,20 @@ function Readers({ agents, read }: { agents: readonly AgentNow[]; read: Map<numb
   const label = `Read by ${String(count)} of ${String(agents.length)}`
   return (
     <Popup label={label} button={<Button look="quiet" size="small" icon="check" again>{label}</Button>}>
-      <strong>{label}</strong>
-      <ul className="room-readers">
-        {agents.map(({ id, name, portrait }) => {
-          const at = read.get(id)
-          return <li key={id}>
-            <Portrait name={name} face={portrait} size={24} silent />
-            <strong><Words>{name}</Words></strong>
-            {at === undefined ? 'Unread' : <When at={at} form="near" />}
-          </li>
-        })}
-      </ul>
+      <div className="room-readers">
+        <strong>{label}</strong>
+        <ul>
+          {agents.map(({ id, name, portrait }) => {
+            const at = read.get(id)
+            return <li key={id}>
+              <Portrait name={name} face={portrait} size={24} silent />
+              <strong><Words>{name}</Words></strong>
+              <Icon name={at === undefined ? 'away' : 'check'} size={16} color={at === undefined ? 'mut' : 'done'} />
+              {at === undefined ? 'Unread' : <When at={at} form="near" />}
+            </li>
+          })}
+        </ul>
+      </div>
     </Popup>
   )
 }

@@ -14,7 +14,7 @@ import { Fonts, type BadFont } from './fonts.tsx'
 import { IconsAndRows } from './icons.tsx'
 import { LooksList, SaveLook } from './looks-list.tsx'
 import { Preview } from './preview.tsx'
-import { useNotSaved } from '../yours/not-saved.ts'
+import { useNotSaved, useStay } from '../yours/not-saved.ts'
 import { useWayBack } from './way-back.ts'
 import { chooseSaved, lostBy, nameOfLook, ownOf, saidLost, themeAlone, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
 import './appearance.css'
@@ -109,11 +109,22 @@ export function Appearance(props: AppearanceProps) {
     } else setMoved([...others, next])
   }
   const send = useEffectEvent(() => { set(look) })
-  useEffect(() => {
+  useStay(() => moved.length > 0 && off !== undefined, 'Wait for Nonlinear to respond so it can save your colors.')
+  useLayoutEffect(() => {
     // What is moved when the server goes away stays, and goes out once it is back.
     if (moved.length === 0 || off !== undefined) return
     const timer = setTimeout(() => { send() }, RESTS)
-    return () => { clearTimeout(timer) }
+    // Send before the store answers the Mac, even if the hand hasn't rested yet.
+    const flush = (event: Event) => {
+      if ((event as CustomEvent<{ how: string }>).detail.how === 'stayed') return
+      clearTimeout(timer)
+      send()
+    }
+    window.addEventListener('nonlinear:leaving', flush, true)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('nonlinear:leaving', flush, true)
+    }
   }, [moved, off])
   // ⌘Z takes back what was changed last, and that is the color that is only here. Before the window hears of the key.
   const onUndoKey = useEffectEvent((event: KeyboardEvent) => {
@@ -157,7 +168,8 @@ export function Appearance(props: AppearanceProps) {
   /** The name for a new look, and the one that was sent last. */
   const [newName, setNewName] = useState('')
   const sentName = useRef<string | null>(null)
-  useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You left before your look was saved.' : `${off}.` }))
+  useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You left before your look was saved.' : `${off}.` }),
+    'Choose “Save look” or clear the look name.')
   const [notes, setNotes] = useState<Notes>({ kept: null, mended: null })
 
   const shown = useSide(look.mode)
@@ -196,7 +208,7 @@ export function Appearance(props: AppearanceProps) {
       onChanged={props.onSaveChanged}
       onClosed={() => {
         // Then the window has the name, and tells of it if it can't be saved.
-        if (props.isSaving) setNewName('')
+        if (props.isSaving && newName.trim() === sentName.current) setNewName('')
         props.onSaveClosed?.()
       }}
       off={off}

@@ -8,6 +8,7 @@ import type { CodeSpot } from '../../wire/CodeSpot.ts'
 import type { NotePlace } from '../../wire/NotePlace.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { useMedia } from '../appearance/wear.ts'
+import { beginningOf } from '../canvas/said.ts'
 import { asOneLine } from '../said/folders.ts'
 import { compare, folded, linesOf, named, type Line, type Row } from './compare.ts'
 import { NoteBox, type Boxes } from './note-box.tsx'
@@ -71,7 +72,7 @@ interface ChangesProps {
 
 /** So many rows are drawn at first, and with each "Show more lines". */
 const ROWS = 400
-/** So many letters of one line are shown. */
+/** So many letters of one line are shown at first, and colored. */
 const LETTERS = 4096
 /** Maximum lines included when quoting a file without marking specific lines. */
 const MAX_WHOLE_QUOTE_LINES = 120
@@ -84,9 +85,17 @@ export function OpenThread({ notes: { open, boxes } }: { notes: Pick<NotesHere, 
   return open && <NoteBox key={open.note} of={open.note} boxes={boxes}>{open.thread}</NoteBox>
 }
 
+/** A file can stop showing text while somebody is still writing. */
+export function WithoutLines({ notes }: { notes: Pick<NotesHere, 'open' | 'boxes' | 'writing'> }) {
+  return <>
+    <OpenThread notes={notes} />
+    {notes.writing && <NoteBox of="new" boxes={notes.boxes}>{notes.writing.form}</NoteBox>}
+  </>
+}
+
 export function Changes({ file, head, stay, ...rest }: ChangesProps) {
   const [shown, show] = useState(false)
-  const thread = rest.notes && <OpenThread notes={rest.notes} />
+  const thread = rest.notes && <WithoutLines notes={rest.notes} />
   if (file.kind === 'other') {
     return <>{head(null)}{thread}<Empty icon="file" title="No preview available">Open the folder in another app to see this file.</Empty></>
   }
@@ -247,14 +256,14 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   }, [places, written, rows, texts])
   const openRows = notes?.open ? noted.at.get(notes.open.note) ?? null : null
 
-  // Unfold any folded lines that cover a highlighted quote range or have a note.
+  // Collapsing unchanged lines must leave selections, quoted lines and notes in sight.
   const effectiveOpened = useMemo(() => {
-    const ranges = [highlightedRows, noted.written, ...noted.at.values()].filter((range) => range !== null)
+    const ranges = [marked, highlightedRows, noted.written, ...noted.at.values()].filter((range) => range !== null)
     if (ranges.length === 0) return opened
     const nextOpened = new Set(opened)
     for (const { start, end } of ranges) for (const row of rows.slice(start, end + 1)) nextOpened.add(row.id)
     return nextOpened
-  }, [opened, highlightedRows, noted, rows])
+  }, [opened, marked, highlightedRows, noted, rows])
 
   const pieces = useMemo(() => folded(rows, effectiveOpened), [rows, effectiveOpened])
   // What somebody opened or writes is shown however far down it is.
@@ -334,7 +343,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   }
 
   const onCellClick = (event: MouseEvent<HTMLDivElement>, index: number, side?: Marked['side']) => {
-    if (!canMark || (event.target as Element).closest('.code-gutter')) return
+    if (!canMark || (event.target as Element).closest('.code-gutter, button')) return
     // Do not hijack dragging across characters to copy text.
     const sel = window.getSelection()
     if (sel && !sel.isCollapsed && !event.shiftKey) return
@@ -422,6 +431,13 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
               </>
             )}
           </span>
+          {opened.size > 0 && (
+            <Button size="snug" look="quiet" onPress={() => {
+              stays.ref.current?.focus({ preventScroll: true })
+              setCursorRow(null)
+              open(new Set())
+            }}>Collapse unchanged lines</Button>
+          )}
           {onQuote && rows.length > 0 && (
             <Button size="snug" look="quiet" icon="comment" onPress={handleQuote}>
               Quote in chat
@@ -559,8 +575,7 @@ export function Cell({ line, side, color, writer, marked = false, signs, onGutte
         <b>{change === 'added' ? '+' : change === 'removed' ? '−' : ''}</b>
       </span>
       <code>
-        <Source text={asOneLine(body.slice(0, LETTERS))} color={color} />
-        {body.length > LETTERS && '… [line shortened]'}
+        {body.length > LETTERS ? <LongLine body={body} color={color} /> : <Source text={asOneLine(body)} color={color} />}
         {writer && <span className="code-cursor" aria-hidden="true" />}
         {!text.endsWith('\n') && <small> No line break at the end</small>}
       </code>
@@ -568,6 +583,17 @@ export function Cell({ line, side, color, writer, marked = false, signs, onGutte
       {signs}
     </div>
   )
+}
+
+/** Keep the control at the start so expanding a generated line doesn't move the focus far away. */
+function LongLine({ body, color }: { body: string; color: boolean }) {
+  const [expanded, expand] = useState(false)
+  const first = beginningOf(body, LETTERS)
+  return <>
+    <Button size="small" look="text" aria-expanded={expanded} onPress={() => { expand(!expanded) }}>{expanded ? 'Collapse line' : 'Expand line'}</Button>{' '}
+    <Source text={asOneLine(first)} color={color} />
+    {expanded ? <Words>{asOneLine(body.slice(first.length))}</Words> : '…'}
+  </>
 }
 
 // The drawing’s colors, one displayed line at a time. A long generated line can contain

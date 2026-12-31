@@ -7,6 +7,7 @@ import { capsFor, type Does } from '../../keys.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { issueCopies } from '../copying.ts'
 import { few } from '../issues/claim-question.tsx'
 import { toFlagged } from '../issues/edits.ts'
 import type { Changing } from '../issues/rows.ts'
@@ -14,6 +15,8 @@ import { issues as counted, listed, whoName } from '../issues/words.tsx'
 
 /** One thing to do. */
 export interface Command {
+  /** Keep long lists of destinations out of the way until a search begins. */
+  onlyTyped?: true
   /** One of its own in the whole menu. It says all that the line means: whose claim ends, and
       which way a flag goes. So a line that means something else now is another line. */
   id: string
@@ -102,6 +105,7 @@ export function onIssue(
       ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Preview issue', 'text', { off: undefined, caps: capsFor('look') })] : []),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show history', 'away', { off: undefined })] : []),
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move to another team…', 'folder')] : []),
+      ...issueCopies([id]),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one({ what: 'branch', issue: id }, 'branch', 'Copy branch name', 'pr', { off: undefined }),
       one({ what: 'trash', issue: id }, 'trash', claim ? 'Move to Trash…' : 'Move to Trash', 'trash', { changes: true }),
@@ -175,10 +179,9 @@ export type OnAnywhere =
   | { what: 'go'; address: string }
 
 /** A screen that the window can go to now. */
-export interface Reached {
+export interface Reached extends Pick<Command, 'icon' | 'note' | 'onlyTyped'> {
   name: string
   address: string
-  icon: IconName
   /** The key that leads there. */
   key?: Does | undefined
 }
@@ -206,8 +209,8 @@ const changeInWords = ({ words, values }: LastChange) => (values ? `${words}: ${
 /** The same, where only some screens are there: `anywhere` with those that the window can go to,
     in the order in which it lists them. What makes something new stands with "New issue". */
 export function anywhereAmong({ makes, search, places }: { makes: readonly Reached[]; search?: Reached | undefined; places: readonly Reached[] }, act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none?: string): CommandGroup[] {
-  const to = ({ name, address, icon, key }: Reached, words = name): Command => ({
-    id: `go to ${address}`, words, icon, ...(key && { caps: capsFor(key) }),
+  const to = ({ name, address, icon, key, note, onlyTyped }: Reached, words = name): Command => ({
+    id: `go to ${address}`, words, icon, note, ...(onlyTyped && { onlyTyped }), ...(key && { caps: capsFor(key) }),
     onDo: () => {
       act({ what: 'go', address })
     },
@@ -365,6 +368,7 @@ export function arrange(
     title,
     icon,
     lines: commands
+      .filter((one) => words !== '' || !one.onlyTyped)
       .filter((one) => (replaced === undefined || title !== 'Go to' || !replaced.has(one.id)) && hasWords(`${one.words} ${previousNames.get(one.words) ?? ''}`, words))
       .map((command): Line => ({ id: command.id, command })),
   }))

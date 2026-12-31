@@ -35,12 +35,14 @@ import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
+import { copyLater } from '../copying.ts'
+import { nameKey } from '../files/kinds.ts'
 import { Quiet } from '../panes/panes.tsx'
 import { Problem, useSending, useSendingTold } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { copyHere } from '../../parts/copy.ts'
 import { AskOpinions, AskVersions } from './ask.tsx'
-import { chosenOf, lineOf, lower, titledPart, type Chosen } from './called.ts'
+import { canvasHref, chosenOf, lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
 import { Changes } from './changes.tsx'
 import type { Api, ExcalidrawProps, HowToSave } from './excalidraw.ts'
 import { IntoIssues, type Wanted } from './into-issues.tsx'
@@ -232,7 +234,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [picking, setPicking] = useState<CanvasThing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
   /** What is being saved, sent or linked, and of which part it began. */
-  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from: string; isLinking?: true } | null>(null)
+  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(null)
   const [isNaming, setIsNaming] = useState(props.title.isWritten)
   /** The picture that is being touched up, as it was when that began. It can change or go meanwhile. */
   const [touching, setTouching] = useState<Shape | null>(null)
@@ -305,7 +307,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const look = () => {
       sync.changed()
       const { scrollX, scrollY, zoom, activeTool, selectedElementIds } = api.getAppState()
-      const selected = Object.keys(selectedElementIds).sort().join(' ')
+      // A shape ID can contain spaces, but never a line break.
+      const selected = Object.keys(selectedElementIds).sort().join('\n')
       setView((was) => (was.x === scrollX && was.y === scrollY && was.zoom === zoom.value && was.tool === activeTool.type && was.selected === selected ? was : { x: scrollX, y: scrollY, zoom: zoom.value, tool: activeTool.type, selected }))
       // Excalidraw counts each step of each shape.
       const all = api.getSceneElementsIncludingDeleted()
@@ -459,20 +462,28 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const addPictures = async (files: readonly File[], where: { x: number; y: number }) => {
     if (!its || !api || readOnly !== undefined) return
     const drawings = files.filter(({ name }) => name.toLowerCase().endsWith(DRAWING))
-    const others = await Promise.all(files.filter((file) => !drawings.includes(file)).map(async (file) => ({ name: file.name, picture: await asPicture(file) })))
-    const fine = others.filter(({ picture: { type } }) => type !== '')
-    if (fine.length + drawings.length < files.length) toast({ text: 'You can only add pictures and Excalidraw files to a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
     for (const file of drawings) await addDrawing(file, where)
-    for (const [i, { name, picture: file }] of fine.entries()) {
+    let i = 0
+    let unsupported = false
+    for (const other of files) {
+      if (drawings.includes(other)) continue
+      const { name } = other
       try {
+        const file = await asPicture(other)
+        if (file.type === '') {
+          unsupported = true
+          continue
+        }
         const [sha, { data, size }] = await Promise.all([keepPicture(file, name), dataOf(file).then(async (its) => ({ ...its, size: await sizeOf(its.data) }))])
         const share = Math.min(1, WIDEST / size.w)
         its.addPicture(api, { sha, type: file.type, data })
         its.draw(api, [{ type: 'image', fileId: sha, status: 'saved', x: where.x + i * 24, y: where.y + i * 24, width: size.w * share, height: size.h * share }])
+        i++
       } catch (why) {
         toast({ text: `${name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       }
     }
+    if (unsupported) toast({ text: 'You can only add pictures and Excalidraw files to a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
   }
   /** What is in a drawing goes beside what is here, and takes the place of nothing. */
   const addDrawing = async (file: File, where: { x: number; y: number }) => {
@@ -643,10 +654,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const talksTo = [drafting.drafts['talk for']?.text, lastTalk?.for_who, lastTalk?.author, props.waiting[0], props.askable[0]?.name]
     .find((name) => props.askable.some((one) => one.name === name)) ?? null
   /** What is selected and the server has: a message can be about that. */
-  const selected = useMemo(() => {
-    const ids = new Set(view.selected === leftOut ? [] : view.selected.split(' '))
-    return things.filter((thing) => ids.has(thing.id) && boxOf(thing) === undefined && byN.has(thing.n)).slice(0, 8)
-  }, [things, byN, view.selected, leftOut])
+  const selection = useMemo(() => {
+    const ids = new Set(view.selected.split('\n'))
+    return things.filter((thing) => ids.has(thing.id) && boxOf(thing) === undefined && byN.has(thing.n))
+  }, [things, byN, view.selected])
+  // Only a note is limited to eight anchors. Leaving them out of Talk doesn't deselect anything.
+  const selected = view.selected === leftOut ? [] : selection.slice(0, 8)
   const [firstSelected] = selected
   const about = chosenPart ? chosenPart.name : !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, inside.get(firstSelected.id))
   const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: CanvasNote['pin']['canvas']['spot']['on'] = []) => async () => {
@@ -691,7 +704,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }, [touching])
 
   /** The one picture that is selected. */
-  const [picture] = view.selected === '' || view.selected.includes(' ') || readOnly !== undefined ? [] : things.filter(({ id, n }) => id === view.selected && byN.get(n)?.type === 'image')
+  const [picture] = view.selected === '' || view.selected.includes('\n') || readOnly !== undefined ? [] : things.filter(({ id, n }) => id === view.selected && byN.get(n)?.type === 'image')
   const touch = (id: string) => {
     api?.updateScene({ appState: { croppingElementId: null } })
     const shape = [...byN.values()].find((one) => one.id === id)
@@ -721,7 +734,6 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       // Its middle stays where it was.
       await sync.replacePicture({ ...old, ...next, x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2 }, String(shape['fileId']))
     }
-    drafting.throwAway(`picture ${shape.id}`)
   }
 
   // ---- Saving and sending ----
@@ -763,9 +775,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const file = `${fileNameOf(part.ids === null ? canvas.title : part.name, 'Canvas')}.${how.as}`
     return props.onSaveFile(await keepPicture((await draw(part, how)).picture, file), file)
   }
-  const parts = taking && taking.what !== 'links' ? partsOf(things.filter((thing) => boxOf(thing) === undefined && byN.has(thing.n)), selected) : null
+  const parts = taking && taking.what !== 'links' ? partsOf(things.filter((thing) => boxOf(thing) === undefined && byN.has(thing.n)), selection, inside) : null
   const [wholeCanvas] = parts ?? []
-  const partFrom = parts && (parts.find(({ id, ids }) => id === taking?.from || (ids?.length === 1 && ids[0] === taking?.from)) ?? wholeCanvas)
+  const partFrom = parts && (parts.find(({ ids }) => ids?.length === 1 && ids[0] === taking?.from) ?? wholeCanvas)
   /** To an agent it goes as a note, which it hears of in whatever program it works. */
   const agents: readonly Destination[] = props.askable
     .filter(({ name }) => name.toLowerCase().includes(findPlace.trim().toLowerCase()))
@@ -789,8 +801,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       ? { x: x - w / 2, y: y - h / 2 }
       : { x: all.x + all.w + 80, y: all.y }
     // A name is there once on a canvas.
-    const names = new Set([...things.map((thing) => thing.name), ...there.map(({ name: its }) => (typeof its === 'string' ? its : ''))].map((one) => one.trim().toLowerCase()))
-    const free = [name, ...Array.from({ length: names.size }, (_, i) => `${name} ${String(i + 2)}`)].find((one) => !names.has(one.toLowerCase())) ?? name
+    const names = new Set([...things.map((thing) => thing.name), ...there.map(({ name: its }) => (typeof its === 'string' ? its : ''))].map(nameKey))
+    const free = [name, ...Array.from({ length: names.size }, (_, i) => `${name} ${String(i + 2)}`)].find((one) => !names.has(nameKey(one))) ?? name
     choose('selection')
     its.addScreen(api, free, { ...at, w, h })
     its.show(api)
@@ -893,7 +905,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     }
   }
   const pointedThing = pointed === null ? undefined : thingsById.get(pointed)
-  const pointedPart = pointed === null ? null : chosenOf(pointed)
+  const pointedPart = pointed === null ? null : partAtKey(pointed)
   const part = pointedPart ? partNow(pointedPart) : pointedThing ? partOf(pointedThing, [...byN.values()], inside) : null
   const pickedShape = canvas.picked ? byN.get(canvas.picked.thing) : undefined
   const unsaved = saving.unsaved
@@ -971,7 +983,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         picked={canvas.picked}
         onPoint={(id) => {
           setPointed(id)
-          const shape = id === null ? undefined : shapeOf(chosenOf(id)?.id ?? id)
+          const shape = id === null ? undefined : shapeOf(partAtKey(id)?.id ?? id)
           const box = ground.current?.getBoundingClientRect()
           if (!shape || !box) return
           const { scrollX, scrollY, zoom } = api.getAppState()
@@ -1032,9 +1044,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             <span ref={more} className="canvas-into-button">
               <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
                 <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
-                <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save', from: 'all' }) }}>Save as…</MenuItem>
-                <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send', from: 'all' }) }}>Send to…</MenuItem>
-                <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links', from: 'all' }) }}>Linked places…</MenuItem>
+                <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save' }) }}>Save as…</MenuItem>
+                <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send' }) }}>Send to…</MenuItem>
+                <MenuItem icon="link" onAction={() => { copyLater('the canvas link', Promise.resolve(canvasHref(canvas.id))) }}>Copy link to this canvas</MenuItem>
+                <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links' }) }}>Linked places…</MenuItem>
                     <MenuItem icon="brush" off={props.project === undefined ? 'This canvas isn’t in a project.' : undefined} onAction={() => { setHasLook(true) }}>Colors and fonts…</MenuItem>
                 <MenuRule />
                 <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
@@ -1082,7 +1095,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             onPointerMoveCapture={(event) => {
               if (view.tool !== 'selection' || event.buttons !== 0 || shownScreens.size === 0) return
               const under = partHere(at(event))
-              const line = under?.path === undefined ? null : lineOf({ id: under.id, path: under.path })
+              const line = under?.path === undefined ? null : partKey({ id: under.id, path: under.path })
               if (line !== pointed && (line !== null || pointedPart)) setPointed(line)
             }}
             onPointerLeave={() => { if (pointedPart) setPointed(null) }}
@@ -1130,7 +1143,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             view={view}
             place={place}
             openNote={openNote}
-            part={chosen && pointed === lineOf(chosen) ? null : part}
+            part={chosen && pointed === partKey(chosen) ? null : part}
             picked={pickedShape && pickedShape.type !== 'frame' ? placeOf(pickedShape) : null}
             arrived={arrived && { ...arrived, areas: arrived.things.flatMap((n) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] }) }}
             onArrivedEnd={() => { setArrived(null) }}
@@ -1157,6 +1170,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 }}
                 onDark={(id, dark) => { if (its && api) its.change(api, [id], (shape) => (shape.id === id ? { customData: { ...(shape['customData'] as object | undefined), dark } } : {})) }}
                 onPick={setPicking}
+                onClear={clearNow}
                 onNotes={() => { setSide('notes'); setHasSide(true) }}
               />
             )}
@@ -1169,7 +1183,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   look={props.look}
                   isOpen={hasPartMenu}
                   onOpenChange={setHasPartMenu}
-                  returnTo={() => (hasSide && side === 'things' ? panel.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(lineOf(chosen))}"]`) : null) ?? ground.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')}
+                  returnTo={() => (hasSide && side === 'things' ? panel.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(partKey(chosen))}"]`) : null) ?? ground.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')}
                   writing={{
                     draft: drafting.drafts[`part ${lineOf(chosen)}`],
                     shown: partText,
@@ -1211,7 +1225,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 placeNote({ strokes: [...before, stroke] }, chosen ?? fixedPart, true)
               }}
               partUnder={partHere}
-              onPart={(under) => { setPointed(under === null ? null : under.path === undefined ? under.id : lineOf({ id: under.id, path: under.path })) }}
+              onPart={(under) => { setPointed(under === null ? null : under.path === undefined ? under.id : partKey({ id: under.id, path: under.path })) }}
               onStop={() => { choose('selection') }}
               onWheel={(event) => {
                 ground.current?.querySelector('canvas.interactive')?.dispatchEvent(new window.WheelEvent('wheel', event.nativeEvent))
@@ -1455,7 +1469,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         />
       )}
       {taking?.what === 'links' && (
-        <Links links={props.links} onTakeOff={props.onTakeOff} onAdd={() => { setTaking({ what: 'send', from: 'all', isLinking: true }) }} onClose={() => { setTaking(null) }} returnTo={backToMore} off={readOnly ?? off} />
+        <Links links={props.links} onTakeOff={props.onTakeOff} onAdd={() => { setTaking({ what: 'send', isLinking: true }) }} onClose={() => { setTaking(null) }} returnTo={backToMore} off={readOnly ?? off} />
       )}
       {hasLook && props.project !== undefined && (
         <LookDialog
