@@ -2,7 +2,7 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
-import { useAnswer } from '../../store/hooks.tsx'
+import { useAnswer, useLast } from '../../store/hooks.tsx'
 import { many } from './words.ts'
 
 /** The issues behind a number, and what they have in common. */
@@ -33,7 +33,9 @@ export function IssuesBehind({ behind, issueHref, onClose }: IssuesBehindProps) 
 
 function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => string }) {
   const these = ids.slice(0, MOST)
-  const { answer, problem } = useAnswer({ window: { rows: { these } } }, { issues: these })
+  const { answer: now, problem } = useAnswer({ window: { rows: { these } } }, { issues: these })
+  // More of them can arrive while somebody reads. The list stays until the longer one is there.
+  const answer = useLast(now)
   if (!answer) return <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
   // By the IDs that they have now: one can have gone to another team since it was counted.
   const { rows, gone: { length: gone } } = answer

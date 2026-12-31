@@ -75,12 +75,14 @@ function usePageVersions(page: number, version: number | null): OldVersions {
   // Versions replaces the editor. Keep watching the page whose saved text Restore will check.
   const { answer: current, problem: noPage } = useAnswer(asks(page), follows)
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
-  const { answer: compare, problem } = useAnswer(version === null ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows)
-  const matches = current && current.version === versions?.[0]?.version
+  const { answer: beside, problem } = useAnswer(version === null ? { page_versions: { page } } : { window: { page_compare: { page, version } } }, follows)
+  const compare = beside && 'stretches' in beside ? beside : undefined
+  // Three answers, and an edit can come between them. Only the text that is shown may be replaced.
+  const matches = current && current.version === versions?.[0]?.version && current.sha === compare?.sha
   const failed = noVersions ?? noPage ?? problem
   return {
-    versions, from: current?.sha, problem: failed,
-    compare: matches && !failed && compare && 'stretches' in compare ? compare : undefined,
+    versions, from: compare?.sha, problem: failed,
+    compare: matches && !failed ? compare : undefined,
   }
 }
 

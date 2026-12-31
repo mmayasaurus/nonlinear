@@ -8,7 +8,7 @@ import { useWithFinished } from '../issues/finished.ts'
 import { showThere } from '../issues/kept-view.ts'
 import { usualView, type OwnBy } from '../issues/view.ts'
 import { useGo } from '../shell/router.tsx'
-import { IssuesBehind, type Behind } from '../usage/behind.tsx'
+import { IssuesBehind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -64,8 +64,10 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
   const { fields, problem, loading } = useFields(team.prefix)
   const rows = useWithFinished(useRows(), true, () => true)
   const go = useGo()
-  const [behind, setBehind] = useState<Behind | null>(null)
+  /** The field whose issues are shown. Its list grows while the older ones are still coming. */
+  const [behind, setBehind] = useState<number | null>(null)
   const filled = (field: number) => rows.filter((row) => row.fields?.[String(field)] !== undefined)
+  const shown = fields.find(({ id }) => id === behind)
   const { dialog, onAdd, open, sending, save, undoing, off } = useFieldEditor(team, fields)
   if (loading) return <>
     <PageHead title={`${team.name} settings`} tabs={tabs} page="fields" />
@@ -81,7 +83,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
           if (!field) return
           // A shared field counts issues from other teams too. No one team's table can show them all.
           if (field.team === null) {
-            setBehind({ title: `Issues with ${field.name}`, issues: filled(id).map((row) => row.id), isOpen: true })
+            setBehind(id)
             return
           }
           const by = `own ${String(id)}` as OwnBy
@@ -110,7 +112,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             undoing.changed('Moved the field to Trash.', events ?? [], [])
           })
         }} />
-      <IssuesBehind behind={behind} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
+      <IssuesBehind behind={shown ? { title: `Issues with ${shown.name}`, issues: filled(shown.id).map((row) => row.id), isOpen: true } : null} issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setBehind(null) }} />
       {!open && <Refused what="Couldn’t update the field.">{sending.refused}</Refused>}
       {dialog}
     </>
