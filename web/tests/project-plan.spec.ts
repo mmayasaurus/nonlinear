@@ -296,7 +296,7 @@ test('a milestone is added, changed and moved right there, and a month means its
 test('a milestone that changes in another window while it is written here says so, and keeps both words', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const edit = async () => {
-    await enter(page, /^More about/)
+    await button(page, /^More about/).click()
     await page.getByRole('menuitem', { name: /edit/i }).click()
   }
   const name = page.getByRole('textbox', { name: 'Name' })
