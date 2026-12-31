@@ -3,8 +3,8 @@
 import { lift, setBlockType, toggleMark, wrapIn } from '@milkdown/kit/prose/commands'
 import type { Node, ResolvedPos } from '@milkdown/kit/prose/model'
 import { liftListItem, sinkListItem, wrapInList } from '@milkdown/kit/prose/schema-list'
-import { Selection, TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
-import { CALLOUT } from './markdown.ts'
+import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
+import { signOf } from './markdown.ts'
 
 /** What a block can be. */
 export type Kind = 'text' | 'title-1' | 'title-2' | 'title-3' | 'list' | 'numbers' | 'boxes' | 'quote' | 'callout' | 'code'
@@ -26,7 +26,7 @@ export function kindOf({ selection: { $from } }: EditorState): Kind | undefined 
   if (parent.type.name === 'code_block') return 'code'
   if (parent.type.name !== 'paragraph' || around($from, 'table')) return undefined
   const holder = around($from, 'list_item', 'blockquote')
-  if (holder?.node.type.name === 'blockquote') return CALLOUT.test(holder.node.firstChild?.textContent ?? '') ? 'callout' : 'quote'
+  if (holder?.node.type.name === 'blockquote') return signOf(holder.node) ? 'callout' : 'quote'
   if (!holder) return 'text'
   if (holder.node.attrs['checked'] !== null) return 'boxes'
   return around($from, 'bullet_list', 'ordered_list')?.node.type.name === 'ordered_list' ? 'numbers' : 'list'
@@ -63,10 +63,11 @@ const out = inOne((state, _, isDone) => {
 
 /** The sign of a callout goes when the block is something else. */
 const withoutSign: Command = ({ tr, selection: { $from } }, dispatch) => {
-  const sign = CALLOUT.exec($from.parent.textContent)
-  if (!sign || !around($from, 'blockquote')) return false
-  const { length } = /^\S+[ \t]*/.exec($from.parent.textContent)?.[0] ?? ''
-  dispatch?.(tr.delete($from.start(), $from.start() + length))
+  const quote = around($from, 'blockquote')
+  // Only with the block that has it. From further down it is still the sign of the others.
+  const sign = quote?.node.firstChild === $from.parent ? signOf(quote.node) : undefined
+  if (!quote || !sign) return false
+  dispatch?.(tr.delete(quote.pos + 2, quote.pos + 2 + sign.length))
   return true
 }
 
@@ -176,24 +177,30 @@ export const removeBlock = (pos: number): Command => (state, dispatch) => {
   return true
 }
 
-/** Moves the block, the point or the row with the cursor by one. */
+/** Moves the block, the point or the row with the cursor by one. A quote or a callout moves as a whole,
+    because its first line says what it is. */
 export const moveBy = (by: -1 | 1): Command => (state, dispatch) => {
-  const { $from } = state.selection
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const node = $from.node(depth)
+  const { selection } = state
+  const { $from } = selection
+  /** A line has no place for the cursor, so all of it is chosen then. */
+  const chosen = selection instanceof NodeSelection && selection.node.isBlock ? selection.node : undefined
+  for (let depth = chosen ? $from.depth + 1 : $from.depth; depth > 0; depth--) {
+    const isChosen = chosen !== undefined && depth > $from.depth
+    const node = isChosen ? chosen : $from.node(depth)
     const holder = $from.node(depth - 1)
-    if (!['list_item', 'table_row'].includes(node.type.name) && !['doc', 'blockquote'].includes(holder.type.name)) continue
+    if (!['list_item', 'table_row'].includes(node.type.name) && holder.type.name !== 'doc') continue
     const other = holder.maybeChild($from.index(depth - 1) + by)
-    // From the edge of a list or a quote, what is around it moves.
+    // From the edge of a list, what is around it moves.
     if (!other && depth > 1) continue
-    if (!other || other.type.name === 'table_header_row' || other.type.name === 'frontmatter' || node.type.name === 'frontmatter') return false
-    const from = $from.before(depth)
+    if (!other || other.type.name === 'table_header_row' || other.type.name === 'frontmatter' || ['frontmatter', 'table_header_row'].includes(node.type.name)) return false
+    const from = isChosen ? $from.pos : $from.before(depth)
     const to = by < 0 ? from - other.nodeSize : from + other.nodeSize
     const tr = state.tr.delete(from, from + node.nodeSize).insert(to, node)
     const moved = to - from
-    const { anchor, head } = state.selection
+    const { anchor, head } = selection
     const isIn = (at: number) => at > from && at < from + node.nodeSize
-    tr.setSelection(isIn(anchor) && isIn(head) ? TextSelection.create(tr.doc, anchor + moved, head + moved) : TextSelection.create(tr.doc, $from.pos + moved))
+    if (chosen) tr.setSelection(NodeSelection.create(tr.doc, selection.from + moved))
+    else tr.setSelection(isIn(anchor) && isIn(head) ? TextSelection.create(tr.doc, anchor + moved, head + moved) : TextSelection.create(tr.doc, $from.pos + moved))
     dispatch?.(tr.scrollIntoView())
     return true
   }

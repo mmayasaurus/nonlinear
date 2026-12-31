@@ -90,7 +90,7 @@ export function Article(props: ArticleProps) {
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
   const { says, icon, color } = note?.state ?? (page.private ? unseen : (JSON.parse(state) as State))
   /** As text, and behind how many letters somebody goes on writing. */
-  const [isAsText, showText] = useState(() => !!text.enter && !canWriteHere(page.text))
+  const [isAsText, showText] = useState(() => !!text.enter && offToWrite(textOff) === undefined && !canWriteHere(page.text))
   const [startsAt, focusAt] = useState<number>()
   const setAsText = (at: number | null) => {
     showText(at !== null)
@@ -168,13 +168,14 @@ export function Article(props: ArticleProps) {
       setIn(null)
       text.saveTyped()
     },
-    onFree: text.saveTyped,
-    onHold: (now) => { enter(whole(now)) },
+    onHold: (now) => { text.startFrom?.(now === undefined ? undefined : whole(now)) },
     onGo,
     pageNames: text.pageNames,
     issues: text.issues,
   } : undefined
-  const isLong = useMemo(() => isAsText && enter !== undefined && !canWriteHere(value), [isAsText, enter, value])
+  const mayWrite = enter !== undefined && offToWrite(textOff) === undefined
+  // By the text that is saved, or each key would go through all of a long one.
+  const isLong = useMemo(() => isAsText && mayWrite && !canWriteHere(page.text), [isAsText, mayWrite, page.text])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
   const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const

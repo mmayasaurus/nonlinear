@@ -11,7 +11,11 @@ export function usePageWriting(page: number, view: PageView | undefined): Omit<O
   const writing = useDrafts(about)
   const key = store.pageDraft
   const { [key]: draft, name, ...drafts } = writing.drafts
+  /** The plain field shows this for as long as somebody is in it, whatever comes meanwhile. */
   const [held, hold] = useState<string>()
+  /** The page editor shows this, if something waits at the cursor there. What is written next goes on
+      from it, and `value` still brings the editor whatever comes. */
+  const [base, startFrom] = useState<string>()
   const [saved, showSaved] = useState<{ at: number; text: string }>()
   const isSaving = useUnsaved().some(({ op, state, needsYou }) => !needsYou && state !== 'said' && typeof op === 'object' && 'write_page' in op && op.write_page.page === page)
   const [refused, refuse] = useState<{ text: string; says: string }>()
@@ -22,6 +26,7 @@ export function usePageWriting(page: number, view: PageView | undefined): Omit<O
     store.savePage(page, (sent, result) => {
       showSaved(result)
       hold((shown) => shown === undefined || !result ? undefined : sent)
+      startFrom(undefined)
       refuse(undefined)
     }, (text, says) => { refuse({ text, says }) })
   }
@@ -61,10 +66,10 @@ export function usePageWriting(page: number, view: PageView | undefined): Omit<O
       saveTyped: () => { if (changedName === undefined) saveName() }, saveShown: saveName, reset: () => { writing.throwAway('name') },
     },
     text: {
-      value, enter: (shown = value) => { hold(shown) },
-      onChange: (words) => { writing.write(key, words, held ?? current) },
+      value, enter: () => { hold(value) }, startFrom,
+      onChange: (words) => { writing.write(key, words, held ?? base ?? current) },
       saveTyped: () => { hold(undefined); save() },
-      saveShown: save, reset: () => { writing.throwAway(key); hold(undefined) },
+      saveShown: save, reset: () => { writing.throwAway(key); hold(undefined); startFrom(undefined) },
       isWritten: !!draft, state: refused && refused.text === draft?.text ? { state: 'refused', says: refused.says } : writing.states[key],
     },
   }

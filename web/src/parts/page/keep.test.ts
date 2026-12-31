@@ -12,7 +12,9 @@ import { made } from './milkdown.ts'
 // lines that nobody touched, and nobody would see it at once. `CHANCES=400` tries more by chance.
 
 const folder = new URL('../../../tests/notes/', import.meta.url)
-const notes = readdirSync(folder).filter((name) => name.endsWith('.md')).map((name) => ({ name, text: readFileSync(new URL(name, folder), 'utf8') }))
+const notes = readdirSync(folder).filter((name) => name.endsWith('.md')).sort().map((name) => ({ name, text: readFileSync(new URL(name, folder), 'utf8') }))
+/** Those that are short enough to be read very often. */
+const short = notes.filter(({ name }) => !name.startsWith('60-'))
 const CHANCES = Number(process.env['CHANCES'] ?? 6)
 
 async function open(text: string) {
@@ -77,8 +79,19 @@ test('what the editor would show wrong stays as it is, also in a quote or a list
   expect(textOf(state.apply(state.tr.insertText('First words', 1)))).toBe('First words\n')
 }, 20_000)
 
+test('where a link by its name leads stays, also if all around it is taken out or joined', async () => {
+  const text = 'See [the list][list].\n\nA spacer.\n\nThree.\n\n[list]: https://example.org/list\n\nFour.\n\nFive.\n'
+  const { state, textOf } = await open(text)
+  const starts: number[] = []
+  state.doc.forEach((_, at) => starts.push(at))
+  const [, , three = 0, four = 0, five = 0] = starts
+  for (const tr of [state.tr.delete(three, five), state.tr.join(four), state.tr.delete(three + 2, four + 3), state.tr.delete(0, state.doc.content.size)]) {
+    expect(textOf(state.apply(tr))).toContain('[list]: https://example.org/list\n')
+  }
+})
+
 test('whatever is changed by chance, every letter in the editor is in the text', async () => {
-  for (const [seed, { name, text }] of notes.slice(0, -1).entries()) {
+  for (const [seed, { name, text }] of short.entries()) {
     const random = byChance(seed + 1)
     const { state: start, textOf, read } = await open(text)
     for (let round = 0; round < CHANCES; round++) {
@@ -118,7 +131,7 @@ test('whatever is changed by chance, every letter in the editor is in the text',
 }, 60_000)
 
 test('what others write beside the cursor brings no word twice, takes none, and leaves the cursor’s block alone', async () => {
-  for (const [seed, { name, text }] of notes.slice(0, -1).entries()) {
+  for (const [seed, { name, text }] of short.entries()) {
     const random = byChance(seed + 7)
     const { ctx, state: start, textOf, read } = await open(text)
     const blocks: number[] = []
@@ -177,6 +190,9 @@ test('what is done to a block is the Markdown that everybody knows, done in one 
   expect(await after(two, 2, 2, turnInto('boxes'), toggleBox())).toBe('- [x] One\n\nTwo\n')
   expect(await after(two, 2, 2, turnInto('callout'))).toBe('> [!note] One\n\nTwo\n')
   expect(await after(two, 2, 2, turnInto('callout'), turnInto('quote'))).toBe('> One\n\nTwo\n')
+  // The words of a callout can stand right behind its sign, and it moves as a whole.
+  expect(await after('> [!info]No blanks\n', 3, 3, turnInto('text'))).toBe('No blanks\n')
+  expect(await after('> [!note] Title\n>\n> Body\n\nOne\n', 3, 3, moveBy(1))).toBe('One\n\n> [!note] Title\n>\n> Body\n')
   expect(await after(two, 2, 2, turnInto('code'), turnInto('text'))).toBe(two)
   expect(await after(points, 10, 10, turnInto('text'))).toBe('- One\n\nTwo\n\n- Three\n')
   expect(await after(points, 10, 10, moveBy(-1))).toBe('- Two\n- One\n- Three\n')

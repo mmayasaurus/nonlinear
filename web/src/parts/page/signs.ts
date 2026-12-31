@@ -1,6 +1,6 @@
 // What the editor draws beside the text without changing it: a box to tick, the title of an issue, a
 // callout, a link to a page. In the text all of it stays what somebody typed.
-import type { Node } from '@milkdown/kit/prose/model'
+import type { Mark, Node } from '@milkdown/kit/prose/model'
 import { Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view'
 import type { MarkdownSource } from '@milkdown/kit/transformer'
@@ -8,7 +8,7 @@ import { clean, leadsTo } from '../markdown.tsx'
 import { webAddress } from '../link.tsx'
 import { issueId } from '../pieces.ts'
 import { toggleBox } from './commands.ts'
-import { CALLOUT } from './markdown.ts'
+import { signOf } from './markdown.ts'
 
 /** What the window knows of something that a text names. */
 export interface Named {
@@ -42,11 +42,11 @@ const SIGNS = new RegExp(
     String.raw`(?<tag>(?<![\p{L}\p{N}&/#])#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)`,
     String.raw`(?<mark>(?<=\s)\^[\p{L}\p{N}-]+$)`,
     String.raw`(?<address>(?:https?:\/\/|www\.)[^\s<>]+)`,
-    // They turn the letters around them, so that a word reads as another one. `clean` leaves them out.
-    String.raw`(?<turns>[\u202a-\u202e\u2066-\u2069])`,
   ].join('|'),
   'gu',
 )
+/** They turn the letters around them, so that a word reads as another one. `clean` leaves them out. */
+const turning = /[\u202a-\u202e\u2066-\u2069]+/g
 const LONGEST_TITLE = 300
 
 const make = (className: string, text = '') => {
@@ -75,11 +75,15 @@ function inWords(text: string, at: number, known: Known): Decoration[] {
     const mark = (attrs: Record<string, string>) => out.push(Decoration.inline(from, to, attrs, { sign: true }))
     if (kind === 'page') {
       const opens = words.indexOf('[[') + 2
-      const [name = '', shown] = words.slice(opens, -2).split('|')
+      const inside = words.slice(opens, -2)
+      const [name = ''] = inside.split('|', 1)
+      const shown = inside.slice(name.length + 1).trim() === '' ? undefined : inside.slice(name.length + 1)
       const href = words.startsWith('!') ? undefined : known.page((name.split('#')[0] ?? '').trim())
       if (href === undefined) continue
       mark({ class: 'page-leads', 'data-leads': href })
-      out.push(quiet(from, shown === undefined ? from + opens : to - 2 - shown.length), quiet(to - 2, to))
+      // Without words of its own the name shows, also in `[[Name|]]`.
+      if (shown === undefined) out.push(quiet(from, from + opens), quiet(from + opens + name.length, to))
+      else out.push(quiet(from, to - 2 - shown.length), quiet(to - 2, to))
     } else if (kind === 'marked') {
       mark({ class: 'page-marked' })
       out.push(quiet(from, from + 2), quiet(to - 2, to))
@@ -117,11 +121,10 @@ function look(doc: Node, from: number, to: number, known: Known): Decoration[] {
   doc.nodesBetween(from, to, (node, pos) => {
     const { name } = node.type
     if (name === 'blockquote') {
-      const sign = CALLOUT.exec(node.firstChild?.textContent ?? '')
-      const kind = sign?.[1]?.toLowerCase()
-      if (sign && kind !== undefined) {
+      const sign = signOf(node)
+      if (sign) {
+        const { kind, length } = sign
         out.push(Decoration.node(pos, pos + node.nodeSize, { class: 'page-callout', 'data-callout': kind }))
-        const length = /^\S+[ \t]?/.exec(node.firstChild?.textContent ?? '')?.[0].length ?? 0
         out.push(quiet(pos + 2, pos + 2 + length))
         const icon = /^(warning|caution|danger|error|bug|failure|fail|missing)$/.test(kind) ? 'flag' : /^(tip|hint|success|check|done)$/.test(kind) ? 'check' : 'pin'
         out.push(beside(pos + 1, `callout ${icon}`, -1, () => {
@@ -159,22 +162,26 @@ function look(doc: Node, from: number, to: number, known: Known): Decoration[] {
         return dom
       }))
     }
-    if (name === 'heading') {
-      const level = Number(node.attrs['level'])
-      // The titles of a text stand below those of the screen, as in a comment.
-      out.push(Decoration.node(pos, pos + node.nodeSize, { class: `markdown-title markdown-title-${String(Math.min(level, 3))}`, 'aria-level': String(Math.min(level + 2, 6)) }))
+    if (!node.isTextblock) return true
+    /** A link can have several pieces, such as a bold word in it. What it says is all of them. */
+    let link: { mark: Mark; words: string } | undefined
+    const endLink = (at: number) => {
+      const url = link && webAddress(String(link.mark.attrs['href']))
+      const says = link && url && leadsTo(link.words, url)
+      // Its words may say another address than the one it has.
+      if (says !== undefined) out.push(beside(at, `leads ${says}`, -1, () => make('markdown-host', ` (${says})`)))
+      link = undefined
     }
-    if (!node.isTextblock || node.type.spec.code) return true
     node.forEach((child, offset) => {
       const at = pos + 1 + offset
-      const href: unknown = child.marks.find(({ type }) => type.name === 'link')?.attrs['href']
-      if (typeof href === 'string') {
-        const url = webAddress(href)
-        const says = url && leadsTo(child.textContent, url)
-        // Its words may say another address than the one it has.
-        if (says !== undefined) out.push(beside(at + child.nodeSize, `leads ${says}`, -1, () => make('markdown-host', ` (${says})`)))
-      } else if (child.isText && !child.marks.some(({ type }) => type.name === 'inlineCode')) out.push(...inWords(child.text ?? '', at, known))
+      for (const { 0: signs, index } of (child.text ?? '').matchAll(turning)) out.push(Decoration.inline(at + index, at + index + signs.length, { class: 'page-turns' }))
+      if (node.type.spec.code) return
+      const mark = child.marks.find(({ type }) => type.name === 'link')
+      if (link && (!mark || !link.mark.eq(mark))) endLink(at)
+      if (mark) link = { mark, words: (link?.words ?? '') + clean(child.textContent) }
+      else if (child.isText && !child.marks.some(({ type }) => type.name === 'inlineCode')) out.push(...inWords(child.text ?? '', at, known))
     })
+    endLink(pos + 1 + node.content.size)
     return false
   })
   return out
@@ -234,10 +241,53 @@ export const atCursor = (hint: string) =>
         if (parent.isTextblock) {
           const near = signsKey.getState(state)?.find($from.pos, $from.pos, (spec: { sign?: boolean }) => spec.sign === true) ?? []
           for (const { from, to } of near) out.push(Decoration.inline(from, to, { class: 'page-open' }))
-          const sign = parent.type.name === 'paragraph' && $from.depth > 1 && $from.node(-1).type.name === 'blockquote' && $from.index(-1) === 0 ? /^\[![^\]]+\][+-]?/.exec(parent.textContent)?.[0] : undefined
+          const sign = $from.depth > 1 && $from.index(-1) === 0 ? signOf($from.node(-1)) : undefined
           if (sign !== undefined && $from.parentOffset < sign.length) out.push(Decoration.inline($from.start(), $from.start() + sign.length, { class: 'page-open' }))
         }
         return DecorationSet.create(doc, out)
+      },
+    },
+  })
+
+/** The level that each heading has on the page. The name of the page stands above all of them, so the
+    largest one of the text comes right below that, and none leaves a level out. */
+function levelsOf(doc: Node): DecorationSet {
+  const all: { pos: number; node: Node; level: number }[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'heading') all.push({ pos, node, level: Number(node.attrs['level']) })
+    return !node.isTextblock
+  })
+  /** The headings that the next one stands in. */
+  const above: number[] = []
+  return DecorationSet.create(doc, all.map(({ pos, node, level }) => {
+    while ((above.at(-1) ?? 0) >= level) above.pop()
+    above.push(level)
+    return Decoration.node(pos, pos + node.nodeSize, { class: `markdown-title markdown-title-${String(Math.min(level, 3))}` }, { level: Math.min(PAGE_NAME + above.length, 6) })
+  }))
+}
+const PAGE_NAME = 2
+const levelIn = (all: readonly Decoration[]) => {
+  const { level } = (all.find(({ spec }: { spec: { level?: number } }) => spec.level !== undefined)?.spec ?? {}) as { level?: number }
+  return level ?? PAGE_NAME + 1
+}
+const levelsKey = new PluginKey<DecorationSet>('nonlinear levels')
+/** Draws each heading with the tag of the level that it has on the page. In the text it stays what it
+    is, and so it does when it is copied. */
+export const headings = () =>
+  new Plugin<DecorationSet>({
+    key: levelsKey,
+    state: {
+      init: (_, { doc }) => levelsOf(doc),
+      apply: (tr, before) => (tr.docChanged ? levelsOf(tr.doc) : before),
+    },
+    props: {
+      decorations: (state) => levelsKey.getState(state),
+      nodeViews: {
+        heading: (_node, _view, _at, drawn) => {
+          const level = levelIn(drawn)
+          const dom = document.createElement(`h${String(level)}`)
+          return { dom, contentDOM: dom, update: (next, now) => next.type.name === 'heading' && levelIn(now) === level }
+        },
       },
     },
   })
@@ -261,16 +311,18 @@ export function placeSlots(state: EditorState, all: readonly Placed[], source: M
   const before = slotsKey.getState(state)
   const lines = source?.source.split('\n') ?? []
   const starts: number[] = []
+  const blocks = source?.blocks?.length === source?.doc.childCount ? source?.blocks : undefined
   state.doc.forEach((node, pos) => { if (node.type.name !== 'paragraph' || node.childCount > 0) starts.push(pos) })
   const set = all.map(({ key, line, now, dom }) => {
     let at = before?.find(undefined, undefined, (spec: { key?: string }) => spec.key === key)[0]?.from ?? 0
-    if (source?.blocks) {
+    // As long as something waits at the cursor, a block can be missing here. Then nobody knows which.
+    if (blocks?.length === starts.length) {
       const offset = lines.slice(0, line).reduce((sum, one) => sum + one.length + 1, 0)
-      const found = source.blocks.findIndex((block) => block !== null && block.to > offset)
+      const found = blocks.findIndex((block) => block !== null && block.to > offset)
       const pos = starts[found]
       if (pos === undefined) at = state.doc.content.size
       else {
-        const isAbove = now === null && (source.blocks[found]?.from ?? 0) >= offset
+        const isAbove = now === null && (blocks[found]?.from ?? 0) >= offset
         at = isAbove ? pos : pos + (state.doc.nodeAt(pos)?.nodeSize ?? 0)
       }
     }

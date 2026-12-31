@@ -139,9 +139,11 @@ export interface OpenPage {
       place of what is being written here. */
   name: Writing
   text: Writing & {
-    /** From here on somebody goes on writing from `shown`, whatever comes meanwhile. Without it: from
-        what the field shows now. */
-    enter?: (shown?: string) => void
+    /** The plain field has the focus: until it is left it shows what it shows now. */
+    enter?: () => void
+    /** What the page editor shows, if that isn't the value: something waits at the cursor. What is
+        written next goes on from it. */
+    startFrom?: (shown: string | undefined) => void
     /** Opens a page of the window. With both, the text is written where it is read. */
     onGo?: (href: string) => void
     /** What a link in the text can lead to. */

@@ -218,7 +218,12 @@ export function keptText(ctx: Ctx, state: EditorState): string {
   const serialize = ctx.get(serializerCtx)
   const page = bare(state.doc)
   /** Milkdown's own text, all of it. That is the last way, and the one for a page that was empty. */
-  const whole = () => (page.childCount === 1 && page.children.every(isBlank) ? '' : ctx.get(documentSerializerCtx)(page, sources))
+  const whole = () => {
+    const all = page.childCount === 1 && page.children.every(isBlank) ? '' : ctx.get(documentSerializerCtx)(page, sources)
+    // The editor doesn't show where a link by its name leads, so nobody meant to take that out.
+    const gone = (source?.detached ?? []).map(({ from, to }) => source?.source.slice(from, to).trim() ?? '').filter((one) => !all.includes(one))
+    return gone.length === 0 ? all : `${[all.trimEnd(), ...gone].filter((one) => one !== '').join('\n\n')}\n`
+  }
   if (!source) return whole()
   if (state.doc === source.doc) return source.source
   const text = source.source
@@ -280,7 +285,11 @@ export function keptText(ctx: Ctx, state: EditorState): string {
     const far = notes.filter(({ i: k }) => k < i - 1 || k > i1)
     const defs = source.detached.filter((d) => d.to <= before || d.from >= behind).map((d) => text.slice(d.from, d.to))
     const should = [...old.slice(Math.max(0, i - 1), i), ...is, ...old.slice(i1, i1 + 1), ...far.map(({ node }) => node)]
+    /** What stands between the blocks and isn't shown, such as where a link by its name leads. Whoever
+        takes the blocks around it out never saw it, and a link far away may need it. */
+    const unseen = (e: Edit) => source.detached.filter((d) => d.from < e.to && d.to > e.from).map((d) => text.slice(d.from, d.to).trim()).filter((one) => !e.text.includes(one))
     const isRight = (e: Edit) => {
+      if (unseen(e).length > 0) return false
       const asText = [lead + text.slice(before, e.from) + e.text + text.slice(e.to, behind), ...defs, ...far.map(({ i: k }) => text.slice(begin(k), end(k)))].join('\n\n')
       const got = parse(asText).children.slice(lead ? 1 : 0).filter((node) => !isBlank(node))
       const wanted = should.filter((node) => !isBlank(node))
@@ -290,6 +299,11 @@ export function keptText(ctx: Ctx, state: EditorState): string {
       for (const t of tries) {
         const e = t()
         if (isRight(e)) return e
+        const beside = unseen(e)
+        if (beside.length === 0) continue
+        const ends = e.to < text.length && !/^\s/.test(text.slice(e.to)) ? eol + eol : ''
+        const both = { ...e, text: [e.text.trimEnd(), ...beside].filter((one) => one !== '').join(eol + eol) + ends }
+        if (isRight(both)) return both
       }
       return undefined
     }

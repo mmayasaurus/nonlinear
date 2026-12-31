@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
@@ -15,13 +15,20 @@ import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { ALL_DOCS } from './docs-table.tsx'
 import { Docs } from './home.tsx'
-import type { DocsView, OldVersions, OpenPage, ProjectFile } from './made-of.ts'
+import type { DocsView, OldVersions, OpenPage, PageLine, ProjectFile } from './made-of.ts'
 import { Pages, type PagesProps } from './pages.tsx'
 
 const asks = (page: number, version: number | null = null) => ({ page: { page, version, section: null } })
 const follows = { parts: ['pages'] } as const
 /** In the address, in the place of the number of a page. */
 const HOME = 'home'
+
+/** Pages by their names. A name that several have leads to none of them, so no link is offered for it. */
+function byName(all: readonly PageLine[]) {
+  const alone = new Map<string, PageLine | undefined>()
+  for (const line of all) alone.set(line.name, alone.has(line.name) ? undefined : line)
+  return { alone, byId: new Map(all.map((line) => [line.id, line])), names: [...alone].flatMap(([name, line]) => (line ? [name] : [])) }
+}
 
 function usePage(page: number, needsAbout: boolean): OpenPage {
   const { answer, isGone } = useAnswer(asks(page), follows)
@@ -34,15 +41,16 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const rows = useRows()
   const go = useGo()
   const targets = new Map(answer?.targets)
+  const known = useMemo(() => byName(all ?? []), [all])
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
-    text: { ...fields.text, onGo: go.to, pageNames: all?.filter((line) => line.id !== page).map(({ name }) => name), issues: rows },
+    text: { ...fields.text, onGo: go.to, pageNames: known.names, issues: rows },
     linked: all && ((name) => {
       const id = targets.get(name)
-      const found = all.filter((line) => id === undefined ? line.name === name : line.id === id)
-      return found.length === 1 && found[0] ? hrefOf(found[0]) : undefined
+      const found = id === undefined ? known.alone.get(name) : known.byId.get(id)
+      return found && hrefOf(found)
     }),
     page: answer ? {
       ...answer.line, text: answer.text, checked_at: answer.checked_at,

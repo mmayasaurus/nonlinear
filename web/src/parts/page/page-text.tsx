@@ -9,11 +9,9 @@ export interface Writes {
   onCome: () => void
   /** The text was left: what was typed can be saved. */
   onLeave: () => void
-  /** The cursor has left the piece that kept others waiting. */
-  onFree: () => void
   /** What others wrote at the cursor waits. This is what the text is meanwhile, and what somebody
-      writes next goes on from it. */
-  onHold: (text: string) => void
+      writes next goes on from it. `undefined`: nothing waits, and the editor has the `text`. */
+  onHold: (text: string | undefined) => void
   /** Opens a page of the window. */
   onGo: (href: string) => void
   /** What can be linked to: the names of pages, and issues. */

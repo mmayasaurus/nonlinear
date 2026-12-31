@@ -5,6 +5,7 @@ import { remarkStringifyOptionsCtx } from '@milkdown/kit/core'
 import type { Ctx, MilkdownPlugin } from '@milkdown/kit/ctx'
 import { remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin, syncListOrderPlugin } from '@milkdown/kit/preset/commonmark'
 import { remarkGFMPlugin } from '@milkdown/kit/preset/gfm'
+import type { Node } from '@milkdown/kit/prose/model'
 import { $nodeSchema, $remark } from '@milkdown/kit/utils'
 
 /** A piece of a text, as the parser gives it. */
@@ -42,7 +43,15 @@ const KNOWN = new RegExp(
   'gu',
 )
 /** The first line of a callout, as `> [!note] Title` has it. */
-export const CALLOUT = /^\[!([^\]\s[]+)\][+-]?/u
+const CALLOUT = /^\[!([^\]\s[]+)\][+-]?/u
+/** The sign that makes a callout of a quote: its kind, and how many letters it takes with the blanks
+    behind it. Words can stand right behind it, too. */
+export function signOf(quote: Node): { kind: string; length: number } | undefined {
+  const text = quote.firstChild?.firstChild?.text ?? ''
+  const [sign, kind] = CALLOUT.exec(text) ?? []
+  if (quote.type.name !== 'blockquote' || sign === undefined || kind === undefined) return undefined
+  return { kind: kind.toLowerCase(), length: sign.length + (/^[ \t]*/.exec(text.slice(sign.length))?.[0].length ?? 0) }
+}
 /** A box with another sign in it than an x. */
 const OTHER_BOX = /^\[[^\sxX[\]]\](?= )/u
 

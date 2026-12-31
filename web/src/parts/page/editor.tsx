@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { TextSelection } from '@milkdown/kit/prose/state'
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, statusKinds, StatusMark } from '../../icons/marks.tsx'
 import '../after-drag.ts'
@@ -55,9 +55,10 @@ export default function PageEditor(props: PageEditorProps) {
   // ---- What the text names ----
 
   const named = useMemo(() => [...new Set(text.match(issueId))], [text])
+  const linked = useMemo(() => [...new Set([...text.matchAll(/\[\[([^[\]|#\n]{1,300})/g)].map(([, one = '']) => one.trim()))], [text])
   const issueOf = (id: string): Named | undefined => links?.issue(id)
   /** Written out, so that the text is only looked through again when something in it changed. */
-  const known = JSON.stringify([named.map(issueOf), [...text.matchAll(/\[\[([^[\]|#\n]{1,300})/g)].map(([, one = '']) => pages?.(one.trim()))])
+  const known = JSON.stringify([named.map(issueOf), linked.map((one) => pages?.(one))])
 
   // ---- What the editor asks and tells ----
 
@@ -73,9 +74,12 @@ export default function PageEditor(props: PageEditorProps) {
   const [changing, change] = useState<Block>()
   /** The menu of the bar is open, in the same way. */
   const [isTurning, setTurning] = useState(false)
+  /** Counts how often the cursor has left a piece that kept others waiting. */
+  const [freed, free] = useReducer((n: number) => n + 1, 0)
 
   /** The text or one of its buttons has the focus. */
   const isHere = page !== undefined && (page.view.hasFocus() || [...(box?.querySelectorAll('.page-format, .page-tools') ?? [])].some((one) => one.contains(document.activeElement)))
+  const isBusy = isHere || isTurning || changing !== undefined
   const asking = page && isHere ? askingIn(page, issueFrom) : undefined
   const lines = asking === undefined ? [] : linesFor(asking, { isMore, pageNames, issues, inTable: page !== undefined && isInTable(page.view.state) })
   const isAsking = asking !== undefined && asking.from !== shut && lines.length > 0
@@ -110,7 +114,6 @@ export default function PageEditor(props: PageEditorProps) {
   const onIssue = useEffectEvent(issueOf)
   const onPage = useEffectEvent((one: string) => pages?.(one))
   const onText = useEffectEvent(props.onText)
-  const onFree = useEffectEvent(props.onFree)
   const onHold = useEffectEvent(props.onHold)
   const onFail = useEffectEvent(props.onFail)
   const onLink = useEffectEvent((to: string, isOurs: boolean) => {
@@ -121,11 +124,12 @@ export default function PageEditor(props: PageEditorProps) {
       if (address) links?.openLink(address.href)
     }
   })
-  const onMove = useEffectEvent(() => {
+  const onMove = useEffectEvent((isOwn: boolean) => {
     const now = page?.view.state.selection.from ?? 0
-    shutBar(false)
+    // What others write brings no bar back that somebody has closed.
+    if (isOwn) shutBar(false)
     if (shut !== undefined && now <= shut) setShut(undefined)
-    if (issueFrom !== undefined && now < issueFrom) askIssue(undefined)
+    if (issueFrom !== undefined && (now < issueFrom || issueFrom < (page?.view.state.selection.$from.start() ?? 0))) askIssue(undefined)
     if (!asking) showMore(false)
     redraw()
   })
@@ -175,8 +179,8 @@ export default function PageEditor(props: PageEditorProps) {
         icon: (one) => drawn.current?.querySelector(`[data-icon="${one}"] > svg`)?.cloneNode(true),
       },
       onText: (now) => { onText(now) },
-      onMove: () => { onMove() },
-      onFree: () => { onFree() },
+      onMove: (isOwn) => { onMove(isOwn) },
+      onFree: free,
       onKey: (event) => onKey(event),
       onLink: (to, isOurs) => { onLink(to, isOurs) },
     }).then(
@@ -197,10 +201,11 @@ export default function PageEditor(props: PageEditorProps) {
 
   useLayoutEffect(() => {
     if (!page) return
-    const has = page.show(text)
-    // The piece at the cursor waits. So what is written next goes on from what is shown.
-    if (has !== text) onHold(has)
-  }, [page, text])
+    const has = page.show(text, isBusy)
+    // The piece at the cursor waits. So what is written next goes on from what is shown. Once the
+    // cursor has left it, or a menu for it is closed, this is asked again.
+    onHold(has === text ? undefined : has)
+  }, [page, text, isBusy, freed])
   useEffect(() => {
     page?.lookAgain()
   }, [page, known])
@@ -211,15 +216,18 @@ export default function PageEditor(props: PageEditorProps) {
     page.place(all.flatMap((one) => {
       const dom = hosts.get(one.key)
       return dom ? [{ ...one, dom }] : []
-    }), areLinesOurs)
-  }, [page, places, areLinesOurs, hosts])
+    }), areLinesOurs ? text : null)
+  }, [page, places, areLinesOurs, text, hosts])
 
   // ---- The menu below the cursor ----
 
   const markedId = isAsking ? `${listId}-${String(at)}` : undefined
   useEffect(() => {
-    page?.says(markedId === undefined ? {} : { 'aria-autocomplete': 'list', 'aria-controls': listId, 'aria-activedescendant': markedId })
-  }, [page, listId, markedId])
+    page?.says({
+      'aria-label': `${name}, the text`,
+      ...(markedId !== undefined && { 'aria-autocomplete': 'list', 'aria-controls': listId, 'aria-activedescendant': markedId }),
+    })
+  }, [page, name, listId, markedId])
 
   // ---- Who writes ----
 
@@ -231,7 +239,9 @@ export default function PageEditor(props: PageEditorProps) {
   }
   const onBlur = ({ target, relatedTarget }: FocusEvent) => {
     if (!isOurs(target) || isOurs(relatedTarget)) return
-    props.onLeave()
+    askIssue(undefined)
+    // A menu of ours has the focus now, and it is for what is chosen in the text.
+    if (!isTurning && !changing) props.onLeave()
     redraw()
   }
   const onPointerMove = ({ clientY, pointerType, buttons }: PointerEvent) => {
@@ -320,7 +330,7 @@ export default function PageEditor(props: PageEditorProps) {
                   page.run(({ doc, tr, selection }, dispatch) => {
                     const { pos } = block
                     const end = pos + (doc.nodeAt(pos)?.nodeSize ?? 0)
-                    if (selection.from < pos || selection.to > end) dispatch?.(tr.setSelection(TextSelection.near(doc.resolve(pos + 1))))
+                    if (selection.from < pos || selection.to > end) dispatch?.(tr.setSelection(doc.nodeAt(pos)?.isAtom ? NodeSelection.create(doc, pos) : TextSelection.near(doc.resolve(pos + 1))))
                     return true
                   })
                 }}

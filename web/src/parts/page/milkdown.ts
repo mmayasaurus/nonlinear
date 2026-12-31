@@ -6,19 +6,36 @@ import { clipboard } from '@milkdown/kit/plugin/clipboard'
 import { cursor } from '@milkdown/kit/plugin/cursor'
 import { frontmatter } from '@milkdown/kit/plugin/frontmatter'
 import { history } from '@milkdown/kit/plugin/history'
-import { commonmark, headingIdGenerator, imageSchema } from '@milkdown/kit/preset/commonmark'
-import { gfm } from '@milkdown/kit/preset/gfm'
+import { commonmark, headingIdGenerator, imageSchema, linkSchema } from '@milkdown/kit/preset/commonmark'
+import { gfm, tableEditingPlugin } from '@milkdown/kit/preset/gfm'
 import { keydownHandler } from '@milkdown/kit/prose/keymap'
 import { NodeSelection, Plugin, TextSelection, type Command } from '@milkdown/kit/prose/state'
-import { CellSelection, goToNextCell } from '@milkdown/kit/prose/tables'
+import { CellSelection, fixTables, goToNextCell, tableEditing } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
+import { webAddress } from '../link.tsx'
+import { localLink } from '../markdown.tsx'
 import { toast } from '../toast.tsx'
 import { carry } from './carry.ts'
 import { indent, isInTable, moveBy, outdent, toggleBox, toggleLook } from './commands.ts'
 import { keptText } from './keep.ts'
 import { ourMarkdown, without, writeOurWay } from './markdown.ts'
-import { atCursor, LOOK_AGAIN, placeSlots, signs, slots, type Known, type Placed } from './signs.ts'
+import { atCursor, headings, LOOK_AGAIN, placeSlots, signs, slots, type Known, type Placed } from './signs.ts'
+
+/** Words that are chosen from above into a table, or through it. The package takes a choice that ends at
+    the start of a cell for a slip, and puts it back to the first paragraph (prosemirror-tables 1.8.5,
+    `isTextSelectionAcrossCells`). A choice that begins outside of a table is none. */
+const tables = $prose(() => {
+  const plugin = tableEditing({ allowTableNodeSelection: true })
+  const usual = plugin.spec.appendTransaction
+  plugin.spec.appendTransaction = (all, before, state) => {
+    const { selection } = state
+    if (!(selection instanceof TextSelection) || selection.empty) return usual?.call(plugin, all, before, state)
+    for (let { $from, $from: { depth } } = selection; depth > 0; depth--) if ($from.node(depth).type.name === 'table') return usual?.call(plugin, all, before, state)
+    return fixTables(state, before)
+  }
+  return plugin
+})
 
 /** Milkdown with our rules and nothing of a window. The tests open it like this, too. */
 export function made(text: string): Editor {
@@ -31,7 +48,8 @@ export function made(text: string): Editor {
       writeOurWay(ctx)
     })
     .use(commonmark.filter((one) => !without.has(one)))
-    .use(gfm)
+    .use(gfm.filter((one) => one !== tableEditingPlugin))
+    .use(tables)
     .use(frontmatter)
     .use(history)
   for (const one of ourMarkdown) editor.use(one)
@@ -49,7 +67,26 @@ const pictures = imageSchema.extendSchema((before) => (ctx) => {
     ],
     toDOM: ({ attrs }) => {
       const { src, alt, title } = attrs as Record<'src' | 'alt' | 'title', string>
-      return ['span', { 'data-picture': src, 'data-alt': alt, 'data-title': title, class: 'page-leads page-picture' }, alt === '' ? 'Picture' : `Picture: ${alt}`]
+      return ['span', { 'data-picture': src, 'data-alt': alt, 'data-title': title, class: 'page-leads page-picture' }, alt ? `Picture: ${alt}` : 'Picture']
+    },
+  }
+})
+
+/** Only what may open has a real address. With ⌘ the window opens any page of its own that it finds in
+    one, and an agent could have written that. */
+const written = linkSchema.extendSchema((before) => (ctx) => {
+  const usual = before(ctx)
+  return {
+    ...usual,
+    parseDOM: [
+      { tag: 'a[data-outside]', getAttrs: ({ dataset, title }) => ({ href: dataset['outside'], title: title || null }) },
+      ...(usual.parseDOM ?? []),
+    ],
+    toDOM: (mark, isInline) => {
+      const { href, title } = mark.attrs as { href: string; title: string | null }
+      const address = webAddress(href)
+      const mayOpen = localLink(href, false) || (address !== undefined && address.origin !== window.location.origin)
+      return mayOpen && usual.toDOM ? usual.toDOM(mark, isInline) : ['a', { 'data-outside': href, title }]
     },
   }
 })
@@ -64,11 +101,13 @@ export interface OpenedPage {
   view: EditorView
   ctx: Ctx
   /** Shows what the page says now. The piece with the cursor waits. Gives back what the editor has
-      then: from there on that is what somebody goes on writing from. */
-  show: (text: string) => string
+      then: from there on that is what somebody goes on writing from. `isBusy`: a menu or a field of ours
+      is open for what is chosen, so that waits, too, although the focus is there. */
+  show: (text: string, isBusy: boolean) => string
   /** Looks again at what the text names. */
   lookAgain: () => void
-  place: (all: readonly Placed[], areLinesOurs: boolean) => void
+  /** `text`: the one in which their lines count. `null`: another one than is shown. */
+  place: (all: readonly Placed[], text: string | null) => void
   run: (command: Command) => void
   blockAt: (y: number) => Block | undefined
   blockWithCursor: () => Block | undefined
@@ -89,8 +128,8 @@ interface Ways {
   known: Known
   /** Somebody changed something: all of the text. */
   onText: (text: string) => void
-  /** Something else is chosen, or something changed. */
-  onMove: () => void
+  /** Something else is chosen, or something changed. `isOwn`: not by what others wrote. */
+  onMove: (isOwn: boolean) => void
   /** The piece at the cursor kept others waiting, and the cursor has left it. */
   onFree: () => void
   /** A key that a menu may take first. */
@@ -99,7 +138,12 @@ interface Ways {
   onLink: (to: string, isOurs: boolean) => void
 }
 
-const styled = /(<[a-z][^\s>]*(?:\s+(?:[^\s"'>=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?))*?)\s+style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/gi
+const tag = /<[a-z](?:"[^"]*"|'[^']*'|[^"'>])*>/gi
+/** What stands in quotes comes first, so that only what is really a style is taken. */
+const quotedOrStyle = /("[^"]*"|'[^']*')|(?<=[\s/"'])style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/gi
+/** A web page without its styles. */
+export const unstyled = (html: string) =>
+  html.replace(/<style\b[^]*?<\/style\s*>/gi, '').replace(tag, (all) => all.replace(quotedOrStyle, (_, quoted?: string) => quoted ?? ' '))
 
 /** Where something in the text leads. */
 function leadsFrom(at: EventTarget | null): [to: string, isOurs: boolean] | undefined {
@@ -114,6 +158,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   let last = text
   let isShowing = false
   let isWaiting = false
+  const closed = new AbortController()
   const openLink = (view: EditorView): boolean => {
     const { node, offset } = view.domAtPos(view.state.selection.from)
     const at = node instanceof Element ? (node.childNodes[offset] ?? node) : node.parentElement
@@ -140,7 +185,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
         handleKeyDown: (view, event) => ways.onKey(event) || keys(view, event),
         // Colors and styles of a web page don't come along. They go before the text is read: reading
         // them would already make the page's policy complain.
-        transformPastedHTML: (html) => html.replace(/<style\b[^]*?<\/style\s*>/gi, '').replace(styled, '$1'),
+        transformPastedHTML: unstyled,
         // The browser would open the file in the place of the window.
         handleDrop: (_view, event) => {
           if (!event.dataTransfer?.files.length) return false
@@ -180,16 +225,21 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
                 ways.onText(now)
               }
             }
-            if (isWaiting && !isShowing && view.state.selection.$from.start() !== before.selection.$from.start()) {
+            const { doc, selection } = view.state
+            const isSame = doc === before.doc
+            if (isSame && selection.eq(before.selection)) return
+            // A choice over several blocks can also get smaller at its end. Whoever types moves the end, too.
+            const hasLeft = selection.$from.start() !== before.selection.$from.start() || (isSame && selection.$to.end() !== before.selection.$to.end())
+            if (isWaiting && !isShowing && hasLeft) {
               isWaiting = false
               ways.onFree()
             }
-            ways.onMove()
+            ways.onMove(!isShowing)
           },
         }),
       }),
   )
-  const parts: MilkdownPlugin[] = [pictures, clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => atCursor(ways.hint)), $prose(slots), tells].flat()
+  const parts: MilkdownPlugin[] = [pictures, written, clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
   for (const one of parts) editor.use(one)
   await editor.create()
   const view = editor.ctx.get(editorViewCtx)
@@ -209,12 +259,13 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   return {
     view,
     ctx: editor.ctx,
-    show(next) {
+    show(next, isBusy) {
       if (next === last) return last
       const { state } = view
-      const { $from, $to } = state.selection
-      const isHere = (view.hasFocus() || view.composing) && $from.depth > 0 && $to.depth > 0
-      const own = isHere ? ([$from.before(), $to.after()] as const) : undefined
+      const { $from, $to, from, to } = state.selection
+      const isHere = isBusy || view.hasFocus() || view.composing || view.dragging !== null
+      // What is chosen as a whole, such as a block that is dragged, has no block around it.
+      const own = isHere ? ([$from.depth > 0 ? $from.before() : from, $to.depth > 0 ? $to.after() : to] as const) : undefined
       const { tr, waits } = carry(editor.ctx, state, next, own)
       isShowing = true
       try {
@@ -229,10 +280,10 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
     lookAgain() {
       view.dispatch(view.state.tr.setMeta(LOOK_AGAIN, true).setMeta('addToHistory', false))
     },
-    place(all, areLinesOurs) {
-      // The lines count in the text as it is now, and that is another one than was opened if
-      // somebody wrote since.
-      if (areLinesOurs && markdownSourceKey.getState(view.state)?.current?.source !== last) {
+    place(all, counted) {
+      const source = () => markdownSourceKey.getState(view.state)?.current
+      // The text as it is now is another one than was opened if somebody wrote since.
+      if (counted === last && source()?.source !== last) {
         isShowing = true
         try {
           view.dispatch(carry(editor.ctx, view.state, last, [0, view.state.doc.content.size]).tr)
@@ -240,7 +291,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
           isShowing = false
         }
       }
-      view.dispatch(placeSlots(view.state, all, areLinesOurs ? markdownSourceKey.getState(view.state)?.current : null))
+      view.dispatch(placeSlots(view.state, all, source()?.source === counted ? source() : null))
     },
     says(more) {
       view.setProps({ attributes: { ...attributes, ...more } })
@@ -274,8 +325,18 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
         // One that wasn't put down anywhere isn't chosen any more, or the next letter would take its place.
         if (view.state.selection instanceof NodeSelection) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.selection.$from)))
       }
-      event.target?.addEventListener('dragend', over, { once: true })
+      // The grip can be gone before its end is told, and then only the next press says that it is over.
+      const till = new AbortController()
+      for (const end of ['dragend', 'pointerdown']) {
+        window.addEventListener(end, () => {
+          till.abort()
+          over()
+        }, { capture: true, signal: AbortSignal.any([till.signal, closed.signal]) })
+      }
     },
-    close: () => editor.destroy(),
+    close: () => {
+      closed.abort()
+      return editor.destroy()
+    },
   }
 }

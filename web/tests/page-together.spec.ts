@@ -22,7 +22,8 @@ const agentIn = async (nonlinear: Nonlinear, page: number) => {
 test('what an agent writes shows beside the cursor, and the piece with the cursor waits', async ({ nonlinear, openWindow }) => {
   const page = await make(nonlinear, 'First paragraph.\n\nSecond paragraph.\n\n* a point\n* another\n')
   const saved = async () => (await nonlinear.call(read(page))).text
-  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+  // The page is loaded anew at the end, and that cuts its stream of changes.
+  const window = await openWindow({ path: `/docs?doc=${String(page)}`, causes: [/^failed: \/v1\/changes$/] })
   await field(window).getByText('First paragraph.').click()
   await window.keyboard.press('End')
   const write = await agentIn(nonlinear, page)
@@ -37,18 +38,37 @@ test('what an agent writes shows beside the cursor, and the piece with the curso
   await write((text) => `${text.replace('And mine.', 'And mine, says the agent.')}\nA last line of theirs.\n`)
   await expect(field(window).getByText('A last line of theirs.')).toBeVisible()
   await expect(field(window).getByText('First paragraph. And mine.')).toBeVisible()
+  // While that waits, what comes for another piece still shows.
+  await write((text) => text.replace('A last line of theirs.', 'A last line of theirs, and one more thing.'))
+  await expect(field(window).getByText('A last line of theirs, and one more thing.')).toBeVisible()
   await field(window).getByText('Their second paragraph.').click()
   await expect(field(window).getByText('And mine, says the agent.')).toBeVisible()
 
+  // Both change one piece, and a third comes with the same answer. The question stands at the piece,
+  // and the third shows although the cursor is still there.
+  await window.keyboard.press('End')
+  await write((text) => text.replace('Their second paragraph.', 'Their second paragraph, once more.'))
+  await expect(field(window).getByText('Their second paragraph.', { exact: true })).toBeVisible()
+  await window.keyboard.type(' My own words.')
+  await write((text) => text.replace('* another', '* another point'))
+  const question = window.getByRole('region', { name: 'You both changed this paragraph' })
+  await expect(question).toBeVisible()
+  await expect(field(window).getByText('another point')).toBeVisible()
+  await expect(field(window)).toContainText('My own words.')
+  const [first, asked, last] = await Promise.all([field(window).getByText('And mine, says the agent.'), question, field(window).getByText('a point', { exact: true })].map(async (one) => (await one.boundingBox())?.y ?? 0))
+  expect(first ?? 0).toBeLessThan(asked ?? 0)
+  expect(asked ?? 0).toBeLessThan(last ?? 0)
+
   // ⌘Z takes back what was typed here, and nothing of theirs.
+  await field(window).getByText('A last line of theirs').click()
   await window.keyboard.press('End')
   await window.keyboard.type(' Typed by mistake.')
-  await window.keyboard.press('Meta+z')
+  await window.keyboard.press('ControlOrMeta+z')
   await expect(field(window)).not.toContainText('Typed by mistake.')
   await expect(field(window)).toContainText('A last line of theirs.')
   await window.reload()
   await expect(field(window)).toContainText('And mine, says the agent.')
-  expect(await saved()).toContain('* a point\n* another\n')
+  expect(await saved()).toContain('* a point\n* another point\n')
 })
 
 test('a page is made of blocks by the keyboard, and saved as Markdown', async ({ nonlinear, openWindow }) => {
@@ -63,7 +83,7 @@ test('a page is made of blocks by the keyboard, and saved as Markdown', async ({
   await window.keyboard.type('Count the boxes')
   const box = field(window).getByRole('checkbox', { name: 'Done' })
   await expect(box).toHaveAttribute('aria-checked', 'false')
-  await window.keyboard.press('Meta+Enter')
+  await window.keyboard.press('ControlOrMeta+Enter')
   await expect(box).toHaveAttribute('aria-checked', 'true')
   await box.click()
   await expect(box).toHaveAttribute('aria-checked', 'false')
@@ -75,8 +95,8 @@ test('a page is made of blocks by the keyboard, and saved as Markdown', async ({
   await window.keyboard.press('Escape')
   await expect(window.getByRole('listbox')).toHaveCount(0)
   await window.keyboard.press('Backspace')
-  await window.keyboard.press('Shift+Alt+ArrowLeft')
-  await window.keyboard.press('Meta+b')
+  for (let left = 'boxes'.length; left > 0; left--) await window.keyboard.press('Shift+ArrowLeft')
+  await window.keyboard.press('ControlOrMeta+b')
   await expect.poll(async () => (await nonlinear.call(read(page))).text).toBe('- [ ] Count the **boxes**\n\nBefore.\n')
 })
 

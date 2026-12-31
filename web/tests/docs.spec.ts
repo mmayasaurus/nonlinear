@@ -11,6 +11,8 @@ const still = (page: Page, look: Record<string, string> = {}) => openDocs(page, 
 async function openDocs<T>(page: Page, how: (page: Page, look: Record<string, string>) => Promise<T>, look: Record<string, string>) {
   const said = await how(page, { only: 'docs', ...look })
   await expect(look['empty'] === undefined && look['home'] === undefined && look['versions'] === undefined && page.viewportSize()?.width !== 960 ? tree(page).getByRole('row').first() : page.getByRole('heading', { level: 1 })).toBeVisible()
+  // The editor is fetched, and takes the place of the text that can only be read.
+  if (look['writes'] !== undefined) await expect(page.locator('.page-write')).toBeVisible()
   return said
 }
 const tree = (page: Page) => page.getByRole('treegrid', { name: 'Pages' })
@@ -56,6 +58,7 @@ for (const { name, size, ...look } of looks) {
         only: 'docs', mode: look.colorScheme, theme: look.theme, ...('font' in look && { font: look.font }), ...state,
       })
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      if (state['writes'] !== undefined) await expect(page.locator('.page-write')).toBeVisible()
       await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
       expect(await expectBigEnough(page)).toBeGreaterThan(4)
     }
