@@ -1,4 +1,5 @@
 -- A team takes new findings into Triage while it shows a status of that kind.
+ALTER TABLE teams ADD COLUMN triage_needs TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE teams ADD COLUMN agents_wait INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE teams ADD COLUMN sorted_by INTEGER REFERENCES crew(id);
 ALTER TABLE issues ADD COLUMN found_at INTEGER REFERENCES issues(id);

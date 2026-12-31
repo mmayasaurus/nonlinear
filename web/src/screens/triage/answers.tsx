@@ -52,6 +52,10 @@ export function Answers(props: ShownProps) {
   /** Whether it was put away when the days were opened. Somebody can do it meanwhile. */
   const [seenAway, setSeenAway] = useState(issue.away)
   const ask = (what: Asking) => {
+    if (what === 'duplicate') {
+      setTyped('')
+      onSearch?.('')
+    }
     if (what === 'away' || what === 'back') setSeenAway(issue.away)
     setAsking(what)
   }
@@ -134,14 +138,14 @@ export function Answers(props: ShownProps) {
           search="Number or words"
           onSearch={(now) => {
             setTyped(now)
-            onSearch(now)
+            onSearch?.(now)
           }}
           filter={false}
           nothing={found === null ? 'Searching…' : 'No issue has this number or these words.'}
           foot="Its text and its files stay, and the two link to each other."
         >
           {similar.length > 0 && (
-            <MenuSection {...(typed.trim() === '' ? { title: 'Recent issues' } : { label: 'What was found' })}>
+            <MenuSection {...(typed.trim() === '' ? { title: 'Most similar' } : { label: 'What was found' })}>
               {similar.map((one) => (
                 <MenuItem
                   key={one.id}

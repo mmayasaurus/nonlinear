@@ -641,18 +641,35 @@ fn words(
             |day| format!("Until {day}"),
         )),
         "template.save" => return its(text("name"), Text::Own),
-        "team.triage" => side.get("rule").map(|rule| {
+        "team.triage" => {
+            let rule = &side["rule"];
             let intake = if rule["agents_wait"] == true {
                 "Agent findings wait"
             } else {
                 "Agent findings skip Triage"
             };
-            let who = rule["sorted_by"].as_i64().map_or_else(
-                || "only you".into(),
-                |id| format!("you and crew member {id}"),
-            );
-            format!("{intake} · {who}")
-        }),
+            let who = match rule["sorted_by"].as_i64() {
+                Some(id) => format!("you and {}", name_of(conn, id)?),
+                None => "only you".into(),
+            };
+            let needs = rule["needs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|field| match field.as_str()? {
+                    "type" => Some("Type"),
+                    "priority" => Some("Priority"),
+                    "project" => Some("Project"),
+                    "done_means" => Some("Done means"),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let mut words = format!("{intake} · {who}");
+            if !needs.is_empty() {
+                words.push_str(&format!(" · Required for To do: {}", needs.join(", ")));
+            }
+            Some(words)
+        }
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;

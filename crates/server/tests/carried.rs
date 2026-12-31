@@ -2472,6 +2472,7 @@ async fn what_the_owner_is_told() {
         ask(&s, &window, Op::Window(inbox)).await
     };
     let two = Numbers {
+        triage: 0,
         waiting: 2,
         unread: 2,
     };
@@ -2528,6 +2529,7 @@ async fn what_the_owner_is_told() {
     let marked: u32 = ask(&s, &window, read(ReadLines::All { page_at })).await;
     assert_eq!(marked, 1);
     let none = Numbers {
+        triage: 0,
         waiting: 2,
         unread: 0,
     };

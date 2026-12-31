@@ -48,17 +48,17 @@ pub(crate) fn arrival(
     Ok((Some(status.id), found_at))
 }
 
-fn rule(conn: &Connection, team: i64) -> Result<TriageRule, CoreError> {
-    Ok(conn.query_row(
-        "SELECT agents_wait, sorted_by FROM teams WHERE id=?1",
+pub(crate) fn rule(conn: &Connection, team: i64) -> Result<TriageRule, CoreError> {
+    let (agents_wait, sorted_by, needs) = conn.query_row(
+        "SELECT agents_wait, sorted_by, triage_needs FROM teams WHERE id=?1 AND trashed_at IS NULL",
         [team],
-        |r| {
-            Ok(TriageRule {
-                agents_wait: r.get(0)?,
-                sorted_by: r.get(1)?,
-            })
-        },
-    )?)
+        |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)),
+    ).optional()?.ok_or_else(|| CoreError::NotFound("Restore the team before changing Triage settings.".into()))?;
+    Ok(TriageRule {
+        agents_wait,
+        sorted_by,
+        needs: serde_json::from_str(&needs)?,
+    })
 }
 
 fn set_rule(tx: &Tx, team: i64, from: &TriageRule, to: &TriageRule) -> Result<(), CoreError> {
@@ -70,7 +70,9 @@ fn set_rule(tx: &Tx, team: i64, from: &TriageRule, to: &TriageRule) -> Result<()
     if from == to {
         return Ok(());
     }
-    if let Some(crew) = to.sorted_by {
+    if let Some(crew) = to.sorted_by
+        && from.sorted_by != to.sorted_by
+    {
         crate::people::person(tx.conn, &json!(crew))?.can_be_chosen()?;
         if !may_work_in(tx.conn, crew, team)? {
             return Err(CoreError::Invalid(
@@ -79,8 +81,13 @@ fn set_rule(tx: &Tx, team: i64, from: &TriageRule, to: &TriageRule) -> Result<()
         }
     }
     tx.conn.execute(
-        "UPDATE teams SET agents_wait=?2, sorted_by=?3 WHERE id=?1",
-        params![team, to.agents_wait, to.sorted_by],
+        "UPDATE teams SET agents_wait=?2, sorted_by=?3, triage_needs=?4 WHERE id=?1",
+        params![
+            team,
+            to.agents_wait,
+            to.sorted_by,
+            serde_json::to_string(&to.needs)?
+        ],
     )?;
     tx.event(
         "team.triage",
@@ -232,10 +239,34 @@ fn decide(tx: &Tx, issue: &Found, answer: &TriageAnswer) -> Result<(), CoreError
             let id = chosen.ok_or_else(|| {
                 CoreError::Invalid("Choose a visible To do or Backlog status.".into())
             })?;
+            let target = status_numbered(tx.conn, id)?;
+            if target.kind == "todo" {
+                use nonlinear_wire::TriageNeed;
+                let needs = rule(tx.conn, issue.team)?.needs;
+                if !needs.is_empty() {
+                    let (kind, project, priority, means): (bool, bool, bool, bool) = tx.conn.query_row(
+                        "SELECT type IS NOT NULL, project_id IS NOT NULL, priority > 0,
+                         EXISTS(SELECT 1 FROM done_means WHERE issue_id=?1) FROM issues WHERE id=?1",
+                        [issue.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                    for need in needs {
+                        let missing = match need {
+                            TriageNeed::Type if !kind => "a type",
+                            TriageNeed::Project if !project => "a project",
+                            TriageNeed::Priority if !priority => "a priority",
+                            TriageNeed::DoneMeans if !means => "a line under “Done means”",
+                            _ => continue,
+                        };
+                        return Err(CoreError::Invalid(format!(
+                            "Add {missing} to {} before taking it to To do.",
+                            issue.name
+                        )));
+                    }
+                }
+            }
             if crate::pull_moves::merged_in_triage(tx.conn, issue.id)? {
                 first_status(tx.conn, issue.team, "needs_check")?
             } else {
-                status_numbered(tx.conn, id)?
+                target
             }
         }
         TriageAnswer::Decline { why } => {
@@ -287,6 +318,18 @@ fn today(now: Ms) -> Result<String, CoreError> {
         .ok_or_else(|| CoreError::Invalid("Check the date on your Mac.".into()))
 }
 
+const ASLEEP: &str = "NOT EXISTS (SELECT 1 FROM events e WHERE e.issue_id=snoozed.issue_id
+    AND e.id>snoozed.since_event AND e.kind IN ('comment.add','ask.answer','ask.report','attachment.add','pull.new','pull.change'))";
+
+pub(crate) fn count(conn: &Connection, now: Ms) -> Result<u32, CoreError> {
+    Ok(conn.prepare_cached(&format!(
+        "SELECT count(*) FROM statuses s JOIN issues i ON i.status_id=s.id JOIN teams t ON t.id=i.team_id
+         WHERE s.kind='triage' AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM snoozed WHERE whose='owner' AND issue_id=i.id
+         AND (until IS NULL OR until > ?1) AND {ASLEEP})"
+    ))?.query_row([today(now)?], |r| r.get(0))?)
+}
+
 /// Activity after the snooze wakes the issue. A question written in the same step
 /// comes before the snooze, so it can't answer itself.
 pub(crate) fn snoozed(
@@ -294,11 +337,12 @@ pub(crate) fn snoozed(
     issue: i64,
     now: Ms,
 ) -> Result<Option<Snoozed>, CoreError> {
-    let away = conn.prepare_cached(
-        "SELECT until FROM snoozed WHERE whose='owner' AND issue_id=?1
-        AND NOT EXISTS (SELECT 1 FROM events WHERE issue_id=?1 AND id>since_event AND
-        kind IN ('comment.add','ask.answer','ask.report','attachment.add','pull.new','pull.change'))")?
-        .query_row([issue], |r| Ok(Snoozed { until: r.get(0)? })).optional()?;
+    let away = conn
+        .prepare_cached(&format!(
+            "SELECT until FROM snoozed WHERE whose='owner' AND issue_id=?1 AND {ASLEEP}"
+        ))?
+        .query_row([issue], |r| Ok(Snoozed { until: r.get(0)? }))
+        .optional()?;
     if let Some(day) = away.as_ref().and_then(|a| a.until.as_ref())
         && day <= &today(now)?
     {
@@ -355,7 +399,12 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         find_issue(tx.conn, &name)?;
         let from: Option<Snoozed> = serde_json::from_value(event.after.clone())?;
         let to: Option<Snoozed> = serde_json::from_value(event.before.clone())?;
-        put_away(tx, issue, from.as_ref(), to.as_ref())?;
+        let day = today(tx.now)?;
+        let active = |away: &Snoozed| away.until.as_ref().is_none_or(|until| until > &day);
+        let to = to.filter(active);
+        if snoozed(tx.conn, issue, tx.now)? != to {
+            put_away(tx, issue, from.filter(active).as_ref(), to.as_ref())?;
+        }
         Ok(format!("Restored the snooze settings for {name}."))
     } else {
         let team = event.after["team"].as_i64().unwrap_or_default();

@@ -37,7 +37,7 @@ export function after(before: Value, to: JsonValue): Value {
   return [...before.filter((one) => !remove.includes(one)), ...add.filter((one) => !before.includes(one))]
 }
 
-/** Whoever reads an issue and then presses "Use it" goes by what stood there at first. The values
+/** Whoever reads an issue and then presses "Take it" goes by what stood there at first. The values
     can stand out of sight by then, and an agent can have changed one meanwhile. */
 export function useSeen(issue: InTriage): Seen {
   const seen = useRef<Record<SuggestedField, Entry>>({

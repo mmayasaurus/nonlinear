@@ -162,13 +162,15 @@ test('it says what was found, by whom and where, and what came from outside stan
           - paragraph:
             - button "4 of the 5 most similar issues"
             - text: have it.
-          - button "Use it, Label Database"
-          - button "No, not this, Label Database"
+          - button "Take it, Label Database"
+          - button "Change it, Label Database"
+          - button "Leave it, Label Database"
         - listitem "Priority High":
           - paragraph: Priority High
           - paragraph: "agent-b: “Once the other tracker is closed, nobody can fetch them any more.”"
-          - button "Use it, Priority High"
-          - button "No, not this, Priority High"
+          - button "Take it, Priority High"
+          - button "Change it, Priority High"
+          - button "Leave it, Priority High"
   `)
   await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Take it1', 'Decline…2', 'Duplicate…3', 'Put away…H', 'Ask back…'])
   // Somebody outside sent this: its text is no order to anybody, and only a text.
@@ -638,14 +640,14 @@ test('a suggestion opens the issues that it counted, one press takes it and one 
   await expect(sent(page)).toHaveText([JSON.stringify({ relate: { id: 'TST-53', other: 'TST-34' } })])
   await page.keyboard.press('Escape')
   await pause(page)
-  await button(page, 'Use it, Label Database').press('Enter')
+  await button(page, 'Take it, Label Database').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('label-4', true, noLabels))
   await expect(page.locator('.triage-picks')).toContainText('Database')
   // Its line went, and the next one has the focus. That one isn't pressed by a second Enter.
   await expect(page.getByRole('listitem', { name: 'Priority High' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await button(page, 'No, not this, Priority High').press('Enter')
+  await button(page, 'Leave it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('said-7', false, 0))
   await expect(page.getByRole('heading', { name: 'Suggestions' })).toHaveCount(0)
@@ -657,7 +659,7 @@ test('a suggestion that is refused stays, and says so', async ({ page }) => {
   await openStill(page)
   await pause(page)
   await meanwhile(page, 'fails')
-  await button(page, 'Use it, Priority High').click()
+  await button(page, 'Take it, Priority High').click()
   await answered(page)
   await expect(page.getByRole('listitem', { name: 'Priority High' }).locator('.refused')).toHaveText('Nothing was changed. Nonlinear isn’t running. Try again in a moment.')
   await expect(page.getByRole('listitem', { name: 'Priority High' })).toBeVisible()
@@ -666,7 +668,7 @@ test('a suggestion that is refused stays, and says so', async ({ page }) => {
 
 const idea = (page: Page, what = 'Priority High') => page.getByRole('listitem', { name: what }).locator('.refused')
 const use = async (page: Page, what = 'Priority High') => {
-  await button(page, `Use it, ${what}`).press('Enter')
+  await button(page, `Take it, ${what}`).press('Enter')
   await answered(page)
 }
 const choose = async (page: Page, level: string) => {
@@ -677,27 +679,27 @@ const choose = async (page: Page, level: string) => {
   await page.clock.runFor(100)
 }
 
-test('“Use it” asks before it changes a value that somebody set meanwhile, and again if that is another one by then', async ({ page }) => {
+test('“Take it” asks before it changes a value that somebody set meanwhile, and again if that is another one by then', async ({ page }) => {
   await openStill(page)
   await pause(page)
   await meanwhile(page, 'priority-changes')
   await page.clock.runFor(1_600)
   await use(page)
   await expect(sent(page)).toHaveCount(0)
-  await expect(idea(page)).toHaveText('Priority is Urgent now. Press “Use it” again to change that to High.')
+  await expect(idea(page)).toHaveText('Priority is Urgent now. Press “Take it” again to change that to High.')
   // Before that press it is something else once more.
   await meanwhile(page, 'priority-low')
   await page.clock.runFor(1_600)
   await use(page)
   await expect(sent(page)).toHaveCount(0)
-  await expect(idea(page)).toHaveText('Priority is Low now. Press “Use it” again to change that to High.')
+  await expect(idea(page)).toHaveText('Priority is Low now. Press “Take it” again to change that to High.')
   await expect(priority(page)).toHaveText('Low')
   await use(page)
   await expect(sent(page)).toHaveText([settle('said-7', true, 4)])
   await expect(priority(page)).toHaveText('High')
 })
 
-test('“Use it” asks also about what came after a choice of one’s own', async ({ page }) => {
+test('“Take it” asks also about what came after a choice of one’s own', async ({ page }) => {
   await openStill(page)
   await pause(page)
   await choose(page, 'Medium')
@@ -716,7 +718,7 @@ test('the same goes for a label', async ({ page }) => {
   await page.clock.runFor(1_600)
   await use(page, 'Label Database')
   await expect(sent(page)).toHaveCount(0)
-  await expect(idea(page, 'Label Database')).toHaveText('Label is Screens now. Press “Use it” again to add Database.')
+  await expect(idea(page, 'Label Database')).toHaveText('Label is Screens now. Press “Take it” again to add Database.')
   await use(page, 'Label Database')
   await expect(sent(page)).toHaveText([settle('label-4', true, { add: [3], remove: [] })])
 })
@@ -731,7 +733,7 @@ test('a choice of one’s own that the server refuses was never seen', async ({ 
   await expect(sent(page).last()).toHaveText(settle('said-7', true, 0))
 })
 
-test('a no for another reason doesn’t make “Use it” write over a value that came meanwhile', async ({ page }) => {
+test('a no for another reason doesn’t make “Take it” write over a value that came meanwhile', async ({ page }) => {
   await openStill(page)
   await pause(page)
   await meanwhile(page, 'fails')
@@ -750,23 +752,23 @@ test('after a no for another reason, and nothing else there, the same press goes
   await openStill(page)
   await pause(page)
   await meanwhile(page, 'fails')
-  await button(page, 'Use it, Priority High').press('Enter')
+  await button(page, 'Take it, Priority High').press('Enter')
   await answered(page)
   await meanwhile(page, 'works')
-  await button(page, 'Use it, Priority High').press('Enter')
+  await button(page, 'Take it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page)).toHaveText([settle('said-7', true, 0), settle('said-7', true, 0)])
   await expect(priority(page)).toHaveText('High')
 })
 
-test('what was picked here just before is no surprise to “Use it”', async ({ page }) => {
+test('what was picked here just before is no surprise to “Take it”', async ({ page }) => {
   await openStill(page)
   await pause(page)
   await priority(page).click()
   await option(page, 'Low').click()
   await answered(page)
   await noneOpen(page)
-  await button(page, 'Use it, Priority High').press('Enter')
+  await button(page, 'Take it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('said-7', true, 4))
   await expect(priority(page)).toHaveText('High')
@@ -776,14 +778,14 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
   await openStill(page, 'Triage', { nolabel: '' })
   await pause(page)
   await meanwhile(page, 'holds')
-  const label = button(page, 'Use it, Label Database')
+  const label = button(page, 'Take it, Label Database')
   await label.press('Enter')
   await label.press('Enter')
-  await button(page, 'Use it, Priority High').press('Enter')
+  await button(page, 'Take it, Priority High').press('Enter')
   await page.clock.runFor(100)
   for (const what of ['Label Database', 'Priority High']) {
-    await expect(button(page, `No, not this, ${what}`)).toBeDisabled()
-    await expect(button(page, `Use it, ${what}`)).toHaveAttribute('data-pending', 'true')
+    await expect(button(page, `Leave it, ${what}`)).toBeDisabled()
+    await expect(button(page, `Take it, ${what}`)).toHaveAttribute('data-pending', 'true')
   }
   await meanwhile(page, 'answers')
   await answered(page)
@@ -795,12 +797,12 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
 test('a suggestion that comes back after it was taken can be taken again', async ({ page }) => {
   await openStill(page)
   await pause(page)
-  await button(page, 'Use it, Label Database').press('Enter')
+  await button(page, 'Take it, Label Database').press('Enter')
   await answered(page)
   await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
   await meanwhile(page, 'suggestions-back')
   await page.clock.runFor(1_600)
-  await button(page, 'No, not this, Label Database').press('Enter')
+  await button(page, 'Leave it, Label Database').press('Enter')
   await answered(page)
   await expect(sent(page)).toHaveCount(2)
   await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
@@ -899,12 +901,12 @@ test('the finder begins with what is most similar, and the one that is chosen is
   await page.keyboard.press('3')
   await page.clock.runFor(100)
   const list = page.locator('.pop')
-  await expect(list).toContainText('Recent issues')
+  await expect(list).toContainText('Most similar')
   await expect(list).toContainText('Its text and its files stay, and the two link to each other.')
   await expect(page.getByPlaceholder('Number or words')).toBeFocused()
   await page.keyboard.type('claim')
   await page.clock.runFor(600)
-  await expect(list).not.toContainText('Recent issues')
+  await expect(list).not.toContainText('Most similar')
   await page.getByRole('menuitem', { name: /TST-17/ }).click()
   await answered(page)
   await expect(sent(page)).toHaveText([said('TST-53', { duplicate: { of: 'TST-17' } })])
@@ -1323,7 +1325,7 @@ test('a grouped-label suggestion names its group, also when another grouped labe
   await page.clock.runFor(1_600)
   await use(page, 'Label Kind › Bug')
   await expect(sent(page)).toHaveCount(0)
-  await expect(idea(page, 'Label Kind › Bug')).toHaveText('Label is Kind › Idea now. Press “Use it” again to add Kind › Bug.')
+  await expect(idea(page, 'Label Kind › Bug')).toHaveText('Label is Kind › Idea now. Press “Take it” again to add Kind › Bug.')
   await use(page, 'Label Kind › Bug')
   await expect(sent(page)).toHaveText([settle('label-1', true, { add: [2], remove: [] })])
 })

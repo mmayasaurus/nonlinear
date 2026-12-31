@@ -35,6 +35,7 @@ import './triage.css'
 export interface TriageProps extends OfTeams {
   /** Those that have Triage, in their order. With several the page has a part for each. */
   teams: readonly TriageTeam[]
+  show?: typeof Shown
 }
 
 /** What the page has whatever team an issue is of. */
@@ -80,8 +81,8 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
   onEdit: (edits: Edit[]) => Promise<unknown>
   /** Issues that one can be a duplicate of. `null` while they are looked for. With nothing
       typed those that are most like it would be good ones. */
-  found: readonly FoundIssue[] | null
-  onSearch: (typed: string) => void
+  found?: readonly FoundIssue[] | null
+  onSearch?: (typed: string) => void
   /** `useScreenKeys` of the window. */
   useKeys: (where: () => Exclude<Where, 'dialog'>, act: (does: Does) => boolean) => void
   /** Why nothing can be changed now. What is being written can still be written. */
@@ -93,7 +94,7 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
     An answer goes out at the press, and the next issue is open at once. If the server says no,
     the issue is back in its place, a message says why, and nothing that was written is lost. */
 export function Triage(props: TriageProps) {
-  const { teams, waiting, sent, known: { crew }, today, open, onOpen } = props
+  const { teams, waiting, sent, known: { crew }, today, open, onOpen, show: Show = Shown } = props
   const here = waiting.filter(({ id }) => !isGone(sent[id]))
   const parts = teams.map((its) => ({ its, ...sortTriage(here.filter(({ id }) => isOf(id, its.team))) }))
   const { away } = sortTriage(here)
@@ -239,7 +240,7 @@ export function Triage(props: TriageProps) {
         />
         {shown && its ? (
           <Goes key={shown.id} returnTo={goOn} isOwn={() => answered.current?.id === shown.id}>
-            <Shown
+            <Show
               {...props}
               {...its}
               issue={shown}

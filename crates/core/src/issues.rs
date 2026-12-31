@@ -95,9 +95,9 @@ impl Store {
         let input = (&new, anyway, blocked_by);
         let file = |tx: &Tx| {
             let mut new = new.clone();
-            let team = team_for(tx.conn, tx.ctx.actor, &new)?;
-            let (chosen, incomplete_template) =
-                crate::templates::fill(tx, team, &mut new, template)?;
+            let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
+            let given = Given::read(&new)?.with(brought);
+            let place = Destination::of(tx, &new)?;
             // The window has already copied the template and the owner may have
             // edited every field since. Remember only where the draft started.
             let applied = if let Some(id) = applied {
@@ -106,13 +106,11 @@ impl Store {
                 }
                 tx.conn.query_row(
                     "SELECT id FROM templates WHERE id=?1 AND (team_id=?2 OR team_id IS NULL) AND emptied_at IS NULL",
-                    (id, team), |row| row.get::<_, i64>(0),
+                    (id, place.team), |row| row.get::<_, i64>(0),
                 ).optional()?
             } else {
                 None
             };
-            let given = Given::read(&new)?.with(brought);
-            let place = Destination::of(tx, &new)?;
             let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
             let used = chosen.as_ref().map(|one| one.id).or(applied);
             if let Some(id) = used {
@@ -686,7 +684,7 @@ fn destinations(
     Ok(places)
 }
 
-fn team_for(conn: &Connection, actor: Actor, new: &NewIssue) -> Result<i64, CoreError> {
+pub(crate) fn team_for(conn: &Connection, actor: Actor, new: &NewIssue) -> Result<i64, CoreError> {
     match &new.team {
         Some(prefix) => team_id(conn, prefix),
         None => only_team(conn, actor),

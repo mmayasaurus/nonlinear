@@ -381,7 +381,6 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         });
     }
     if matches!(kind, "template" | "rules") {
-        // `template-1-new`, `template-1-7` and `rules-1` begin with the number of the team.
         if kind == "template"
             && let Some((_, number)) = name.split_once('-')
             && let Ok(template) = number.parse::<i64>()
@@ -394,6 +393,10 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             return Ok(Item(TrashKind::Template, template));
         }
         let first = name.split('-').next().unwrap_or_default();
+        // A new shared template belongs to no team.
+        if kind == "template" && first == "all" {
+            return Ok(Absent);
+        }
         let Ok(id) = first.parse::<i64>() else {
             return Ok(Unknown);
         };

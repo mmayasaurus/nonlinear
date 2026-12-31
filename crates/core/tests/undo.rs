@@ -198,6 +198,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
     let rule = nonlinear_wire::TriageRule {
+        needs: vec![],
         agents_wait: true,
         sorted_by: None,
     };
@@ -210,6 +211,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
                         "TST",
                         &rule,
                         &nonlinear_wire::TriageRule {
+                            needs: vec![],
                             agents_wait: false,
                             sorted_by: None,
                         },

@@ -611,10 +611,12 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::TriageRule {
             team: "TST".into(),
             from: nonlinear_wire::TriageRule {
+                needs: vec![],
                 agents_wait: true,
                 sorted_by: None,
             },
             to: nonlinear_wire::TriageRule {
+                needs: vec![],
                 agents_wait: false,
                 sorted_by: None,
             },

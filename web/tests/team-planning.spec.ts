@@ -106,7 +106,7 @@ test('an agent may sort only after it was chosen, and then it says what that mea
   await open(page, 'TeamPlanning')
   await page.getByRole('radio', { name: 'One agent, too…' }).focus()
   await page.keyboard.press('Space')
-  await expect(part(page, 'Triage')).toContainText('It can take something in that you would have declined.')
+  await expect(part(page, 'Triage')).toContainText('This agent can accept an issue you might decline.')
   expect(await called(page)).toEqual([])
   await pick(page, /Which agent$/, 'agent-b')
   await expect(button(page, /Which agent$/)).toContainText('agent-b')

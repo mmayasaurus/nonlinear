@@ -7,3 +7,8 @@ CREATE TABLE templates (
     emptied_at INTEGER
 );
 ALTER TABLE issues ADD COLUMN template_id INTEGER REFERENCES templates(id);
+
+-- Keep the list in who_put_it_there in the same order.
+DROP INDEX trashings;
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
+  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash', 'template.trash');

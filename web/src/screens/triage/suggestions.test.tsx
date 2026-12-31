@@ -117,8 +117,8 @@ function runSettle(steps: readonly (readonly Suggestion[])[]) {
     flush()
     if (stage === 0) {
       stage = 1
-      const pressUse = findPress(tree, 'Use it, Label Database')
-      if (!pressUse) throw new Error('Use it button not found.')
+      const pressUse = findPress(tree, 'Take it, Label Database')
+      if (!pressUse) throw new Error('Take it button not found.')
       pressUse()
     }
     const next = steps[stage]
@@ -225,8 +225,8 @@ test('a grouped-label suggestion names its group everywhere, including when anot
     if (stage === 0) {
       stage = 1
       firstTree = tree
-      const pressUse = findPress(tree, 'Use it, Label Kind › Bug')
-      if (!pressUse) throw new Error('Use it button for Kind › Bug not found.')
+      const pressUse = findPress(tree, 'Take it, Label Kind › Bug')
+      if (!pressUse) throw new Error('Take it button for Kind › Bug not found.')
       pressUse()
       setSuggestions([])
     }
@@ -258,8 +258,8 @@ test('a grouped-label suggestion names its group everywhere, including when anot
       setLabels([2])
     } else if (warnStage === 1) {
       warnStage = 2
-      const pressUse = findPress(tree, 'Use it, Label Kind › Bug')
-      if (!pressUse) throw new Error('Use it button for Kind › Bug not found.')
+      const pressUse = findPress(tree, 'Take it, Label Kind › Bug')
+      if (!pressUse) throw new Error('Take it button for Kind › Bug not found.')
       pressUse()
     } else {
       warnedTree = tree
@@ -267,5 +267,5 @@ test('a grouped-label suggestion names its group everywhere, including when anot
     return null
   }
   renderToStaticMarkup(<WarnHarness />)
-  expect(renderToStaticMarkup(<>{warnedTree}</>)).toContain('Label is Kind › Idea now. Press “Use it” again to add Kind › Bug.')
+  expect(renderToStaticMarkup(<>{warnedTree}</>)).toContain('Label is Kind › Idea now. Press “Take it” again to add Kind › Bug.')
 })

@@ -172,6 +172,8 @@ pub enum InboxFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Numbers {
+    /// Issues waiting in Triage, excluding active snoozes.
+    pub triage: u32,
     /// What waits for an answer or a check: open questions, notices of Nonlinear itself,
     /// and issues that only the owner can accept. An answer that an agent passed on isn't
     /// in it.

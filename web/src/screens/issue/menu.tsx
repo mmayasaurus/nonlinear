@@ -24,6 +24,7 @@ export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, off, onSav
   const [isOpen, setOpen] = useState(false)
   const [name, setName] = useState('')
   const { send, stateOf } = useSendingTold()
+  const [showProblem, setShowProblem] = useState(false)
   const { isSending, problem } = stateOf('save')
   return (
     <AllOff value={undefined}>
@@ -65,10 +66,13 @@ export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, off, onSav
           {asksTrash ? 'Put it in the trash…' : 'Put it in the trash'}
         </MenuItem>
       </Menu>
-      {onSaveTemplate && isOpen && <NameAsk anchor={more} title="Save as a template" act="Save template"
-        {...{ name, isOpen, isSending, problem, off }} onName={setName} onOpenChange={setOpen}
+      {onSaveTemplate && <NameAsk anchor={more} returnTo={() => more.current} title="Save as a template" act="Save template"
+        {...{ name, isOpen, isSending, off }} problem={showProblem ? problem : undefined}
+        onName={(text) => { setName(text); setShowProblem(false) }}
+        onOpenChange={(open) => { setOpen(open); setShowProblem(false) }}
         onDone={() => {
           if (name.trim() === '' || isSending || off) return
+          setShowProblem(true)
           send('save', { no: 'The template wasn’t saved.' }, () => onSaveTemplate(name.trim()), () => {
             setOpen(false)
             setName('')

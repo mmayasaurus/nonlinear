@@ -74,6 +74,11 @@ fn twins() -> (Bench, [Twin; 2]) {
         let whole = nonlinear_core::SaidState::Whole;
         assert!(b.store.chat_said(coming, whole).unwrap());
         let template = nonlinear_wire::IssueTemplate {
+            shape: nonlinear_wire::IssueShape {
+                project: Some(project),
+                labels: vec!["size › Big".into()],
+                ..Default::default()
+            },
             team: Some(team.into()),
             name: SAID.into(),
             ..Default::default()
@@ -294,6 +299,12 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
         };
         its_issue && !(of == "brain" && ["add", "trash", "put_back"].contains(&what))
             || names(of)
+            || kind == "template.save"
+                && number_in(event, "template").is_some_and(|id| {
+                    changed
+                        .keys()
+                        .any(|row| row.0 == "templates" && row.1 == id.to_string())
+                })
             || of == "check" && names("comment")
     });
     about.map(|((_, id), _)| id.clone()).collect()
@@ -455,6 +466,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "projects 1: emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
             "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 2, issue 4, rule 2: gone",
+            "templates 1: body",
         ],
     ),
     (
@@ -463,6 +475,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "issue_labels 1, 2, 3, 4: gone",
             "labels 1: emptied_at grp name pick_one trashed_at",
             "project_labels 1: gone",
+            "templates 1: body",
         ],
     ),
     (

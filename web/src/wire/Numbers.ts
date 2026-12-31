@@ -6,6 +6,10 @@
  */
 export type Numbers = { 
 /**
+ * Issues waiting in Triage, excluding active snoozes.
+ */
+triage: number, 
+/**
  * What waits for an answer or a check: open questions, notices of Nonlinear itself,
  * and issues that only the owner can accept. An answer that an agent passed on isn't
  * in it.

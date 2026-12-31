@@ -57,6 +57,7 @@ export interface ListViewState {
 
 export interface NewIssueProps {
   beginWithTemplate?: boolean
+  previewingTemplate?: boolean
   templates?: readonly import('../../wire/IssueTemplate.ts').IssueTemplate[] | undefined
   onTemplate?: ((one: import('../../wire/IssueTemplate.ts').IssueTemplate) => void) | undefined
   isOpen: boolean
@@ -233,7 +234,7 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
@@ -245,6 +246,7 @@ function Writing({
   const putAway = useRef<HTMLButtonElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
   const [choosing, setChoosing] = useState(beginWithTemplate === true)
+  if (choosing && templates?.length === 0) setChoosing(false)
   const [isPreview, setIsPreview] = useState(false)
   const [loaded, setLoaded] = useState<LoadedList | null>(null)
   const [readError, setReadError] = useState<{ key: string; says: string } | null>(null)
@@ -590,7 +592,7 @@ function Writing({
               onPutBack={onPutBack}
               onForget={onForget}
               returnTo={toTitle}
-              alone={kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
+              alone={previewingTemplate ? 'Template preview' : kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
               allHref={allDraftsHref}
               otherCount={otherDrafts}
             />
@@ -1116,11 +1118,12 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more }: PicksProps) {
   const { team, dueOn } = draft
+  const picks = useRef<HTMLDivElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
-    <div className="new-issue-picks">
+    <div className="new-issue-picks" ref={picks}>
       <Picker
         label="Project"
         none="Project"
@@ -1141,6 +1144,7 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         }}
       />
       {draft.kind && <Picker label="Type" none="Type" icon="shape" value={draft.kind}
+        returnTo={() => picks.current?.querySelector<HTMLElement>('button')}
         choices={[{ id: '', name: 'No type' }, { id: draft.kind, name: draft.kind }]}
         onChange={(kind) => { set({ kind: kind || undefined }) }} />}
       <Picker

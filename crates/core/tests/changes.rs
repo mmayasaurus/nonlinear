@@ -1587,6 +1587,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.second_folder".into());
 
     let rule = nonlinear_wire::TriageRule {
+        needs: vec![],
         agents_wait: true,
         sorted_by: None,
     };
@@ -1598,6 +1599,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                     "TST",
                     &rule,
                     &nonlinear_wire::TriageRule {
+                        needs: vec![],
                         agents_wait: false,
                         sorted_by: None,
                     },

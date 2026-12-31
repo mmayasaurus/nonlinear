@@ -13,6 +13,8 @@ import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
+import type { TriageNeed } from '../../wire/TriageNeed.ts'
+import type { TriageRule } from '../../wire/TriageRule.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName, stepsOf } from '../estimates/scale.ts'
 import { Steps } from '../estimates/size.tsx'
@@ -93,7 +95,21 @@ function OnlyWhileOn({ row = false, children }: { row?: boolean; children: React
   return <WhileHere className={row ? 'team-row' : 'team-while-on'} returnTo={turnsItOn}>{children}</WhileHere>
 }
 
-export function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
+const fields: { id: TriageNeed; name: string }[] = [
+  { id: 'priority', name: 'Priority' }, { id: 'type', name: 'Type' }, { id: 'project', name: 'Project' }, { id: 'done_means', name: 'Done means' },
+]
+
+export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
+  const { now, set, no } = useSet(of)
+  return <section>
+    <h2>Triage</h2>
+    <Picker label="Required before moving to To do" showLabel look="field" several none="No required fields"
+      choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
+    {no}
+  </section>
+}
+
+export function TriageLine({ crew, off, unavailable, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: string | undefined }) {
   const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
   const isShared = sorted_by !== null || isChoosing
@@ -122,6 +138,7 @@ export function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<Te
                     returnTo={back}
                     label="Which agent"
                     none="Choose one"
+                    says={sorted_by === unavailable ? unavailable : undefined}
                     caret
                     off={off}
                     choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
@@ -134,7 +151,9 @@ export function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<Te
                 )}</OnlyWhileOn>
               )}
             </OnlyWhileOn>}
-            {isShared && <p className="plan-quiet">It can take something in that you would have declined.</p>}
+            {isShared && <p className="plan-quiet">{unavailable && sorted_by === unavailable
+              ? 'This reviewer is unavailable. Choose another agent or select “Only me” to prevent review if they return.'
+              : 'This agent can accept an issue you might decline.'}</p>}
           </>
         )}
         {no}
@@ -237,7 +256,7 @@ function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
 /** "6, one of them for your agents" */
 const templatesSaid = (count: number, forAgents: number) => `${number(count)}${forAgents === 0 ? '' : forAgents === count ? ', for your agents' : `, ${forAgents === 1 ? 'one' : number(forAgents)} of them for your agents`}`
 
-function More({ templates, rules, repeats, claim, trash }: TeamMore) {
+export function More({ templates, rules, repeats, claim, trash }: TeamMore) {
   const all: { name: string; says: ReactNode; href: string }[] = [
     ...(templates ? [{ name: 'Templates', says: templatesSaid(templates.count, templates.for_agents), href: templates.href }] : []),
     ...(rules ? [{

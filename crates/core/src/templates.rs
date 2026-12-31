@@ -119,10 +119,14 @@ fn save(tx: &Tx, from: Option<&IssueTemplate>, to: &IssueTemplate) -> Result<i64
     clean_type(shape.kind.as_deref())?;
     parse_labels(&shape.labels)?;
     crate::sizes::DONE_MEANS.read(&shape.done_means, |line| line)?;
-    if let Some(project) = shape.project {
+    if let Some(project) = shape.project
+        && from.is_none_or(|old| old.shape.project != shape.project)
+    {
         crate::projects::in_this_team(tx.conn, project, team, "the template")?;
     }
-    if let Some(owner) = &shape.owner {
+    if let Some(owner) = &shape.owner
+        && from.is_none_or(|old| old.shape.owner != shape.owner)
+    {
         crate::people::person(tx.conn, &json!(owner))?.can_be_chosen()?;
     }
     let body = serde_json::to_string(shape)?;
@@ -170,7 +174,6 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
 /// the default filled here. A team's own template comes before one for all teams.
 pub(crate) fn fill(
     tx: &Tx,
-    team: i64,
     new: &mut NewIssue,
     name: Option<&str>,
 ) -> Result<(Option<IssueTemplate>, bool), CoreError> {
@@ -185,6 +188,7 @@ pub(crate) fn fill(
     if name.is_none() && !matches!(tx.ctx.actor, Actor::Crew(_)) {
         return Ok((None, false));
     }
+    let team = crate::issues::team_for(tx.conn, tx.ctx.actor, new)?;
     let chosen = list(tx.conn, Some(team), None)?
         .into_iter()
         .find(|one| match name {

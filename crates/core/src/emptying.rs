@@ -837,6 +837,7 @@ fn empty(
         issues: going.list(TrashKind::Issue),
         projects: going.list(TrashKind::Project),
         labels: going.list(TrashKind::Label),
+        templates: going.list(TrashKind::Template),
     };
     gone.note_what_stays_without_it(tx)?;
     imported_words(tx.conn, &going)?;
@@ -1100,7 +1101,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', emptied_at = :now,
+        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1636,7 +1637,11 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
 
 /// Takes the words out of the events that a condition holds for. Who, what and when stays,
 /// and the database refuses every other change.
-fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result<(), CoreError> {
+pub(crate) fn blank(
+    conn: &Connection,
+    condition: &str,
+    of: impl rusqlite::ToSql,
+) -> Result<(), CoreError> {
     let sql =
         format!("UPDATE events SET before = ?1, after = ?1 WHERE {condition} AND before <> ?1");
     conn.execute(&sql, params![GONE, of])?;

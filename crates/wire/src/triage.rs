@@ -7,9 +7,22 @@ use std::collections::BTreeMap;
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct TriageRule {
+    #[serde(default)]
+    pub needs: Vec<TriageNeed>,
     pub agents_wait: bool,
     /// The crew number survives a rename.
     pub sorted_by: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+#[serde(rename_all = "snake_case")]
+pub enum TriageNeed {
+    Type,
+    Project,
+    Priority,
+    DoneMeans,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -187,6 +187,7 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
     let id = file(&a.ctx(), false);
     let outside = file(&other.ctx(), true);
     let from = TriageRule {
+        needs: vec![],
         agents_wait: true,
         sorted_by: None,
     };
@@ -203,6 +204,20 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
         .unwrap();
     let take = Take { to: "To do".into() };
     for protected in [&id, &outside] {
+        assert!(matches!(
+            b.store.stuck(&a.ctx(), protected, Some("Waiting")),
+            Err(CoreError::StandDown {
+                code: nonlinear_core::StandDownCode::Triage,
+                ..
+            })
+        ));
+        assert!(matches!(
+            b.store.done(&a.ctx(), protected, "Finished"),
+            Err(CoreError::StandDown {
+                code: nonlinear_core::StandDownCode::Triage,
+                ..
+            })
+        ));
         assert!(
             b.store
                 .judge(&a.ctx(), std::slice::from_ref(protected), &take)
@@ -318,6 +333,13 @@ fn a_template_copies_the_work_without_bypassing_triage() {
         .trash(&owner_ctx(), TrashKind::Template, &form.id.to_string())
         .unwrap();
     assert!(b.store.templates(None).unwrap().is_empty());
+    let trash = b.store.trashed().unwrap();
+    let item = trash
+        .items
+        .iter()
+        .find(|item| item.kind == TrashKind::Template)
+        .unwrap();
+    assert!(item.event > 0);
     let old = view(&b, &filed.id);
     assert_eq!(
         (old.title.as_str(), old.description.as_str(), old.priority),

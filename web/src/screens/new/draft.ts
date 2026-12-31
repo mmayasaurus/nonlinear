@@ -133,6 +133,15 @@ export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<
   const labels = known.labels.filter((item) => (item.team === null || item.team === draft.team) && shape.labels.includes(labelInFull(item)))
   const extra = shape.done_means.filter((text) => !before.doneMeans.some((line) => line.text === text))
   const owner = shape.owner === YOU || crewOf(known.crew, draft.team).some((one) => one.name === shape.owner) ? shape.owner : null
+  const ids = new Set(before.doneMeans.map((line) => line.id))
+  let index = 0
+  const added = extra.map((text) => {
+    let id: string
+    do {
+      id = `template-${String(one.id)}-${String(index++)}`
+    } while (ids.has(id))
+    return { id, text }
+  })
   const after: IssueDraft = {
     ...before, template: one.id,
     title: before.title || shape.title,
@@ -142,7 +151,7 @@ export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<
     project: before.project ?? known.projects.find((item) => item.team === draft.team && item.id === shape.project)?.id ?? null,
     labels: before.labels.length ? before.labels : labels.map((item) => item.id),
     owners: before.owners.length || !owner ? before.owners : [owner],
-    doneMeans: [...before.doneMeans, ...extra.map((text, i) => ({ id: `template-${String(one.id)}-${String(i)}`, text }))],
+    doneMeans: [...before.doneMeans, ...added],
   }
   return { before, after }
 }

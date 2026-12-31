@@ -581,7 +581,7 @@ pub(crate) fn waiting(conn: &Connection) -> Result<u32, CoreError> {
     Ok(questions.saturating_add(checks))
 }
 
-fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
+fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
     // All that weren't read, less those of what is in the trash, which are few.
     let happened = kinds_of(InboxFilter::Happened);
     let unread: u32 = conn.query_row(
@@ -602,6 +602,7 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         |r| r.get(0),
     )?;
     Ok(Numbers {
+        triage: crate::triage::count(conn, now)?,
         waiting: waiting(conn)?,
         unread,
     })
@@ -631,7 +632,7 @@ impl Store {
             }
             Ok(InboxPage {
                 lines,
-                numbers: numbers(conn)?,
+                numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
             })
         })
@@ -640,7 +641,7 @@ impl Store {
     /// How many things wait for the owner, and how many lines of the Inbox weren't read.
     /// Whoever shows such a number takes it from here.
     pub fn numbers(&self) -> Result<Numbers, CoreError> {
-        self.read(numbers)
+        self.read(|conn| numbers(conn, self.now()))
     }
 
     /// All that stands under "Waiting on you", as it was at one moment.
@@ -655,7 +656,7 @@ impl Store {
             Ok(Waiting {
                 asks: for_the_owner(conn, now)?,
                 checks,
-                numbers: numbers(conn)?,
+                numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
             })
         })

@@ -117,9 +117,10 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
-| 9a/3 | begun | #0 | Team and shared issue templates, defaults, agent filing, undo and trash are in place. Forms, parts and project templates remain. |
-| 9a/5 | begun | #0 | Team intake, reviewer permissions, decisions, snooze, asking back, notices, undo and `non triage` are in place. Required fields and matching a repeated decline remain. |
-| 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data in the window, with settings, shortcuts and guide articles. Browser verification, forms, suggestions, Automations and estimates remain. |
+| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. |
+| 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. |
+| 9a/6 | begun | #0 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
+| 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Browser verification, forms, project templates, sub-issues, agent suggestions, Automations and estimates remain. |
 | 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/14 | begun | #151 | Recurring issues and estimate voting are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/17 | begun | #151 | Cycles and the roadmap are built in the gallery with made-up data. Core and server support, calendar (`.ics`) export and real data are missing. |

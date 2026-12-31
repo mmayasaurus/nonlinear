@@ -68,11 +68,12 @@ const allFound: FoundIssue[] = issues.map(({ id, title, status_kind, outside }) 
 const rowOf = (id: string) => issues.find((one) => one.id === id)
 
 /** What the server does with a suggestion that is taken: it compares first, as with every edit. */
-function settled(one: InTriage, { suggestion, take, from }: Settle): InTriage | string {
+function settled(one: InTriage, { suggestion, take, from, changed: chosen }: Settle): InTriage | string {
   const its = one.suggestions.find(({ id }) => id === suggestion)
   if (!its || !take) return one
   const isList = its.field === 'labels' || its.field === 'owners'
-  const to = isList ? { add: [its.to], remove: [] } : its.to
+  const value = chosen ?? its.to
+  const to = isList ? { add: [value], remove: [] } : value
   return changed(one, [{ field: its.field, from, to }], one.id)
 }
 

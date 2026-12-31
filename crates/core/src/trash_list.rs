@@ -219,7 +219,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
+             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash', 'template.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
