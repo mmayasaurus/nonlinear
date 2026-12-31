@@ -344,14 +344,22 @@ pub(crate) fn by_agent(
         }
     }
     let sql = format!(
-        "{} AND events.actor=?1 AND coalesce(events.step,events.id) IN
-        (SELECT value FROM json_each(?2)) ORDER BY events.id DESC",
+        "{} AND coalesce(events.step,events.id) IN (SELECT value FROM json_each(?2))
+        AND (events.actor=?1 OR (events.op='automation_run'
+          AND events.kind NOT IN ('automation.run','automation.stop')
+          AND (SELECT first_event<=events.id AND undone IS NULL FROM automation_runs
+               WHERE event>=events.id ORDER BY event LIMIT 1)))
+        ORDER BY events.id DESC",
         history_select("events", "events.id")
     );
-    Ok((
-        lines(conn, &sql, params![who, json!(steps).to_string()], false)?,
-        left,
-    ))
+    let mut group = lines(conn, &sql, params![who, json!(steps).to_string()], false)?;
+    // Automations use the owner’s rights. The owner didn’t make these edits by hand.
+    for line in &mut group {
+        if line.by == "owner" {
+            line.by = "system".into();
+        }
+    }
+    Ok((group, left))
 }
 
 // Both ways of reading a line leave out the same private and removed words.

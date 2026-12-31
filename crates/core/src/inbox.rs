@@ -304,15 +304,15 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
     }
     let mut statement = tx.conn.prepare(
         // Undo leaves a stopped automation off. Its alert still matters.
-        "SELECT id, events FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))
+        "SELECT id, events, kind='automation' FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))
          AND NOT (kind='automation' AND (SELECT kind FROM events WHERE id=event_id)='automation.stop')",
     )?;
-    let lines: Vec<(i64, String)> = statement
+    let lines: Vec<(i64, String, bool)> = statement
         .query_map([serde_json::to_string(&issues)?], |r| {
-            Ok((r.get(0)?, r.get(1)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?
         .collect::<Result<_, _>>()?;
-    for (line, about) in lines {
+    for (line, about, automation) in lines {
         let about: Vec<i64> = serde_json::from_str(&about)?;
         if !about.iter().any(|event| events.contains(event)) {
             continue;
@@ -324,9 +324,10 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
                 // Nobody asked for it, so nobody can take it back.
                 None => false,
             };
-            if !taken_back {
-                holds.push(event);
+            if taken_back || (automation && crate::undo_rules::run_taken_back(tx.conn, event)?) {
+                continue;
             }
+            holds.push(event);
         }
         let count = i64::try_from(holds.len()).unwrap_or(i64::MAX);
         match holds.last() {
@@ -384,7 +385,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
                 continue;
             };
             let came_back = checks_before.binary_search(&issue).is_err()
-                && can_undo_ending(tx.conn, done_step)?;
+                && can_undo_ending(tx.conn, done_step, issue)?;
             if is_taken_back(tx.conn, done_step)? || came_back {
                 tx.conn.execute(
                     "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE id = ?1",
@@ -410,12 +411,14 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
 
 /// Whether the step that ended a check's wait was one the owner can take back (not a verdict,
 /// an import, or a merged pull request).
-fn can_undo_ending(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+fn can_undo_ending(conn: &Connection, step: i64, issue: i64) -> Result<bool, CoreError> {
     Ok(conn
         .query_row(
             "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo', 'undo_since')
+                    OR EXISTS (SELECT 1 FROM events WHERE issue_id=?2 AND step=?1
+                               AND op='automation_run' AND kind IN ('issue.status','issue.team'))
              FROM events WHERE id = ?1",
-            [step],
+            [step, issue],
             |r| r.get(0),
         )
         .optional()?

@@ -74,6 +74,9 @@ pub struct MovedOn {
     /// Other lines in the same call. Shown once, with its first question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub together: Option<Vec<crate::HistoryLine>>,
+    // An automation made this change following the agent’s edit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automated: bool,
 }
 
 /// A preview, or the same list with the events made by accepting it.
