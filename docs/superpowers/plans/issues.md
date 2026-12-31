@@ -409,6 +409,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/15 | "May I?": answer in the pane what an agent asks for | 12/14 |
 | 12/15b | An agent hands a small task to a model of your own | |
 | 12/15c | What a chat needs while its agent works: "/" and "@", a plan first, notes sent together | 12/15 |
+| 12/15d | At every message: a new chat from here, chapters, reading aloud; what a turn changed; suggestions; "Go ahead" | 12/7b, 12/15 |
 | 12/16 | Let one of your own models work, then attack chats that work | 12/15, 9i/3 |
 | 13/1 | Easy settings first, the rest folded, and words explained by a little "i" | |
 | 13/2 | Get the certificate, and try the signed app | 1b/20 |
@@ -6059,6 +6060,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: How much of the work shows can be chosen, and a plan can come first in a single chat.
 - Done: Notes on lines go out together, and a question on the side leaves no trace in the talk.
 - Done: The line under a conversation says the branch, its state and what the agent may do at every width.
+
+### 12/15d
+
+- For: What one wants to do with a message, or needs next, is right there.
+- Done: A new chat begins at any message, and the old one stays whole.
+- Done: A message can be marked as a chapter, read aloud, quoted, and made into an issue, a page or a fact.
+- Done: Under an answer stands how many files it changed, with the lines, and each opens beside the chat.
+- Done: Above the text field stands what runs in the background and what fits next, and each of these can be switched off and moved.
+- Done: Suggestions come from rules on this Mac and ask no model.
+- Done: "Go ahead" is one press at a chat, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
 
 ### 12/16
 
