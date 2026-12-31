@@ -36,6 +36,9 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
   const here = path + '?way=' + (way ?? '')
   const [shown, show] = useState<Showing>()
   const turn = useRef(0)
+  // Escape isn't a press in the panel, but it is the owner's doing: the keys don't rest after it.
+  const closed = useRef(false)
+  const wasClosed = () => closed.current || undefined
   const free = useVeilIsGone(0, shown?.turn ?? null)
   const onPage = shown && planHref(shown.project) === here
   useEffect(() => {
@@ -48,6 +51,7 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
   const project = shown && projects.find((one) => one.id === shown.project)
   if (shown && (shown.here !== here || closeGuide || hidden || !project?.orchestrator)) show(undefined)
   const close = () => {
+    closed.current = true
     show(undefined)
     requestAnimationFrame(() => { shown?.returnTo()?.focus() })
   }
@@ -61,6 +65,7 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
         go.to(target)
         return
       }
+      closed.current = false
       show({ here, project: id, issue, turn: ++turn.current, returnTo: shown?.project === id ? shown.returnTo : returnTo })
     },
     close,
@@ -80,14 +85,16 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
             close()
           }}
         >
-          <Beside key={project.id} {...{ project, shown, close, free }} />
+          <Beside key={project.id} {...{ project, shown, close, wasClosed, free }} />
         </div>
       </>
     ),
   }
 }
 
-function Beside({ project, shown, close, free }: { project: ProjectView; shown: Showing; close: () => void; free: boolean }) {
+interface BesideProps { project: ProjectView; shown: Showing; close: () => void; wasClosed: () => true | undefined }
+
+function Beside({ project, shown, close, wasClosed, free }: BesideProps & { free: boolean }) {
   const { answer, problem, eligible } = useProjectChat(project)
   // Keep Escape inside the panel while either the project or its chat is loading.
   useEffect(() => {
@@ -95,14 +102,14 @@ function Beside({ project, shown, close, free }: { project: ProjectView; shown: 
     const panel = document.querySelector<HTMLElement>('.lead-window')
     if (panel && !panel.querySelector('.lead-talk')) (panel.querySelector<HTMLElement>('.lead-sheet button') ?? panel).focus()
   }, [free, answer])
-  if (answer) return <ProjectTalk key={answer} id={answer} project={project} panel={{ id: PANEL, turn: free ? shown.turn : undefined, onClose: close, returnTo: shown.returnTo, issue: shown.issue }} />
+  if (answer) return <ProjectTalk key={answer} id={answer} project={project} panel={{ id: PANEL, turn: free ? shown.turn : undefined, onClose: close, returnTo: shown.returnTo, wasClosed, issue: shown.issue }} />
   const why = !eligible ? 'This agent no longer works on the project. Choose another orchestrator on the Plan tab.'
     : problem ?? (answer === undefined ? 'Opening the chat…' : 'Choose a model to start this project’s chat.')
-  return <Unavailable {...{ project, shown, close, why }} />
+  return <Unavailable {...{ project, shown, close, wasClosed, why }} />
 }
 
-function Unavailable({ project, shown, close, why }: { project: ProjectView; shown: Showing; close: () => void; why: string }) {
-  const sheet = useGoesAway<HTMLDivElement>(shown.returnTo)
+function Unavailable({ project, shown, close, wasClosed, why }: BesideProps & { why: string }) {
+  const sheet = useGoesAway<HTMLDivElement>(shown.returnTo, wasClosed)
   return (
     <div ref={sheet} id={PANEL} className="lead-sheet">
       <Button icon="close" onPress={close}>Close the panel</Button>

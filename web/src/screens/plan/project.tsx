@@ -96,7 +96,7 @@ function Remove({ project }: { project: ProjectView }) {
 
 interface Place {
   project: ProjectView
-  panel?: { id: string; turn: number | undefined; onClose: () => void; returnTo: ReturnTo; issue: string | null }
+  panel?: { id: string; turn: number | undefined; onClose: () => void; returnTo: ReturnTo; wasClosed: () => true | undefined; issue: string | null }
   controls?: ReactNode
 }
 
