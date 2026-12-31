@@ -50,6 +50,7 @@ mod events;
 pub mod file_states;
 mod files;
 pub mod find;
+mod fonts;
 mod go_back;
 mod guarded;
 mod history;
@@ -70,6 +71,7 @@ mod limits;
 mod lines;
 mod links;
 pub mod look_through;
+mod looks;
 mod mac_models;
 mod made_here;
 mod moved;
@@ -207,6 +209,7 @@ pub use nonlinear_wire::{
 };
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
+pub use looks::is_a_color;
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
 pub use prices::{BESIDE_FAST, Priced, plain_word, rate_of};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};

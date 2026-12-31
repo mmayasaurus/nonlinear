@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Button } from '../../parts/button.tsx'
+import { Ask } from '../../parts/popup.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { useChosenLook } from '../../theme/chosen-look.ts'
+import { useOwnFonts } from '../../theme/own-fonts.ts'
+import type { OwnFont } from '../../wire/OwnFont.ts'
+import type { TrashId } from '../../wire/TrashId.ts'
+import { PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
+import { useChoice } from '../shell/router.tsx'
+import { useUndoing } from '../shell/undoing.tsx'
+import type { SavedLook, WholeLook } from '../yours/made-of.ts'
+import { Appearance, type AppearancePart } from './appearance.tsx'
+import { useTryOn } from './chosen.tsx'
+import type { BadFont } from './fonts.tsx'
+import { asKept, asLook, themeAlone, usualWhole } from './wear.ts'
+
+const parts: readonly AppearancePart[] = ['colors', 'fonts', 'icons']
+/** Above this many bytes a font makes the start of every window slower. */
+const BIG = 20 * 1024 * 1024
+const none: readonly OwnFont[] = []
+
+/** Preferences, Appearance, with what the store has. */
+export function LiveAppearance({ saving, written }: { saving: Saving | undefined; written: Written | undefined }) {
+  const store = useStore()
+  const undoing = useUndoing()
+  const off = useNotNow()
+  const [part, setPart] = useChoice<AppearancePart>('part', 'colors', parts)
+  const { look, on } = useChosenLook()
+  const tryOn = useTryOn()
+  const { answer: looks, problem } = useAnswer({ window: 'looks' }, { parts: ['looks'] })
+  const saved = useMemo<readonly SavedLook[]>(() => (looks?.saved ?? []).map(({ id, name, look: its }) => ({ id, name, look: asLook(its).look })), [looks])
+  const own = looks?.fonts ?? none
+  // The list shows each in its own letters. Which of them can't be shown is said once, by the window.
+  useOwnFonts(own, store.fetchFile)
+  const keeping = useSend()
+  const adding = useAdding()
+
+  // Whatever is refused is said by the window, with the server's reason, and by the head of the page.
+  const tell = (text: string) => (events: number[] | undefined) => { undoing.noted(events ?? [], [], text) }
+  const set = (to: WholeLook, from: number | null) => {
+    undoing.sent(store.send({ owner: { set_look: asKept(to, from) } }, tell('You changed how Nonlinear looks.')).answer)
+  }
+  const throwAway = (what: TrashId, name: string) => {
+    undoing.sent(store.send({ owner: { trash: [what] } }, (events) => { undoing.changed(`${name} is in the trash.`, events ?? [], []) }).answer)
+  }
+
+  // "Use the built-in look" in the Mac's menu leads here. It works while nothing on the page can be read.
+  const [wish, setWish] = useChoice('look', 'mine', ['mine', 'built-in'])
+  const isWished = wish === 'built-in' && off === undefined
+  const toBuiltIn = useEffectEvent(() => {
+    setWish('mine')
+    const plain = themeAlone({ ...look, theme: usualWhole.theme })
+    undoing.sent(store.send({ owner: { set_look: asKept(plain, null) } }, (events) => {
+      undoing.changed('Nonlinear has its built-in look again.', events ?? [], [], 'Undo brings back the one that you had.')
+    }).answer)
+  })
+  useEffect(() => {
+    if (isWished) toBuiltIn()
+  }, [isWished])
+
+  if (!looks) {
+    return (
+      <div className="prefs" aria-busy={problem === undefined || undefined}>
+        <PreferencesHead on="look" saving={saving} written={written} />
+        <Scroller label="Preferences, Appearance" className="prefs-scroll">{problem !== undefined && <p role="alert">{problem}</p>}</Scroller>
+      </div>
+    )
+  }
+  return (
+    <>
+      <Appearance
+        saving={saving}
+        written={written}
+        part={part}
+        onPart={setPart}
+        look={look}
+        on={on}
+        saved={saved}
+        own={own}
+        onWear={tryOn}
+        onLook={set}
+        // The store keeps it until the server answers, and says so meanwhile.
+        onLater={(change) => { set(change(look), on) }}
+        onSave={(name, to, then) => {
+          keeping.send({ owner: { save_look: { name, look: asKept(to, null) } } }, (id) => {
+            // It has both sides now, and it is the one that is on.
+            set({ ...to, mode: look.mode }, id ?? null)
+            then()
+          })
+        }}
+        isSaving={keeping.isSaving}
+        saveRefused={keeping.refused}
+        onName={(id, name) => {
+          undoing.sent(store.send({ owner: { rename_look: { id, name } } }, tell(`The look is called “${name}” now.`)).answer)
+        }}
+        onTrash={({ id, name }) => { throwAway({ kind: 'look', id: String(id) }, name) }}
+        onAddFont={adding.add}
+        isAddingFont={adding.isAdding}
+        fontRefused={adding.refused}
+        onFontName={(id, name) => {
+          undoing.sent(store.send({ owner: { rename_font: { id, name } } }, tell(`The font is called “${name}” now.`)).answer)
+        }}
+        onFontTrash={({ id, name }) => { throwAway({ kind: 'font', id: String(id) }, name) }}
+        off={off}
+      />
+      <Ask
+        title={adding.big.length === 1 ? 'Add this big font?' : 'Add these big fonts?'}
+        about={adding.big.map(({ name }) => name).join(', ')}
+        anchor={{ get current() { return document.querySelector('.looks-fonts') } }}
+        isOpen={adding.big.length > 0}
+        onClose={() => { adding.answer(false) }}
+        answers={
+          <>
+            <Button look="primary" onPress={() => { adding.answer(true) }}>{adding.big.length === 1 ? 'Add the font' : 'Add the fonts'}</Button>
+            <Button look="quiet" onPress={() => { adding.answer(false) }}>Don’t add</Button>
+          </>
+        }
+      >
+        A font this big makes every start of Nonlinear slower.
+      </Ask>
+    </>
+  )
+}
+
+/** Sends the files of fonts one after the other. Files of one family are one font: the core sees to that. */
+function useAdding() {
+  const store = useStore()
+  const [isAdding, setAdding] = useState(false)
+  const [refused, setRefused] = useState<readonly BadFont[]>([])
+  /** Those that somebody is asked about, because they are big. */
+  const [big, setBig] = useState<readonly File[]>([])
+  const send = useCallback(async (files: readonly File[]) => {
+    setAdding(true)
+    const bad: BadFont[] = []
+    let added = 0
+    for (const file of files) {
+      try {
+        const { sha } = await store.sendFile(file)
+        const { key, answer } = store.send({ owner: { add_font: { sha, file_name: file.name } } })
+        // A no stands on the page beside the name of the file, so the window doesn't say it as well.
+        const isMine = (one: { key: number }) => one.key === key
+        const stop = store.showsItself(isMine)
+        try {
+          await answer
+        } catch (why) {
+          store.unsaved().find(isMine)?.drop()
+          throw why
+        } finally {
+          stop()
+        }
+        added += 1
+      } catch (why) {
+        bad.push({ file: file.name, why: why instanceof Error ? why.message : String(why) })
+      }
+    }
+    setAdding(false)
+    setRefused(bad)
+    if (added > 0) toast({ text: added === 1 ? 'The font is added.' : `${String(added)} font files are added.`, note: 'You find it in the list of fonts, marked “yours”.' })
+  }, [store])
+  const start = (files: readonly File[]) => {
+    send(files).catch(() => {
+      // What went wrong with a file is in `refused` by now.
+    })
+  }
+  const add = (files: readonly File[]) => {
+    const large = files.filter(({ size }) => size > BIG)
+    const rest = files.filter(({ size }) => size <= BIG)
+    if (large.length > 0) setBig(large)
+    if (rest.length > 0) start(rest)
+  }
+  const answer = (yes: boolean) => {
+    if (yes && big.length > 0) start(big)
+    setBig([])
+  }
+  return { add, isAdding, refused, big, answer }
+}

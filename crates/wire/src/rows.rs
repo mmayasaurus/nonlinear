@@ -175,10 +175,13 @@ pub enum Part {
     Chats,
     /// Which pages were open lately, in `lately.json`.
     Lately,
+    /// The looks that were saved, and the owner's own fonts. The look that is on is one of
+    /// `Prefs`.
+    Looks,
 }
 
 impl Part {
-    pub const ALL: [Part; 15] = [
+    pub const ALL: [Part; 16] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -194,6 +197,7 @@ impl Part {
         Part::Usage,
         Part::Chats,
         Part::Lately,
+        Part::Looks,
     ];
 }
 

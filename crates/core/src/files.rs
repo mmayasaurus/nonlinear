@@ -1612,6 +1612,7 @@ pub(crate) fn take_away<'a>(
 pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
+    Font(i64),
     Draft,
     /// Something in a draft that looks like the hash of a file. If there is no such file,
     /// nothing is missing: it was something else.
@@ -1636,36 +1637,46 @@ pub(crate) struct StoredFile {
 pub(crate) enum FileTable {
     Versions,
     Chats,
+    Fonts,
 }
+
+/// The first version of the database that has fonts: the number of the table file that makes them.
+/// `backup_needs.rs` goes by it too, so whoever gives that file another number changes only this.
+pub(crate) const FONTS_SINCE: i64 = 3;
 
 impl FileTable {
     pub(crate) fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Versions => ("attachment_versions", "versions_by_sha"),
             Self::Chats => ("chat_files", "chat_files_by_sha"),
+            Self::Fonts => ("font_files", "fonts_by_sha"),
         }
     }
 }
 
-pub(crate) const FILE_TABLES: &[FileTable] = &[FileTable::Versions, FileTable::Chats];
+pub(crate) const FILE_TABLES: &[FileTable] =
+    &[FileTable::Versions, FileTable::Chats, FileTable::Fonts];
 
-/// Only the first version had no chats. If the table is there, read it even if
-/// the version says otherwise. A wrong version must never hide a file.
+/// Only the first version had no chats, and only those before `FONTS_SINCE` no fonts. If a table
+/// is there, read it even if the version says otherwise. A wrong version must never hide a file.
 pub(crate) fn file_tables(
     conn: &Connection,
     version: i64,
 ) -> rusqlite::Result<&'static [FileTable]> {
-    if version == 1 {
-        let has_chats: bool = conn.query_row(
+    let has = |table: FileTable| {
+        conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1)",
-            [FileTable::Chats.names().0],
-            |row| row.get(0),
-        )?;
-        if !has_chats {
-            return Ok(&[FileTable::Versions]);
-        }
+            [table.names().0],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if version >= FONTS_SINCE || has(FileTable::Fonts)? {
+        return Ok(FILE_TABLES);
     }
-    Ok(FILE_TABLES)
+    if version == 1 && !has(FileTable::Chats)? {
+        return Ok(&[FileTable::Versions]);
+    }
+    Ok(&[FileTable::Versions, FileTable::Chats])
 }
 
 /// Every version of every attachment and every file of a chat, in the trash or not, and every
@@ -1686,6 +1697,9 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 "SELECT s.chat_id, f.sha, f.size FROM {table} f JOIN chat_said s ON s.id = f.said_id
                  ORDER BY s.chat_id, f.id"
             ),
+            FileTable::Fonts => {
+                format!("SELECT font_id, sha, size FROM {table} ORDER BY font_id, id")
+            }
         };
         let mut rows = conn.prepare(&sql)?;
         let mut rows = rows.query([])?;
@@ -1694,6 +1708,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
             let (of, name) = match source {
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
+                FileTable::Fonts => (Of::Font(id), format!("a file of font number {id}")),
             };
             files.push(StoredFile {
                 of,

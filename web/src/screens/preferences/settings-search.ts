@@ -38,22 +38,23 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
   look: {
     words: ['look', 'display', 'visual', 'style'],
     settings: [
-      {
-        id: 'theme',
-        name: 'Theme',
-        words: ['color', 'colors', 'palette', ...themes.map(({ name }) => name)],
-      },
+      { id: 'theme', name: 'Theme', choices: '?part=colors', words: ['color', 'colors', 'palette', ...themes.map(({ name }) => name)] },
       {
         id: 'light-or-dark',
         name: 'Light or dark',
+        choices: '?part=colors',
         words: ['dark mode', 'light mode', 'dark theme', 'light theme', 'scheme', 'like my mac', 'match this mac'],
       },
+      { id: 'own-colors', name: 'Your own colors', choices: '?part=colors', words: ['color', 'colors', 'accent', 'background', 'contrast', 'readable', 'fix it for me', 'custom'] },
       {
         id: 'font',
         name: 'Font',
-        words: ['typeface', 'text', 'font size', 'text size', 'bigger', 'larger', 'smaller', 'reading', ...fonts.map(({ name }) => name)],
+        choices: '?part=fonts',
+        words: ['typeface', 'text', 'font size', 'text size', 'bigger', 'larger', 'smaller', 'reading', 'headings', 'code', 'sidebar', 'buttons', 'add a font', 'ttf', 'otf', ...fonts.map(({ name }) => name)],
       },
-      { id: 'row-height', name: 'Height of a row', words: ['row height', 'roomy', 'compact', 'tight', 'density', 'spacing'] },
+      { id: 'icons', name: 'Icons', choices: '?part=icons', words: ['icon set', 'pencil', 'stamp', 'yarn', 'symbols'] },
+      { id: 'row-height', name: 'Height of a row', choices: '?part=icons', words: ['row height', 'roomy', 'compact', 'tight', 'density', 'spacing'] },
+      { id: 'saved-looks', name: 'Your saved looks', words: ['save this look', 'my look', 'custom theme'] },
     ],
   },
   practice: {

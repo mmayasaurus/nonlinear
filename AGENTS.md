@@ -1071,9 +1071,17 @@ A walk opens on the Mac only, for now: on a phone there is no room for its steps
 - Name a color or a font by its job: `var(--mut)`, `var(--font-head)`. The colors are
   in `web/src/theme/themes.css`, the fonts in `web/src/theme/fonts.css`. `check`
   refuses any other way.
-- The server writes the owner's theme and font into `<html>`, so that no other colors flash up
-  first. It writes only names that it knows. So a new theme or font goes into
-  `crates/server/src/look.rs` too, and a test says so if you forget it.
+- **How the window looks is one value,** `Look` in `crates/wire/src/looks.rs`: the preference `look`,
+  kept with `set_look`, which checks it and can be taken back. `ChosenLook` around the window wears
+  it (`web/src/screens/appearance/`), so read it with `useChosenLook()` and never by its parts. What
+  a page only tries on goes through `useTryOn()`.
+- The server writes the owner's theme, font, icons and row height into `<html>`, and their own
+  colors into `/assets/look.css`, so that no other colors flash up first. It writes only names that
+  it knows. So a new theme, font or icon set goes into `crates/server/src/look.rs` too, and a test
+  says so if you forget it. The colors that are worked out come from the window, in `Look::paint`:
+  the server can't work them out.
+- **A font of the owner's own** is `own-12` to the page and never its own name. `web/src/theme/own-fonts.ts`
+  loads it from bytes, because no style sheet can send the window's key.
 - What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
   themes go by it, and so does what mends a person's own colors. If you put words or marks on a
   ground where none stood before, or mix two colors, add a rule there. Otherwise nobody

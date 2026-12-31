@@ -268,6 +268,15 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::Wear | Way::Renamed => {
+                let (so, more) = if *way == Way::Wear {
+                    crate::looks::worn_again(tx, &event, at)?
+                } else {
+                    crate::looks::named_again(tx, &event, at)?
+                };
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::NotRelated => {
                 let to = event.issue.unwrap_or_default();
                 let side = if event.before.is_null() {

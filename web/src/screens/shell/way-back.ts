@@ -41,6 +41,9 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   put_back: 'goes back',
   call_owner: 'goes back',
   set_waits_for_me: 'goes back',
+  set_look: 'goes back',
+  rename_look: 'goes back',
+  rename_font: 'goes back',
   rename_crew: 'goes back',
   rename_account: 'goes back',
   move_crew: 'goes back',
@@ -54,6 +57,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_label_to_team: isNew('Put it in the trash instead.'),
   add_status: isNew('Hide it instead.'),
   attach: isNew('Put it in the trash instead.'),
+  save_look: isNew('Put it in the trash instead.'),
+  add_font: isNew('Put it in the trash instead.'),
   // No page of this window shows the links of an issue yet.
   add_link: isNew(),
   resolve: isNew(),

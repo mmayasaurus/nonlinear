@@ -288,9 +288,9 @@ test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dim
   await expect(fontHit).toBeFocused()
   await page.keyboard.press('Enter', { delay: 80 })
   await expect(heading(page, 'Appearance')).toBeVisible()
-  expect(path(page)).toBe('/preferences/look')
+  expect(path(page)).toBe('/preferences/look?part=fonts')
   await expect(search).toHaveValue('')
-  await expect(page.getByRole('button', { name: /Font/ })).toBeFocused()
+  await expect(page.getByRole('button', { name: /^Font for the whole app/ })).toBeFocused()
 
   // Pointer click on a hit ("colour" finds "Theme") empties search and focuses the setting.
   await search.click()
@@ -354,7 +354,7 @@ test('in the real Shell: ⌘-click on a hit asks for a second window and leaves 
   const fontHit = results.getByRole('link', { name: /Font/ })
 
   const [request] = await Promise.all([asked(), fontHit.click({ modifiers: ['Meta'] })])
-  expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences/look' } } })
+  expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences/look?part=fonts' } } })
   expect((await request.response())?.ok()).toBe(true)
 
   // Search stays full, still on General, focus not dropped to body.

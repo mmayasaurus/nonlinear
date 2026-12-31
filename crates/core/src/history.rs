@@ -575,6 +575,8 @@ fn trashed_words(
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
         // By its number alone. Its name is made of the owner's words.
         "chat" => (id.map(chat_number), false),
+        "look" => (named("SELECT name FROM looks WHERE id = ?1")?, false),
+        "font" => (named("SELECT name FROM fonts WHERE id = ?1")?, false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -735,6 +737,8 @@ fn words(
             _ => format!("{lines} lines of the inbox"),
         }),
         "pref.set" => text("pref"),
+        "look.wear" => crate::looks::words(side),
+        "font.add" | "font.name" | "look.add" | "look.name" => text("name"),
         "owner.name" => text("name"),
         "owner.waits_for_me" => side
             .get("limit")

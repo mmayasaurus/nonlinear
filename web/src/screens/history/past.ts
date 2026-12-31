@@ -124,7 +124,9 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat',
+  attachment: 'a file', link: 'a link', chat: 'a chat', look: 'a saved look',
+  // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
+  font: 'a font',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -177,6 +179,11 @@ const deeds: Record<string, string> = {
   'inbox.read': 'marked Inbox lines as read',
   'owner.name': 'changed what the agents call you',
   'owner.waits_for_me': 'changed the limit on new work',
+  'look.wear': 'changed how Nonlinear looks',
+  'look.add': 'saved a look',
+  'look.name': 'gave a saved look another name',
+  'font.add': 'added a font',
+  'font.name': 'gave a font another name',
   'tokens.count': 'changed whether tokens are counted',
   'folder.name': 'said whether the name in a folder counts',
   'folders.ask': 'changed whether you are asked about new folders',

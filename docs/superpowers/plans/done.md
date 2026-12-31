@@ -77,11 +77,12 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
+| 4/6 | begun | #0 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
-| 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
-| 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
+| 4/8b | begun | #172, #0 | Every window wears the look at once, with own colors, a font for each part, own fonts and icons. It was tried in Chromium only. The four extra looks of Step 2 in `look.spec.ts`, the look tests in WebKit and a try in the Mac app are missing. |
+| 4/8c | begun | #172, #0 | The live Appearance page has all three parts, saved looks and own fonts. “Use the built-in look” in the Mac's menu compiles, but nobody has tried it there. The browser tests in WebKit are missing too. |
 | 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
 | 4/10 | begun | #150, #181 | The table is built and shows made-up data in the gallery. Real data, own fields and its place in the app are missing. |
 | 4/11 | begun | #148 | The calendar is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |

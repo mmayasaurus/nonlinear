@@ -25,7 +25,7 @@ export type AppearancePart = 'colors' | 'fonts' | 'icons'
 const RESTS = 500
 
 export interface AppearanceProps {
-  saving: Saving
+  saving: Saving | undefined
   written?: Written | undefined
   /** The part of the page that is open. */
   part: AppearancePart
@@ -56,6 +56,9 @@ export interface AppearanceProps {
   isAddingFont?: boolean
   /** The files that the core couldn't use. A new list for each no. */
   fontRefused?: readonly BadFont[]
+  /** Without these two there is no list of one's own fonts. */
+  onFontName?: ((id: number, name: string) => void) | undefined
+  onFontTrash?: ((font: OwnFont) => void) | undefined
   off?: string | undefined
 }
 
@@ -197,7 +200,7 @@ export function Appearance(props: AppearanceProps) {
       </div>
       <Scroller label="Preferences, Appearance" className="looks-scroll">
         {part === 'fonts' && (
-          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onOneFont={toOneFont} isSmall={isSmall} off={off} />
+          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onName={props.onFontName} onTrash={props.onFontTrash} onOneFont={toOneFont} isSmall={isSmall} off={off} />
         )}
         {part === 'icons' && <IconsAndRows look={look} onLook={set} off={off} />}
         {part === 'colors' && (
@@ -206,7 +209,7 @@ export function Appearance(props: AppearanceProps) {
               <section className="looks-section" aria-label="Theme">
                 <div className="looks-section-head">
                   <h2>Theme</h2>
-                  <Segments
+                  <div data-setting="light-or-dark"><Segments
                     label="Light or dark"
                     value={look.mode}
                     onChange={(mode) => {
@@ -215,10 +218,10 @@ export function Appearance(props: AppearanceProps) {
                     }}
                     choices={[{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }, { id: 'mac', name: 'Match this Mac' }]}
                     off={off}
-                  />
+                  /></div>
                 </div>
                 <p className="looks-quiet">Every theme has a light and a dark side. A star means that you made it.</p>
-                <ThemeTiles
+                <div data-setting="theme"><ThemeTiles
                   tiles={tilesOf(saved, own)}
                   value={id === null || !isAsSaved ? `theme ${look.theme}` : `look ${String(id)}`}
                   onChange={(to) => {
@@ -229,7 +232,7 @@ export function Appearance(props: AppearanceProps) {
                     else set(isAsSaved && theme === look.theme ? themeAlone(look) : { ...look, theme }, null)
                   }}
                   off={off}
-                />
+                /></div>
               </section>
               <OwnColors
                 look={look}

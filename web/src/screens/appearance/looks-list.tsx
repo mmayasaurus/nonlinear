@@ -48,7 +48,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
         setRenames(null)
       }}
       button={
-        <Button label={`${name}, your look`}>
+        <Button data-setting="saved-looks" label={`${name}, your look`}>
           <Title lines={1}>{name}</Title>
           <span className="looks-caret"><Icon name="chevron" size={14} /></span>
         </Button>

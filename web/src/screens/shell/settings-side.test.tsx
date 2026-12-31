@@ -123,7 +123,7 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
 
   // By setting name.
   const font = findSettings(groups, 'font')
-  expect(font[0]).toMatchObject({ kind: 'setting', name: 'Font', href: '/preferences/look', settingId: 'font' })
+  expect(font[0]).toMatchObject({ kind: 'setting', name: 'Font', href: '/preferences/look', settingId: 'font', choices: '?part=fonts' })
 
   // By extra words (synonyms), case- and order-insensitive.
   const dark = findSettings(groups, 'mode DARK')

@@ -28,6 +28,11 @@ impl Store {
                     .into(),
             ));
         }
+        if key == crate::looks::LOOK {
+            return Err(CoreError::Invalid(
+                "The look is kept with `set_look`, which checks it first.".into(),
+            ));
+        }
         self.keep(ctx, key, None, value, None)
     }
 

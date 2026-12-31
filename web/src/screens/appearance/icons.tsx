@@ -21,6 +21,7 @@ export function IconsAndRows({ look, onLook, off }: { look: WholeLook; onLook: (
         {...whileOff}
         isReadOnly={isOff}
         aria-label="Icons"
+        data-setting="icons"
         orientation="horizontal"
         className="looks-sets"
         value={look.icons}
@@ -46,7 +47,7 @@ export function IconsAndRows({ look, onLook, off }: { look: WholeLook; onLook: (
         ))}
         {why}
       </RadioGroup>
-      <div className="looks-rows">
+      <div className="looks-rows" data-setting="row-height">
         <strong>Height of a row</strong>
         <Segments
           label="Height of a row"

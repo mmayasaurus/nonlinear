@@ -199,6 +199,8 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
+        TrashKind::Look => "SELECT NULL, name FROM looks WHERE id = ?1",
+        TrashKind::Font => "SELECT NULL, name FROM fonts WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -214,11 +216,14 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
 pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
 pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
-    // As the index has it, so that no other event is read.
+    // As the two indexes have it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
              'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
+         UNION ALL
+         SELECT kind, issue_id, before, actor, id FROM events
+         WHERE kind IN ('font.trash', 'look.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -429,6 +434,13 @@ fn holds(
                     ..Holds::default()
                 })
             })?);
+        }
+        (None, TrashKind::Font) => {
+            let sql = "SELECT count(*) FROM font_files WHERE font_id = ?1";
+            return Ok(Holds {
+                files: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
         }
         (None, _) => return Ok(Holds::default()),
     };

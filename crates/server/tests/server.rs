@@ -20,9 +20,10 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report, SERVER_FILE,
-    ShownInTrash, Sign, SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
+    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, Look, LookMode, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report,
+    RowHeight, SERVER_FILE, ShownInTrash, Sides, Sign, SignInTo, Start, TrashId, TrashKind, What,
+    WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -519,6 +520,17 @@ fn owner_ops() -> Vec<OwnerOp> {
         kind: TrashKind::Issue,
         id: id(),
     };
+    let look = || Look {
+        v: 1,
+        theme: "indigo".into(),
+        mode: LookMode::Dark,
+        rows: RowHeight::Compact,
+        icons: "yarn".into(),
+        fonts: BTreeMap::new(),
+        own: BTreeMap::new(),
+        on: None,
+        paint: Sides::default(),
+    };
     // What an agent's call has added, if there was one.
     let learned = || TrashId {
         kind: TrashKind::Fact,
@@ -643,6 +655,23 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
         OwnerOp::SetWaitsForMe { limit: Some(6) },
+        OwnerOp::SetLook(look()),
+        OwnerOp::SaveLook {
+            name: "Evening".into(),
+            look: look(),
+        },
+        OwnerOp::RenameLook {
+            id: 1,
+            name: "Night".into(),
+        },
+        OwnerOp::AddFont {
+            sha: "0".repeat(64),
+            file_name: "a-font.ttf".into(),
+        },
+        OwnerOp::RenameFont {
+            id: 1,
+            name: "Round".into(),
+        },
     ]
 }
 
@@ -1111,6 +1140,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // No font was sent.
+            OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
             OwnerOp::JoinLabels { .. } | OwnerOp::NotRelated { .. } => 404,
             // Nobody has it, and it is done already.
@@ -3428,6 +3459,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
+        | WindowOp::Looks
         | WindowOp::Trash
         | WindowOp::BeforeTrash(_)
         | WindowOp::BeforeJoin { .. }

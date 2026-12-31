@@ -289,6 +289,9 @@ fn putting_back_restores_every_link() {
     // A chat with a model is in no team, and goes and comes back like the rest.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -317,6 +320,8 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Look, look.to_string()),
+        (TrashKind::Font, font.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -2020,6 +2025,10 @@ fn every_column_with_a_text_is_thought_of() {
     let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // And what makes the window the owner's own.
+    let plain = common::plain_look();
+    let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
+    let font = common::own_font(&b);
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
     let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
@@ -2051,6 +2060,9 @@ fn every_column_with_a_text_is_thought_of() {
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
+    trash(&b, TrashKind::Look, look);
+    trash(&b, TrashKind::Font, font);
+    empty(&b, &[(TrashKind::Look, &look), (TrashKind::Font, &font)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

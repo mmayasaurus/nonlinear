@@ -61,6 +61,7 @@
 
   .issue-row,
   .issue-card {
+    font-family: var(--font-list);
     cursor: default;
     user-select: none;
 

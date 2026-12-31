@@ -25,7 +25,7 @@ use crate::backup_let_go::{ASIDE, BackupFolder, LetGoStep, Meddle};
 use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::before_start::{COPIES, TEXT_NAME, is_unfinished, unfinished_folder};
 use crate::brief::shown_safely;
-use crate::files::{FileTable, file_tables};
+use crate::files::{FONTS_SINCE, FileTable, file_tables};
 use crate::guarded;
 use crate::prefs::files_in_drafts;
 use crate::remains::BEFORE_UPGRADE;
@@ -335,7 +335,7 @@ fn named_by(conn: &Connection, version: i64) -> rusqlite::Result<Option<Vec<Hash
 
 fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<Option<Vec<Hash>>> {
     // A new version must say where it keeps files before anything can go.
-    if !matches!(version, 1 | 2) {
+    if !(1..=FONTS_SINCE).contains(&version) {
         return Ok(None);
     }
     let mut all = Vec::new();
@@ -345,7 +345,7 @@ fn read_names(conn: &Connection, version: i64, check: bool) -> rusqlite::Result<
             return Ok(None);
         }
         // Only emptied attachment versions keep a row with no hash.
-        if source == FileTable::Chats && indexed.iter().any(String::is_empty) {
+        if source != FileTable::Versions && indexed.iter().any(String::is_empty) {
             return Ok(None);
         }
         all.extend(indexed);

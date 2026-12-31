@@ -46,6 +46,7 @@ import type { NonLink } from '../wire/NonLink.ts'
 import type { LinearKey } from '../wire/LinearKey.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
+import type { Looks as SavedLooks } from '../wire/Looks.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
@@ -159,6 +160,11 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   join_labels: number[]
   call_owner: number[]
   set_waits_for_me: number[]
+  set_look: number[]
+  save_look: number
+  rename_look: number[]
+  add_font: number
+  rename_font: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -216,6 +222,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   numbers: Numbers
   mac_notices: InboxKind[]
   before_join: Joining
+  looks: SavedLooks
   set_pref: null
   set_draft: null
   drafts: DraftView[]
@@ -375,6 +382,11 @@ const ownerKinds = {
   file_issue: 'changes',
   call_owner: 'changes',
   set_waits_for_me: 'changes',
+  set_look: 'changes',
+  save_look: 'changes',
+  rename_look: 'changes',
+  add_font: 'changes',
+  rename_font: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -432,6 +444,7 @@ const windowKinds = {
   numbers: 'looks',
   mac_notices: 'looks',
   before_join: 'looks',
+  looks: 'looks',
   set_pref: 'changes',
   set_draft: 'changes',
   drafts: 'looks',

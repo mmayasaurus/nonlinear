@@ -732,6 +732,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::FileIssue { .. }
                 | OwnerOp::CallOwner { .. }
                 | OwnerOp::SetWaitsForMe { .. }
+                | OwnerOp::SetLook(_)
+                | OwnerOp::SaveLook { .. }
+                | OwnerOp::RenameLook { .. }
+                | OwnerOp::AddFont { .. }
+                | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
@@ -749,6 +754,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::ChangesSince { .. }
+                | WindowOp::Looks
                 | WindowOp::Trash
                 | WindowOp::BeforeTrash(_)
                 | WindowOp::BeforeJoin { .. }

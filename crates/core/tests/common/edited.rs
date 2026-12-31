@@ -403,6 +403,33 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     says(&call, &[("owner", "owner.name", "", "Skipper")]);
     let limit = || drop(b.store.set_waits_for_me(&owner(), Some(6)).unwrap());
     says(&limit, &[("owner", "owner.waits_for_me", "No limit", "6")]);
+    // How the window looks.
+    let mut look = super::plain_look();
+    look.mode = nonlinear_wire::LookMode::Dark;
+    says(
+        &|| drop(b.store.set_look(&owner(), &look).unwrap()),
+        &[("owner", "look.wear", "Nonlinear’s own look", "Fleece, dark")],
+    );
+    says(
+        &|| {
+            b.store.save_look(&owner(), "Mine", &look).unwrap();
+        },
+        &[("owner", "look.add", "", "Mine")],
+    );
+    says(
+        &|| drop(b.store.rename_look(&owner(), 1, "Ours").unwrap()),
+        &[("owner", "look.name", "Mine", "Ours")],
+    );
+    says(
+        &|| {
+            super::own_font(b);
+        },
+        &[("owner", "font.add", "", "Lexend")],
+    );
+    says(
+        &|| drop(b.store.rename_font(&owner(), 1, "Round").unwrap()),
+        &[("owner", "font.name", "Lexend", "Round")],
+    );
     // Two labels become one, and are two again.
     let label = |name: &str| {
         let new = NewLabel {

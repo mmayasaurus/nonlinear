@@ -194,6 +194,8 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Crew => ["crew", "crew", "crew member"],
         TrashKind::Team => ["team", "teams", "team"],
         TrashKind::Chat => ["chat", "chats", "chat"],
+        TrashKind::Look => ["look", "looks", "look"],
+        TrashKind::Font => ["font", "fonts", "font"],
     }
 }
 
@@ -257,6 +259,7 @@ impl Binned {
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
             // Never by its name: that is made of the owner's words.
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::Look | TrashKind::Font => "name, NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
             "SELECT trashed_at, {columns} FROM {} WHERE id = ?1",
@@ -284,6 +287,8 @@ impl Binned {
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
                     TrashKind::Chat => format!("chat number {id}"),
+                    TrashKind::Look => format!("the look \"{name}\""),
+                    TrashKind::Font => format!("the font \"{name}\""),
                 },
                 issue: r.get(2)?,
                 project: r.get(3)?,
@@ -589,7 +594,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Link
         | TrashKind::File
         | TrashKind::Label
-        | TrashKind::Chat => {}
+        | TrashKind::Chat
+        | TrashKind::Look
+        | TrashKind::Font => {}
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -605,6 +612,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::File => "attachment.trash",
         TrashKind::Label => "label.trash",
         TrashKind::Chat => "chat.trash",
+        TrashKind::Look => "look.trash",
+        TrashKind::Font => "font.trash",
         _ => "team.trash",
     };
     let mut said = one.said();
@@ -679,6 +688,8 @@ pub(crate) fn take_out(
             "team.put_back"
         }
         TrashKind::Chat => "chat.put_back",
+        TrashKind::Look => "look.put_back",
+        TrashKind::Font => "font.put_back",
     };
     one.mark(tx, None)?;
     if let Some(issue) = one.issue {

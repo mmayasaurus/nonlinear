@@ -632,10 +632,11 @@ fn seed(app: &App, store: &Store) -> Result<(), CoreError> {
     if let Some(owner) = basics.owner_name {
         store.call_owner(&OWNER, Some(&owner), None)?;
     }
-    for (key, value) in basics.prefs {
-        if key.starts_with("look.") {
-            store.set_pref(&OWNER, &key, value)?;
-        }
+    // The practice copy looks like the window around it. Fonts of the owner's own aren't copied, and
+    // the usual one shows in their place.
+    let look = basics.prefs.get("look").cloned();
+    if let Some(look) = look.and_then(|look| serde_json::from_value(look).ok()) {
+        store.set_look(&OWNER, &look)?;
     }
     Ok(())
 }

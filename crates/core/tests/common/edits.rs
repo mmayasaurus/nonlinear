@@ -405,6 +405,9 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("attachment_versions", &[], "id"),
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
+        ("looks", &[], "id"),
+        ("fonts", &[], "id"),
+        ("font_files", &[], "id"),
         ("chats", &[], "id"),
         ("chat_said", &[], "id"),
         ("chat_files", &[], "id"),

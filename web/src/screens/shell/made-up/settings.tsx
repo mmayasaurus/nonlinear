@@ -6,7 +6,6 @@ import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-sa
 import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
 import type { Drafting } from '../../../parts/drafts.ts'
 import { toast } from '../../../parts/toast.tsx'
-import { usualLook, type Look, type RowHeight } from '../../../theme/look.ts'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
@@ -16,7 +15,10 @@ import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
 import { Preferences } from '../../preferences/general.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
-import { PreferencesLook } from '../../preferences/look.tsx'
+import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
+import { usualWhole } from '../../appearance/wear.ts'
+import type { WholeLook } from '../../yours/made-of.ts'
+import { useChoice } from '../router.tsx'
 import { tellings, type Telling } from '../../preferences/telling.ts'
 import { useAddress } from '../router.tsx'
 import type { ScreenProps } from '../screen.ts'
@@ -88,8 +90,8 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   const [atLogin, setAtLogin] = useState(false)
   const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
-  const [look, setLook] = useState<Look>(usualLook)
-  const [rowHeight, setRowHeight] = useState<RowHeight>('roomy')
+  const [look, setLook] = useState<WholeLook>(usualWhole)
+  const [part, setPart] = useChoice<AppearancePart>('part', 'colors', ['colors', 'fonts', 'icons'])
 
   if (!isLoaded) {
     return (
@@ -101,13 +103,21 @@ export function MadeUpPreferences({ page }: ScreenProps) {
 
   if (page === 'look') {
     return (
-      <PreferencesLook
+      <Appearance
         saving="saved"
-        written={undefined}
+        part={part}
+        onPart={setPart}
         look={look}
+        on={null}
+        saved={[]}
+        own={[]}
+        onWear={nothing}
         onLook={setLook}
-        rowHeight={rowHeight}
-        onRowHeight={setRowHeight}
+        onLater={nothing}
+        onSave={nothing}
+        onName={nothing}
+        onTrash={nothing}
+        onAddFont={nothing}
       />
     )
   }
