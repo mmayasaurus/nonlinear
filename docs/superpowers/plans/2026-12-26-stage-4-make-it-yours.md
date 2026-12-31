@@ -394,6 +394,19 @@ Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the fou
 - [ ] **Step 1: Write the failing tests:** `⌘T`, `⌘W`, `⇧⌘T`, `⌃Tab`, `⌘1` to `⌘9`, and `⌘`-click; back and forward stay inside a tab; `⇧⌘T` brings back the last 20, each with its way back; the last tab closes the window, not the app; a pinned tab stays at the left, isn't closed by `⌘W`, and opens other pages in a new tab; tabs can be moved, also by keyboard; they are there again after quitting and after a crash; a tab whose issue is in the trash says so; two windows keep their own; a copy that can only be looked at writes no `tabs.json`; 30 tabs need no more memory than one plus 20 MB, because only the one in front is built.
 - [ ] **Step 2: Implement.** "Close window" with `⌘W` in `menu.rs` is the Mac's own entry now and becomes one of ours. So `⌘T` and `⌘W` leave the list `taken` in `keys.ts`. On Windows the same keys with `Ctrl` come from the app's menu, too (stage 15, Task 7). The menu tells the page with one of the fixed words, in the way of `nonlinear:go` in `app.rs`. Linear's changelog of 2026-06-18 describes pins and separate histories. We found no page about reopening a closed tab; ours works as in browsers.
 
+### Task 14b: Tabs and pins for everything *(asked for on 2026-12-31, belongs to Task 14 and goes before it)*
+
+*The owner: "make everything able to be opened in a new tab" and "anything can be pinned in the sidebar", by a right-click and by buttons in sight, "so you could have a wiki page open in one tab and chats in the other".*
+
+1. **Everything that has an address can be a tab:** a page in Docs, a conversation, a room, a canvas, an issue, a project, a saved view, a settings page. The row is always there, with "+" at its end, also when only one tab is open.
+2. **One row for the whole window.** Chats has had a row of its own for open conversations. Two rows of tabs above each other would be the same thing twice, so an open conversation stands in the window's row like any page. Its tab has the agent's face, and a dot when it waits for you.
+3. **Two tabs beside each other,** whatever they are: a conversation beside a page of the wiki, an issue beside a canvas. Drag a tab to the side of the window or choose "Open beside". It is what Chats does today with conversations (`web/src/screens/chats/places.tsx`), for all pages. Chats keeps its layouts, with the same part.
+4. **"Pin to sidebar"** is what the star did as "Add to favorites". It is one thing with one name: the button at the head of each screen, the menus, and the section "Pinned" in the sidebar with its folders. What was a favorite is there as before.
+5. **Three ways to each, all with the same words.** *A right-click* on any line of the sidebar, any row or card, any link to something inside, and on the head of a screen: "Open in new tab", "Open beside", "Pin to sidebar", "Copy link". *A button* at the head of each screen: the pin, and beside it a small menu with the other three. *The keys:* `⌘`-click and a click with the middle button open a new tab. A row shows its "…" on hover and has the same menu there, so nobody has to know about the right-click.
+6. **Nobody is asked to understand two kinds of pin.** A tab's own menu says "Keep at the left".
+
+Tests on top of Task 14's: `everything_with_an_address_opens_in_a_tab` (walks `addresses.txt`), `there_is_one_row_of_tabs`, `a_conversation_beside_a_page_keeps_both_drafts`, `a_favorite_from_before_is_pinned`, `each_menu_has_the_same_four_lines`.
+
 ### Task 15: The menu bar's list
 **Files:** Create: `crates/app/src/waiting_menu.rs`. Modify: `crates/app/src/menu.rs`. Test: in `waiting_menu.rs`
 **Interfaces — Consumes:** `Bar` and `Entry` in `menu.rs`: the menu has a line "Waiting on you" with a number already. **Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
