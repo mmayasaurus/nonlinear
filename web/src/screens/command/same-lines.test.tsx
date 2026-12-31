@@ -16,7 +16,7 @@ vi.mock('../../parts/menu.tsx', () => ({
 
 const row = {
   id: 'TST-1', team: 'TST', title: 'Dye the wool', status: 1, status_kind: 'todo', priority: 0, type: null, area: null, project: null, parent: null,
-  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
+  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null,
   order: 1, outside: false, created_by: 'owner', created_at: 0, status_since: 0, updated_at: 0, finished_at: null,
 } satisfies IssueRow
 const held: ClaimView = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 0, running_quiet: false, ends_at: 0 }

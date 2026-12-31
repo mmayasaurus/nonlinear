@@ -20,9 +20,10 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report, SERVER_FILE,
-    ShownInTrash, Sign, SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
+    AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, Look, LookMode, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report,
+    RowHeight, SERVER_FILE, ShownInTrash, Sides, Sign, SignInTo, Start, TrashId, TrashKind, What,
+    WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -503,7 +504,7 @@ async fn a_borrowed_name_is_refused() {
 }
 
 /// How the door refuses the key that may only look.
-const LOOKS: &str = "This key can only look, not change anything.";
+const LOOKS: &str = "This key is read-only.";
 
 fn owner_ops() -> Vec<OwnerOp> {
     let crew = NewCrew {
@@ -519,12 +520,27 @@ fn owner_ops() -> Vec<OwnerOp> {
         kind: TrashKind::Issue,
         id: id(),
     };
+    let look = || Look {
+        v: 1,
+        theme: "indigo".into(),
+        mode: LookMode::Dark,
+        rows: RowHeight::Compact,
+        icons: "yarn".into(),
+        fonts: BTreeMap::new(),
+        own: BTreeMap::new(),
+        on: None,
+        paint: Sides::default(),
+    };
     // What an agent's call has added, if there was one.
     let learned = || TrashId {
         kind: TrashKind::Fact,
         id: "1".into(),
     };
     vec![
+        OwnerOp::SettleNote {
+            note: 1,
+            settled: true,
+        },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
             name: "Another".into(),
@@ -601,6 +617,26 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveTemplate {
+            from: None,
+            to: nonlinear_wire::IssueTemplate {
+                name: "Bug".into(),
+                ..Default::default()
+            },
+        },
+        OwnerOp::TriageRule {
+            team: "TST".into(),
+            from: nonlinear_wire::TriageRule {
+                needs: vec![],
+                agents_wait: true,
+                sorted_by: None,
+            },
+            to: nonlinear_wire::TriageRule {
+                needs: vec![],
+                agents_wait: false,
+                sorted_by: None,
+            },
+        },
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
             from: Some(None),
@@ -611,6 +647,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             seen: None,
         },
         OwnerOp::FileIssue {
+            template: None,
             issue: NewIssue {
                 team: Some("TST".into()),
                 title: "For the window".into(),
@@ -626,6 +663,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 outside: false,
                 status: None,
                 owners: Vec::new(),
+                starts_on: None,
                 due_on: None,
                 files: Vec::new(),
             },
@@ -643,6 +681,23 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
         OwnerOp::SetWaitsForMe { limit: Some(6) },
+        OwnerOp::SetLook(look()),
+        OwnerOp::SaveLook {
+            name: "Evening".into(),
+            look: look(),
+        },
+        OwnerOp::RenameLook {
+            id: 1,
+            name: "Night".into(),
+        },
+        OwnerOp::AddFont {
+            sha: "0".repeat(64),
+            file_name: "a-font.ttf".into(),
+        },
+        OwnerOp::RenameFont {
+            id: 1,
+            name: "Round".into(),
+        },
     ]
 }
 
@@ -657,7 +712,7 @@ async fn an_agent_cannot_use_owner_ops() {
         not_tried.remove(&call_name(&op));
         let op = serde_json::to_value(Op::Owner(op)).unwrap();
         // The door says so itself. The core would too, for most of them.
-        for (who, words) in [(&a, "Only the owner can do that."), (&s.reader(), LOOKS)] {
+        for (who, words) in [(&a, "Only the owner can do this."), (&s.reader(), LOOKS)] {
             let why = s.call(who, op.clone()).await.refused(403);
             assert!(why.starts_with(words), "{op}: {why}");
         }
@@ -672,6 +727,8 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        notes: Vec::new(),
+        triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
@@ -702,6 +759,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };
@@ -725,6 +783,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 limit: 5,
             },
             true,
+        ),
+        (Op::Templates { team: None }, true),
+        (Op::Triage { team: None }, true),
+        (
+            Op::Judge {
+                ids: vec![id()],
+                verdict: nonlinear_wire::TriageAnswer::Take { to: "To do".into() },
+            },
+            false,
         ),
         (Op::List(ListFilter::default()), true),
         (Op::Areas { team: None }, true),
@@ -770,6 +837,61 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Told { notice }, false),
         (
+            Op::CanvasNew(nonlinear_wire::NewCanvas {
+                of: nonlinear_wire::CanvasOf::Issue(id()),
+                title: text(),
+            }),
+            false,
+        ),
+        (Op::CanvasList(nonlinear_wire::CanvasOf::All), true),
+        (Op::Canvas { id: 1, at: None }, true),
+        (
+            Op::CanvasDraw(nonlinear_wire::Draw {
+                canvas: 1,
+                seen: 0,
+                say: text(),
+                note: None,
+                steps: vec![nonlinear_wire::CanvasStep::Add(
+                    json!({"type":"rectangle","x":1,"y":2}),
+                )],
+            }),
+            false,
+        ),
+        (
+            Op::CanvasUndo {
+                canvas: 1,
+                change: None,
+                anyway: None,
+            },
+            false,
+        ),
+        (
+            Op::AddNote(
+                serde_json::from_value(json!({"pin":{"canvas":{"canvas":1,
+            "spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":text()}))
+                .unwrap(),
+            ),
+            false,
+        ),
+        (
+            Op::AnswerNote {
+                note: 1,
+                text: text(),
+                did: true,
+                change_ref: Some("2".into()),
+            },
+            false,
+        ),
+        (Op::Notes(nonlinear_wire::NotesOf::All), true),
+        (
+            Op::Wait {
+                canvas: None,
+                after: None,
+                hold_ms: None,
+            },
+            true,
+        ),
+        (
             Op::Comment {
                 outside: false,
                 id: id(),
@@ -809,6 +931,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Stuck {
                 id: id(),
                 why: Some(text()),
+            },
+            false,
+        ),
+        (
+            Op::Submit {
+                template: None,
+                issue: issue.clone(),
+                anyway: true,
+                blocked_by: Vec::new(),
             },
             false,
         ),
@@ -981,6 +1112,8 @@ async fn the_read_only_key_can_read_but_not_change() {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
             (Op::Next { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
+            // The read-only call to create it was refused.
+            (Op::Canvas { .. }, _) => assert_eq!(answer.status, 404),
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -1079,7 +1212,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // Nothing to offer before the agent is on shift.
-            Op::Next { .. } => 400,
+            Op::Next { .. } | Op::Judge { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
             Op::Attach { .. } => 404,
@@ -1117,7 +1250,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::ReadNew | Op::Next { .. } | Op::Check { .. } => 400,
+            Op::ReadNew | Op::Next { .. } | Op::Check { .. } | Op::Judge { .. } => 400,
             Op::Attach { .. } => 404,
             _ => 200,
         };
@@ -1135,6 +1268,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // No font was sent.
+            OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
             OwnerOp::JoinLabels { .. } | OwnerOp::NotRelated { .. } => 404,
             // Nobody has it, and it is done already.
@@ -2106,7 +2241,7 @@ async fn a_call_that_is_too_long_is_refused() {
                 answer.ok();
             } else {
                 let why = answer.refused(413);
-                assert!(why.contains("A call can be 2 KB at most."), "{why}");
+                assert!(why.contains("The request exceeds the 2 KB limit."), "{why}");
             }
         }
     }
@@ -2695,6 +2830,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: vec![nonlinear_core::NewFile {
             name: "madeupname.txt".into(),
@@ -2865,7 +3001,7 @@ async fn a_call_that_crashes_is_a_500_and_the_server_carries_on() {
     for _ in 0..3 {
         trap.set.store(true, Ordering::SeqCst);
         let why = s.call(&s.owner(), comment.clone()).await.refused(500);
-        assert!(why.contains("Something went wrong inside"), "{why}");
+        assert!(why.contains("Nonlinear encountered an error"), "{why}");
         assert!(!why.contains("secret"), "{why}");
         // It says which call that was.
         let line = s.lines.last();
@@ -3067,7 +3203,7 @@ async fn a_call_that_comes_after_the_last_step_hears_that_it_stops() {
         (&s.owner(), &team),
     ] {
         let why = s.call(who, op.clone()).await.refused(503);
-        assert!(why.contains("Nonlinear is stopping"), "{why}");
+        assert!(why.contains("Nonlinear is shutting down"), "{why}");
     }
     for who in [&a, &a.run("run-1")] {
         let view = s.call(who, json!({ "view": { "id": id } })).await.ok();
@@ -3344,7 +3480,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
-            WindowOp::BeforeJoin { .. }
+            WindowOp::CanvasSince { .. }
+            | WindowOp::FinishShapes { .. }
+            | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(ChatOp::Open { .. })
             | WindowOp::AnswerNameFolder { .. } => 404,
@@ -3397,6 +3535,7 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStop { .. } => true,
         },
         WindowOp::StopRunning { .. }
+        | WindowOp::FinishShapes { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
@@ -3428,8 +3567,10 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::KeepLately { .. } => true,
-        WindowOp::FindInRooms { .. } | WindowOp::RoomPage { .. } => false,
-        WindowOp::Rows(_)
+        WindowOp::CanvasSince { .. }
+        | WindowOp::FindInRooms { .. }
+        | WindowOp::RoomPage { .. }
+        | WindowOp::Rows(_)
         | WindowOp::Waiting
         | WindowOp::Inbox { .. }
         | WindowOp::Numbers
@@ -3470,6 +3611,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
+        | WindowOp::Looks
         | WindowOp::Trash
         | WindowOp::BeforeTrash(_)
         | WindowOp::BeforeJoin { .. }
@@ -3512,8 +3654,7 @@ fn sets_something(op: &WindowOp) -> bool {
 /// something is never held up by that.
 #[tokio::test]
 async fn while_nonlinear_goes_back_every_call_that_changes_is_refused_and_no_other() {
-    const WAIT: &str =
-        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    const WAIT: &str = "Nonlinear is restoring a backup. Nothing was saved. Try again in a minute.";
     let (s, window, _desk) = with_a_window(CopyKind::Test);
     with_a_file(&s).await;
     let (a, owner) = (s.agent("agent-a").await, s.owner());
@@ -3674,7 +3815,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     });
     let window = Agent { key, ..a.clone() };
 
-    let only = "This is a backup that was opened to look into";
+    let only = "Backup previews are read-only";
     let mut refused = 0;
     // The key that may only look is from before, and opens nothing here.
     s.call(&s.reader(), json!("whoami")).await.refused(401);
@@ -3725,7 +3866,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink => 400,
             WindowOp::RunningText { .. } => 404,
-            WindowOp::BeforeJoin { .. }
+            WindowOp::CanvasSince { .. }
+            | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
                 ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },
@@ -3748,7 +3890,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             // The Mac would show that address in the Nonlinear of every day.
             let why = answer.refused(400);
             assert!(
-                why.starts_with("A backup that is looked into has only"),
+                why.starts_with("Backup previews use a single window"),
                 "{why}"
             );
         } else {
@@ -3811,7 +3953,7 @@ async fn nobody_is_at_work_in_a_backup() {
         settings.window = Some(window);
     });
 
-    let only = "This is a backup that was opened to look into";
+    let only = "Backup previews are read-only";
     let sign_on = |hooked, wrapped, take_over| Op::SignOn {
         hooked,
         wrapped,
@@ -4187,8 +4329,8 @@ async fn who_checks_an_agents_work_is_the_owners_to_set_line_by_line() {
     assert_eq!(crossed.status, 409, "{}", crossed.body);
     assert_eq!(
         crossed.body["message"],
-        "The team TST has another setting for who checks by now, so nothing was saved. Look at \
-         what is there now, then decide."
+        "The team TST now has a different setting for who checks. Nothing was saved. Review the \
+         current value before deciding."
     );
     let detail = &crossed.body["detail"];
     assert_eq!(detail["now"], line(project.clone(), None, Some("owner")));
@@ -4227,9 +4369,7 @@ async fn who_checks_an_agents_work_is_the_owners_to_set_line_by_line() {
         .refused(400);
     assert_eq!(
         refused,
-        format!(
-            "Only the owner checks {id} (set for the project Website), so it waits for the owner."
-        )
+        format!("Review pending. Only the owner can review {id} (set for the project Website).")
     );
     // The history has each change in words.
     let said = s.store.history(None, None, 50).unwrap();

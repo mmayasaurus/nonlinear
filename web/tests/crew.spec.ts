@@ -82,12 +82,13 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
   ['adding an agent', 'crew', (page) => press(page, 'Add an agent')],
   ['the menu', 'crew', (page) => press(page, 'More about agent-c')],
   ['retiring', 'crew', (page) => choose(page, 'agent-c', 'Retire…')],
-  ['signing on', 'crew', (page) => choose(page, 'agent-a', 'Show how to sign on')],
-  ['signing on with a folder of its own', 'crew', (page) => choose(page, 'agent-g', 'Show how to sign on')],
+  ['signing on', 'crew', (page) => choose(page, 'agent-a', 'Sign-on instructions')],
+  ['signing on before the link is made', 'crew', (page) => choose(page, 'agent-a', 'Sign-on instructions'), { 'no-link': '1' }],
+  ['signing on with a folder of its own', 'crew', (page) => choose(page, 'agent-g', 'Sign-on instructions')],
   ['adding an account', 'accounts', (page) => press(page, 'Add an account')],
   ['adding hooks', 'hooks', (page) => press(page, 'Add hooks… Codex, in Terminal')],
   ['adding hooks over old ones', 'hooks', (page) => press(page, 'Add hooks… Codex, in Terminal'), { old: '1' }],
-  ['taking hooks away', 'hooks', (page) => press(page, 'Take away GLM')],
+  ['taking hooks away', 'hooks', (page) => press(page, 'Remove hooks GLM')],
   ['a no of the server', 'accounts', async (page) => {
     await press(page, 'Add an account')
     await press(page, 'Add and sign in…')
@@ -178,7 +179,7 @@ test('the strip says what there is, is 320 pixels wide everywhere, and each line
   }
   const [a, b, c, h] = ['agent-a', 'agent-b', 'agent-c', 'agent-h'].map((name) => strip(page, name))
   if (!a || !b || !c || !h) throw new Error('A strip is missing.')
-  await expect(a.locator('h3')).toHaveText(['Has now', 'Also owns', 'In the last day'])
+  await expect(a.locator('h3')).toHaveText(['Claimed', 'Also owns', 'In the last day'])
   await expect(a.getByRole('link', { name: 'Two agents can’t claim the same issue' })).toHaveAttribute('href', '#issue/TST-14')
   await expect(a).toContainText('2 of 3 shown to work')
   await expect(a).toContainText('Blocked by 3 issues')
@@ -186,9 +187,9 @@ test('the strip says what there is, is 320 pixels wide everywhere, and each line
   await expect(b.getByRole('link').first()).toHaveText('agent-b asks you somethingAnswer')
   await expect(b.getByRole('link').first()).toHaveAttribute('href', '#waiting/agent-b')
   await expect(b.locator('.flag')).toHaveText(['Stuck', 'Waiting on you', 'Overdue by 2 days', 'Flagged by you'])
-  await expect(c.locator('h3')).toHaveText(['Has now', 'Is checking', 'In the last day'])
+  await expect(c.locator('h3')).toHaveText(['Claimed', 'Checking', 'In the last day'])
   await expect(c).toContainText('1 of 6 checks failed')
-  await expect(h).toContainText('agent-h has nothing now')
+  await expect(h).toContainText('agent-h has no claims')
   // Not "since": nobody knows when its shift ended.
   await expect(h).toContainText(/Not on shift\. Last heard from (at \d|yesterday at )/)
   await expect(h).toContainText(/TST-9, let go (at \d|yesterday)/)
@@ -208,7 +209,7 @@ test('what changes meanwhile shows: an issue goes to somebody else, in another s
   await expect(issue).toHaveCount(0, { timeout: 1000 })
   // It still owns TST-35. What it only owns, it doesn't have now: the list and the strip say the same.
   await expect(row(page, 'agent-a')).toContainText('Has nothing now')
-  await expect(strip(page, 'agent-a')).toContainText('agent-a has nothing now')
+  await expect(strip(page, 'agent-a')).toContainText('agent-a has no claims')
   await expect(strip(page, 'agent-a').locator('h3').first()).toHaveText('Also owns')
   await expect(row(page, 'agent-b')).toContainText('Stuck on TST-14')
   await row(page, 'agent-b').getByRole('link').press('Enter')
@@ -234,7 +235,7 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   await expect(add).toBeDisabled()
   await name.fill('agent k')
   await expect(add).toHaveText('Add agent k')
-  await dialog(page).getByRole('textbox', { name: 'Good at' }).fill('Quiet work')
+  await dialog(page).getByRole('textbox', { name: 'Strengths' }).fill('Quiet work')
   await dialog(page).getByRole('radio', { name: 'Blue skein' }).press('Space')
 
   // Esc that only takes back what an input method proposes isn't meant for the window.
@@ -248,7 +249,7 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toHaveCount(0)
   await expect(button(page, 'Add an agent')).toHaveCount(0)
-  await press(page, 'Go on writing about a new agent')
+  await press(page, 'Resume adding an agent')
   await expect(name).toHaveValue('agent k')
   await expect(dialog(page).getByRole('radio', { name: 'Blue skein' })).toBeChecked()
 
@@ -260,15 +261,15 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   await page.keyboard.type('Codex')
   await expect(page.getByRole('option', { name: /^Codex/ })).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(dialog(page)).toContainText('Runs on a paid key')
+  await expect(dialog(page)).toContainText('Uses a paid key')
   await expect(dialog(page)).toContainText('Each request costs money.')
   // The form offers this link when the account can't be used as it is. It leads away, and loses nothing.
   await dialog(page).getByRole('link', { name: 'Sign in with your plan' }).press('Enter')
   await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible()
   await page.goBack()
-  await press(page, 'Go on writing about a new agent')
-  await expect(dialog(page).getByRole('textbox', { name: 'Good at' })).toHaveValue('Quiet work')
-  await expect(dialog(page).getByRole('button', { name: /Runs on/ })).toContainText('Codex')
+  await press(page, 'Resume adding an agent')
+  await expect(dialog(page).getByRole('textbox', { name: 'Strengths' })).toHaveValue('Quiet work')
+  await expect(dialog(page).getByRole('button', { name: /Account/ })).toContainText('Codex')
 
   // Enter twice: the second one was meant for the form. What comes up in its place has no
   // button under it.
@@ -284,7 +285,7 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   ])
   // A name with a space is still one word of the command. And what it costs stands here too.
   await expect(dialog(page)).toContainText("Sign on first: non --agent='agent k' sign-on")
-  await expect(dialog(page)).toContainText('Runs on a paid keyEach request costs money.')
+  await expect(dialog(page)).toContainText('Uses a paid keyEach request costs money.')
   await dialog(page).getByRole('button', { name: 'Done' }).press('Enter')
   // The focus is on the line of the new agent. What it is follows from what it runs on.
   await expect(row(page, 'agent k').getByRole('link')).toBeFocused()
@@ -297,24 +298,24 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
 test('nobody is put on an account that costs money, or that can’t start, without choosing it', async ({ page }) => {
   await open(page, 'crew', { paidfirst: '1' })
   await press(page, 'Add an agent')
-  const runsOn = dialog(page).getByRole('button', { name: /Runs on/ })
+  const runsOn = dialog(page).getByRole('button', { name: /Account/ })
   await expect(runsOn).toContainText('Claude, account 1')
   // The open list says what costs money, before anything is picked.
   await runsOn.press('Enter')
-  await expect(page.getByRole('option', { name: /^Codex/ })).toContainText('Runs on a paid key. Each request costs money.')
+  await expect(page.getByRole('option', { name: /^Codex/ })).toContainText('Uses a paid key. Each request costs money.')
   await expect(page.getByRole('option', { name: /^Gemini/ })).toContainText('Not signed in')
-  await expect(page.getByRole('option', { name: /^No account yet/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^No accounts yet/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
   await open(page, 'crew', { noplan: '1' })
   await press(page, 'Add an agent')
   await dialog(page).getByRole('textbox', { name: 'Name' }).fill('agent-k')
-  await expect(dialog(page).getByRole('button', { name: /Runs on/ })).toContainText('Choose an account')
+  await expect(dialog(page).getByRole('button', { name: /Account/ })).toContainText('Choose an account')
   await expect(dialog(page)).toContainText('None of your accounts is signed in with a plan.')
   // "Add" says why it does nothing.
   await page.keyboard.press('Enter')
   await press(page, 'Add agent-k')
-  await expect(page.getByRole('tooltip')).toHaveText('Choose what it runs on first')
+  await expect(page.getByRole('tooltip')).toHaveText('Choose an account first')
   expect(await did(page)).toEqual([])
 })
 
@@ -337,7 +338,7 @@ test('an agent whose teams are in the trash is no agent of every team, and can b
   await open(page, 'crew', { trashed: '1' })
   const some = dialog(page).getByRole('radio', { name: 'Only some' })
   // One of its teams is there, and one isn't.
-  await choose(page, 'agent-a', 'Change')
+  await choose(page, 'agent-a', 'Edit')
   await expect(some).toBeChecked()
   await expect(dialog(page)).toContainText('OLD is in the trash. When it comes back, it may work there too.')
   // Without its tick it lacks a team because of that, and not because of the trash. Nothing is
@@ -351,17 +352,17 @@ test('an agent whose teams are in the trash is no agent of every team, and can b
   await press(page, 'Cancel')
   await expect(dialog(page)).toHaveCount(0)
 
-  await choose(page, 'agent-b', 'Change')
+  await choose(page, 'agent-b', 'Edit')
   await expect(some).toBeChecked()
   await expect(dialog(page)).toContainText('It can’t work anywhere now, because OLD and BIN are in the trash. Choose another team.')
   // In the smallest window that hint is below the edge, so the foot says it as well.
   await expect(dialog(page).locator('.dialog-foot')).toContainText('It can’t work anywhere now.')
   // Something else about it can be changed, and its teams stay out of that.
-  await dialog(page).getByRole('textbox', { name: 'Good at' }).fill('Quiet work')
+  await dialog(page).getByRole('textbox', { name: 'Strengths' }).fill('Quiet work')
   await press(page, 'Save')
   await expect(dialog(page)).toHaveCount(0)
   // "Every team" is a change, although no team shows before it and none after.
-  await choose(page, 'agent-b', 'Change')
+  await choose(page, 'agent-b', 'Edit')
   await dialog(page).getByRole('radio', { name: 'Every team' }).press('Space')
   await press(page, 'Save')
   await expect(dialog(page)).toHaveCount(0)
@@ -381,7 +382,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   await press(page, 'Cancel')
   await expect(dialog(page)).toHaveCount(0)
   expect(await did(page)).toEqual([])
-  await press(page, 'Go on writing about a new agent')
+  await press(page, 'Resume adding an agent')
   await expect(name).toHaveValue('agent-k')
 
   // While it is on its way: no second time, no way out by Esc, and no red word if the new
@@ -406,8 +407,8 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   await page.keyboard.press('Escape')
   await expect(button(page, 'More about agent-b')).toBeFocused()
   // Two values are over as well when their form closes. What was written is still there.
-  await choose(page, 'agent-c', 'Change it')
-  const good = dialog(page).getByRole('textbox', { name: 'Good at' })
+  await choose(page, 'agent-c', 'Edit')
+  const good = dialog(page).getByRole('textbox', { name: 'Strengths' })
   await good.fill('Quiet work')
   await good.press('Enter')
   await tell(page, 'gallery-changed', 'Loud work')
@@ -415,13 +416,13 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await press(page, 'Cancel')
-  await choose(page, 'agent-c', 'Go on writing')
+  await choose(page, 'agent-c', 'Resume draft')
   await expect(good).toHaveValue('Quiet work')
   await expect(name).toBeFocused()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(button(page, 'More about agent-c')).toBeFocused()
-  await press(page, 'Go on writing about a new agent')
+  await press(page, 'Resume adding an agent')
   await expect(name).toHaveValue('agent-k')
   await expect(dialog(page).getByRole('alert')).toHaveCount(0)
   await name.fill('agent-m')
@@ -439,8 +440,8 @@ test('a form that the server says no to stays as it is, and can be sent again', 
 
 test('words typed while saving an agent go on from what was saved, even after another window changes it', async ({ page }) => {
   await open(page, 'crew', { wait: '1' })
-  await choose(page, 'agent-a', 'Change it')
-  const good = dialog(page).getByRole('textbox', { name: 'Good at' })
+  await choose(page, 'agent-a', 'Edit')
+  const good = dialog(page).getByRole('textbox', { name: 'Strengths' })
   await good.fill('Quiet work')
   await good.press('Enter')
   await good.fill('Quiet work and more')
@@ -448,12 +449,12 @@ test('words typed while saving an agent go on from what was saved, even after an
   await expect(dialog(page)).toHaveCount(0)
   await tell(page, 'gallery-strengths', 'agent-a')
   await expect(row(page, 'agent-a')).toContainText('Whatever comes')
-  await choose(page, 'agent-a', 'Go on writing')
+  await choose(page, 'agent-a', 'Resume draft')
   await expect(good).toHaveValue('Quiet work and more')
   await good.press('Enter')
   expect((await did(page)).at(-1)).toEqual(['change', [{ field: 'strengths', from: 'Quiet work', to: 'Quiet work and more' }]])
   await tell(page, 'gallery-changed', 'Whatever comes')
-  await expect(page.getByRole('alertdialog')).toContainText('It was “Quiet work” when you began.')
+  await expect(page.getByRole('alertdialog')).toContainText('It was “Quiet work” when you started.')
 })
 
 test('a form that went with its page takes nobody back who has opened another one since', async ({ page }) => {
@@ -463,7 +464,7 @@ test('a form that went with its page takes nobody back who has opened another on
   const name = dialog(page).getByRole('textbox', { name: 'Name' })
   const change = async (agent: string) => {
     await press(page, `More about ${agent}`)
-    await page.getByRole('menuitem', { name: 'Change it' }).focus()
+    await page.getByRole('menuitem', { name: 'Edit' }).focus()
     await page.keyboard.press('Enter')
     await expect(name).toHaveValue(agent)
   }
@@ -488,10 +489,10 @@ test('changing an agent asks only for what was changed here, and says so if some
   // A page that doesn't drop the last answer when its window closes or sends again. The form has to know by itself
   // what an answer is about.
   await open(page, 'crew', { wait: '1', careless: '1' })
-  await choose(page, 'agent-a', 'Change it')
+  await choose(page, 'agent-a', 'Edit')
   await expect(page.getByRole('dialog', { name: 'Change agent-a' })).toBeVisible()
   const name = dialog(page).getByRole('textbox', { name: 'Name' })
-  const good = dialog(page).getByRole('textbox', { name: 'Good at' })
+  const good = dialog(page).getByRole('textbox', { name: 'Strengths' })
   await expect(name).toHaveValue('agent-a')
   await expect(dialog(page).getByRole('radio', { name: 'White sheep', exact: true })).toBeChecked()
 
@@ -506,12 +507,12 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(row(page, 'agent-n')).toContainText('Whatever comes')
 
   // The same thing changed by both: the server changes nothing, and both values are shown.
-  await choose(page, 'agent-n', 'Change it')
+  await choose(page, 'agent-n', 'Edit')
   await good.fill('Quiet work')
   await good.press('Enter')
   await tell(page, 'gallery-changed', 'Loud work')
-  const both = page.getByRole('alertdialog', { name: 'Somebody changed what agent-n is good at', exact: true })
-  await expect(both).toContainText('It was “Whatever comes” when you began.')
+  const both = page.getByRole('alertdialog', { name: 'agent-n’s strengths changed', exact: true })
+  await expect(both).toContainText('It was “Whatever comes” when you started.')
   // Closed without an answer, and sent again: the same answer is shown again.
   await page.keyboard.press('Escape')
   await expect(both).toHaveCount(0)
@@ -525,7 +526,7 @@ test('changing an agent asks only for what was changed here, and says so if some
 
   // The answer comes while somebody looks at another page. So the form and the two values come
   // up in the same moment, and both can be used: Esc closes one after the other.
-  await choose(page, 'agent-n', 'Change it')
+  await choose(page, 'agent-n', 'Edit')
   await good.fill('Calm work')
   await good.press('Enter')
   await page.evaluate(() => { window.location.hash = 'accounts' })
@@ -533,12 +534,12 @@ test('changing an agent asks only for what was changed here, and says so if some
   await tell(page, 'gallery-changed', 'Fast work')
   await page.goBack()
   // It is about agent-n, and about nobody else.
-  await choose(page, 'agent-b', 'Change it')
+  await choose(page, 'agent-b', 'Edit')
   await expect(good).toHaveValue('Imports, data clean-up')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(button(page, 'More about agent-b')).toBeFocused()
-  await choose(page, 'agent-n', 'Go on writing')
+  await choose(page, 'agent-n', 'Resume draft')
   await expect(both).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(both).toHaveCount(0)
@@ -548,7 +549,7 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(row(page, 'agent-n')).toContainText('Calm work')
 
   // It is retired while its form is open: the form says so, and the words have a place afterwards.
-  await choose(page, 'agent-n', 'Change it')
+  await choose(page, 'agent-n', 'Edit')
   await name.fill('agent-o')
   await good.fill('Any work')
   await good.press('Enter')
@@ -562,19 +563,19 @@ test('changing an agent asks only for what was changed here, and says so if some
   expect(await didOnly(page, 'change')).toHaveLength(sent)
   await expect(dialog(page).getByRole('alert')).toHaveText('agent-n was retired meanwhile. What you wrote is kept.')
   await press(page, 'Save')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while it is retired')
+  await expect(page.getByRole('tooltip')).toHaveText('This agent is retired')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(dialog(page)).toHaveCount(0)
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toContainText('a new name for agent-n, which is retired now')
   await expect(lost).toContainText('agent-o')
   // When it is back, its menu leads to those words again.
-  await press(page, 'Bring back agent-n')
+  await press(page, 'Reactivate agent-n')
   await answer(page)
   await expect(lost).toHaveCount(0)
   await rested(page)
-  await choose(page, 'agent-n', 'Go on writing')
+  await choose(page, 'agent-n', 'Resume draft')
   await expect(name).toHaveValue('agent-o')
   await expect(both).toBeFocused()
   await page.keyboard.press('Escape')
@@ -588,7 +589,7 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(both).toBeVisible()
   await tell(page, 'gallery-off')
   await both.getByRole('button', { name: 'Use “Any work”' }).press('Enter')
-  await expect(dialog(page).getByRole('status')).toHaveText('Nothing was sent. What you chose is kept, so save it when Nonlinear answers again.')
+  await expect(dialog(page).getByRole('status')).toHaveText('Nothing was sent. Your choices are still here. Save again when Nonlinear responds.')
   expect(await didOnly(page, 'change')).toHaveLength(sent + 1)
   await expect(good).toHaveValue('Any work')
 })
@@ -606,7 +607,7 @@ test('how to sign on: one text to paste, or a command first if the account has a
   })
   const kept = () => page.evaluate(() => (window as unknown as { kept: string[] }).kept)
   await open(page, 'crew')
-  await choose(page, 'agent-a', 'Show how to sign on')
+  await choose(page, 'agent-a', 'Sign-on instructions')
   await expect(page.getByRole('dialog', { name: 'How agent-a signs on' })).toBeVisible()
   await press(page, 'Copy the text')
   await expect(button(page, 'Copied')).toBeFocused()
@@ -620,28 +621,37 @@ test('how to sign on: one text to paste, or a command first if the account has a
   await page.keyboard.press('Escape')
   await expect(button(page, 'More about agent-a')).toBeFocused()
 
-  await choose(page, 'agent-g', 'Show how to sign on')
+  await choose(page, 'agent-g', 'Sign-on instructions')
   await expect(dialog(page)).toContainText('An ordinary session of Claude would run on Claude, account 1.')
   await press(page, 'Copy the command')
   await expect(button(page, 'Copied')).toBeVisible()
   expect((await kept())[1]).toBe('non --agent=agent-g run -- claude')
   // If it can't be copied, it says so, and what to do instead.
   await press(page, 'Copy the message')
-  await expect(page.getByRole('alert')).toHaveText('It couldn’t be copied. Select the text and press ⌘C.')
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t copy. Select the text and press ⌘C.')
   await expect(button(page, 'Copy the message')).toBeVisible()
+
+  // Whoever left the first agent for later was never asked about the link, and none of this works without it.
+  await open(page, 'crew', { 'no-link': '1' })
+  await choose(page, 'agent-a', 'Sign-on instructions')
+  await expect(dialog(page)).toContainText('It isn’t set up on this Mac yet.')
+  await button(page, 'Link non').press('Enter')
+  await expect(button(page, 'Link non')).toBeHidden()
+  await expect(dialog(page).locator('.agent-sign-on')).toBeFocused()
+  await page.keyboard.press('Escape')
 
   // Its account isn't known here. An ordinary session would run on another one, so there is no text.
   await open(page, 'crew', { lost: '1' })
-  await choose(page, 'agent-g', 'Show how to sign on')
-  await expect(dialog(page)).toContainText('Runs on Claude, account 2')
+  await choose(page, 'agent-g', 'Sign-on instructions')
+  await expect(dialog(page)).toContainText('Account: Claude, account 2')
   await expect(dialog(page)).toContainText('Nonlinear doesn’t know the account Claude, account 2 here.')
   await expect(dialog(page)).not.toContainText('non --agent')
   await expect(dialog(page).getByRole('button')).toHaveText(['Done'])
   // It can keep that account, and its form says at the field that it isn't known.
   await dialog(page).getByRole('button', { name: 'Done' }).press('Enter')
-  await choose(page, 'agent-g', 'Change it')
+  await choose(page, 'agent-g', 'Edit')
   await expect(dialog(page).locator('.field-hint').filter({ hasText: 'Nonlinear doesn’t know this account.' })).toBeVisible()
-  await dialog(page).getByRole('textbox', { name: 'Good at' }).fill('Quiet work')
+  await dialog(page).getByRole('textbox', { name: 'Strengths' }).fill('Quiet work')
   await expect(button(page, 'Save')).toBeEnabled()
 })
 
@@ -651,7 +661,7 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   await choose(page, 'agent-a', 'Retire…')
   await expect(dialog(page)).toContainText('agent-a is working on TST-14. It goes back to To do')
   await expect(dialog(page)).toContainText('TST-35 loses its owner.')
-  await expect(dialog(page)).toContainText('You can bring it back at any time. Its issues don’t come back with it.')
+  await expect(dialog(page)).toContainText('You can reactivate the agent anytime. Reactivating won’t return its issues.')
   // It still has the same issue, but something else becomes of it. A key that was down already
   // when that changed doesn't count when it comes up.
   await button(page, 'Retire agent-a').focus()
@@ -670,7 +680,7 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   // Only what is in progress goes back to To do. An issue in review stays where it is.
   await choose(page, 'agent-c', 'Retire…')
   await expect(dialog(page)).toContainText('agent-c has TST-28. That one stays where it is, and nobody has it then.')
-  await expect(dialog(page)).toContainText('It is checking TST-20. Somebody else has to do that then.')
+  await expect(dialog(page)).toContainText('It is checking TST-20. Another reviewer will need to take over.')
   await expect(dialog(page)).not.toContainText('back to To do')
   await page.keyboard.press('Escape')
 
@@ -715,7 +725,7 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   await expect(gone.first()).toContainText('agent-gRetired just now.')
   // Bringing it back takes a while: a second Enter asks for nothing. A no stands on its line,
   // and on no other one, and the same button asks again.
-  await press(page, 'Bring back agent-g')
+  await press(page, 'Reactivate agent-g')
   await page.keyboard.press('Enter')
   expect(await didOnly(page, 'bring back')).toHaveLength(1)
   await answer(page, 'The disk is full.')
@@ -740,13 +750,13 @@ test('a press on what has just come up under the pointer does nothing', async ({
   await page.clock.install()
   // Two are retired. The lower one comes back, and the other one's button moves under the pointer.
   let said = await open(page, 'crew', { retired: '1' })
-  await pointAt(page, button(page, 'Bring back agent-j'))
+  await pointAt(page, button(page, 'Reactivate agent-j'))
   await twice(page, 120)
   await expect(row(page, 'agent-j')).toHaveCount(1)
   // Also after a moment, as long as the pointer hasn't moved.
   await twice(page, 700)
   expect(await did(page)).toEqual([['bring back', 'agent-j']])
-  await expect(button(page, 'Bring back agent-i')).toBeVisible()
+  await expect(button(page, 'Reactivate agent-i')).toBeVisible()
   expect(heldIn(said).length).toBeGreaterThan(0)
   // Once somebody has seen what is there now, it counts.
   await page.clock.runFor(1600)
@@ -775,9 +785,9 @@ test('a press on what has just come up under the pointer does nothing', async ({
 })
 
 test('while Nonlinear doesn’t answer, everything can be read and nothing changed', async ({ page }) => {
-  const why = 'Not while Nonlinear doesn’t answer'
+  const why = 'Unavailable while Nonlinear isn’t responding'
   await open(page, 'crew', { off: '1', retired: '1' })
-  await press(page, 'Bring back agent-i')
+  await press(page, 'Reactivate agent-i')
   await expect(page.getByRole('tooltip')).toHaveText(why)
   await expect(dialog(page)).toHaveCount(0)
   await press(page, 'More about agent-a')
@@ -785,8 +795,8 @@ test('while Nonlinear doesn’t answer, everything can be read and nothing chang
   await expect(retire).toHaveAttribute('aria-disabled', 'true')
   await expect(retire).toContainText(why)
   // What only opens a form stays on: writing goes on, and saving waits.
-  await expect(page.getByRole('menuitem', { name: 'Change it' })).not.toHaveAttribute('aria-disabled', 'true')
-  await page.getByRole('menuitem', { name: 'Show how to sign on' }).press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Edit' })).not.toHaveAttribute('aria-disabled', 'true')
+  await page.getByRole('menuitem', { name: 'Sign-on instructions' }).press('Enter')
   await expect(dialog(page)).toContainText('non --agent=agent-a sign-on')
   await open(page, 'crew', { off: '1' })
   await press(page, 'Add an agent')
@@ -820,7 +830,7 @@ test('an account counts as signed in only once its program says so', async ({ pa
   await page.clock.install()
   await open(page, 'accounts', { paid: '1', missing: '1' })
   const codex = line(page, 'Codex')
-  await expect(codex).toContainText('Runs on a paid key')
+  await expect(codex).toContainText('Uses a paid key')
   // Enter twice opens one sign-in: the second one would have pressed "Open it again".
   await button(page, 'Sign in… Codex').focus()
   await meanwhile(page, async () => {
@@ -841,7 +851,7 @@ test('an account counts as signed in only once its program says so', async ({ pa
     await until(page, () => expect(button(page, 'Sign in… Codex')).toBeFocused({ timeout: 100 }))
     await page.keyboard.press('Enter')
   })
-  await expect(codex).toContainText('Runs on a paid key')
+  await expect(codex).toContainText('Uses a paid key')
   await expect(codex).not.toContainText('open in Terminal')
 
   // The program doesn't say: that is what the line shows, and not a sign-in that came to nothing.
@@ -852,15 +862,15 @@ test('an account counts as signed in only once its program says so', async ({ pa
   await expect(button(page, 'Open it again Codex')).toBeFocused()
   await meanwhile(page, async () => {
     await tell(page, 'gallery-says', 'Codex=unknown')
-    await until(page, () => expect(button(page, 'Ask again Codex')).toBeFocused({ timeout: 100 }))
+    await until(page, () => expect(button(page, 'Refresh Codex')).toBeFocused({ timeout: 100 }))
     await page.keyboard.press('Enter')
   })
   expect(await didOnly(page, 'ask again')).toEqual([])
-  await expect(codex).toContainText('Not knownCodex didn’t answer within 10 seconds.')
+  await expect(codex).toContainText('UnknownCodex didn’t answer within 10 seconds.')
   await expect(codex).not.toContainText('open in Terminal')
   await expect(codex).not.toContainText('Signed in with a plan')
   // Nothing but that and its menu.
-  await expect(codex.getByRole('button')).toHaveText(['Ask again', ''])
+  await expect(codex.getByRole('button')).toHaveText(['Refresh', ''])
   await tell(page, 'gallery-signed-in', 'Codex')
   await expect(codex).toContainText('Signed in with a plan')
   await expect(button(page, 'More about Codex')).toBeFocused()
@@ -872,18 +882,18 @@ test('an account counts as signed in only once its program says so', async ({ pa
   // The same if its menu is open when the line changes.
   await expect(page.getByRole('menu')).toHaveCount(0)
   await press(page, 'More about Codex')
-  await expect(page.getByRole('menuitem', { name: 'Ask again' })).toBeFocused()
+  await expect(page.getByRole('menuitem', { name: 'Refresh' })).toBeFocused()
   await tell(page, 'gallery-says', 'Codex=unknown')
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await expect(button(page, 'Ask again Codex')).toBeFocused()
+  await expect(button(page, 'Refresh Codex')).toBeFocused()
   await rested(page)
 
   await expect(line(page, 'Gemini, in Antigravity')).toContainText('Antigravity isn’t on this Mac')
   await expect(line(page, 'Gemini, in Antigravity')).toContainText('agent-e can’t start without it. Install Antigravity first')
   // A key from a plan is no paid key. What is left to do is said on the line, with the way there.
   await expect(line(page, 'GLM')).toContainText('Uses the key of your GLM plan')
-  await expect(line(page, 'GLM')).toContainText('The key goes into its own settings, and you put it there yourself.')
-  await line(page, 'GLM').getByRole('link', { name: 'Its maker’s guide for GLM' }).press('Enter')
+  await expect(line(page, 'GLM')).toContainText('Enter the key yourself in the program’s settings.')
+  await line(page, 'GLM').getByRole('link', { name: 'Provider’s guide for GLM' }).press('Enter')
   await expect(page.locator('.toasts')).toContainText('This would open https://example.com/guide')
   // There is nowhere to write a password or a key.
   await expect(page.locator('input, textarea')).toHaveCount(0)
@@ -894,7 +904,7 @@ test('adding an account: its name goes along with the program until somebody wri
   await press(page, 'Add an account')
   const name = dialog(page).getByRole('textbox')
   await expect(name).toHaveCount(1)
-  await expect(name).toHaveAccessibleName('What do you want to call it?')
+  await expect(name).toHaveAccessibleName('Account name')
   await expect(name).toHaveValue('Claude, account 3')
   await expect(dialog(page).getByRole('radio', { name: 'Gemini, in Antigravity' })).toBeDisabled()
   await dialog(page).getByRole('radio', { name: 'Claude' }).focus()
@@ -902,9 +912,9 @@ test('adding an account: its name goes along with the program until somebody wri
   await expect(name).toHaveValue('Codex, account 2')
   await page.keyboard.press('ArrowDown')
   await expect(name).toHaveValue('GLM, account 2')
-  await expect(button(page, 'Add it')).toBeEnabled()
+  await expect(button(page, 'Add account')).toBeEnabled()
   await name.fill('codex')
-  await expect(dialog(page)).toContainText('You have one with this name. Choose another.')
+  await expect(dialog(page)).toContainText('That account name is taken. Choose another.')
   await name.fill('For the weekend')
   await dialog(page).getByRole('radio', { name: 'GLM' }).focus()
   await page.keyboard.press('ArrowUp')
@@ -921,7 +931,7 @@ test('adding an account: its name goes along with the program until somebody wri
   // "Cancel" adds nothing, and keeps the name and the program.
   await press(page, 'Cancel')
   expect(await did(page)).toEqual([])
-  await press(page, 'Go on writing about a new account')
+  await press(page, 'Resume account setup')
   await expect(name).toHaveValue('For the weekend')
   await expect(dialog(page).getByRole('radio', { name: 'Codex' })).toBeChecked()
 
@@ -955,14 +965,14 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(codex).toContainText('No hooks yet')
   await expect(button(page, 'Add hooks… Codex, in Terminal')).toBeFocused()
 
-  // Enter twice: "Take away" has the place of "Add hooks…" then, and the second Enter isn't for it.
+  // Enter twice: "Remove hooks" has the place of "Add hooks…" then, and the second Enter isn't for it.
   await press(page, 'Add hooks… Codex, in Terminal')
   await button(page, 'Add the four lines').focus()
   await meanwhile(page, async () => {
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
   })
-  await expect(codex).toContainText('No sign from Codex yet')
+  await expect(codex).toContainText('No activity from Codex yet')
   await expect(dialog(page)).toHaveCount(0)
   // The yes carries what was shown: the place, its file, and those lines.
   const [[, yes]] = (await did(page)) as [[string, { place: string; file: string; lines: string[]; seen: string }]]
@@ -973,54 +983,54 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(codex.getByRole('listitem').first()).toHaveText('In Codex, type /hooks.')
   await expect(line(page, 'Codex, the app').getByRole('listitem').first()).toHaveText('In the Codex app, open Settings, then Hooks.')
 
-  await press(page, 'Take away Claude, account 1')
+  await press(page, 'Remove hooks Claude, account 1')
   await expect(dialog(page)).toContainText('These four lines go out of its settings')
   await expect(dialog(page)).not.toContainText('approve')
   await page.keyboard.press('Escape')
-  await expect(line(page, 'Claude, account 1')).toContainText('Works. Last sign')
+  await expect(line(page, 'Claude, account 1')).toContainText('Working. Last activity')
   // Hooks of others that stand after ours get another place, and Codex wants a yes for each again.
-  await press(page, 'Take away Codex, the app')
+  await press(page, 'Remove hooks Codex, the app')
   await expect(dialog(page)).toContainText('Codex has to approve the two hooks after them again: open Settings, then Hooks in the Codex app.')
   await page.keyboard.press('Escape')
   // A sign from three weeks ago doesn't say that it works.
-  await expect(line(page, 'Claude, account 2')).toContainText('No sign since')
+  await expect(line(page, 'Claude, account 2')).toContainText('No activity since')
   await expect(line(page, 'Claude, account 2')).not.toContainText('Works')
-  // A file that can't be read is named, and left alone. "Look again" reads it, and opens nothing.
+  // A file that can't be read is named, and left alone. "Check again" reads it, and opens nothing.
   await expect(line(page, 'GLM')).toContainText('The file is ~/glm/settings.json. Nonlinear has changed nothing in it.')
-  await expect(line(page, 'GLM').getByRole('button')).toHaveText('Look again')
-  await press(page, 'Look again GLM')
+  await expect(line(page, 'GLM').getByRole('button')).toHaveText('Check again')
+  await press(page, 'Check again GLM')
   expect((await did(page)).at(-1)).toEqual(['look again', 'glm'])
   await expect(dialog(page)).toHaveCount(0)
 })
 
-test('hooks of another Nonlinear are never “No hooks yet”, and nothing writes over them without a word', async ({ page }) => {
+test('hooks of another Nonlinear are never “No hooks yet”, and nothing replaces them without a word', async ({ page }) => {
   await page.clock.install()
   await open(page, 'hooks', { old: '1' })
   const codex = line(page, 'Codex, in Terminal')
   await expect(codex).toContainText('Old hooks are in its settings')
-  await expect(codex).toContainText('They are of another Nonlinear, or of this one from before it was moved. Adding the right ones writes over them.')
+  await expect(codex).toContainText('They belong to another copy of Nonlinear or point to this app’s old location. Adding the current hooks replaces them.')
   await expect(codex).not.toContainText('No hooks yet')
   // If they can't be written over, the server says so. Then they have to go first.
-  await expect(codex.getByRole('button')).toHaveText(['Take away', 'Add hooks…'])
+  await expect(codex.getByRole('button')).toHaveText(['Remove hooks', 'Add hooks…'])
   await press(page, 'Add hooks… Codex, in Terminal')
-  await expect(dialog(page)).toContainText('Old hooks are in its settings. They are of another Nonlinear, or of this one from before it was moved. Adding these writes over them.')
+  await expect(dialog(page)).toContainText('Old hooks are in its settings. They belong to another copy of Nonlinear or point to this app’s old location. Adding these hooks replaces them.')
   await expect(dialog(page)).toContainText('Only the old hooks go. Everything else in it stays')
   await expect(dialog(page)).not.toContainText('stays as it is')
   await press(page, 'Add the four lines')
-  await expect(codex).toContainText('No sign from Codex yet')
+  await expect(codex).toContainText('No activity from Codex yet')
   await expect(codex).not.toContainText('Old hooks')
 
   // The right ones are there too, and some old ones beside them: no "Works" without a word.
   await rested(page)
   const glm = line(page, 'GLM')
-  await expect(glm).toContainText('The right ones are there as well. Take all of them away, and then add them again.')
-  await expect(glm.getByRole('button')).toHaveText(['Take away'])
-  await press(page, 'Take away GLM')
+  await expect(glm).toContainText('The current hooks are also installed. Remove all Nonlinear hooks, then add them again.')
+  await expect(glm.getByRole('button')).toHaveText(['Remove hooks'])
+  await press(page, 'Remove hooks GLM')
   await expect(dialog(page)).toContainText('This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.')
-  await expect(dialog(page)).not.toContainText('Adding these writes over them')
+  await expect(dialog(page)).not.toContainText('Adding these hooks replaces them')
   // The right ones go too, so what is lost without them has to be said here as well.
-  await expect(dialog(page)).toContainText('Until then, GLM doesn’t tell Nonlinear that an agent is busy. After a while without a sign, somebody else may be given its issue.')
-  await press(page, 'Take away the four lines')
+  await expect(dialog(page)).toContainText('Until then, GLM doesn’t tell Nonlinear that an agent is busy. Without activity updates, the agent’s claim may expire and another agent may get the issue.')
+  await press(page, 'Remove the four lines')
   await expect(glm).toContainText('No hooks yet')
 })
 
@@ -1029,19 +1039,19 @@ test('once the server has said that old hooks can’t be written over, the quest
   await open(page, 'hooks', { old: '1', wait: '1' })
   await press(page, 'Add hooks… Codex, in Terminal')
   await tell(page, 'gallery-lines', 'codex')
-  await expect(dialog(page)).toContainText('Adding these writes over them.')
+  await expect(dialog(page)).toContainText('Adding these hooks replaces them.')
   await press(page, 'Add the four lines')
   await answer(page, 'These can’t take their places one by one. Take those away first, and then add them.')
   await expect(dialog(page).getByRole('alert')).toContainText('Take those away first')
   await expect(dialog(page)).toContainText('Old hooks are in its settings.')
-  await expect(dialog(page)).not.toContainText('writes over them')
+  await expect(dialog(page)).not.toContainText('replaces them')
   await expect(dialog(page)).not.toContainText('Only the old hooks go')
   // Where only old ones are, they already tell Nonlinear nothing, and nothing more is lost.
   await press(page, 'Not now')
   await rested(page)
-  await press(page, 'Take away Codex, in Terminal')
+  await press(page, 'Remove hooks Codex, in Terminal')
   await expect(dialog(page)).toContainText('This takes out the hooks of every Nonlinear, the old ones too. You can add the right ones after that.')
-  await expect(dialog(page)).not.toContainText('somebody else may be given its issue')
+  await expect(dialog(page)).not.toContainText('another agent may get the issue')
 })
 
 test('a strip shows what an agent does now, and then all of its work', async ({ page }) => {
@@ -1062,13 +1072,13 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await expect(button(page, 'One moment')).toBeDisabled()
   // An answer that was still on its way, about another place: nobody can say yes to that here.
   await tell(page, 'gallery-lines', 'claude-1')
-  await expect(dialog(page)).toContainText('Looking at its settings…')
+  await expect(dialog(page)).toContainText('Reading settings…')
   await expect(dialog(page)).not.toContainText('~/.claude/settings.json')
   await expect(button(page, 'One moment')).toBeDisabled()
   // No answer comes: there is a way on.
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   await expect(dialog(page)).toContainText('~/.codex/hooks.json')
-  await expect(button(page, 'Look again')).toHaveCount(0)
+  await expect(button(page, 'Check again')).toHaveCount(0)
 
   // What is shown and agreed to is the file that the answer names, wherever the page thought it
   // was. A yes that was on its way when other lines came doesn't count: nobody has read those.
@@ -1103,13 +1113,13 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await expect(dialog(page)).toBeVisible()
   await answer(page, 'The file has changed since. Look at it again.')
   await expect(dialog(page).getByRole('alert')).toHaveText('The file has changed since. Look at it again.')
-  await expect(button(page, 'Look again')).toBeVisible()
+  await expect(button(page, 'Check again')).toBeVisible()
   // A no while nothing is shown: no button that says "One moment" for good.
   await tell(page, 'gallery-lines', 'nothing')
-  await expect(dialog(page)).toContainText('Its settings couldn’t be looked at. Nothing in them was changed.')
-  await expect(dialog(page).getByRole('button')).toHaveText(['Not now', 'Look again'])
+  await expect(dialog(page)).toContainText('Couldn’t read the settings. Nothing changed.')
+  await expect(dialog(page).getByRole('button')).toHaveText(['Not now', 'Check again'])
   await rested(page)
-  await press(page, 'Look again')
+  await press(page, 'Check again')
   expect((await did(page)).at(-1)).toEqual(['look at the settings again', 'codex'])
   await expect(line(page, 'Codex, in Terminal')).toContainText('No hooks yet')
   // The old no doesn't stand beside the new lines.
@@ -1121,15 +1131,15 @@ test('the question about hooks shows only the lines of the place that it asks ab
   // VoiceOver presses without a key and without a pointer.
   await yes.evaluate((one) => { (one as HTMLElement).click() })
   await answer(page)
-  await expect(line(page, 'Codex, in Terminal')).toContainText('No sign from Codex yet')
+  await expect(line(page, 'Codex, in Terminal')).toContainText('No activity from Codex yet')
   await rested(page)
-  await press(page, 'Take away Codex, in Terminal')
-  await expect(dialog(page)).toContainText('Looking at its settings…')
+  await press(page, 'Remove hooks Codex, in Terminal')
+  await expect(dialog(page)).toContainText('Reading settings…')
   await tell(page, 'gallery-lines', 'add codex')
   await expect(button(page, 'One moment')).toBeDisabled()
   await expect(dialog(page).locator('.hooks-line')).toHaveCount(0)
   await tell(page, 'gallery-lines', 'take_away codex')
-  await expect(button(page, 'Take away the four lines')).toBeVisible()
+  await expect(button(page, 'Remove the four lines')).toBeVisible()
 })
 
 test('in the smallest window nothing is cut off, also with the longest names', async ({ page }) => {
@@ -1183,8 +1193,8 @@ function tooSmall(page: Page) {
 
 test('whoever was asked to stop says so until it has stopped, in the list and in its strip', async ({ page }) => {
   await open(page, 'crew/1', { stopping: '1' })
-  await expect(row(page, 'agent-a').locator('.crew-now')).toHaveText('Asked to stop')
-  await expect(strip(page, 'agent-a')).toContainText('Asked to stop')
+  await expect(row(page, 'agent-a').locator('.crew-now')).toHaveText('Stop requested')
+  await expect(strip(page, 'agent-a')).toContainText('Stop requested')
   await open(page, 'crew/1')
-  await expect(row(page, 'agent-a').locator('.crew-now')).not.toHaveText('Asked to stop')
+  await expect(row(page, 'agent-a').locator('.crew-now')).not.toHaveText('Stop requested')
 })

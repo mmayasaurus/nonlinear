@@ -73,9 +73,9 @@ export function useAnswer<O extends Look>(op: O | undefined, goesBy: GoesBy): An
   return (seen ?? { answer: undefined, problem: undefined, isGone: false }) as Answered<AnswerTo<O>>
 }
 
-export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined } {
-  const { answer, problem, isGone } = useAnswer({ view: { id } }, { issues: [id] })
-  return { issue: answer, isGone, problem }
+export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined; goneIssue: string | undefined } {
+  const { answer, problem, isGone, goneIssue } = useAnswer({ view: { id } }, { issues: [id] })
+  return { issue: answer, isGone, problem, goneIssue }
 }
 
 /** The ID that an issue has now, by one that it had. */

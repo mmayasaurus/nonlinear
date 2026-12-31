@@ -5,6 +5,10 @@
  */
 export type Filed = { 
 /**
+ * Only its number belongs in a saved reply. Its name can go away with the trash.
+ */
+template?: number, incomplete_template?: boolean, in_triage?: boolean, 
+/**
  * The ID of the issue.
  */
 id: string, 

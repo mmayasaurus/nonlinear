@@ -199,7 +199,7 @@ async fn answers(port: u16) {
 
 fn failed(error: io::Error) -> CoreError {
     CoreError::Internal(format!(
-        "The computer couldn't open the copy to look into. Try again. Details: {error}"
+        "Couldn't open the backup preview. Try again. Details: {error}"
     ))
 }
 
@@ -247,8 +247,8 @@ impl Inside {
                 Now::Closing(going) => going.try_recv() != Err(mpsc::TryRecvError::Disconnected),
                 Now::Opening | Now::Open(_) => {
                     return Err(busy(
-                        "A backup is open to look into already, and only one can be at a time. \
-                         Close its window first, then try again.",
+                        "Only one backup preview can be open at a time. Close the current preview \
+                         and try again.",
                     ));
                 }
             };
@@ -259,8 +259,7 @@ impl Inside {
             drop(now);
             if Instant::now() >= until {
                 return Err(busy(
-                    "The backup that was open before is still being closed. Try again in a \
-                     moment.",
+                    "The previous backup preview is still closing. Try again in a moment.",
                 ));
             }
             thread::sleep(Duration::from_millis(20));

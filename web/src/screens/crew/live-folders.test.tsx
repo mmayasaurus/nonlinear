@@ -87,7 +87,7 @@ const given = () => {
 test('the page waits until both answers are here, and says so if there are none', () => {
   const empty = renderToStaticMarkup(<LiveFolders />)
   expect(empty).toContain('aria-busy="true"')
-  expect(empty).toContain('Names in folders')
+  expect(empty).toContain('Agent names in folders')
   // Behind the page of the crew, also while nothing is there.
   expect(empty).toContain('href="/crew"')
   said = { name_folders: { answer: { ask: true, folders: [] } } }
@@ -140,7 +140,7 @@ test('the card on the page of the crew counts the folders, and those that wait',
 const looks = (...all: [open: AskView[] | undefined, now: NameFolders | undefined, at?: number][]) =>
   all.reduce<SeenOpen>((seen, [open, now, at = NOW]) => lookAgain(seen, open, now, at, false), new Map())
 
-test('a question that was answered stands under “Over” for a day, or as long as the page is there', () => {
+test('a question that was answered stands under “Closed” for a day, or as long as the page is there', () => {
   const answered = folder(1, true)
   const now: NameFolders = { ask: true, folders: [answered, folder(2, false, { answered_at: NOW - DAY + 1 }), folder(3, false, { answered_at: NOW - DAY })] }
   const over = foldersOver(new Map(), [another], now, NOW)
@@ -244,7 +244,7 @@ test('an answered folder stays under Over and isn’t an open question', () => {
   expect(over.map((one) => one.key)).toEqual(['ask-61'])
 })
 
-test('Waiting on you leads to Names in folders once that page is there', () => {
+test('Waiting on you leads to Agent names in folders once that page is there', () => {
   said = { ask_list: { answer: [] } }
   built.mockImplementation((address, page) => address === '/crew/:page?' && page === 'folders')
   renderToStaticMarkup(<WaitingOnYou />)
@@ -261,6 +261,6 @@ test('without the folders page, another answer is offered while the question is 
     )
     expect(html).not.toContain('at any time')
     expect(html).not.toContain('Crew and accounts')
-    expect(html).toContain('under “Over”')
+    expect(html).toContain('under “Closed”')
   }
 })

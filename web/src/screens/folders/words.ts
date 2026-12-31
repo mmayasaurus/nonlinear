@@ -31,8 +31,8 @@ export function plainEntry<E extends { name: string }>(entry: E): E {
 export function changeInWords({ by, did }: OutsideChange): string {
   const who = whoIs(by)
   if (did === 'made') return `${who} made it`
-  if (did === 'trashed') return `${who} put it in the Mac’s trash`
-  if (did === 'put_back') return `${who} put it back as it was`
+  if (did === 'trashed') return `${who} moved it to your Mac’s Trash`
+  if (did === 'put_back') return `${who} restored it`
   if ('lines_added' in did) return `${who} added ${counted(did.lines_added, 'line')}`
   if ('lines_gone' in did) return `${who} took out ${counted(did.lines_gone, 'line')}`
   if ('lines_changed' in did) return `${who} changed ${counted(did.lines_changed, 'line')}`

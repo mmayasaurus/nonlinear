@@ -46,10 +46,10 @@ test('a line that says something else by now, was shown or is gone, isn’t chan
       return one instanceof Outdated ? [one.message, one.asks] : one
     }
   }
-  expect(why({ do: 'tick', id: 1 }, seen('It is red'))).toEqual(['Somebody else changed this line meanwhile. It says “It is dyed” now.', false])
-  expect(why({ do: 'take_away', id: 2 }, seen('It is dry'))).toEqual(['Somebody else showed meanwhile that this line works.', false])
-  expect(why({ do: 'reword', id: 2, from: 'It is dry', text: 'Dry', stillMet: null }, seen('It is dry'))).toEqual(['Somebody else showed meanwhile that this line works.', true])
-  expect(why({ do: 'tick', id: 9 }, seen('It is red'))).toEqual(['This line was taken away meanwhile.', false])
+  expect(why({ do: 'tick', id: 1 }, seen('It is red'))).toEqual(['Someone else changed this requirement to “It is dyed”.', false])
+  expect(why({ do: 'take_away', id: 2 }, seen('It is dry'))).toEqual(['Someone else already marked this requirement as met.', false])
+  expect(why({ do: 'reword', id: 2, from: 'It is dry', text: 'Dry', stillMet: null }, seen('It is dry'))).toEqual(['Someone else already marked this requirement as met.', true])
+  expect(why({ do: 'tick', id: 9 }, seen('It is red'))).toEqual(['This requirement was removed while you were editing.', false])
 })
 
 /** A store whose server has these lines, and that says yes or `changed`. */
@@ -175,7 +175,7 @@ const stores: Store[] = []
 afterEach(() => {
   for (const store of stores.splice(0)) store.close()
 })
-const FAULT = 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'
+const FAULT = 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.'
 
 /** The issue `id` on a server that has its lines, and that says no as the core does if they aren't
     those that a change names. Each test has an issue of its own: the window remembers what was sent. */

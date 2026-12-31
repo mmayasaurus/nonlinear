@@ -14,6 +14,6 @@ This screen shows what happened while your agents worked: work that finished, go
 
 ## Good to know
 
-- Unread items appear at the top under **While you were away**, split into **May need a look** and **Went well**. Earlier items you read before this visit stand under **Before that**.
+- Unread items appear at the top under **While you were away**, split into **Worth a look** and **Went well**. Earlier items you read before this visit stand under **Before that**.
 - If an issue moved on since the update was written, the line tells you—for example, that it finished since or that another agent has it now.
-- You can jump straight to the issue with `button:Open` on the right side, or hand an open issue to an agent on shift with `button:Give it to somebody` (or `button:Give it to somebody else`).
+- You can jump straight to the issue with `button:Open` on the right side, or hand an open issue to an agent on shift with `button:Assign…` (or `button:Reassign…`).

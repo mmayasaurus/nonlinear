@@ -136,7 +136,7 @@ pub fn agent_in(b: &Bench, name: &str, teams: &[&str]) -> Agent {
 /// The words of a refusal of something that makes no sense.
 pub fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result {
-        Err(CoreError::Invalid(message)) => message,
+        Err(CoreError::Invalid(message) | CoreError::InvalidField { message, .. }) => message,
         other => panic!("not refused as invalid: {other:?}"),
     }
 }
@@ -320,6 +320,7 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         ),
         (Field::Priority, json!(0), json!(2)),
         (Field::Estimate, json!(null), json!(2.5)),
+        (Field::StartsOn, json!(null), json!("2026-12-01")),
         (Field::DueOn, json!(null), json!("2026-12-31")),
         (Field::Project, json!(null), json!(1)),
         (Field::Parent, json!(null), json!("TST-2")),
@@ -406,6 +407,14 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("attachment_versions", &[], "id"),
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
+        ("canvases", &["change_no"], "id"),
+        ("notes", &[], "id"),
+        ("note_replies", &[], "id"),
+        ("note_seen", &[], "note_id, who"),
+        ("templates", &[], "id"),
+        ("looks", &[], "id"),
+        ("fonts", &[], "id"),
+        ("font_files", &[], "id"),
         ("chats", &[], "id"),
         ("chat_said", &[], "id"),
         ("chat_files", &[], "id"),
@@ -418,6 +427,12 @@ pub fn all_there_is(b: &Bench) -> Value {
     ] {
         all[name] = table(name, &columns(name, without), order);
     }
+    // Undo saves a new revision of the same shapes.
+    all["shapes"] = table(
+        "canvas_things WHERE gone=0",
+        "'canvas',canvas_id,'number',n,'body',json_remove(thing,'$.body.version','$.body.versionNonce','$.by','$.change')",
+        "canvas_id,n",
+    );
     all
 }
 

@@ -28,7 +28,7 @@ import './rooms.css'
 import './screens-waiting.css'
 
 const asked = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const say = (text: string) => { toast({ text }) }
 const none: Sending = { isSaving: false, refused: undefined }
 

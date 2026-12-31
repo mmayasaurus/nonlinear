@@ -154,8 +154,9 @@ fn window_asks(server: &Server, key: &str, op: Value) -> Value {
 /// What `non view` printed, without the one line that is only there for `non edit`. A copy
 /// that is pasted somewhere has no use for it.
 fn without_what_is_for_agents(printed: &str) -> String {
-    let number = "The number of its title and description: ";
-    let who = "\n\nI don't know which agent you are. This reading won't count toward a check or proof. \
+    let number = "Title and description number: ";
+    let who = "\n\nNonlinear couldn't identify your agent. This reading won't count toward a check \
+               or proof. \
                Give your name with --agent NAME.\n";
     let printed = printed.strip_suffix(who).expect(printed).to_owned() + "\n";
     let lines: Vec<&str> = printed.split('\n').collect();

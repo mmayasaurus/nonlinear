@@ -348,7 +348,7 @@ fn a_lost_reply_is_still_lost_when_the_key_lookup_fails_after_a_401() {
             "keys.json"
         };
         assert!(
-            failed.message.contains(reason) && failed.message.contains("isn't known"),
+            failed.message.contains(reason) && failed.message.contains("outcome is unknown"),
             "{}",
             failed.message
         );
@@ -725,6 +725,8 @@ fn a_long_answer_is_read_to_its_end() {
 fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
+        notes: Vec::new(),
+        triage: Vec::new(),
         line: "Answered: TST-1.".into(),
         asks: vec![NoticeAsk {
             ask: 1,

@@ -177,6 +177,14 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 8/11 | Prove that the canvas loses nothing | 8/4, 8/6, 8/10 |
 | 8/12 | | 8/11, 5/2 to 6 |
 | 8/13 | | 8/12, 6/7 |
+| 8/14 | Agents put pictures and screens on a canvas, and make pictures | 8/3, 8/5, 8/6, 8/8 |
+| 8/15 | Click a section of a screen, and say or draw what should change | 8/9, 8/14 |
+| 8/16 | A look for each project, and opinions from several agents | 8/14 |
+| 8/17 | Touch up a picture: background, filters, crop, brush | 8/7 |
+| 8/18 | Save a canvas as a file, and send it to chats, rooms, issues and pages | 8/2, 8/5 |
+| 8/19 | Use a design in Docs, in issues and for building | 8/10, 8/18 |
+| 8/20 | Bring a running page onto a canvas | 8/14, watching/4 |
+| 8/21 | Take one real screen the whole way, from idea to built | 8/15 to 19 |
 | 9a/1 | Draw the rest of planning: the small and the dark pages | nothing |
 | 9a/2 | Estimates on a scale, and projects that hold their work back | |
 | 9a/4 | Automations that act when an issue comes in | |
@@ -356,7 +364,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 11/4 | Show what changes in a worktree while it happens | 11/3 |
 | 11/5 | Agents read notes on lines and answer them | 11/3 |
 | 11/6 | The Code screen: an issue's files and changes, live | 11/4, 11/5 |
-| 11/6b | A sidebar with tabs beside each chat | 11/6 |
+| 11/6b | A sidebar with tabs beside each chat: changes, files, background tasks | 11/6, 5/5 |
 | 11/7 | Prove that the owner can follow agents at work | 11/6 |
 | 11/8 | Changes in the code on the phone | 11/7, 2/15 |
 | 11/9 | | 11/2, 11/3 |
@@ -2660,6 +2668,69 @@ Each task has a heading of its own. The first answer is the pick.
 - Pick: I type, or speak with the Mac's own Dictation
 - Choice: A voice of Nonlinear's own
 - Because: Dictation works anywhere you can type, and costs nothing.
+
+### 8/14
+
+- For: The owner says what screen they want, and agents show ways it could look.
+- Done: An agent can put a picture or a screen on the canvas, and it never covers what is there.
+- Done: A new version of a screen keeps its place, its number and its notes.
+- Done: "Make a picture" works with a model of any key that can make pictures, shows the price first if it is known, and can be stopped.
+- Done: Two to six versions can be asked for at once, from one agent or several, and each says who made it.
+- Done: Without a paid key everything else on the canvas still works.
+
+### 8/15
+
+- For: The owner points at a part of a screen instead of describing it.
+- Done: The part below the pointer has an outline and a name, and a click selects it.
+- Done: A part can get a note, a drawing on it, or a wish that goes to an agent.
+- Done: The agent gets the picture of that part with and without the drawing, and the part in words.
+- Done: The text and the color of a part can be changed without an agent, as a new version.
+- Done: All of it can be reached with the keyboard, through the list of things.
+
+### 8/16
+
+- For: All screens of a project look as if they belong together.
+- Done: A project has named colors, fonts, sizes and parts, made by hand, from a picture or from its CSS files.
+- Done: Changing a color changes each screen that uses it.
+- Done: An agent reads the look with one command and finds it in its brief.
+- Done: Several agents can be asked for their opinion of a screen, and they write notes and change nothing.
+
+### 8/17
+
+- For: A picture can be touched up where it lies, without another app.
+- Done: The Mac takes out a background by itself, and nothing leaves the Mac for that.
+- Done: Crop, turn, mirror, shapes to cut into, filters with a strength and the usual sliders work.
+- Done: Brush, eraser, fill and picking a color work.
+- Done: The original stays, can be compared, and can be brought back at any time.
+
+### 8/18
+
+- For: What was drawn can be used outside of the canvas, and stays up to date there.
+- Done: A canvas, a frame or a selection can be saved as PNG, SVG and `.excalidraw`, and a screen as HTML.
+- Done: Such files can be dropped onto a canvas.
+- Done: A canvas can be sent to a chat, a room, an issue or a page, once or linked to its newest state.
+- Done: A chat that a canvas belongs to gets the newest picture with the next message, once for each change, and says so before.
+- Done: An agent never sees a canvas through a chat that it may not see otherwise.
+
+### 8/19
+
+- For: A finished design becomes work, and nobody has to explain it again.
+- Done: A page in Docs and an issue can show a canvas, a frame or a screen.
+- Done: "Build this" makes an issue with the screen, its picture, the look and the open notes.
+- Done: The agent that takes the issue finds all of that in its brief.
+- Done: What was built can be put beside the design.
+
+### 8/20
+
+- For: Work on a screen can begin with the one that is there.
+- Done: A page from the app's browser can be put on a canvas as a picture.
+- Done: A page of this Mac can be put there as a screen with its parts, and none of its scripts run.
+
+### 8/21
+
+- For: It is known where building a screen together still gets stuck.
+- Done: One real screen of Nonlinear has gone the whole way, and each stop is written down.
+- Done: The owner has done the same with a screen of their own.
 
 ### 9a/1
 
@@ -5490,7 +5561,13 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 11/6b
 
-- For: The owner follows diffs, attached files, and background tasks in a tabbed sidebar while talking in a chat or room.
+- For: The owner follows what happens and talks about it at the same time.
+- Done: A sidebar beside each chat has tabs, and each can show all changes of an issue, one changed file, an attached file, who is here, or background tasks.
+- Done: Tabs can be added, moved, closed and opened again, and each chat keeps its own.
+- Done: With an agent, the changes follow the issue it is working on, unless the tab was pinned.
+- Done: Marked lines go into the text box as a quote, with the file and the line numbers.
+- Done: What is typed, the place in the talk and the place in the file all stay when something new comes.
+- Done: In a small window the sidebar takes the place of the talk, and one press goes back.
 - Done: Direct messages show the agent’s tasks and issue rooms follow the current claim, including after a handoff.
 - Done: `web/tests/chat-sidebar.spec.ts` passes in WebKit across light, dark, and small windows.
 

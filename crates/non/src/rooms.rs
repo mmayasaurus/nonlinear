@@ -46,7 +46,7 @@ pub(crate) fn find(rooms: &[RoomView], given: &str) -> Result<RoomId, Failed> {
     let first = choices.next();
     if choices.next().is_some() {
         return Err(Failed::new(
-            "That name matches several rooms. Use agent:NAME or project:NUMBER.",
+            "Several rooms match that name. Use agent:NAME or project:NUMBER.",
         ));
     }
     match first {
@@ -59,7 +59,7 @@ pub(crate) fn find(rooms: &[RoomView], given: &str) -> Result<RoomId, Failed> {
             Ok(RoomId::Issue(given.into()))
         }
         _ => Err(Failed::new(
-            "No matching room. Run non rooms to see your choices.",
+            "No matching room. Run non rooms to list rooms.",
         )),
     }
 }
@@ -116,7 +116,7 @@ pub(crate) fn message(
 }
 
 pub(crate) fn saved(rooms: &[RoomView], saved: Said, text: &[String], to: &[String]) -> String {
-    let mut lines = vec![format!("Saved as {}.", saved.id)];
+    let mut lines = vec![format!("Sent message {}.", saved.id)];
     for name in saved.names {
         let target = name.to.and_then(|id| {
             rooms
@@ -126,19 +126,19 @@ pub(crate) fn saved(rooms: &[RoomView], saved: Said, text: &[String], to: &[Stri
         let who = match target {
             Some(view) => format!("\"{}\"", view.name),
             None if name.who == Name::Owner => "The owner".into(),
-            None => "The issue holder".into(),
+            None => "The agent who claimed the issue".into(),
         };
         lines.push(match name.state {
-            Delivery::NotTold(_) => format!("After three rounds, notifications to {who} have stopped. Decide how to proceed or use non ask."),
-            _ if name.who == Name::Owner => "The owner will see this in Inbox. For a decision, use non ask.".into(),
+            Delivery::NotTold(_) => format!("Notifications to {who} stopped after three rounds. Decide how to proceed or run non ask."),
+            _ if name.who == Name::Owner => "The owner will see this in the Inbox. For a decision, run non ask.".into(),
             Delivery::Waits(nonlinear_wire::RoomWait::Full) => {
                 format!("Notifications to {who} are on hold until the limit resets.")
             }
-            _ => format!("{who} will hear about it on a future action."),
+            _ => format!("{who} will be notified on a later turn."),
         });
     }
     if to.is_empty() && text.iter().any(|s| s.contains('@')) {
-        lines.push("An @name in the text doesn’t notify anyone. Use --to NAME.".into());
+        lines.push("Use --to NAME to notify a recipient. An @name alone won’t notify them.".into());
     }
     lines.join("\n")
 }

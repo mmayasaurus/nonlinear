@@ -154,6 +154,7 @@ function OneIssue(props: IssuePageProps) {
                     onSnooze={snooze.open}
                     off={off}
                     onMoveTeam={props.onMoveTeam}
+                    onSaveTemplate={props.onSaveTemplate}
                     onCopyMarkdown={props.onCopyMarkdown}
                     onCopyBranch={props.onCopyBranch}
                     asksTrash={issue.claim !== null}
@@ -228,13 +229,14 @@ function OneIssue(props: IssuePageProps) {
                       text={issue.description}
                       outside={issue.outside}
                       writing={writing}
-                      none="Say what it is about"
+                      none="Add a description"
                       foot={<Attach onAttach={attach} />}
                       onSave={(from, now, then) => {
                         onEdit({ field: 'description', from, to: now }, then)
                       }}
                     />
                     {waitsForYou && <LastWords issue={issue} />}
+                    {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
                     <Ties {...ties} />
                     <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />

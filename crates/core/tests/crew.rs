@@ -1208,7 +1208,7 @@ fn a_taken_name_says_when_only_capitals_differ() {
         add(&b, first);
         let again = b.store.add_crew(&owner_ctx(), new_crew(second));
         assert!(
-            matches!(&again, Err(CoreError::Invalid(m)) if m.contains("Capital letters")),
+            matches!(&again, Err(CoreError::Invalid(m)) if m.contains("case-insensitive")),
             "{first} then {second}: {again:?}"
         );
     }
@@ -1227,10 +1227,10 @@ fn a_taken_name_says_who_has_it() {
         let message = refusal(same);
         assert!(message.contains("already used"), "{message}");
         assert!(message.contains("by \"Ag\u{eb}nt-a\""), "{message}");
-        assert!(!message.contains("Capital"), "{message}");
+        assert!(!message.contains("case-insensitive"), "{message}");
         assert!(!message.contains("trash"), "{message}");
     }
-    assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
+    assert!(refusal("AG\u{cb}NT-A").contains("case-insensitive"));
     trash(&b, id);
     assert!(refusal("Ag\u{eb}nt-a").contains("retired"));
 }
@@ -1289,7 +1289,7 @@ fn characters_a_name_may_keep_do_not_make_it_different() {
         let added = b.store.add_crew(&owner_ctx(), new_crew(&name)).unwrap_err();
         assert!(
             matches!(&added, CoreError::Invalid(m)
-                if m.contains("already used by \"agent-a\"") && !m.contains("Capital")),
+                if m.contains("already used by \"agent-a\"") && !m.contains("case-insensitive")),
             "{name:?}: {added:?}"
         );
     }
@@ -1314,7 +1314,7 @@ fn characters_a_name_may_keep_do_not_make_it_different() {
     let unjoined = new_crew("Agent \u{1f469}\u{1f4bb}");
     let again = b.store.add_crew(&owner_ctx(), unjoined).unwrap_err();
     assert!(
-        matches!(&again, CoreError::Invalid(m) if m.contains(joined) && m.contains("Capital")),
+        matches!(&again, CoreError::Invalid(m) if m.contains(joined) && m.contains("case-insensitive")),
         "{again:?}"
     );
 }
@@ -1418,7 +1418,7 @@ fn invisible_characters_beside_spaces_change_nothing() {
     ] {
         let added = b.store.add_crew(&owner_ctx(), new_crew(name)).unwrap_err();
         assert!(
-            matches!(&added, CoreError::Invalid(m) if m.contains(why) && !m.contains("Capital")),
+            matches!(&added, CoreError::Invalid(m) if m.contains(why) && !m.contains("case-insensitive")),
             "{name:?}: {added:?}"
         );
     }

@@ -25,7 +25,7 @@ test('a draft says by whom and since when, and what was counted stands beside it
   await expect(counts(page).getByRole('listitem')).toHaveText([
     '5 doneTST-21, TST-33, TST-34 and 2 more', '1 addedTST-53', '2 sent backTST-21 and TST-12', '1 stuckTST-35', '2 wait for youTST-15 and TST-6',
   ])
-  await expect(counts(page)).toContainText('31 hours of work. This goes along as it is, and nobody can change it.')
+  await expect(counts(page)).toContainText('31 hours of work. These figures are included automatically and can’t be edited.')
   await expect(page.getByRole('region', { name: 'Earlier updates' }).getByRole('listitem')).toHaveText(['At riskDecember 14', 'On trackDecember 7', 'On trackNovember 30'])
   await enter(page, '2 more issues finished since: show the issues')
   await enter(page, '5 done, since the last update, on December 14: show the issues')
@@ -91,23 +91,23 @@ test('a refusal stands beside the buttons until the next try, for Publish and fo
   await expect(page.locator('.refused')).toHaveText('Not published. The server said no. What you wrote is still here.')
   await expect(words(page)).toHaveValue('It is all here.')
 
-  await enter(page, 'Keep it as a draft')
-  await expect(button(page, 'Keep it as a draft')).toHaveAttribute('data-pending')
+  await enter(page, 'Save draft')
+  await expect(button(page, 'Save draft')).toHaveAttribute('data-pending')
   await expect(page.locator('.refused')).toBeEmpty()
   await answerNext(page, 'no')
-  await expect(button(page, 'Keep it as a draft')).not.toHaveAttribute('data-pending')
+  await expect(button(page, 'Save draft')).not.toHaveAttribute('data-pending')
   await expect(page.locator('.refused')).toHaveText('Not saved. The server said no. What you wrote is still here.')
   await expect(words(page)).toHaveValue('It is all here.')
 
-  await enter(page, 'Keep it as a draft')
+  await enter(page, 'Save draft')
   await expect(page.locator('.refused')).toBeEmpty()
   await answerNext(page)
-  await expect(button(page, 'Keep it as a draft')).not.toHaveAttribute('data-pending')
+  await expect(button(page, 'Save draft')).not.toHaveAttribute('data-pending')
   await expect(page.locator('.refused')).toBeEmpty()
 })
 
 test('what is written while a save is on its way stays, also if it matches what stood there before', async ({ page }) => {
-  for (const action of ['Keep it as a draft', 'Publish'] as const) {
+  for (const action of ['Save draft', 'Publish'] as const) {
     await open(page, 'UpdateWrite', { answers: 'wait' })
     const original = await words(page).inputValue()
     await words(page).fill('It is all here.')
@@ -130,7 +130,7 @@ test('without a draft nothing is chosen, and nothing can be sent before somebody
   await expect(button(page, 'Publish')).toBeDisabled()
   await health(page, 'On track').click()
   await expect(button(page, 'Publish')).toBeEnabled()
-  await enter(page, 'Keep it as a draft')
+  await enter(page, 'Save draft')
   expect(await called(page)).toEqual(['onKeep new on_track: It begins.'])
   await expect(page.locator('.update-who')).toContainText('You wrote this draft')
   await expect(button(page, /^More options/)).toHaveText(/An update is asked for every second Friday/)
@@ -148,7 +148,7 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(said).toBeVisible()
   // One sentence about it is enough.
   await expect(page.getByText(/anew/)).toHaveCount(0)
-  await enter(page, 'Look at both')
+  await enter(page, 'Compare both')
   await expect(page.getByRole('alertdialog')).toContainText('Another text of the agent.')
   await enter(page, 'Use mine')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
@@ -156,7 +156,7 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(said).toHaveCount(0)
 
   await others(page, { draft: { ...theirs, text: 'A third one.' } })
-  await enter(page, 'Look at both')
+  await enter(page, 'Compare both')
   await enter(page, 'Keep this one')
   await expect(words(page)).toHaveValue('A third one.')
   await expect(said).toHaveCount(0)
@@ -167,16 +167,16 @@ test('if an agent changes its draft while the owner writes, neither text is lost
   await expect(words(page)).toHaveValue('A fourth one.')
 })
 
-test('throwing one’s own words away in "Look at both" has an Undo', async ({ page }) => {
+test('throwing one’s own words away in "Compare both" has an Undo', async ({ page }) => {
   const theirs = { id: 2, health: 'on_track', drafted_by: 'agent-e', at: Date.UTC(2026, 11, 16, 12), done_since: [], text: 'Another text of the agent.' }
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
   await others(page, { draft: theirs })
-  await enter(page, 'Look at both')
+  await enter(page, 'Compare both')
   await enter(page, 'Keep this one')
   await expect(words(page)).toHaveValue('Another text of the agent.')
-  await expect(page.locator('.toasts')).toContainText('Your words were thrown away')
-  await enter(page, 'Undo that')
+  await expect(page.locator('.toasts')).toContainText('Draft discarded')
+  await enter(page, 'Undo')
   await expect(words(page)).toHaveValue('My own words.')
 })
 
@@ -201,7 +201,7 @@ test('if an agent writes its draft anew, nothing is published in that moment, an
   await page.keyboard.press('Enter')
   await button(page, 'Publish').evaluate((one) => { (one as HTMLElement).click() })
   await goOn(page, 399)
-  await enter(page, 'Keep it as a draft')
+  await enter(page, 'Save draft')
   await enter(page, 'Publish')
   expect(await called(page)).toEqual([])
   await goOn(page, 2)
@@ -252,7 +252,7 @@ test('only another health is a change too, also beside the one that the owner ch
 test('what the owner keeps as a draft isn’t said to be written anew', async ({ page }) => {
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
-  await enter(page, 'Keep it as a draft')
+  await enter(page, 'Save draft')
   await expect(page.locator('.update-who')).toContainText('You wrote this draft')
   await expect(page.getByText(/anew/)).toHaveCount(0)
   await enter(page, 'Publish')
@@ -262,7 +262,7 @@ test('what the owner keeps as a draft isn’t said to be written anew', async ({
 test('after one’s own save has come back, the same words from somebody else count as a change', async ({ page }) => {
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
-  await enter(page, 'Keep it as a draft')
+  await enter(page, 'Save draft')
   await expect(page.locator('.update-who')).toContainText('You wrote this draft')
   await expect(page.getByText(/anew/)).toHaveCount(0)
   await stopClock(page)
@@ -297,8 +297,8 @@ test('it copies as Markdown', async ({ page }) => {
 test('while Nonlinear doesn’t answer, nothing is sent, and what was counted still opens', async ({ page }) => {
   await open(page, 'UpdateWrite', { off: '1' })
   await enter(page, 'Publish')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
-  await enter(page, 'Keep it as a draft')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
+  await enter(page, 'Save draft')
   await enter(page, '1 stuck, since the last update, on December 14: show the issues')
   expect(await called(page)).toEqual(['onShowIssues Stuck, since the last update: TST-35'])
 })
@@ -315,14 +315,14 @@ const says = (page: Page) => page.locator('.course-says')
 
 test('too young: it says when it can be read, and after how many weeks can be set', async ({ page }) => {
   await open(page, 'ProjectYoung')
-  await expect(says(page)).toHaveText('It is too early to say when it will be finished. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
-  await expect(says(page).locator('strong')).toHaveText('It is too early to say when it will be finished.')
+  await expect(says(page)).toHaveText('It’s too early to estimate a finish date. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
+  await expect(says(page).locator('strong')).toHaveText('It’s too early to estimate a finish date.')
   const more = button(page, /^More options/)
   await expect(more).toHaveAttribute('aria-expanded', 'false')
   await more.click()
-  const after = page.getByRole('radiogroup', { name: 'Say a day after' })
+  const after = page.getByRole('radiogroup', { name: 'Estimate a finish date after' })
   await expect(after.getByRole('radio', { name: '3 weeks' })).toBeChecked()
-  await expect(page.getByText('A guess from one or two weeks is often wrong.')).toBeVisible()
+  await expect(page.getByText('Estimates based on only one or two weeks are often inaccurate.')).toBeVisible()
   const press = async (name: string) => {
     await after.getByRole('radio', { name }).focus()
     await page.keyboard.press('Enter')
@@ -332,7 +332,7 @@ test('too young: it says when it can be read, and after how many weeks can be se
   // The way back stays.
   await press('Other…')
   await page.keyboard.type('x')
-  await expect(page.getByText('A whole number from 1 on.')).toBeVisible()
+  await expect(page.getByText('Enter a whole number of 1 or more.')).toBeVisible()
   await page.keyboard.press('Backspace')
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
@@ -344,7 +344,7 @@ test('too young: it says when it can be read, and after how many weeks can be se
 test('a number that was just chosen is waited for, and any number can be typed', async ({ page }) => {
   await open(page, 'ProjectYoung', { answers: 'never' })
   await enter(page, /^More options/)
-  const after = page.getByRole('radiogroup', { name: 'Say a day after' })
+  const after = page.getByRole('radiogroup', { name: 'Estimate a finish date after' })
   await after.getByRole('radio', { name: '1 week' }).focus()
   await page.keyboard.press('Enter')
   const course = page.getByRole('region', { name: 'Issues, week by week' })
@@ -360,11 +360,11 @@ test('a number that was just chosen is waited for, and any number can be typed',
 
 test('it grows: the numbers are said, those that were added open, and the choice stays reachable', async ({ page }) => {
   await open(page, 'ProjectGrows')
-  await expect(says(page)).toHaveText('More comes than goes. In the last 8 weeks 24 issues were added and 12 were finished. If it goes on like this, there is no end.')
+  await expect(says(page)).toHaveText('Work is added faster than it’s completed. In the last 8 weeks 24 issues were added and 12 were finished. At this rate, the work won’t finish.')
   await enter(page, 'Show the 24 that were added')
   expect((await called(page))[0]).toMatch(/^onShowIssues Added in these weeks: (TST-\d+, ){23}TST-\d+$/)
   await enter(page, /^More options/)
-  const after = page.getByRole('radiogroup', { name: 'Say a day after' })
+  const after = page.getByRole('radiogroup', { name: 'Estimate a finish date after' })
   await expect(after.getByRole('radio', { name: '3 weeks' })).toBeChecked()
   await after.getByRole('radio', { name: 'Never' }).focus()
   await page.keyboard.press('Enter')
@@ -381,7 +381,7 @@ test('a project that would begin too early says so, with both ways out', async (
   await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
   // It hasn't begun: no step is the present one, and nobody asks for an update.
   await expect(page.getByText('Now', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No update yetUpdates are asked for once the project runs.')
+  await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdates are asked for once the project runs.')
   await expect(page.getByRole('region', { name: 'Steps' })).toContainText('Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.”')
   await expect(page.getByRole('slider')).toHaveCount(0)
 
@@ -391,12 +391,12 @@ test('a project that would begin too early says so, with both ways out', async (
   await expect(note).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
   expect(await called(page)).toEqual(['onShift 11'])
-  await expect(button(page, 'From: January 29')).toBeVisible()
+  await expect(button(page, 'Start date: January 29')).toBeVisible()
 })
 
 test('it doesn’t have to wait, and one that ends earlier isn’t in its way', async ({ page }) => {
   await open(page, 'ProjectWaits')
-  await enter(page, 'It doesn’t have to wait')
+  await enter(page, 'Remove dependency')
   await expect(page.getByRole('heading', { name: /^It begins/ })).toHaveCount(0)
   expect(await called(page)).toEqual(['onWaitsFor 1 off'])
   await expect(page.getByRole('region', { name: 'Steps' })).not.toContainText('your agents get these issues last')
@@ -420,7 +420,7 @@ test('Look at both gives the focus back to the words when the other draft goes',
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
   await others(page, { draft: { id: 2, health: 'on_track', drafted_by: 'agent-a', at: Date.UTC(2026, 11, 16, 12), done_since: [], text: 'Other words.' } })
-  await button(page, 'Look at both').focus()
+  await button(page, 'Compare both').focus()
   await others(page, { draft: null })
   await expect(words(page)).toBeFocused()
   await expect(words(page)).toHaveValue('My own words.')
@@ -497,7 +497,7 @@ const hearsAKeyAfterWaits = (page: Page, detail: object | null) => page.evaluate
 }, detail)
 
 test('after a refused press on the overlap note, a removal elsewhere rests the keys for a moment', async ({ page }) => {
-  for (const name of ['Move it by 11 days', 'It doesn’t have to wait'] as const) {
+  for (const name of ['Move it by 11 days', 'Remove dependency'] as const) {
     await open(page, 'ProjectWaits', { answers: 'wait' })
     await enter(page, name)
     await expect(button(page, name)).toHaveAttribute('data-pending')
@@ -520,8 +520,8 @@ test('a change that the owner sent on the overlap note lets the keys go on at on
   await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
 
   await open(page, 'ProjectWaits', { answers: 'wait' })
-  await enter(page, 'It doesn’t have to wait')
-  await expect(button(page, 'It doesn’t have to wait')).toHaveAttribute('data-pending')
+  await enter(page, 'Remove dependency')
+  await expect(button(page, 'Remove dependency')).toHaveAttribute('data-pending')
   await expect.poll(() => called(page)).toHaveLength(1)
   expect(await hearsAKeyAfterWaits(page, null)).toBe(true)
   await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()

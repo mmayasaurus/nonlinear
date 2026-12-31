@@ -1,7 +1,7 @@
 ---
-title: Go back to a backup, and what is lost
+title: Restore a backup and understand what changes
 chapter: Preferences and backups
-words: [restore backup, rollback, revert database, recover, nonlinear before]
+words: [restore backup, rollback, revert database, recover, nonlinear before, go back to a backup]
 files: [web/src/screens/backups/live.tsx, web/src/screens/backups/live-copy.tsx, web/src/screens/backups/go-back.tsx, crates/core/src/go_back.rs, crates/core/src/put_back.rs]
 gallery: [prefs?show=LookInside, prefs?show=GoBack, prefs?show=GoBackUnknown]
 checked: 2026-12-30 2bca44ef07
@@ -12,10 +12,10 @@ Going back to a backup replaces your active database with an earlier backup and 
 ## Steps
 
 1. First [look inside the backup](guide:look-into-a-backup) you want to restore so you can confirm it holds the work you need.
-2. In the top bar of that read-only backup window, press `button:Go back to this backup…`.
+2. In the top bar of that read-only backup window, press `button:Restore this backup…`.
 3. Your everyday window switches to `screen:/preferences/backups` and shows what was added since that backup: new issues, comments, your chat messages, and other changes, plus any agents working now.
 4. Read what will no longer be in the active board and note the name of the folder (**Nonlinear before …**) where Nonlinear keeps your current data.
-5. Press `button:Go back to` (showing the backup’s date and time) to start, or `button:Cancel` to stop. Wait while Nonlinear saves your current state, swaps in the backup, and restarts.
+5. Press `button:Restore backup from` (showing the backup’s date and time) to start, or `button:Cancel` to stop. Wait while Nonlinear saves your current state, swaps in the backup, and restarts.
 
 ## Good to know
 

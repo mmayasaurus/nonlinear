@@ -1,6 +1,7 @@
 /* The table of issues: `PlanTable` and `PlanTableSmall` in docs/mockups. */
 @layer screens {
   .table-place {
+    font-family: var(--font-list);
     flex: 1;
     min-height: 0;
     container: table / inline-size;

@@ -15,7 +15,7 @@ fn render(room: &RoomId, s: &SaidView, before: bool, now: Ms) -> String {
         RoomId::Issue(id) => id.clone(),
         RoomId::One(_) | RoomId::Pair(..) => "Direct message".into(),
     };
-    let context = if before { "Before it. " } else { "" };
+    let context = if before { "Earlier message. " } else { "" };
     let body = quoted_from(&shown_safely(&s.text), s.outside);
     let when = crate::clock::ago(now.saturating_sub(s.at), 0);
     let mut header = format!("{context}{where_}. From {}, {when}, {}", who(&s.by), s.id);

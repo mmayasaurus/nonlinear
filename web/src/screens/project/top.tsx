@@ -12,13 +12,14 @@ import './project.css'
 
 export interface ProjectScreenProps {
   project: ProjectView
-  tab: 'issues' | 'room' | 'plan' | 'brain' | 'pages'
+  tab: 'issues' | 'plan' | 'room' | 'brain' | 'pages' | 'canvases'
   issuesHref: string
   /** Without one of these, nothing on the page leads there. */
   planHref?: string | undefined
   roomHref?: string | undefined
   brainHref?: string | undefined
   pagesHref?: string | undefined
+  canvasesHref?: string | undefined
   settingsHref?: string | undefined
   /** Asks first. */
   onTrash?: (() => void) | undefined
@@ -35,13 +36,14 @@ export interface ProjectScreenProps {
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, extra, children } = props
+  const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, extra, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
     ...(roomHref === undefined ? [] : [{ id: 'room', name: 'Room', href: roomHref } as const]),
     ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
     ...(pagesHref === undefined ? [] : [{ id: 'pages', name: 'Pages', href: pagesHref } as const]),
+    ...(canvasesHref === undefined ? [] : [{ id: 'canvases', name: 'Canvases', href: canvasesHref } as const]),
   ] as const
   const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
   return (
@@ -63,10 +65,10 @@ export function ProjectScreen(props: ProjectScreenProps) {
                 </Button>
               }
             >
-              {settingsHref !== undefined && <MenuItem icon="display" href={settingsHref}>Settings of this project</MenuItem>}
+              {settingsHref !== undefined && <MenuItem icon="display" href={settingsHref}>Project settings</MenuItem>}
               {brainHref !== undefined && <MenuItem icon="brain" href={brainHref}>Shared brain</MenuItem>}
               {onTrash && <MenuRule />}
-              {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>}
+              {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash…</MenuItem>}
             </Menu>
           )}
         >

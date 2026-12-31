@@ -52,6 +52,12 @@ pub struct IssueRow {
     pub pulls: Vec<PullMark>,
     /// How many pull requests it has, with those that aren't in `pulls`.
     pub pulls_in_all: u32,
+    pub starts_on: Option<String>,
+    /// When the first claim to work on this issue began.
+    pub began_at: Option<Ms>,
+    /// All blockers outside the trash, including finished issues.
+    #[serde(default)]
+    pub blocked_by: Vec<String>,
     /// Such as `2026-12-31`. Whoever shows the row says whether that is over:
     /// it changes at midnight, when nothing else does.
     pub due_on: Option<String>,
@@ -150,6 +156,8 @@ pub enum MadeNow {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
+    Canvases,
+    Notes,
     /// With their statuses.
     Teams,
     Projects,
@@ -177,10 +185,15 @@ pub enum Part {
     /// Which pages were open lately, in `lately.json`.
     Lately,
     Running,
+    /// The looks that were saved, and the owner's own fonts. The look that is on is one of
+    /// `Prefs`.
+    Looks,
 }
 
 impl Part {
-    pub const ALL: [Part; 17] = [
+    pub const ALL: [Part; 20] = [
+        Part::Canvases,
+        Part::Notes,
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -198,6 +211,7 @@ impl Part {
         Part::Rooms,
         Part::Lately,
         Part::Running,
+        Part::Looks,
     ];
 }
 
@@ -367,10 +381,10 @@ impl WhoChecks {
     /// What the page calls it.
     pub fn called(self) -> &'static str {
         match self {
-            WhoChecks::OtherKind => "Another kind of model",
+            WhoChecks::OtherKind => "Different model if available",
             WhoChecks::AnyOther => "Any other agent",
             WhoChecks::Owner => "Only me",
-            WhoChecks::Nobody => "Nobody",
+            WhoChecks::Nobody => "No review",
         }
     }
 }
@@ -482,6 +496,16 @@ pub struct CrewView {
     pub on_shift: bool,
 }
 
+/// Cases where the event kind alone doesn't tell History which explanation to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum UndoReason {
+    CameAlong,
+    Removed,
+    CheckInTrash,
+}
+
 /// One event, as a person reads it. When `more_text` is set, the list shortened one or
 /// both texts. Ask for `HistoryTexts` with this event to read both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -526,6 +550,8 @@ pub struct HistoryLine {
     /// Why the history offers no Undo, or `null` if it does. Just after filing,
     /// the owner can still undo from the filing confirmation.
     pub why_not: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_reason: Option<UndoReason>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more_text: bool,
     // Only HistoryTexts needs the title or name beside the two versions.

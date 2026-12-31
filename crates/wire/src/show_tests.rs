@@ -144,10 +144,10 @@ fn full() -> Value {
 
 #[test]
 fn a_whole_issue_reads_like_this() {
-    let expected = r#"TST-1: In progress. High priority. "agent-b" has it, since Dec 24, 5:30 PM, last heard from 5:25 PM. It is blocked until this is finished: TST-2, TST-3. It waits for the owner's answer to a question. It is stuck.
+    let expected = r#"TST-1: In progress. High priority. "agent-b" has held the claim since Dec 24, 5:30 PM. Last heard from 5:25 PM. Blocked until all listed issues are finished: TST-2, TST-3. Waiting for the owner to answer a question. It is stuck.
 > A title
 Filed by the owner, Dec 24, 5:30 PM. Last changed 5:30 PM.
-The number of its title and description: 1151132069
+Title and description number: 1151132069
 Why it is stuck, as "agent-b" said, 5:30 PM:
 {BY}
 > No key
@@ -162,10 +162,10 @@ It belongs to project 4.
 Due:
 > 2026-12-31
 It is owned by the owner, you.
-Files it changes:
+Affected files:
 > src/a.rs
 > src/b.rs
-A git branch for it could be called:
+Suggested Git branch name:
 > tst-1-a-title
 
 ## Description
@@ -174,10 +174,10 @@ A git branch for it could be called:
 > # Another
 
 ## Done means
-2 of 3 met. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).
+2 of 3 met. An agent using a different model family reviews this work. If none is on shift, any other agent can review it (set for the team TST).
 1. Met, as shown by you, 5:30 PM. It says:
 > It is quick
-What shows it:
+Proof:
 > I saw it
 With file number 3, version 1, and version 2 is newer. It is called:
 > log.txt
@@ -210,16 +210,16 @@ Answered by the owner, 5:30 PM:
 > Blue
 
 ## Last handoff
-Left by "agent-b", 5:30 PM. Nonlinear wrote it when the claim ended.
+Left by "agent-b", 5:30 PM. Nonlinear wrote this when the claim ended.
 {BY}
-Why it was let go:
+Reason for releasing the claim:
 > No key for it
 Tried:
 > This
 > and that
 Next:
 > The rest
-A git branch for it could be called:
+Suggested Git branch name:
 > fix-it
 There are older ones too: non brief TST-1 --part handoff
 
@@ -322,8 +322,8 @@ fn a_file_in_the_trash_is_said_to_be_there() {
     let view = view_of(issue);
     for expected in [
         "1. Met, as shown by you, 5:30 PM. It says:\n> It is quick\nIt came with file number 3, \
-         which is in the trash now.\n",
-        "> It works\nIt came with file number 3, which was removed for good.",
+         which is now in Trash.\n",
+        "> It works\nIt came with file number 3, which was permanently removed.",
     ] {
         assert!(view.contains(expected), "{view}");
     }
@@ -331,11 +331,12 @@ fn a_file_in_the_trash_is_said_to_be_there() {
 
 #[test]
 fn an_issue_with_nothing_in_it_says_so() {
-    let expected = "TST-1: To do. Nobody has it.\n> A title\nFiled by the owner, Dec 24, 5:30 PM. \
+    let expected = "TST-1: To do. Unclaimed.\n> A title\nFiled by the owner, Dec 24, 5:30 PM. \
                     Last changed 5:30 PM.\n\
-                    The number of its title and description: 3550847268\nA git branch for it could be called:\n\
-                    > tst-1-a-title\n\n## Done means\nNo lines are written. An agent of another \
-                    kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n## Comments\nThere are none.";
+                    Title and description number: 3550847268\nSuggested Git branch name:\n\
+                    > tst-1-a-title\n\n## Done means\nNo requirements listed. An agent using a \
+                    different model family reviews this work. If none is on shift, any other agent \
+                    can review it (set for the team TST).\n\n## Comments\nThere are none.";
     assert_eq!(view_of(issue(json!({}))), expected);
 }
 
@@ -346,7 +347,7 @@ fn an_issue_says_who_checks_it_and_by_which_line() {
         let from = json!({ "who": who, "from": "project", "set_for": set_for });
         let with = json!({ "who_checks": from, "proof_level": level, "status_kind": status });
         let shown = view_of(issue(with));
-        let (_, rest) = shown.split_once("No lines are written. ").unwrap();
+        let (_, rest) = shown.split_once("No requirements listed. ").unwrap();
         rest.split_once("\n").unwrap().0.to_owned()
     };
     let website = "the project Website";
@@ -355,63 +356,64 @@ fn an_issue_says_who_checks_it_and_by_which_line() {
             "other_kind",
             "agent",
             "todo",
-            "An agent of another kind of model checks this, or any other agent if none is on shift (set for the project Website).",
+            "An agent using a different model family reviews this work. If none is on shift, any \
+             other agent can review it (set for the project Website).",
         ),
         (
             "any_other",
             "agent",
             "todo",
-            "Any other agent checks this (set for the project Website).",
+            "Any other agent can review this work (set for the project Website).",
         ),
         (
             "owner",
             "agent",
             "todo",
-            "Only the owner checks this (set for the project Website).",
+            "Only the owner can review this work (set for the project Website).",
         ),
         (
             "nobody",
             "agent",
             "todo",
-            "Nobody checks this: saying done finishes it (set for the project Website).",
+            "Marking the issue done finishes it without review (set for the project Website).",
         ),
         // What waits for a check all the same goes by the first choice.
         (
             "nobody",
             "agent",
             "needs_check",
-            "Another agent has to check the work before it is done.",
+            "Another agent must review the work before the issue is done.",
         ),
         (
             "nobody",
             "checks",
             "needs_check",
-            "Another agent has to check the work before it is done.",
+            "Another agent must review the work before the issue is done.",
         ),
         (
             "owner",
             "checks",
             "needs_check",
-            "Only the owner checks this (set for the project Website).",
+            "Only the owner can review this work (set for the project Website).",
         ),
         (
             "any_other",
             "checks",
             "needs_check",
-            "Any other agent checks this (set for the project Website).",
+            "Any other agent can review this work (set for the project Website).",
         ),
         // At "Checks" nobody has to look as long as every line is met, whatever is chosen.
         (
             "owner",
             "checks",
             "todo",
-            "Saying done finishes it, and nobody has to check it.",
+            "Marking the issue done finishes it without review.",
         ),
         (
             "nobody",
             "checks",
             "todo",
-            "Saying done finishes it, and nobody has to check it.",
+            "Marking the issue done finishes it without review.",
         ),
         // At "You" it is the owner, whatever is chosen.
         (
@@ -441,11 +443,11 @@ fn an_issue_says_who_checks_it_and_by_which_line() {
     );
     assert_eq!(
         team,
-        "Only the owner checks this (set for the type docs in the project Website)."
+        "Only the owner can review this work (set for the type docs in the project Website)."
     );
     // Once it is finished, nobody has to do anything.
     let finished = json!({ "finished_at": NOW, "status_kind": "done" });
-    assert!(view_of(issue(finished)).contains("## Done means\nNo lines are written.\n"));
+    assert!(view_of(issue(finished)).contains("## Done means\nNo requirements listed.\n"));
 }
 
 #[test]
@@ -461,7 +463,7 @@ fn a_handoff_that_nonlinear_wrote_is_shown_only_if_it_says_something() {
     assert!(!view(vec![silent()]).contains("handoff"));
     // It doesn't hide an older one that does, nor does it count as one.
     let shown = view(vec![silent(), handoff("A", None, true), silent()]);
-    assert!(shown.contains("## Last handoff\nLeft by \"agent-b\", 5:30 PM. Nonlinear wrote it"));
+    assert!(shown.contains("## Last handoff\nLeft by \"agent-b\", 5:30 PM. Nonlinear wrote this"));
     assert!(
         shown.contains("Tried:\n> A") && !shown.contains("older ones"),
         "{shown}"
@@ -577,7 +579,7 @@ fn text_from_outside_is_announced() {
         assert!(view.contains(&expected), "{text}: {view}");
     }
     // What the crew wrote on it isn't from outside.
-    assert!(view.contains("What shows it:\n> I saw it\n"));
+    assert!(view.contains("Proof:\n> I saw it\n"));
     issue["outside"] = json!(false);
     issue["attachments"][0]["outside"] = json!(false);
     issue["comments"][3]["outside"] = json!(true);
@@ -603,31 +605,28 @@ fn text_from_outside_is_announced() {
 #[test]
 fn where_an_issue_stands_is_one_line() {
     for (with, expected) in [
-        (json!({}), "TST-1: To do. Nobody has it."),
-        (
-            json!({ "priority": 1 }),
-            "TST-1: To do. Urgent. Nobody has it.",
-        ),
+        (json!({}), "TST-1: To do. Unclaimed."),
+        (json!({ "priority": 1 }), "TST-1: To do. Urgent. Unclaimed."),
         (
             json!({ "priority": 4 }),
-            "TST-1: To do. Low priority. Nobody has it.",
+            "TST-1: To do. Low priority. Unclaimed.",
         ),
         (
             json!({ "claim": claim("AGENT-A", "work") }),
-            "TST-1: To do. You have it, since Dec 24, 5:30 PM.",
+            "TST-1: To do. You've held the claim since Dec 24, 5:30 PM.",
         ),
         (
             json!({ "claim": claim("agent-a", "check") }),
-            "TST-1: To do. You have it to check, since Dec 24, 5:30 PM.",
+            "TST-1: To do. You've held the review claim since Dec 24, 5:30 PM.",
         ),
         (
             json!({ "claim": claim("agent-b", "check") }),
-            "TST-1: To do. \"agent-b\" is checking it, since Dec 24, 5:30 PM, last heard from \
+            "TST-1: To do. \"agent-b\" has held the review claim since Dec 24, 5:30 PM. Last heard from \
              5:25 PM.",
         ),
         (
             json!({ "owners": ["agent-a"] }),
-            "TST-1: To do. Nobody has it. You own it.",
+            "TST-1: To do. Unclaimed. You own it.",
         ),
         // Nobody needs to know who has it once it is finished, or what blocked it.
         (
@@ -636,7 +635,7 @@ fn where_an_issue_stands_is_one_line() {
         ),
         (
             json!({ "needs_owner": true }),
-            "TST-1: To do. Nobody has it. It is in review and needs somebody to look after it.",
+            "TST-1: To do. Unclaimed. This issue is in review and has no active claim.",
         ),
     ] {
         assert_eq!(state(with.clone()), expected, "{with}");
@@ -644,7 +643,11 @@ fn where_an_issue_stands_is_one_line() {
     let mut quiet = claim("agent-b", "work");
     quiet["running_quiet"] = json!(true);
     let line = state(json!({ "claim": quiet }));
-    assert!(line.ends_with(" Its program runs, but nothing else has moved for a long time."));
+    assert!(
+        line.ends_with(
+            " The program is running, but there's been no other activity for a long time."
+        )
+    );
 }
 
 #[test]
@@ -664,12 +667,12 @@ fn what_could_be_done_next_says_why() {
     };
     work.overlaps = overlap(false);
     let items = [item("answered", "TST-1"), item("check", "TST-2"), work];
-    let expected = "1. TST-1: To do. Nobody has it. A question on it was answered since. To read \
-                    the answer: non view TST-1\n> A title\n\n\
-                    2. TST-2: To do. Nobody has it. Somebody finished it. Claiming it means \
-                    checking it.\n> A title\n\n\
-                    3. TST-3: To do. Nobody has it.\n> A title\nArea:\n> voice\n\
-                    TST-9 is being worked on at the moment, and it changes the same files:\n\
+    let expected = "1. TST-1: To do. Unclaimed. A question was answered. Read the answer with non \
+                    view TST-1\n> A title\n\n\
+                    2. TST-2: To do. Unclaimed. Work is finished. A claim now reserves the \
+                    review.\n> A title\n\n\
+                    3. TST-3: To do. Unclaimed.\n> A title\nArea:\n> voice\n\
+                    TST-9 is in progress and affects the same files:\n\
                     > src/a.rs\n> src/b.rs";
     assert_eq!(show().next(&items), expected);
 
@@ -677,7 +680,7 @@ fn what_could_be_done_next_says_why() {
     let mut work = item("work", "TST-3");
     work.overlaps = overlap(true);
     let marked = format!(
-        "\nTST-9 is being worked on at the moment, and it changes the same files:\n{}\n> src/a.rs\n\
+        "\nTST-9 is in progress and affects the same files:\n{}\n> src/a.rs\n\
          > src/b.rs",
         crate::OUTSIDE
     );
@@ -706,12 +709,11 @@ fn an_answer_says_who_gave_it() {
     assert_eq!(theirs.matches(BY_B).count(), 1, "{theirs}");
 
     let again = answered(json!({ "reopened_at": NOW }));
-    let expected =
-        "\nIt is open again: the owner says that the answer it had isn't what they said.";
+    let expected = "\nQuestion reopened. The owner disputed the reported answer.";
     assert!(again.ends_with(expected), "{again}");
 
     let own = answered(json!({ "crew": null, "issue": null, "question": "The disk is full." }));
-    let expected = "Notice 7 from Nonlinear itself to the owner, 5:30 PM:\n> The disk is full.";
+    let expected = "Notice 7 from Nonlinear to the owner, 5:30 PM:\n> The disk is full.";
     assert_eq!(own, expected);
 }
 
@@ -806,7 +808,7 @@ fn a_copy_to_paste_has_every_comment_and_no_command() {
     assert!(!printed.contains("> C2") && printed.contains("> C3"));
 
     // Nor the number that only `non edit` asks for. It is in no line that somebody wrote.
-    let number = "\nThe number of its title and description: 1151132069";
+    let number = "\nTitle and description number: 1151132069";
     assert!(printed.contains(number), "{printed}");
     assert!(!copied.contains("The number of"), "{copied}");
 
@@ -830,7 +832,7 @@ fn a_copy_to_paste_has_every_comment_and_no_command() {
         "asks": [ask(json!({})), answered(2)], "owners": ["agent-b"],
     }));
     let printed = for_nobody(&plain, false);
-    let is_number = |line: &&str| line.starts_with("The number of its title and description: ");
+    let is_number = |line: &&str| line.starts_with("Title and description number: ");
     assert_eq!(printed.lines().filter(is_number).count(), 1, "{printed}");
     let rest: Vec<&str> = printed.lines().filter(|line| !is_number(line)).collect();
     assert_eq!(for_nobody(&plain, true), rest.join("\n"));

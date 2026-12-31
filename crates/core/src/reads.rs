@@ -200,7 +200,15 @@ impl Store {
                     owner_checks.push(row.get(0)?);
                 }
             }
+            let templates = count(
+                "SELECT f.id, count(*) FROM templates f JOIN issues i ON i.template_id=f.id
+                 JOIN teams t ON t.id=i.team_id WHERE (f.team_id=?1 OR f.team_id IS NULL)
+                 AND f.trashed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+                 GROUP BY f.id ORDER BY f.id",
+            )?;
             Ok(InSettings {
+                templates,
+                triage: crate::triage::rule(conn, team)?,
                 statuses,
                 labels,
                 owner_checks,

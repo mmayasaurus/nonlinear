@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
-use crate::args::{Asks, Command};
+use crate::args::{Asks, CanvasCommand, Command, NoteCommand};
 use crate::from_where::{ReadFrom, may_be_read};
 use crate::output::{To, What, print};
 use crate::words::{attach_line, id_of};
@@ -36,7 +36,7 @@ pub(crate) fn fill(
         read.as_ref().is_some_and(nothing),
     );
     if no_file || no_input {
-        let mut why = "There was no text to read, so nothing was done.".to_owned();
+        let mut why = "No text was provided. Nothing was done.".to_owned();
         if (no_file || describes) && matches!(command, Command::Edit { .. }) {
             why.push_str(" To leave the description empty: --desc \"\"");
         }
@@ -94,7 +94,7 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, Stri
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
     Err(format!(
-        "It is too long for a description, so nothing was done. Attach it: {}",
+        "The file is too long for a description. Nothing changed. Attach it instead: {}",
         attach_line(id, &path, "")
     ))
 }
@@ -137,6 +137,16 @@ fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
 /// Every `-` that stands for a text.
 pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
+        Command::Canvas {
+            what: Some(CanvasCommand::Draw { steps, .. }),
+            ..
+        } => (None, vec![steps]),
+        Command::Note {
+            what: Some(NoteCommand::New { text, .. }),
+            ..
+        } => (None, vec![text]),
+        Command::Note { text, .. } => (None, text.iter_mut().collect()),
+        Command::Wait { .. } | Command::Notes { .. } | Command::Canvas { .. } => (None, vec![]),
         Command::Say { text, .. }
         | Command::Comment { text, .. }
         | Command::Resolve { text, .. }
@@ -189,6 +199,8 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Mcp
         | Command::Whoami
         | Command::Next { .. }
+        | Command::Templates { .. }
+        | Command::Triage { .. }
         | Command::List { .. }
         | Command::Areas { .. }
         | Command::Projects
@@ -237,7 +249,7 @@ fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
 fn as_text(all: Vec<u8>, place: &str) -> Result<String, String> {
     let mut text = String::from_utf8(all).map_err(|_| {
         format!(
-            "What is in {place} isn't text in UTF-8, so nothing was done. Convert it first, or \
+            "The input from {place} isn't UTF-8 text. Nothing was done. Convert it first, or \
              attach it as a file: non attach ABC-12 PATH"
         )
     })?;

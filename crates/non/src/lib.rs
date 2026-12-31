@@ -2,6 +2,7 @@
 //! the server for everything, and knows no rules of its own.
 
 mod args;
+mod canvas;
 mod client;
 mod commands;
 mod edit;

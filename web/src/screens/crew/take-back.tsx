@@ -65,7 +65,7 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
     <Dialog
       isOpen
       width={720}
-      title={`Take back what ${name} did`}
+      title={`Undo changes by ${name}`}
       onClose={close}
       {...(returnTo && { returnTo })}
       note={refused !== undefined && !isSaving ? <No>{refused}</No> : <><strong>Nothing is changed yet.</strong> Afterwards one Undo puts all of it back.</>}
@@ -81,7 +81,7 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
             isDisabled={events.length === 0}
             onPress={() => { if (isStill()) onTakeBack(events) }}
           >
-            {events.length === 0 ? 'Take back' : `Take back ${counted(events.length, 'change')}`}
+            {events.length === 0 ? 'Undo changes' : `Undo ${counted(events.length, 'change')}`}
           </Button>
         </>
       }
@@ -91,15 +91,15 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, saving: 
         <div role="status" className="take-back-says">
           {all === undefined && trouble === undefined && <p>{`Looking at what ${name} changed…`}</p>}
           {isNothing && <p>{`${name} has changed nothing since then.`}</p>}
-          {all && !isNothing && events.length === 0 && all.moved_on.length === 0 && <p>Nothing of this can go back.</p>}
+          {all && !isNothing && events.length === 0 && all.moved_on.length === 0 && <p>None of these changes can be undone.</p>}
         </div>
         {trouble !== undefined && all === undefined && (
-          <p className="take-back-trouble"><No>{trouble}</No> <Goes to={inside}><Button look="text" off={off} onPress={onAgain}>Look again</Button></Goes></p>
+          <p className="take-back-trouble"><No>{trouble}</No> <Goes to={inside}><Button look="text" off={off} onPress={onAgain}>Check again</Button></Goes></p>
         )}
         {all && back.length > 0 && <GoesBack lines={back} />}
         {all && all.moved_on.length > 0 && (
           <section>
-            <h3>{`Somebody has changed it since, ${String(all.moved_on.length)}`} <small>You choose</small></h3>
+            <h3>{`Changed again since then, ${String(all.moved_on.length)}`} <small>You choose</small></h3>
             <ul className="there-card take-back-moved">
               {all.moved_on.map((one) => {
                 const { what, said, keep, back: put } = movedOn(one, name, now)
@@ -155,7 +155,7 @@ function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SincePr
     <div className="take-back-since">
       <div ref={box}>
         <Portrait name={name} face={portrait} size={36} silent />
-        <span><Words>{`What ${name} changed since`}</Words></span>
+        <span><Words>{`Changes by ${name} since`}</Words></span>
         <Picker
           label="Since when"
           icon="away"
@@ -187,7 +187,7 @@ function Since({ name, portrait, since, now, own, onOwn, onSince, off }: SincePr
               onOwn(null)
             }}
           >
-            Look since then
+            Show changes
           </Button>
         </Own>
       )}

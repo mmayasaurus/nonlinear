@@ -290,7 +290,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
             {here.agents.length}
           </Button>
         </div>
-      ) : <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{!many.includes('you') && ', and you'}</p>}
+      ) : <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{here.agents.length > 0 && kindOf(here.room) !== 'pair' && ', and you'}</p>}
       {hasAny && onHideSettled && <Switch label="Hide settled" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
         <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>

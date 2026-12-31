@@ -128,9 +128,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
         | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.starts_on" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
+        | "issue.owners" | "issue.priority" | "issue.not_related" | "issue.relate"
+        | "issue.title" | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
@@ -138,7 +138,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
         | "issue.type" => (&[Part::Inbox], Others::None),
-        "issue.create" | "issue.outside" => (&[], Others::Tied),
+        "issue.snooze" => (&[], Others::None),
+        "template.save" => (&[Part::Teams], Others::None),
+        "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
+        "team.triage" => (&[Part::Teams], Others::None),
+        "issue.outside" => (&[], Others::Tied),
+        "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
@@ -217,9 +222,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "tokens.count" => (&[Part::Usage], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
-            (&[], Others::None)
-        }
+        "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
+        | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.
@@ -266,9 +270,19 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "message.put_back" | "message.trash" => {
             (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
         }
+        "canvas.new" | "canvas.change" => (&[Part::Canvases], Others::None),
+        "note.add" | "note.answer" | "note.settle" | "note.seen" => (&[Part::Notes], Others::None),
+        "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {
+            (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
+        }
         "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
         "room.read" | "room.list" | "room.hide" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
+        "look.wear" => (&[Part::Prefs], Others::None),
+        "font.add" | "font.name" | "look.add" | "look.name" => (&[Part::Looks], Others::None),
+        "font.put_back" | "font.trash" | "look.put_back" | "look.trash" => {
+            (&[Part::Trash, Part::Looks], Others::None)
+        }
         _ => return None,
     })
 }

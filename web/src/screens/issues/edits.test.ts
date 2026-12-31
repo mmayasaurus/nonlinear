@@ -196,7 +196,7 @@ test('each field of a row says whether its change can come with a priority', () 
     project: [2, false], parent: ['TST-14', false], labels: [[1], false], owners: [[], false],
     claim: [busy.claim, false], flags: [[], false], done_means: [[1, 2], false], children: [[1, 3], false],
     files: [1, false], pulls: [[{ repo: 'a/b', number: 1, state: 'open', from_outside: false }], false], pulls_in_all: [1, false],
-    comments: [1, false], due_on: ['2026-12-31', false], order: [3, false],
+    comments: [1, false], starts_on: ['2026-12-01', false], began_at: [3, false], blocked_by: [['TST-99'], false], due_on: ['2026-12-31', false], order: [3, false],
     outside: [true, false], created_by: ['agent-a', false], created_at: [1, false], updated_at: [2, true], status_since: [1, false], finished_at: [1, false],
   }
   expect(Object.keys(changes).sort()).toEqual(Object.keys(free).sort())

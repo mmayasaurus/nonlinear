@@ -366,6 +366,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         "done_means": [1, 3], "children": [0, 2], "files": 1, "comments": 4,
         "pulls": [{ "repo": "somebody/something", "number": 7, "state": "draft",
                     "from_outside": false }],
+        "starts_on": null, "began_at": 1, "blocked_by": ["TST-2"],
         "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "status_since": 1, "finished_at": null,
         "created_by": "agent-a",
@@ -424,8 +425,9 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
-            "prefs", "drafts", "trash", "usage", "chats", "lately"
+            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "asks",
+            "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "rooms", "lately",
+            "running", "looks"
         ])
     );
 }
@@ -692,12 +694,14 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "link", "project", "label", "fact", "crew", "team", "chat"
+            "canvas", "note", "issue", "comment", "file", "link", "project", "label", "template",
+            "fact", "crew", "team", "chat", "message", "look", "font"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "project_leads": [[1, "TST"]],
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "canvases": 10, "notes": 11,
+        "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([
         {
@@ -775,11 +779,11 @@ fn the_trash_and_an_undo_look_like_this() {
     let file = |removed| GoneFile { id: 3, removed };
     assert_eq!(
         file(false).to_string(),
-        "It came with file number 3, which is in the trash now."
+        "It came with file number 3, which is now in Trash."
     );
     assert_eq!(
         file(true).to_string(),
-        "It came with file number 3, which was removed for good."
+        "It came with file number 3, which was permanently removed."
     );
 }
 

@@ -5,7 +5,7 @@ import { openGallery } from './gallery.ts'
 // of a word. The rest of the word may not do anything somewhere else.
 // The clock of the page only goes on here when a test says so.
 
-const words = 'Not while Nonlinear doesn’t answer'
+const words = 'Unavailable while Nonlinear isn’t responding'
 const keys = async (page: Page, ...pressed: string[]) => {
   for (const key of pressed) await page.keyboard.press(key)
 }
@@ -69,7 +69,7 @@ test('after an answer of one\'s own that takes the card away, the next key is fo
     // This question belongs to its card, and goes with it.
     await keys(page, 'q')
     await soon(page)
-    const trash = page.getByRole('dialog', { name: 'agent-a has this' }).getByRole('button', { name: 'Put it in the trash' })
+    const trash = page.getByRole('dialog', { name: 'agent-a has this' }).getByRole('button', { name: 'Move to Trash' })
     if (answer === 'keys') {
       await trash.focus()
       await keys(page, 'Enter')

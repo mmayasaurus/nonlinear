@@ -3,10 +3,12 @@ import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
+import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { lookPref } from '../theme/look.ts'
 import { callName } from './calls.ts'
 import type { Draft } from './store.ts'
 
@@ -29,6 +31,7 @@ function placeOf(op: Op) {
 }
 
 type Choice = Extract<WindowOp, { set_pref: unknown }>['set_pref']
+type LookChange = { key: typeof lookPref; value: Extract<OwnerOp, { set_look: unknown }>['set_look'] }
 type DraftChange = Extract<WindowOp, { set_draft: unknown }>['set_draft']
 
 const nameCall = (op: Op) => (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'call_owner' in op.owner ? op.owner.call_owner : undefined)
@@ -118,8 +121,10 @@ export function conflictsWithProof(to: JsonValue, now: JsonValue): boolean {
   })
 }
 
-/** What a call keeps for the owner, and under which name: a choice, or a draft. */
-export function prefOf(op: Op): Choice | DraftChange | undefined {
+/** What a call keeps for the owner, and under which name: a choice, or a draft. The look is a choice too,
+    with a call of its own: the core checks it, and can take it back. */
+export function prefOf(op: Op): Choice | LookChange | DraftChange | undefined {
+  if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'set_look' in op.owner) return { key: lookPref, value: op.owner.set_look }
   if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object') return undefined
   if ('set_pref' in op.window) return op.window.set_pref
   return 'set_draft' in op.window ? op.window.set_draft : undefined
@@ -219,6 +224,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('reject_report' in owner) return `ask ${String(owner.reject_report.ask)}`
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
   if ('rename_crew' in owner) return `crew name ${String(owner.rename_crew.id)}`
+  if ('set_look' in owner) return prefThing(lookPref)
   if ('call_owner' in owner) return 'owner.name'
   if ('set_waits_for_me' in owner) return 'owner.waits_for_me'
   if ('set_second_backup_folder' in owner) return 'second backup folder'

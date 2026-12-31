@@ -93,9 +93,7 @@ fn walk(b: &Bench, steps: &[Step]) -> IssueView {
                         b.store.undo(&owner_ctx(), event, Some(&shown)).unwrap()
                     }
                     // It may already have been taken back.
-                    Err(CoreError::Invalid(why))
-                        if why.starts_with("This was taken back already") =>
-                    {
+                    Err(CoreError::Invalid(why)) if why.starts_with("This was already undone") => {
                         continue;
                     }
                     Err(other) => panic!("{other:?}"),

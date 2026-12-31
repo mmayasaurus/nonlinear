@@ -255,6 +255,8 @@ export interface IssuePageProps {
   talkHref?: (talk: PairView) => string
   /** Below a comment: its player, or how far it got for whoever is named in it. */
   underComment?: (comment: CommentView) => ReactNode
+  /** The canvases of the issue. */
+  canvases?: ReactNode
 
   /** What planning adds, if the team has it on. */
   planning?: PlanningOfIssue | undefined
@@ -288,6 +290,7 @@ export interface IssuePageProps {
   moreMentions?: { problem: string | undefined; loading: boolean; again: () => void } | undefined
   /** Without it there is no other team. */
   onMoveTeam?: (() => void) | undefined
+  onSaveTemplate?: ((name: string) => Promise<unknown>) | undefined
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void

@@ -48,7 +48,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/10 | finished | #86, #116, #117, #202 | |
 | 1b/11 | finished | #75, #86, #113, #117, #202 | |
 | 1b/12 | begun | #47, #86, #116, #190, #193, #198 | Waiting on you, the Inbox and notices on the Mac work with real data. A notice on a real Mac hasn't been tried by a person yet, because test builds leave `notice_center.rs` out. |
-| 1b/13 | finished | #75, #86, #116, #117, #194, #202 | |
+| 1b/13 | finished | #75, #86, #116, #117, #194, #202, #227 | |
 | 1b/14 | finished | #58, #86, #116, #117, #215 | |
 | 1b/15 | finished | #69, #111, #116, #117, #154, #197, #202 | |
 | 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204, #213 | Everything is built and works with real data. Step 5 (hooks for one real program on this Mac) is the owner's. |
@@ -66,9 +66,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/2 | finished | #73 | |
 | 1c/3 | finished | #193 | |
 | 1c/4 | finished | #219 | |
-| 1c/5 | finished | #0 | Practice has its own folder, server and keys. After a restart, choose the same teams to continue. The page and the first real run belong to 1c/7. |
+| 1c/5 | finished | #225 | Practice has its own folder, server and keys. After a restart, choose the same teams to continue. The page and the first real run belong to 1c/7. |
 | 1c/6 | finished | #219 | |
-| 1c/7 | begun | #0 | The pages are built. The first run with the owner's own key, "Compare 20" by eye and trying one agent are missing. |
+| 1c/7 | begun | #225 | The pages are built. The first run with the owner's own key, "Compare 20" by eye and trying one agent are missing. |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |
@@ -77,16 +77,18 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
+| 4/3 | begun | #227 | Issue start dates, first work claims, blockers and date checks are in place. Snooze is still open. |
+| 4/6 | begun | #0 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
-| 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
-| 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
-| 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181 | The table is built and shows made-up data in the gallery. Real data, own fields and its place in the app are missing. |
-| 4/11 | begun | #148 | The calendar is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
-| 4/12 | begun | #148 | The timeline is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
-| 4/13 | begun | #140 | The map is in the gallery with made-up data. Its place in the app and real data are missing. |
+| 4/8b | begun | #172, #0 | Every window wears the look at once, with own colors, a font for each part, own fonts and icons. It was tried in Chromium only. The four extra looks of Step 2 in `look.spec.ts`, the look tests in WebKit and a try in the Mac app are missing. |
+| 4/8c | begun | #172, #227, #0 | The live Appearance page has all three parts, saved looks and own fonts. The gallery applies another window’s look before sending a waiting color. The saved looks test waits for focus between dialogs. “Use the built-in look” in the Mac's menu compiles, but nobody has tried it there. The browser tests in WebKit are missing too. |
+| 4/9 | begun | #172, #227 | Snooze, reactions, favorites in folders and custom fields are built in the gallery with made-up data. The field tests wait for the drop marker at the chosen row. Saved views, core and server support, and their place in the live app are missing. |
+| 4/10 | begun | #150, #181, #227 | The table uses real issues and keeps column choices. The drag test checks where the column will land before releasing it. Custom fields still need Task 4. |
+| 4/11 | begun | #148, #227 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
+| 4/12 | begun | #148, #227 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
+| 4/13 | begun | #140, #227 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
 | 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
@@ -96,11 +98,11 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 5/1 | begun | #39, #125, #171 | The drawings are there, including the missing room states. The trial with real programs and the owner's yes to the new drawings aren't done. |
 | 5/2 | begun | #0 | Issue rooms share comments, sources and attachments. Replies, receipts and individual message Trash work across rooms. Other rooms still lack attachments. |
 | 5/3 | begun | #0 | Holder delivery follows the round limit. Ordinary comments and restored notices skip repeat reminders. Defaults include 2,000 characters per agent message and 90% of a known allowance. The controls, account policies and full shift states are missing. |
-| 5/4 | begun | #0 | Room reads keep the first read time and show reply IDs and available context. Retries recheck access. Large conversations still need a browser trial. |
+| 5/4 | begun | #0 | Room reads keep the first read time and show reply IDs and available context. Retries recheck access. The 10,000-message browser test passed before the wave merge. |
 | 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. Creating issues and facts, replacing a decision and setting review dates are still open. |
 | 5/6 | begun | #0 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
 | 5/7 | begun | #0 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
-| 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser checks, files outside issues, settling and full circle controls remain. |
+| 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser tests passed before the wave merge. Files outside issues, settling and full circle controls remain. |
 | 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
 | 5/13 | begun | #172 | The crew states, pausing, take-back and stop-all screens are built in the gallery with made-up data. Core and server support and connecting them to the live Crew page are missing. |
 | 6/1 | begun | #39, #125, #171 | The drawings are there, including the missing orchestrator states. The trial with real accounts and the owner's yes to the new drawings aren't done. |
@@ -116,27 +118,37 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/9 | begun | #152 | Docs, the page tree, the side panel and versions are built in the gallery with made-up data. Core and server support, the editor of Task 7 and real data are missing. |
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
-| 8/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
+| 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
+| 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. |
+| 8/3 | begun | #0 | Free and shape notes, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
+| 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. Picking, making issues, search, briefs and inbox entries remain open. |
+| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place. Frames, pointing, pictures and trying screens remain open. |
+| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
+| 8/7 | begun | #0 | The canvas, Things, Changes and project and issue lists use live data. Focused tests cover typing during updates, refused saves and bound text. Browser checks in `web/tests/canvas.spec.ts` are pending. Renaming a canvas, sharing it and pictures of canvases in the list are missing. |
+| 8/9 | begun | #0 | Notes on a spot, an area or a loop have threads. Cancel keeps the draft. Focus and draft recovery still need browser checks. "Yes, here", "Put it elsewhere" and who is listening right now need calls that the core doesn't have, and parts of a screen need 8/8. |
 
 ## Planning, and the rest of stage 9
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
-| 9a/7 | begun | #151, #155, #172 | Triage, templates, rules and estimates are built in the gallery with made-up data. Core and server support, the unified Automations page and real data are missing. |
+| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. |
+| 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. |
+| 9a/6 | begun | #0 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
+| 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Rules and estimates still use sample data in the gallery. Browser verification, forms, project templates, sub-issues, agent suggestions and the Automations page remain. |
 | 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/14 | begun | #151 | Recurring issues and estimate voting are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/17 | begun | #151 | Cycles and the roadmap are built in the gallery with made-up data. Core and server support, calendar (`.ics`) export and real data are missing. |
 | 9e/14 | left out | | It is part of "Tools and skills" now. |
 | 9f/1 | begun | #171 | Who can get in, the security log, sharing and people screens are drawn. Reading the plan against the code and the owner's yes to the drawings are missing. |
 | 9h/1 | begun | #72, #171 | Drawings exist for time in status and chats on the phone. Reading the plan against the code and most of the drawings in Groups 1 to 6 are missing. |
-| 9h/3 | begun | #168 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
+| 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The table column, the 9b measure and showing how long beside Stuck are missing. |
-| 9h/9 | finished | #0 | |
+| 9h/8 | begun | #201, #222, #227 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The time button keeps its hit area within its own row when it wraps below Status. The table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/9 | finished | #224 | |
 | 9h/10 | finished | #205 | |
-| 9h/11 | begun | #162 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |
+| 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |
 | 9i/2 | begun | #199 | Keeping work-folder states in the core and server, with the trial note, is built. Wiring into hooks, the chat runner, showing changed files in a chat and the Code screen are missing. |
 | 9i/6 | begun | #203 | Scanning text for about 220 key forms, private keys and passwords is built in the core. The `not_a_key` table, stopping pushes in `non pr`, 6d checks and the repository page are missing. |
 | 9i/10 | begun | #183, #190 | The limit in the core, `non next` and the live Waiting on you page are built. Holding new pieces in the orchestrator driver, Protections (6d) and the setup default (13) are missing. |
@@ -148,8 +160,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 |---|---|---|---|
 | 11/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
 | 11/4 | begun | #0 | The server follows work folders live, checks linked worktrees and renamed password files, and limits both previews. Calls include `WindowOp::{CodeFolders, CodeLook, CodeFile, CodeTree}` and `GET /v1/folders/<n>/live`. Missing: only folders of repositories that the owner added, the owner's own list of secret files, new and removed lines for each file in the list, and notes. |
-| 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". It shows agent summaries, syntax colors, recent saves, file search and a narrow picker. Missing: notes and marking lines, exact authors and caret positions, and verification in WebKit. |
-| 11/6b | begun | #0 | The sidebar has Overview, Changes, Diff, Files, line marking and quoting. Changes and single files share the Code reader. Revealing a password file lets you read it only in that tab. The Background tasks tab follows direct messages and issue rooms. Gallery states, guides and `web/tests/chat-sidebar.spec.ts` are written. WebKit verification remains. |
+| 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". It shows agent summaries, syntax colors, recent saves, file search and a narrow picker. WebKit tests passed before the wave merge. Notes, marking lines on the issue page, exact authors and caret positions remain. |
+| 11/6b | begun | #0 | The sidebar has Overview, Changes, Diff, Files, line marking and quoting. Changes and single files share the Code reader. Revealing a password file lets you read it only in that tab. The Background tasks tab follows direct messages and issue rooms. The gallery and guides cover the sidebar. WebKit tests passed before the wave merge. |
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
@@ -160,7 +172,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
-| watching/7 | begun | #0 | Hooks, window calls, change notices and the test server example feed Background tasks. Crew and the selected agent’s work panel show counts. Individual tasks under each agent in Crew and WebKit verification remain. |
+| watching/7 | begun | #0 | Hooks, window calls, change notices and the test server example feed Background tasks. Crew and the selected agent’s work panel show counts. WebKit tests passed before the wave merge. Crew still needs a list of tasks under each agent. |
 | watching/8 | begun | #0 | The server follows verified children of `non run` and offers Stop for those commands. Live process checks on a Mac, project chat streams, their launches and program-specific stops remain. |
 | watching/9 | begun | #0 | Direct messages and issue rooms share a live task list and badge. Opening a task reads output. Stop waits for a list update, and asking the agent adds to the draft. Project chats and WebKit verification remain. |
 | tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |

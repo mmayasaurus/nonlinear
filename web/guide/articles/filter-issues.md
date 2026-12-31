@@ -1,5 +1,5 @@
 ---
-title: Filter a list or a board
+title: Filter an issue view
 chapter: Issues and the board
 words: [narrow, hide, condition, query, status, priority, label, waiting]
 files: [web/src/screens/issues/filter.tsx, web/src/screens/issues/choices.tsx, web/src/screens/issues/view.ts]

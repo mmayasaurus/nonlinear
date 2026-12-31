@@ -1315,7 +1315,7 @@ test('two chats beside each other are two: each has its own words', async ({ pag
 test('while Nonlinear doesn’t answer, nothing is sent, and one can still read and copy', async ({ page }) => {
   await open(page, 'chats/second', { off: '1' })
   await button(page, 'Send').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await expect(button(page, 'Copy the answer').first()).toBeEnabled()
   await press(page, 'More about A second opinion')
   await expect(page.getByRole('menuitem', { name: /Rename/ })).toHaveAttribute('aria-disabled', 'true')

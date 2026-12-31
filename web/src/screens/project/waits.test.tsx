@@ -88,7 +88,7 @@ test('WaitsNote tracks both buttons with useSentIt so refusals do not exempt an 
   draw(view())
   expect(isOwn?.()).toBe(false)
 
-  press('It doesn’t have to wait')
+  press('Remove dependency')
   draw(view())
   expect(isOwn?.()).toBe(true)
   await Promise.resolve()
@@ -106,7 +106,7 @@ test('WaitsNote tracks both buttons with useSentIt so refusals do not exempt an 
   expect(isOwn?.()).toBe(true)
 })
 
-test('WaitsNote marks an accepted "It doesn’t have to wait" as the owner’s doing', async () => {
+test('WaitsNote marks an accepted "Remove dependency" as the owner’s doing', async () => {
   expect(early).not.toBeNull()
   if (!early) return
   const view = () => (
@@ -121,7 +121,7 @@ test('WaitsNote marks an accepted "It doesn’t have to wait" as the owner’s d
     />
   )
   draw(view())
-  press('It doesn’t have to wait')
+  press('Remove dependency')
   await flush()
   draw(view())
   expect(isOwn?.()).toBe(true)

@@ -76,7 +76,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
           {countsProblem && <p role="alert">{countsProblem}</p>}
           {members.length === 0 ? (
             <div className="crew-empty">
-              <Empty icon="crew" title="Nobody is in the crew yet">
+              <Empty icon="crew" title="No agents yet">
                 Give an agent a name here, and then tell it that name.
               </Empty>
             </div>
@@ -85,9 +85,9 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
               {total && <h2 className="crew-counts">{members.length} {members.length === 1 ? 'agent' : 'agents'}, {total}</h2>}
               <div className="crew-titles crew-columns" aria-hidden="true">
                 <span>Agent</span>
-                <span>Good at</span>
+                <span>Strengths</span>
                 <span>Right now</span>
-                <span>Runs on</span>
+                <span>Account</span>
                 <span>Last heard from</span>
               </div>
               <ul ref={lines}>
@@ -164,8 +164,8 @@ export function useFocusInCrew(list: RefObject<HTMLElement | null>, chosen: numb
 /** "Add an agent". What was begun and not saved is kept, and the button says so. */
 export function AddAgent({ writing, onAdd, off }: Pick<CrewPageProps, 'writing' | 'onAdd' | 'off'>) {
   return isWritingAbout(writing.drafts, undefined) ? (
-    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={offToWrite(off)} label="Go on writing about a new agent">
-      Go on writing
+    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={offToWrite(off)} label="Resume adding an agent">
+      Resume draft
     </Button>
   ) : (
     <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={offToWrite(off)}>
@@ -179,7 +179,7 @@ export function whoseWords(name: string, members: readonly CrewMember[], retired
   const about = agentOfDraft(name)
   if (about?.id === undefined || (about.part !== 'name' && about.part !== 'strengths')) return null
   if (members.some(({ crew }) => crew.id === about.id)) return null
-  const what = about.part === 'name' ? 'a new name for' : 'what it is good at, for'
+  const what = about.part === 'name' ? 'a new name for' : 'strengths for'
   const one = retired.find(({ id }) => id === about.id)
   return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
 }
@@ -275,7 +275,7 @@ function Member({ member: { crew, last_heard, work }, running, href, isChosen, i
               <Words>{`${crew.account ?? ''}, on a paid key`}</Words>
             </span>
           ) : (
-            <Words>{crew.account ?? 'No account yet'}</Words>
+            <Words>{crew.account ?? 'No accounts yet'}</Words>
           )}
         </span>
         <span className="crew-heard">
@@ -315,8 +315,8 @@ function Retired({ one: { id, name, portrait, since, finished }, sending, onBrin
         </small>
         {refused !== undefined && !isSaving && <small><No>{refused}</No></small>}
       </span>
-      <Button icon="undo" onPress={onBringBack} isPending={isSaving} off={off} label={`Bring back ${name}`}>
-        Bring back
+      <Button icon="undo" onPress={onBringBack} isPending={isSaving} off={off} label={`Reactivate ${name}`}>
+        Reactivate
       </Button>
     </li>
   )

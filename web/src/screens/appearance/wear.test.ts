@@ -62,14 +62,14 @@ test('the look that is on has the name it was saved under, or that of its theme'
 })
 
 test('a saved look says in a few words what is special about it', () => {
-  expect(noteOfLook(mine, [])).toBe('Your own colors')
-  expect(noteOfLook(look({ fonts: { docs: { built: 'literata' } }, rows: 'compact' }), [])).toBe('Literata for docs, tight rows')
+  expect(noteOfLook(mine, [])).toBe('Custom colors')
+  expect(noteOfLook(look({ fonts: { docs: { built: 'literata' } }, rows: 'compact' }), [])).toBe('Literata for docs, compact rows')
   expect(noteOfLook(look({ theme: 'indigo', icons: 'yarn' }), [])).toBe('Yarn icons')
   expect(noteOfLook(look({ theme: 'indigo' }), [])).toBe('Indigo as it is')
   expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [{ id: 3, name: 'By hand', files: [] }])).toBe('By hand everywhere')
   // One that is gone is said, and one that only a newer version has, too.
   expect(noteOfLook(look({ fonts: { app: { own: 3 } } }), [])).toBe('A font that is gone')
-  expect(noteOfLook(look({ fonts: { app: { own: 3 }, docs: { own: 4 }, list: { built: 'inter' } }, rows: 'compact' }), [])).toBe('Inter for lists, a font that is gone, tight rows')
+  expect(noteOfLook(look({ fonts: { app: { own: 3 }, docs: { own: 4 }, list: { built: 'inter' } }, rows: 'compact' }), [])).toBe('Inter for lists, a font that is gone, compact rows')
   expect(noteOfLook(look({ fonts: { head: { built: 'from-later' } } }), [])).toBe('A font that isn’t here')
 })
 

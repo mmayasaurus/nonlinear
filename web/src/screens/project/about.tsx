@@ -61,7 +61,7 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
   const side = 'left top'
   const day = (label: string, which: 'from' | 'to', words: string) => (
     <DayRange
-      label="From, to"
+      label="Dates"
       begin={which}
       from={days.now.starts_on}
       to={days.now.due_on}
@@ -80,9 +80,9 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
           onOpenChange={state.onOpenChange} onChange={(to) => { state.choose(to, (from) => onState(to, from)) }} />
       </Fact>
       <Fact name="Lead">
-        <Picker label="Lead" look="plain" none={lead.now ?? 'Nobody'} side={side} off={off} search={crew.length > 8 ? 'Find somebody' : undefined}
+        <Picker label="Lead" look="plain" none={lead.now ?? 'No lead'} side={side} off={off} search={crew.length > 8 ? 'Find a crew member' : undefined}
           choices={[
-            { id: NOBODY, name: 'Nobody', icon: 'nobody' },
+            { id: NOBODY, name: 'No lead', icon: 'nobody' },
             ...crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> })),
           ]}
           // Whoever has left isn't among the choices any more, and still leads it.
@@ -93,14 +93,14 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
             lead.choose(to, (from) => onLead(to, from))
           }} />
       </Fact>
-      <Fact name="From">{day('From', 'from', plain(days.now.starts_on))}</Fact>
+      <Fact name="Start date">{day('Start date', 'from', plain(days.now.starts_on))}</Fact>
       {/* A day that was picked here is just that day, until the server says more. */}
-      <Fact name="To">{day('To', 'to', days.now.due_on === null || days.now.due_on !== project.due_on ? plain(days.now.due_on) : dueWords(days.now.due_on, due_by, today))}</Fact>
-      <Fact name="Waits for">
-        <Picker several label="Waits for" look="plain" none="No other project" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
+      <Fact name="End date">{day('End date', 'to', days.now.due_on === null || days.now.due_on !== project.due_on ? plain(days.now.due_on) : dueWords(days.now.due_on, due_by, today))}</Fact>
+      <Fact name="Depends on">
+        <Picker several label="Depends on" look="plain" none="No other project" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
           choices={others.filter((one) => !over.has(one.project.id)).map((one) => {
             const isCircle = one.waits_for.includes(project.id)
-            return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(isCircle && { isDisabled: true, note: 'It waits for this one' }) }
+            return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(isCircle && { isDisabled: true, note: 'Blocks' }) }
           })}
           value={waits.now}
           onOpenChange={waits.onOpenChange}
@@ -109,7 +109,7 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
             waits.choose(to, () => Promise.all(changed.map((id) => onWaitsFor(id, to.includes(id)))))
           }} />
       </Fact>
-      <Fact name="Waits for this">
+      <Fact name="Blocks">
         {waiting.length === 0 ? <span className="project-facts-none">No other project</span> : (
           <ul ref={list}>
             {waiting.map(({ project: { id, name, color } }) => (

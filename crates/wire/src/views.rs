@@ -46,6 +46,8 @@ pub struct IssueView {
     pub stuck_by: Option<String>,
     pub priority: u8,
     pub estimate: Option<f64>,
+    pub starts_on: Option<String>,
+    pub began_at: Option<Ms>,
     pub due_on: Option<String>,
     pub project: Option<i64>,
     /// The parent issue's ID.
@@ -364,6 +366,12 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// A note and the last reply heard, or zero for the original note.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<(i64, i64)>,
+    /// Triage comments to acknowledge after the reply arrives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triage: Vec<i64>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,

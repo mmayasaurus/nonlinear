@@ -130,6 +130,7 @@ const fields: Record<string, string> = {
   'issue.estimate': 'estimate',
   'issue.project': 'project',
   'issue.status': 'status',
+  'issue.starts_on': 'start date',
   'issue.due_on': 'due date',
 }
 const levels: Record<string, string> = { checks: 'checks', agent: 'another agent', owner: 'you' }
@@ -145,7 +146,7 @@ export function sentence(line: HistoryLine): string {
   const field = fields[what] ?? (line.imported ? fields[`issue.${what}`] : undefined)
   if (field) {
     const [from, to] = [before, after].map((value) =>
-      value !== null && (what === 'issue.due_on' || (line.imported && what === 'due_on'))
+      value !== null && (what === 'issue.starts_on' || what === 'issue.due_on' || (line.imported && (what === 'due_on' || what === 'starts_on')))
         ? dayInWords(value, dayAt(at), 'plain') || value
         : value,
     )
@@ -156,9 +157,9 @@ export function sentence(line: HistoryLine): string {
   const kind = line.imported && (what === 'title' || what === 'description') ? `issue.${what}` : what
   switch (kind) {
     case 'issue.create':
-      return `${who} filed it`
+      return `${who} created this issue`
     case 'claim.start':
-      return after?.endsWith(', to check it') ? `${who} took it, to check it` : `${who} claimed it`
+      return after?.endsWith(', to check it') ? `${who} claimed the issue for review` : `${who} claimed it`
     case 'claim.end': {
       if (by === 'owner' && before) return `You ended ${before}’s claim`
       return `${before ?? who}’s claim ended${after ? `. ${after}` : ''}`
@@ -170,32 +171,32 @@ export function sentence(line: HistoryLine): string {
     case 'issue.description':
       return before ? `${who} changed the description` : `${who} wrote the description`
     case 'issue.stuck':
-      return after ? `${who} said that it is stuck: ${quoted(after)}` : `${who} said that it isn’t stuck any more`
+      return after ? `${who} said that it is stuck: ${quoted(after)}` : `${who} cleared the stuck flag`
     case 'issue.flag':
-      return after ? `${who} put ${by === 'owner' ? 'your' : 'a'} flag on it` : `${who} took the flag off`
+      return after ? `${who} put ${by === 'owner' ? 'your' : 'a'} flag on it` : `${who} removed the flag`
     case 'issue.label':
       return onOrOff(who, before, after, ['added the label', 'took off the label'])
     case 'issue.owners':
       return onOrOff(who, before, after, ['added as an owner:', 'took away as an owner:'], people)
     case 'issue.done_means':
-      return `${who} changed what “done” means`
+      return `${who} changed the requirements under “Done means”`
     case 'issue.touches':
-      return after ? `${who} said which files it changes: ${after}` : `${who} took away the list of files it changes`
+      return after ? `${who} listed the affected files: ${after}` : `${who} cleared the list of affected files`
     case 'issue.parent':
       if (!after) return `${who} took it out of ${before ?? 'the issue it belonged to'}`
       return `${who} made it a part of ${after}`
     case 'issue.proof_level':
-      return after ? `${who} chose who checks it: ${levels[after] ?? after}` : `${who} left it to the team who checks it`
+      return after ? `${who} chose who checks it: ${levels[after] ?? after}` : `${who} switched to the team’s review rules`
     case 'issue.relate':
-      return `${who} tied it to another issue${after ? `: ${after}` : ''}`
+      return `${who} linked another issue${after ? `: ${after}` : ''}`
     case 'issue.unrelate':
-      return `${who} took a tie away${before ? `: ${before}` : ''}`
+      return `${who} removed an issue link${before ? `: ${before}` : ''}`
     case 'issue.team':
       return before && after ? `${who} moved it to another team. It was ${before}, and is ${after} now` : `${who} moved it to another team`
     case 'attachment.add':
       return `${who} added a file${after ? `: ${after}` : ''}`
     case 'proof.add':
-      return `${who} showed that a line works. ${after ?? ''}`.trim()
+      return `${who} marked a requirement as met. ${after ?? ''}`.trim()
     case 'comment.body':
       return `${who} changed a comment`
     case 'handoff.add':
@@ -205,7 +206,7 @@ export function sentence(line: HistoryLine): string {
     default:
       // What this page says no better than the history is said as it is there. A newer server can
       // know more than both. Nothing goes without a word.
-      return knownInWords(line) ?? `${who} changed something else. It stands in the history`
+      return knownInWords(line) ?? `${who} made another change. See History`
   }
 }
 

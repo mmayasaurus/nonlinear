@@ -105,8 +105,8 @@ test('Esc on the page of an issue closes what is open there, and doesn’t also 
   for (const [what, opens] of [
     ['the title', button(/^Two agents can/)],
     ['the description', button('Change the description')],
-    ['a new line', button('Add a line')],
-    ['a tick', button(/isn’t shown yet\. Tick it/)],
+    ['a new line', button('Add requirement')],
+    ['a tick', button(/isn’t marked as met\. Mark as met/)],
     ['the menu', button(/^More about TST/)],
     ['a value', fact(page, 'status')],
   ] as const) {

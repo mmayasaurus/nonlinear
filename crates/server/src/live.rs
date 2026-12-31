@@ -96,6 +96,12 @@ impl Live {
         self.news.borrow().over
     }
 
+    /// An event saved just before this subscription counts too.
+    pub(crate) async fn after(&self, at: i64) {
+        let mut news = self.news.subscribe();
+        let _ = news.wait_for(|news| news.over || news.newest > at).await;
+    }
+
     /// Waits until the server stops.
     pub(crate) async fn over(&self) {
         let mut news = self.news.subscribe();

@@ -387,7 +387,7 @@ function Cell({ line, side, color, writer, marked = false, onGutterDown, onClick
   if (!line) return <div className="code-nothing" />
   const { before, after, text } = line
   const change = before === undefined ? 'added' : after === undefined ? 'removed' : undefined
-  const body = text.replace(/\r?\n$/, '').replaceAll('\t', '    ').replace(/[\u200c\u200d]/g, '')
+  const body = text.replace(/\r?\n$/, '').replaceAll('\t', '    ').replace(/[\u200c\u200d]/g, '�')
   return (
     <div
       className="code-cell"

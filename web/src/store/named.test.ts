@@ -21,7 +21,7 @@ const issue = (id: string, ...fields: ('title' | 'description' | 'priority' | 'e
 
 test('filing, joining labels and the owner’s name have names of their own', () => {
   expect(name(filing)).toBe('A new issue')
-  expect(name({ owner: { join_labels: { from: 1, into: 2, seen: null } } })).toBe('Joining two labels')
+  expect(name({ owner: { join_labels: { from: 1, into: 2, seen: null } } })).toBe('Merging labels')
   expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
   expect(name({ owner: { set_waits_for_me: { limit: 6 } } })).toBe('The limit on new work')
 })
@@ -35,14 +35,14 @@ test('retiring and bringing back say whom, and an account is one', () => {
   const agent = { family: '', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: false }
   const all = { ...basics, crew: [{ ...agent, id: 3, name: 'agent-a' }], retired: [{ id: 4, name: 'agent-b', family: '', portrait: null, since: 0, finished: 0 }] }
   expect(nameOfChange({ owner: { trash: [{ kind: 'crew', id: '3' }] } }, all)).toBe('Retiring agent-a')
-  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '4' }] } }, all)).toBe('Bringing back agent-b')
-  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '9' }] } }, all)).toBe('Bringing back a crew member')
+  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '4' }] } }, all)).toBe('Reactivating agent-b')
+  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '9' }] } }, all)).toBe('Reactivating a crew member')
   expect(name({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })).toBe('A new account')
 })
 
 test('what a change is about, in words', () => {
   expect(name({ owner: { add_team_like: { prefix: 'TSU', name: 'Next', like: 'TST' } } })).toBe('A new team')
-  expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } })).toBe('Emptying the trash')
+  expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } })).toBe('Emptying Trash')
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'priority', 'estimate')] })).toBe('3 changes to TST-1')
@@ -77,7 +77,7 @@ test('what a change is about, in words', () => {
   const ofNew = (part: string, text: string | null) =>
     name({ window: { set_draft: { key: `draft.new-1.${part}`, there: null, value: text === null ? null : { from: '', text } } } })
   expect(['title', 'description', 'done_means', 'picks'].map((part) => ofNew(part, 'x'))).toEqual([
-    'The title of a new issue', 'The description of a new issue', 'What done means for a new issue', 'What you picked for a new issue',
+    'The title of a new issue', 'The description of a new issue', 'Requirements for a new issue', 'What you picked for a new issue',
   ])
   expect(ofNew('title', null)).toBe('Putting away the title of a new issue')
 })
@@ -114,7 +114,7 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
     }),
   ).toEqual([
     ['title', 'New'],
-    ['list of what done means', 'It works'],
+    ['requirements under “Done means”', 'It works'],
   ])
   expect(texts({ comment: { id: 'TST-1', body: 'A long thought' } })).toEqual([['text', 'A long thought']])
   expect(texts({ owner: { end_claim: { id: 'TST-1', move_to: null, had: { crew: 'agent-a', since: 1 } } } })).toEqual([])
@@ -142,8 +142,8 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
     ['title', 'A title'],
     ['description', 'More'],
     ['list of labels', 'Database'],
-    ['list of what done means', 'One'],
-    ['list of what done means', 'Two'],
+    ['requirements under “Done means”', 'One'],
+    ['requirements under “Done means”', 'Two'],
   ])
   expect(
     texts({ ask: { issue: 'TST-1', question: 'Which?', choices: ['This', 'That'], pick: 'This', reason: null, meanwhile: null } }),
@@ -167,7 +167,7 @@ test('a value as a person calls it', () => {
   expect(value('pick_one', { issues: 2, projects: 0 })).toBeUndefined()
   // One line of who checks an agent's work: its place, if it isn't the team's own, and the choice.
   expect(value('who_checks', { project: null, type: null, issues: 'owner', pulls: null })).toBe('Only me')
-  expect(value('who_checks', { project: 7, type: null, issues: 'nobody', pulls: null })).toBe('The window: Nobody')
+  expect(value('who_checks', { project: 7, type: null, issues: 'nobody', pulls: null })).toBe('The window: No review')
   expect(value('who_checks', { project: 7, type: 'docs', issues: null, pulls: null })).toBe('docs in The window: no line')
   expect(value('who_checks', null)).toBeUndefined()
 })
@@ -180,7 +180,7 @@ test('a change to who checks is named by its team', () => {
 
 test('a question, a reported answer and a check are named even after they go', () => {
   expect(name({ owner: { answer: { ask: 7, answer: 'Yes' } } })).toBe('Your answer to question 7')
-  expect(name({ owner: { reject_report: { ask: 8 } } })).toBe('Turning down the reported answer to question 8')
+  expect(name({ owner: { reject_report: { ask: 8 } } })).toBe('Disputing the relayed answer to question 8')
   expect(name({ check: { id: 'TST-1', pass: false, text: 'Again' } })).toBe('The check of TST-1')
 })
 
@@ -188,7 +188,7 @@ test('the two issues of a tie, the proof line and a change of hooks have names',
   const tie = { from: 'TST-1', to: 'TST-2', kind: 'blocks' }
   expect(name({ relate: tie })).toBe('Linking TST-1 and TST-2')
   expect(name({ unrelate: tie })).toBe('Removing the link between TST-1 and TST-2')
-  expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('The proof for line 2 of TST-1')
+  expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('Proof for requirement 2 of TST-1')
   expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Adding hooks')
 })
 
@@ -202,5 +202,5 @@ test('nameOfKey ignores names inherited from Object.prototype', () => {
   expect(nameOfKey('constructor')).toBe('constructor')
   expect(nameOfKey('valueOf')).toBe('valueOf')
   expect(nameOfKey('__proto__')).toBe('  proto  ')
-  expect(nameOfKey('done_means')).toBe('list of what done means')
+  expect(nameOfKey('done_means')).toBe('requirements under “Done means”')
 })

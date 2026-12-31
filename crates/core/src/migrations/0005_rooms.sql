@@ -59,5 +59,5 @@ CREATE INDEX room_by_message ON room_names(message_id);
 CREATE INDEX room_rounds ON room_names(room_id,issue_id,event_id);
 
 DROP INDEX trashings;
-CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
-  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'message.trash', 'project.trash', 'team.trash');
+CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash',
+  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'message.trash', 'note.trash', 'project.trash', 'team.trash');

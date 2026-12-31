@@ -82,6 +82,10 @@
   }
   .prefs-switches-two {
     grid-template-columns: 1fr 1fr;
+
+    .switch {
+      white-space: normal;
+    }
   }
 
   .prefs-non {

@@ -44,7 +44,7 @@ const needs: Record<Need, { words: string; isMet: (issue: InTriage) => boolean }
   project: { words: 'a project', isMet: ({ project }) => project !== null },
   priority: { words: 'a priority', isMet: ({ priority }) => priority !== 0 },
   estimate: { words: 'an estimate', isMet: ({ estimate }) => estimate !== null },
-  done_means: { words: 'a line of “Done means”', isMet: ({ done_means: lines }) => lines.length > 0 },
+  done_means: { words: 'a requirement under “Done means”', isMet: ({ done_means: lines }) => lines.length > 0 },
 }
 
 /** What its team wants to know before it goes to To do, and nobody has said yet. */
@@ -80,7 +80,7 @@ export function onDay(until: string, today: string): string {
 
 /** For how long one is put away: "comes back on Monday". One that was asked about has no day. */
 export function comesBack(until: string | null, today: string): string {
-  return until === null ? 'until somebody writes' : `comes back ${onDay(until, today)}`
+  return until === null ? 'until the next update' : `comes back ${onDay(until, today)}`
 }
 
 /** What stands beside "Put away". */

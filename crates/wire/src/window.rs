@@ -32,6 +32,16 @@ pub enum WindowOp {
         room: Option<crate::RoomId>,
         text: String,
     },
+    /// The changed things and history after this canvas change.
+    CanvasSince {
+        canvas: i64,
+        since: i64,
+    },
+    FinishShapes {
+        canvas: i64,
+        seen: i64,
+        whole: Vec<Value>,
+    },
     RoomPage {
         room: crate::RoomId,
         before: Option<crate::SaidId>,
@@ -178,8 +188,11 @@ pub enum WindowOp {
         from: i64,
         into: i64,
     },
+    /// Answers `Looks`: the looks that were saved, and the owner's own fonts. They change with
+    /// the part `looks`.
+    Looks,
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
-    /// draft: that is kept with `SetDraft`.
+    /// draft: that is kept with `SetDraft`. Not the look either: see `OwnerOp::SetLook`.
     SetPref {
         key: String,
         value: Value,

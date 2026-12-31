@@ -15,7 +15,8 @@
     "holes": "node ../web/scripts/check-holes.ts ."
   },
   "overrides": {
-    "sharp": "$sharp"
+    "sharp": "$sharp",
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",

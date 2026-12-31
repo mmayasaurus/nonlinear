@@ -406,7 +406,7 @@ fn here(store: &Store) -> Result<(LocalIds, BTreeMap<String, u64>), Error> {
             .collect::<Result<_, _>>()?;
         Ok(Some((all, files)))
     }).map_err(|_| Error::Save)?.ok_or_else(|| Error::Storage(
-        "The copy has a kind of record this version cannot count. Check for an update.".into()
+        "This version can't count one of the record types in the copy. Check for an update.".into()
     ))
 }
 
@@ -615,9 +615,9 @@ pub fn compare(
                 kind: Kind::File,
                 id: id.clone(),
                 name: name.clone(),
-                why: refusal.cloned().unwrap_or_else(|| {
-                    "This file did not arrive. Check its link in Linear.".into()
-                }),
+                why: refusal
+                    .cloned()
+                    .unwrap_or_else(|| "This file wasn't copied. Check its link in Linear.".into()),
             });
         }
     }
@@ -656,7 +656,7 @@ impl Report {
         };
         let mut out = String::from("# Practice copy\n\n");
         if self.all_there() {
-            out.push_str("Everything arrived.");
+            out.push_str("All items were copied.");
         } else {
             let unknown = self
                 .lines
@@ -670,11 +670,11 @@ impl Report {
             }
             match self.kept_here {
                 0 => {}
-                1 => out.push_str(
-                    "1 record stayed as it was here because someone changed or claimed it. ",
-                ),
+                1 => {
+                    out.push_str("1 local record was kept because someone changed or claimed it. ")
+                }
                 n => out.push_str(&format!(
-                    "{n} records stayed as they were here because someone changed or claimed them. "
+                    "{n} local records were kept because someone changed or claimed them. "
                 )),
             }
             match self.changed_meanwhile.len() {

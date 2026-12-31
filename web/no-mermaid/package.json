@@ -1,0 +1,9 @@
+{
+  "name": "no-mermaid",
+  "version": "0.0.0",
+  "description": "Stands in for the part of Excalidraw that draws Mermaid. A canvas has no use for it, and it brings about 100 packages along.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "index.js"
+}

@@ -33,15 +33,15 @@ for (const { name, ...look } of looks) {
 
 test('what it tells: four that are on at first, and the others behind one line', async ({ page }) => {
   await open(page, 'PhoneSettings')
-  for (const name of ['An agent asks me something', 'An agent is stuck', 'Something needs my check', 'Nonlinear itself has trouble']) {
+  for (const name of ['Agent question', 'Agent stuck', 'Work needs your review', 'Nonlinear problem']) {
     await expect(flip(page, name)).toBeChecked()
   }
-  await page.getByText('An agent is stuck').click()
-  await expect(flip(page, 'An agent is stuck')).not.toBeChecked()
+  await page.getByText('Agent stuck').click()
+  await expect(flip(page, 'Agent stuck')).not.toBeChecked()
   await expect.poll(() => last(page)).toMatchObject({ tell: { stuck: false, asked: true } })
   await expect(button(page, /^Everything else/)).toContainText('5, all off')
   await tap(page, button(page, /^Everything else/))
-  await page.getByText('A pull request is merged').click()
+  await page.getByText('Pull request merged').click()
   await tap(page, button(page, 'Done'))
   await expect(button(page, /^Everything else/)).toContainText('5, 1 on')
 })

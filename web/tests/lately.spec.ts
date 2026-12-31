@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Asks } from './nonlinear.ts'
 
-// "Lately" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
+// "Recent" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
 // across windows, persisted in lately.json, and never written in a read-only backup copy.
 
 const asks = (title: string): NewIssue => ({
@@ -13,7 +13,7 @@ const asks = (title: string): NewIssue => ({
 })
 const file = (call: Asks['call'], title: string) => call({ create: { issue: asks(title), anyway: true } })
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu' })
-const latelyGroup = (page: Page) => menu(page).getByRole('group', { name: 'Lately' })
+const latelyGroup = (page: Page) => menu(page).getByRole('group', { name: 'Recent' })
 const at = (page: Page) => new URL(page.url())
 
 test('⌘K shows up to 8 places opened lately with live names, shares them across windows, and ignores quick pass-throughs', { tag: '@clock' }, async ({ browser, nonlinear, openWindow }) => {
@@ -37,7 +37,8 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
     await nonlinear.call({ window: { keep_lately: { address: addr } } })
   }
 
-  const page = await openWindow({ path: `/issue/${second}` })
+  // It is loaded anew below, and its open line to the server breaks off then.
+  const page = await openWindow({ path: `/issue/${second}`, mayComplain: true })
   await expect(page.getByRole('heading', { name: /Card the fleece/ })).toBeVisible()
 
   // Stay less than a second on /inbox: it isn't kept.
@@ -67,7 +68,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: trashed }] } })
 
   // A second window shares the list, shows the live names, and omits what is in the trash.
-  const other = await openWindow({ path: '/waiting' })
+  const other = await openWindow({ path: '/waiting', mayComplain: true })
   await expect(other.getByRole('heading', { name: 'Waiting on you', level: 1 })).toBeVisible()
   await other.keyboard.press('Meta+k')
   await expect(latelyGroup(other)).toContainText(`${second}, Card the fleece`)
@@ -82,6 +83,9 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await other.keyboard.press('Meta+k')
   await expect(latelyGroup(other)).toContainText(`${second}, Card the fleece`)
   await other.keyboard.press('Escape')
+
+  // The page that was loaded anew keeps itself once more, and that has to be over first.
+  await other.waitForTimeout(1_200)
 
   // A broken file reads as empty and is only overwritten by the next page stayed on.
   const filePath = join(nonlinear.folder, 'lately.json')

@@ -104,7 +104,7 @@ function Inside(props: OverviewProps) {
             {steps.length === 0
               ? (
                 <Empty title="No steps yet" icon="list" actions={<Goes to={list}><Button off={off} onPress={onAddStep}>Add a step</Button></Goes>}>
-                  Steps are the parts of a project that are finished one after the other. Your agents do the present one first.
+                  You complete project steps in order. Agents work on the current step first.
                 </Empty>
               )
               : <ol className="plan-steps" ref={lines}>{steps.map((step) => <Step key={step.id} step={step} today={today} isHere={step.id === here} onShow={onShow} off={off} />)}</ol>}
@@ -146,7 +146,7 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
         {hasIssues && <TableButton asTable={asTable} onChange={setAsTable} />}
       </div>
       {!course ? <Counting off={off} /> : !hasIssues ? (
-        <p className="plan-quiet">Nothing is in this project yet. As soon as an issue is, it shows here week by week.</p>
+        <p className="plan-quiet">Add an issue to see weekly progress here.</p>
       ) : (
         <>
           {sayAfter !== null && (isOld ? <Counting off={off} /> : <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />)}
@@ -170,14 +170,14 @@ function Step({ step, today, isHere, onShow, off }: { step: Milestone; today: st
   const of = { milestone: id }
   return (
     <li className="step" data-key={id}>
-      <StatusMark kind={isDone ? 'done' : isHere ? 'progress' : 'todo'} name={isDone ? 'Finished' : isHere ? 'The present step' : 'Not finished'} />
+      <StatusMark kind={isDone ? 'done' : isHere ? 'progress' : 'todo'} name={isDone ? 'Finished' : isHere ? 'Current step' : 'Not finished'} />
       <div className="step-words">
         <div className="step-name"><Title>{name}</Title>{isHere && <span className="step-now">Now</span>}</div>
         <div className="plan-quiet">{stepWords(step, today)}</div>
       </div>
       <Progress done={done} all={all} />
       <div className="step-count">
-        {all === 0 ? <span className="plan-quiet">{isDone ? 'No issues any more' : 'No issues yet'}</span> : (
+        {all === 0 ? <span className="plan-quiet">{isDone ? 'No issues left' : 'No issues yet'}</span> : (
           <>
             <span className="plan-whole"><Opens label={`${number(done)} of ${number(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{number(done)} of {number(all)}</strong> done</Opens>{begun > 0 && ','}</span>
             {begun > 0 && <> <Opens label={`${number(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{number(begun)} begun</Opens></>}

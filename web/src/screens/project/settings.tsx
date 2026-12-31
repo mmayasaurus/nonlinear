@@ -102,7 +102,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
 
   return (
     <Screen
-      title={`Settings of ${project.name}`}
+      title={`${project.name} settings`}
       right={
         <p role="status" className="project-saved">
           {says === 'Everything is saved' && <Icon name="check" size={15} />}
@@ -117,12 +117,12 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
           write={(_, text) => { shownName.onChange(text) }}
           throwAway={shownName.reset}
         />
-        <Settings label={`Settings of ${project.name}`} place="project-settings">
+        <Settings label={`${project.name} settings`} place="project-settings">
           <SettingsLine name="Name">
-            <SavedText label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
+            <SavedText label="Name" writing={name} must="Enter a project name. The previous name stays until you do." width={300} off={off} isSaving={isSaving} />
           </SettingsLine>
-          <SettingsLine name="What it is for">
-            <SavedText label="What it is for" lines={1} writing={goal} off={off} isSaving={isSaving} />
+          <SettingsLine name="Description">
+            <SavedText label="Description" lines={1} writing={goal} off={off} isSaving={isSaving} />
           </SettingsLine>
           <SettingsLine name="Mark">
             <div className="project-set-row">
@@ -155,7 +155,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
                 icon="plus"
                 several
                 search="Find a label"
-                nothing="There is no such label. A team’s labels are made in its settings."
+                nothing="Label not found. Create labels in team settings."
                 off={off}
                 choices={labels.map(({ id, name: of, group, color: dot }) => ({ id, name: of, icon: <LabelDot color={dot} />, ...(group !== null && { group }) }))}
                 value={[...has.now]}
@@ -163,9 +163,9 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
               />
             </div>
           </SettingsLine>
-          <SettingsLine name="From, to">
+          <SettingsLine name="Dates">
             <DayRange
-              label="From, to"
+              label="Dates"
               {...days.now}
               today={today}
               onChange={pickDays}
@@ -178,22 +178,22 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
               }
             />
           </SettingsLine>
-          <SettingsLine name="Who leads it">
+          <SettingsLine name="Lead">
             <div className="project-set-row">
               {/* Whom to ask. Who gives out its work is another choice, and isn't made here. */}
               <LeadPick crew={crew} value={lead.now} off={off} onChange={(to) => { pick<string | null>(lead, 'lead', to) }} />
               {hasName && (
                 <>
                   <span className="project-set-word">called here</span>
-                  <SavedText label="What it is called here" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
+                  <SavedText label="Name in this project" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
                 </>
               )}
             </div>
-            {hasName && <p className="opened-note">It can have a name that is used only in this project. If this is empty, it keeps its own.</p>}
+            {hasName && <p className="opened-note">Give the agent a name for this project only. Leave it blank to keep the original name.</p>}
           </SettingsLine>
           <SettingsLine name="Trash">
             <div className="project-set-row">
-              <Button icon="trash" off={off} onPress={onTrash}>Put this project in the trash…</Button>
+              <Button icon="trash" off={off} onPress={onTrash}>Move project to Trash…</Button>
             </div>
           </SettingsLine>
         </Settings>

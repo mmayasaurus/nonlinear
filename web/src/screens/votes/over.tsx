@@ -47,7 +47,7 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
       }, (wrong: unknown) => {
         setRefused({
           how: how === 'leave' ? 'leave' : 'take',
-          why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.',
+          why: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.',
         })
         over()
       })
@@ -68,7 +68,7 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
     const { size, said } = result.all_say
     const first = said.find(({ why }) => why.trim() !== '')
     const rest = said.length - 1
-    return around('The vote is over: they agree', (
+    return around('Voting ended in agreement', (
       <>
         <div className="vote-same">
           <span className="vote-big" aria-hidden="true">{name(size)}</span>
@@ -86,26 +86,26 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
         )}
         <div className="vote-ways">{take(size, 'primary')}{leave}</div>
         {no}
-        <p className="vote-note plan-quiet">Nothing is set before you press.</p>
+        <p className="vote-note plan-quiet">Your choice takes effect only when you confirm.</p>
       </>
     ))
   }
   if ('too_few' in result) {
     const { said, of } = result.too_few
-    return around('The vote is over: too few have voted', (
+    return around('Voting ended with too few votes', (
       <>
-        <h2>{said.length === 0 ? 'Nobody has voted' : `Only ${number(said.length)} of ${number(of)} ${said.length === 1 ? 'has' : 'have'} voted`}</h2>
+        <h2>{said.length === 0 ? 'No votes yet' : `Only ${number(said.length)} of ${number(of)} ${said.length === 1 ? 'has' : 'have'} voted`}</h2>
         {others(said)}
-        <div className="vote-ways"><Button look="primary" off={off} onPress={onAskAgain}>Ask again</Button>{leave}</div>
+        <div className="vote-ways"><Button look="primary" off={off} onPress={onAskAgain}>Vote again</Button>{leave}</div>
         {no}
       </>
     ))
   }
   const { low, high, others: rest } = result.apart
-  return around('The vote is over: they don’t agree', (
+  return around('Voting ended without agreement', (
     <>
       <h2>They don’t agree</h2>
-      <p className="vote-about">Mostly that means that the text isn’t clear yet. Read both reasons first.</p>
+      <p className="vote-about">The description may be unclear. Read both explanations first.</p>
       <div className="vote-apart">
         {([[low, 'The lowest'], [high, 'The highest']] as const).map(([{ who, size, why }, what]) => (
           <section key={what} aria-label={what}>
@@ -116,7 +116,7 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
                 <p className="vote-who">{face(who, 20)}<strong><Words>{whoName(who)}</Words></strong></p>
               </div>
             </div>
-            <p className="vote-reason">{why.trim() === '' ? <span className="plan-quiet">Without a reason.</span> : <Words>{`“${why}”`}</Words>}</p>
+            <p className="vote-reason">{why.trim() === '' ? <span className="plan-quiet">No reason given.</span> : <Words>{`“${why}”`}</Words>}</p>
             {take(size, 'secondary')}
           </section>
         ))}
@@ -124,8 +124,8 @@ export function VoteOver({ result, estimates, crew, onTake, onLeave, onAskAgain,
       {no}
       {rest.length > 0 && others(rest)}
       <div className="vote-again">
-        <Button look="primary" off={off} onPress={onAskAgain}>Change the text, and ask again</Button>
-        <span className="plan-quiet">This first round is kept.</span>
+        <Button look="primary" off={off} onPress={onAskAgain}>Edit description and vote again</Button>
+        <span className="plan-quiet">The first round is saved.</span>
       </div>
     </>
   ))

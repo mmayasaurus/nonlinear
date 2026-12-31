@@ -43,7 +43,7 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
   // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
   const box = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('[data-vote-over]') ?? document.querySelector<HTMLElement>('[data-fact=estimate] button'), sentIt.isOwn)
   const [refused, setRefused] = useState<{ how: 'vote' | 'end'; why: string } | null>(null)
-  const ends = useClock((now) => until === null ? 'It ends when you end it.' : `It ends ${dayAt(until) === dayAt(now) ? `at ${when(until, now, 'time')}` : `on ${when(until, now, 'at')}`}.`)
+  const ends = useClock((now) => until === null ? 'Voting stays open until you end it.' : `It ends ${dayAt(until) === dayAt(now) ? `at ${when(until, now, 'time')}` : `on ${when(until, now, 'at')}`}.`)
   const voted = asked.filter(({ has_voted }) => has_voted).length
   const chosen = writing.drafts[sizeDraft(id)]?.text
   /** What was chosen here. Nothing is, before somebody does. */
@@ -64,7 +64,7 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
         then?.()
         over()
       }, (wrong: unknown) => {
-        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
+        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.' })
         over()
       })
   }
@@ -92,17 +92,17 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
         })}
       </ul>
       <div className="vote-mine">
-        <h3>How big is it for you?</h3>
+        <h3>Your estimate</h3>
         <WhileHere key={String(estimates.scale === 'any')} returnTo={() => box.current}>
-          <Steps label="How big is it for you?" estimates={estimates} value={size} off={off} onChange={(to) => { sentIt.typed(); writing.write(sizeDraft(id), String(to)) }} />
+          <Steps label="Your estimate" estimates={estimates} value={size} off={off} onChange={(to) => { sentIt.typed(); writing.write(sizeDraft(id), String(to)) }} />
         </WhileHere>
-        <Field label="Why?" hideLabel look="medium" placeholder="Why? If you like" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
+        <Field label="Why?" hideLabel look="medium" placeholder="Reason (optional)" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
         <div className="vote-ways">
           <Button
             look="primary"
             isDisabled={size === null}
             isPending={going === 'vote'}
-            off={off ?? (isSame ? 'This is your vote already. Choose another size, or change your words.' : undefined)}
+            off={off ?? (isSame ? 'You’ve already submitted this vote. Choose another size or edit your explanation.' : undefined)}
             onPress={() => {
               if (size === null) return
               send('vote', () => onVote(id, size, why), () => {
@@ -113,11 +113,11 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
           >
             {size === null ? 'Vote' : `Vote ${sizeName(size, estimates)}`}
           </Button>
-          <Button look="quiet" off={off} isPending={going === 'end'} onPress={() => { send('end', () => onEnd(id)) }}>End it now</Button>
+          <Button look="quiet" off={off} isPending={going === 'end'} onPress={() => { send('end', () => onEnd(id)) }}>End vote</Button>
         </div>
         <Refused what={refused?.how === 'end' ? 'Not ended.' : 'Not sent.'} isKept={refused?.how === 'vote' && why.trim() !== ''}>{refused?.why}</Refused>
       </div>
-      <p className="vote-note plan-quiet">{shows_at_once ? 'The numbers show as they come in.' : 'Nobody sees a number before it is over.'}</p>
+      <p className="vote-note plan-quiet">{shows_at_once ? 'Votes are visible as they come in.' : 'All estimates stay hidden until voting ends.'}</p>
     </section>
   )
 }

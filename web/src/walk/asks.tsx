@@ -11,9 +11,9 @@ import type { Ask } from '../wire/Ask.ts'
 import type { Answers, Box } from './props.ts'
 
 const boxes: Readonly<Record<Box, { says: string; more: string; press: string }>> = {
-  empty: { says: 'Nothing pasted yet.', more: 'It goes into this Mac’s own box, and this page never has it.', press: 'Paste it…' },
-  pasted: { says: 'Pasted into this Mac’s own box.', more: 'Hidden, never saved.', press: 'Paste another…' },
-  cleared: { says: 'Pasted into this Mac’s own box.', more: 'Hidden, never saved. Clipboard emptied.', press: 'Paste another…' },
+  empty: { says: 'Nothing pasted yet.', more: 'Enter it in the Mac dialog. This page never receives it.', press: 'Paste it…' },
+  pasted: { says: 'Pasted into the Mac dialog.', more: 'Hidden, never saved.', press: 'Paste another…' },
+  cleared: { says: 'Pasted into the Mac dialog.', more: 'Hidden, never saved. Clipboard emptied.', press: 'Paste another…' },
   gone: { says: 'Paste a key again.', more: 'Nonlinear didn’t keep the last one.', press: 'Paste it…' },
 }
 

@@ -20,6 +20,7 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
+import { IssueCanvases } from '../canvas/live.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -32,6 +33,8 @@ import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { crewOf } from '../new/draft.ts'
+import { useSaveTemplate } from '../templates/live.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
@@ -101,7 +104,7 @@ const types = ['bug', 'feature', 'chore', 'docs']
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 const unique = (all: readonly (string | null)[]) => [...new Set(all)].filter((one) => one !== null)
 
-function useChoices({ team: prefix }: IssueView): Choices {
+export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
   const { teams, labels, projects } = useBasics()
   const rows = useRows({ team: prefix })
   return useMemo(() => {
@@ -144,7 +147,7 @@ const PAGE = 50
 const MOST_LINES = 1_000
 
 /** Issues to tie this one to. `null` while they are looked for. */
-function useFound(typed: string): readonly FoundIssue[] | null {
+export function useFound(typed: string, initial?: readonly FoundIssue[] | null): readonly FoundIssue[] | null {
   const store = useStore()
   const words = typed.trim()
   const [found, setFound] = useState<{ for: string; all: readonly FoundIssue[] }>()
@@ -169,6 +172,7 @@ function useFound(typed: string): readonly FoundIssue[] | null {
     }
   }, [store, words])
   const rows = useRows()
+  if (words === '' && initial !== undefined) return initial
   if (words === '') return rows.filter(({ finished_at }) => finished_at === null).toSorted((one, other) => other.updated_at - one.updated_at).slice(0, 20)
   return found?.for === words ? found.all : null
 }
@@ -203,6 +207,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const go = useGo()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
+  const saveTemplate = useSaveTemplate()
   const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
@@ -353,11 +358,13 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
+        canvases={<IssueCanvases issue={id} />}
         history={past}
         onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
         owner={owner ?? 'You'}
+        yours={{ starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
@@ -382,7 +389,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         }}
         onTrashComment={(comment) => {
           undoing.sent(send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
-            if (events) undoing.changed('The comment is in the trash.', events, [id])
+            if (events) undoing.changed('Moved comment to Trash.', events, [id])
           }).answer)
         }}
         onEndClaim={(whose) => {
@@ -406,16 +413,23 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           else changeTie(tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
         }}
         onMoveTeam={teams.length > 1 ? () => { setMoving(true) } : undefined}
+        onSaveTemplate={issue.outside ? undefined : (name) => saveTemplate(null, {
+          id: 0, team: issue.team, name, shape: {
+            title: issue.title, description: issue.description, done_means: issue.done_means.map((line) => line.text),
+            kind: issue.type, priority: issue.priority, project: issue.project, labels: issue.labels,
+            owner: issue.owners.find((name) => name === 'owner' || crewOf(everybody, issue.team).some((one) => one.name === name)) ?? null, default_for: 'nobody',
+          },
+        })}
         onCopyMarkdown={() => {
           copyLater(id, store.call({ window: { as_text: { id } } }))
         }}
         onCopyBranch={() => {
-          copyLater('The name of its branch', Promise.resolve(issue.branch_name))
+          copyLater('Branch name', Promise.resolve(issue.branch_name))
         }}
         onTrash={() => {
           undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
             const now = store.calledNow(id)
-            if (events) undoing.changed(`${now} is in the trash.`, events, [now])
+            if (events) undoing.changed(`Moved ${now} to Trash.`, events, [now])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
             if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
           }).answer)

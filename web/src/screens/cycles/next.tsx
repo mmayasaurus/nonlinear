@@ -54,7 +54,7 @@ function Inside({ cycle, running, usual, issues, today, onShow, onDays, onBegin,
   const { starts_on, ends_on } = days.now
   const day = (begin: 'from' | 'to', label: string, on: string) => (
     <DayRange
-      label="Its days"
+      label="Cycle dates"
       begin={begin}
       from={starts_on}
       to={ends_on}
@@ -81,7 +81,7 @@ function Inside({ cycle, running, usual, issues, today, onShow, onDays, onBegin,
         {...(off !== undefined && { off })}
         beside={
           <div className="cycle-side" role="group" aria-label="About this cycle">
-            <section aria-label="What is planned">
+            <section aria-label="Planned work">
               <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
               <h2><Words>{nameOf(cycle)}</Words></h2>
               <p className="cycle-says cycle-large"><strong>{strong}.</strong> {before}</p>
@@ -96,17 +96,17 @@ function Inside({ cycle, running, usual, issues, today, onShow, onDays, onBegin,
                 </p>
               )}
             </section>
-            <section aria-label="Its days" className="cycle-part">
-              <h3>Its days</h3>
+            <section aria-label="Cycle dates" className="cycle-part">
+              <h3>Cycle dates</h3>
               <div className="cycle-days">
                 {day('from', 'First day', starts_on)}
                 <span className="cycle-to">to</span>
                 {day('to', 'Last day', ends_on)}
               </div>
             </section>
-            <section aria-label="Begin it now" className="cycle-part">
-              <Button off={off} onPress={onBegin}>Begin it now…</Button>
-              {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} then ends today, and its open issues come along.</p>}
+            <section aria-label="Start now" className="cycle-part">
+              <Button off={off} onPress={onBegin}>Start now…</Button>
+              {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. Open issues will move to this cycle.</p>}
             </section>
           </div>
         }

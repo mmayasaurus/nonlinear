@@ -1,5 +1,5 @@
 ---
-title: Change what shows on a board or list
+title: Change an issue view
 chapter: Issues and the board
 words: [display, group, sort, order, finished, cards, rows, waiting]
 files: [web/src/screens/issues/display.tsx, web/src/screens/issues/view.ts, web/src/screens/issues/kept-view.ts]
@@ -12,8 +12,8 @@ You can choose how issues are grouped and ordered, whether finished work appears
 ## Steps
 
 1. Open `screen:/team/:team/issues` or a project’s issues.
-2. To switch between columns of cards and compact rows, press `button:Board` or `button:List` at the top left.
-3. To open the display menu, press `button:Display` at the top right.
+2. Choose [List, Board, Table, Calendar, Timeline, or Map](guide:issues) at the top left.
+3. To open the display menu, press `button:Display` at the top right. The options below depend on the view. Map lets you choose how to measure the longest chain.
 4. Choose **Group by** (**Status**, **Who has it**, **Priority**, **Project** on a team view, **Label** or a label group, **Area**, **The issue it is a part of**, or **Nothing**).
 5. Choose **Sort by** (**By hand**, **Priority**, **Last changed**, **Newest**, **Oldest**, **Due**, **Title**, or **Longest in status**) and **Finished issues** (**None**, **Last 2 weeks**, or **All**).
 6. Turn on or off what shows under **Show on each card** (or **Show on each row**): **Number**, **Priority**, **Who has it**, **Labels**, **Due**, **Done means**, **Files**, **Comments**, and **How long it has waited**.

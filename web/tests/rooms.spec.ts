@@ -232,7 +232,7 @@ test('while Nonlinear doesn’t answer nothing is sent, and one can still write'
   await page.keyboard.press('Enter')
   await expect(sent(page)).toHaveCount(0)
   await button(page, 'Send').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await page.keyboard.press('Enter')
   await enter(page, 'Settle it')
   await expect(sent(page)).toHaveCount(0)
@@ -1078,7 +1078,7 @@ test('a question in a room is answered there, and no answer is filled', async ({
 
 test('words that were begun as an answer stay in the room when the question is over', async ({ page }) => {
   const words = 'Only those, and one more'
-  const begun = page.getByRole('region', { name: 'You were writing' })
+  const begun = page.getByRole('region', { name: 'Unsent draft' })
   const own = page.getByRole('region', { name: 'agent-d is asking' }).getByRole('textbox')
   // In the room of a project the question is about an issue, and its draft belongs to that one.
   await open(page, 'room-project-1')
@@ -1087,7 +1087,7 @@ test('words that were begun as an answer stay in the room when the question is o
   await meanwhile(page, 'answered')
   await expect(begun).toContainText(words)
   await expect(begun).toContainText('as an answer to “You have 60 labels in the old tracker, and 14 of them are on an issue. Which ones shall come along?”, which is over')
-  await begun.getByRole('button', { name: 'Throw mine away' }).click()
+  await begun.getByRole('button', { name: 'Discard my draft' }).click()
   await expect(begun).toHaveCount(0)
   // And in the room of that issue, with a choice pressed beside the words.
   await open(page, 'room-everyone')

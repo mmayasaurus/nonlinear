@@ -11,11 +11,11 @@ gallery: [issues]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-A project groups related issues within one team. This screen shows only that project’s issues as a board or a list, with its own saved filters, order, and display choices.
+A project groups related issues within one team. This screen shows only that project’s issues in any of the [six issue views](guide:issues). Each project keeps its own filters, order, and display choices.
 
 ## Good to know
 
 - Pressing `button:New issue` at the top right starts a new issue already set to this team and project.
-- Press the project’s name at the top left to open `screen:/project/:project/settings` (`button:Settings of this project`), jump to `screen:/project/:project/brain` (`button:Shared brain`), or put the project in the trash (`button:Put it in the trash…`).
+- Press the project’s name at the top left to open `screen:/project/:project/settings` (`button:Project settings`), jump to `screen:/project/:project/brain` (`button:Shared brain`), or move the project to Trash (`button:Move to Trash…`).
 - Portraits beside `button:New issue` show up to five agents working in this project, with the project’s lead first.
 - Use the tabs in the head to switch between **Issues**, **Room** (see [Rooms](guide:rooms)), and **Shared brain**.

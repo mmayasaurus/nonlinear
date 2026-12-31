@@ -222,8 +222,8 @@ interface FlagLook {
 const flags = {
   stuck: { name: 'Stuck', color: 'stuck' },
   waiting_on_you: { name: 'Waiting on you', color: 'ask', icon: 'waiting' },
-  needs_your_check: { name: 'Needs your check', color: 'check', icon: 'seal' },
-  needs_owner: { name: 'Needs somebody', color: 'prog', icon: 'nobody' },
+  needs_your_check: { name: 'Needs your review', color: 'check', icon: 'seal' },
+  needs_owner: { name: 'Unclaimed in review', color: 'prog', icon: 'nobody' },
   running_quiet: { name: 'Quiet', color: 'prog', icon: 'quiet' },
   blocked: { name: 'Blocked', color: 'mut', icon: 'blocked' },
   same_files: { name: 'Same files', color: 'mut', icon: 'same' },

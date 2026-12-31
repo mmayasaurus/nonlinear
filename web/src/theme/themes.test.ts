@@ -48,7 +48,7 @@ test('a grip is as strong in the rules as on the page', () => {
 
 test('the line of what is done is as strong in the rules as on the page', () => {
   const graph = readFileSync(join(import.meta.dirname, '../parts/graph.css'), 'utf8')
-  const rule = rules.find(({ what }) => what === 'the line of what is done on its band')
+  const rule = rules.find(({ what }) => what === 'the completed portion of the progress bar')
   const [, line, band] = [/\.graph-line \{[\s\S]*?&\[data-line='done'\] \{\s+stroke: color-mix\(in srgb, var\(--rev\) (\d+)%, var\(--ink\)\);/, /\.graph-band \{[\s\S]*?&\[data-line='done'\] \{\s+fill: color-mix\(in srgb, var\(--rev\) (\d+)%, var\(--panel\)\);/].reduce<(number | undefined)[]>((all, one) => [...all, Number(one.exec(graph)?.[1]) / 100], [undefined])
   expect([rule?.share, rule?.onShare]).toEqual([line, band])
   // With room to spare in each theme that comes with it.

@@ -61,7 +61,7 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
   const cant = isForOutside(draft.only_if) ? notOutside : {}
   /** One of those was chosen before the rule was one for what comes from outside. */
   const [whyNot] = draft.then.flatMap((effect) => cant[kindOf(effect)?.kind ?? 'type'] ?? [])
-  const title = isGone ? 'This rule isn’t there any more' : draft.id === null ? 'Add a rule for Triage' : 'Change a rule for Triage'
+  const title = isGone ? 'This rule is no longer available' : draft.id === null ? 'Add triage rule' : 'Edit triage rule'
   const asks = JSON.stringify([draft.only_if, draft.then])
   const look = useEffectEvent(() => {
     onTry(draft)
@@ -82,12 +82,12 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
       returnTo={returnTo}
       title={title}
       width={680}
-      note={isGone ? undefined : 'It counts for what comes in from now on.'}
+      note={isGone ? undefined : 'This rule applies only to new arrivals.'}
       actions={isGone ? <Button ref={close} look="primary" onPress={onClose}>Close</Button> : (
         <>
           <Button onPress={onCancel}>Cancel</Button>
           <Button look="primary" isDisabled={!isWhole} isPending={isSaving} off={off ?? whyNot} onPress={onSave}>
-            {was?.on ? 'Save it' : 'Turn it on'}
+            {was?.on ? 'Save' : 'Enable rule'}
           </Button>
         </>
       )}
@@ -96,7 +96,7 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
       {isGone ? gone : (
         <div className="rule-form">
           <div className="rule-form-name">
-            <Field label="What is it called?" autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
+            <Field label="Rule name" autoFocus isReadOnly={isSaving} value={draft.name} onChange={(name) => { set({ name }) }} />
           </div>
           <Part name="If" note={allHaveToBe(only_if.length)}>
             <Fits
@@ -117,7 +117,7 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
               ))}
             />
           </Part>
-          <Part name="Then" note={isDone ? 'Nobody looks at it then.' : undefined}>
+          <Part name="Then" note={isDone ? 'The issue skips review.' : undefined}>
             <Fits
               all={draft.then.map((effect, at) => {
                 const its = kindOf(effect)
@@ -153,7 +153,7 @@ export function RuleForm({ isOpen, draft, onChange, onClose, onCancel, returnTo,
                   <strong><Words>{clashSaid(clash, known).what}</Words></strong>
                   <p><Words>{clashSaid(clash, known).why}</Words></p>
                 </div>
-                <Button onPress={() => { set({ before: clash.rule.id }) }}>Put this one above it</Button>
+                <Button onPress={() => { set({ before: clash.rule.id }) }}>Move this rule above it</Button>
               </div>
             )}
           </div>
@@ -311,7 +311,7 @@ function WouldHave({ tried }: { tried: Tried | null }) {
       <header>
         <div role="status">
           <h3 id="rule-tried">
-            {tried === null ? 'Looking at the last ones that came in…' : tried.of === 0 ? 'Nothing has come into Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
+            {tried === null ? 'Checking recent arrivals…' : tried.of === 0 ? 'No issues in Triage yet' : <>It would have changed <strong>{count === 0 ? 'none' : count} of the last {tried.of}</strong></>}
           </h3>
         </div>
         {count > 3 && <Button again look="text" onPress={() => { setAll(!isAll) }}>{isAll ? 'Show 3' : `Show all ${String(count)}`}</Button>}

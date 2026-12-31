@@ -400,7 +400,7 @@ fn run_programs(try_restarts: bool) {
         assert_eq!(code, Some(2), "{said}");
         assert!(
             said.ends_with(&format!(
-                "{skipped} of {} checks were not looked at. See the reasons above and try again.\n",
+                "{skipped} of {} checks skipped. See the reasons above and try again.\n",
                 CHECKS.len()
             )),
             "{said}"
@@ -441,7 +441,7 @@ fn run_programs(try_restarts: bool) {
         assert_eq!(code, Some(1), "{said}");
         assert!(
             said.ends_with(&format!(
-                "2 of {} are wrong. {skipped} were not looked at. See the reasons above.\n",
+                "2 of {} checks failed. {skipped} skipped. See the reasons above.\n",
                 CHECKS.len()
             )),
             "{said}"

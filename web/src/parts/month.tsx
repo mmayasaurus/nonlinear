@@ -80,10 +80,10 @@ export function Month(props: MonthProps) {
             <>
               <div className="month-head">
                 <CalendarHeading className="month-name" level={3} />
-                <Button slot="previous" className="month-turn month-back" aria-label="The month before" data-again>
+                <Button slot="previous" className="month-turn month-back" aria-label="Previous month" data-again>
                   <Icon name="chevron" size={16} />
                 </Button>
-                <Button slot="next" className="month-turn" aria-label="The month after" data-again>
+                <Button slot="next" className="month-turn" aria-label="Next month" data-again>
                   <Icon name="chevron" size={16} />
                 </Button>
               </div>

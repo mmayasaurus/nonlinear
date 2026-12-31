@@ -116,6 +116,13 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     // something new, with a line and a notice of its own. Neither does one that begins
     // later than now, which there is after a clock was set back: its time would go backward.
     // A line has room for only one pull request number and one comment.
+    let after = if kind == InboxKind::Triage && issue.is_none() {
+        crate::days::last_days(1, tx.now, &jiff::tz::TimeZone::system())
+            .unwrap_or(tx.now)
+            .saturating_sub(1)
+    } else {
+        tx.now - ONE_LINE
+    };
     let same: Option<i64> = tx
         .conn
         .query_row(
@@ -124,7 +131,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
-            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now, comment],
+            params![issue, ask, kind.name(), after, tx.now, comment],
             |r| r.get(0),
         )
         .optional()?;
@@ -475,7 +482,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     let actor: Option<String> = r.get(8)?;
     let by = match kind {
         // Nonlinear asks about a folder, and the name in there is what it asks about.
-        InboxKind::FromNonlinear | InboxKind::NewFolder => None,
+        InboxKind::FromNonlinear | InboxKind::NewFolder | InboxKind::Triage => None,
         // Whoever ended the claim, it was theirs.
         InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
             Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
@@ -501,7 +508,10 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
-        InboxKind::NamedYou | InboxKind::WentInCircles | InboxKind::PullMerged => (None, false),
+        InboxKind::NamedYou
+        | InboxKind::WentInCircles
+        | InboxKind::PullMerged
+        | InboxKind::Triage => (None, false),
     };
     let room = if matches!(kind, InboxKind::NamedYou | InboxKind::WentInCircles) {
         if let Some(issue) = r.get(3)? {
@@ -536,11 +546,11 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
 /// Why nobody has an issue any more, from how its claim ended, if the agent gave no words.
 fn let_go(reason: &str) -> String {
     match reason {
-        "quiet" => "Nothing was heard from its agent for too long.",
-        "unclaimed" => "Its agent let it go.",
+        "quiet" => "The claim expired after a period of inactivity.",
+        "unclaimed" => "The agent released the claim.",
         "signed off" => "Its agent signed off.",
         "taken over" | "lapsed" => "Its agent started a new session.",
-        _ => "Its claim was ended.",
+        _ => "The claim ended.",
     }
     .into()
 }
@@ -601,7 +611,7 @@ pub(crate) fn waiting(conn: &Connection) -> Result<u32, CoreError> {
     Ok(questions.saturating_add(checks))
 }
 
-fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
+fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
     // All that weren't read, less those of what is in the trash, which are few.
     let happened = kinds_of(InboxFilter::Happened);
     let unread: u32 = conn.query_row(
@@ -623,6 +633,7 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         |r| r.get(0),
     )?;
     Ok(Numbers {
+        triage: crate::triage::count(conn, now)?,
         waiting: waiting(conn)?,
         unread,
     })
@@ -652,7 +663,7 @@ impl Store {
             }
             Ok(InboxPage {
                 lines,
-                numbers: numbers(conn)?,
+                numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
             })
         })
@@ -661,7 +672,7 @@ impl Store {
     /// How many things wait for the owner, and how many lines of the Inbox weren't read.
     /// Whoever shows such a number takes it from here.
     pub fn numbers(&self) -> Result<Numbers, CoreError> {
-        self.read(numbers)
+        self.read(|conn| numbers(conn, self.now()))
     }
 
     /// All that stands under "Waiting on you", as it was at one moment.
@@ -676,7 +687,7 @@ impl Store {
             Ok(Waiting {
                 asks: for_the_owner(conn, now)?,
                 checks,
-                numbers: numbers(conn)?,
+                numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
             })
         })
@@ -781,11 +792,13 @@ impl Store {
         self.read(|conn| {
             let step = crate::prefs::pref(conn, "welcome.step")?;
             match step.as_ref().and_then(|step| step.as_str()) {
-                None | Some("") => {
+                Some("you" | "team" | "backup" | "accounts" | "agent") => Ok(true),
+                Some("over") => Ok(false),
+                // Not begun, or a step of another version, which the page takes for not begun.
+                _ => {
                     let sql = "SELECT NOT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)";
                     Ok(conn.query_row(sql, [], |r| r.get(0))?)
                 }
-                Some(step) => Ok(step != "over"),
             }
         })
     }

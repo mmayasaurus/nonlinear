@@ -77,7 +77,8 @@ pub(crate) async fn answer(
     if app.is_practice()
         && !matches!(
             &op,
-            WindowOp::Rows(_)
+            WindowOp::CanvasSince { .. }
+                | WindowOp::Rows(_)
                 | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
@@ -93,6 +94,8 @@ pub(crate) async fn answer(
                 | WindowOp::Brain { .. }
                 | WindowOp::Alike { .. }
                 | WindowOp::ReadList { .. }
+                // Asked before a pasted list is added.
+                | WindowOp::MadeBy { .. }
                 | WindowOp::InStatuses { .. }
                 | WindowOp::TimeSpent { .. }
                 | WindowOp::AsText { .. }
@@ -104,6 +107,7 @@ pub(crate) async fn answer(
                 | WindowOp::Numbers
                 | WindowOp::AddLink { .. }
                 | WindowOp::BeforeJoin { .. }
+                | WindowOp::Looks
                 | WindowOp::SetPref { .. }
                 | WindowOp::SetDraft { .. }
                 | WindowOp::Drafts
@@ -230,6 +234,19 @@ pub(crate) async fn answer(
         WindowOp::FindInRooms { room, text } => {
             at_the_store(app, move |app| {
                 value(app.store.find_in_rooms(&ctx, room.as_ref(), &text))
+            })
+            .await
+        }
+        WindowOp::CanvasSince { canvas, since } => {
+            at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
+        }
+        WindowOp::FinishShapes {
+            canvas,
+            seen,
+            whole,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.finish_shapes(canvas, seen, whole))
             })
             .await
         }
@@ -371,6 +388,7 @@ pub(crate) async fn answer(
         WindowOp::BeforeJoin { from, into } => {
             at_the_store(app, move |app| value(app.store.before_join(from, into))).await
         }
+        WindowOp::Looks => at_the_store(app, |app| value(app.store.looks())).await,
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
@@ -663,8 +681,7 @@ pub(crate) async fn answer(
             // The Mac would show that address in the Nonlinear of every day.
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "A backup that is looked into has only this one window, so no other was \
-                     opened.",
+                    "Backup previews use a single window. No new window opened.",
                 ));
             }
             is_ours(&address)?;
@@ -863,10 +880,7 @@ fn only_in_a_copy(app: &App) -> Result<(), Refusal> {
 }
 
 fn not_a_copy() -> Refusal {
-    Refusal::invalid(
-        "Only the window of a backup that was opened to look into can do that, and this isn't \
-         one. Nothing was done.",
-    )
+    Refusal::invalid("This action requires a backup preview window. Nothing changed.")
 }
 
 fn value_of<T: serde::Serialize>(result: Result<T, Refusal>) -> Result<Value, Refusal> {
@@ -890,7 +904,7 @@ fn data(app: &App) -> Result<Option<String>, Refusal> {
     let folder = folder.filter(|folder| is_readable_line(folder));
     folder.map(Some).ok_or_else(|| {
         Refusal::invalid(
-            "The path of the data folder has characters in it that can't stand in a command. Use \
+            "The data folder path contains characters that can't be used in a command. Choose \
              another folder.",
         )
     })
@@ -1001,8 +1015,7 @@ fn is_ours(address: &str) -> Result<(), Refusal> {
         return Ok(());
     }
     Err(Refusal::invalid(
-        "A new window can only show a page of Nonlinear's own, such as \"/issues/ABC-12\". So no \
-         window was opened.",
+        "New windows can only show Nonlinear pages, such as \"/issues/ABC-12\". No window opened.",
     ))
 }
 

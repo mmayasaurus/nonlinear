@@ -10,7 +10,7 @@ import { expect, expectWellMade, picture, test, type Nonlinear } from './nonline
 const heading = (page: Page) => page.getByRole('heading', { name: 'Backups', level: 1 })
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const state = (page: Page) => page.locator('.backups-now')
-const places = (page: Page) => page.getByRole('list', { name: 'Where your backups are' })
+const places = (page: Page) => page.getByRole('list', { name: 'Backup locations' })
 
 const backupsOf = (nonlinear: Nonlinear) => nonlinear.call({ window: 'backups' })
 /** What the Mac was asked for, in that order. */
@@ -62,11 +62,11 @@ const lastAsked = (nonlinear: Nonlinear) => asked(nonlinear).filter((one) => typ
 test('a backup is made, the second folder is chosen and its disk goes away, and Nonlinear stops answering', async ({ nonlinear, openWindow }, testInfo) => {
   fiveMinutesPass(nonlinear)
   const page = await openWindow({ path: '/waiting', mayComplain: true })
-  await page.getByRole('link', { name: 'Look at the backups' }).click()
+  await page.getByRole('link', { name: 'View backups' }).click()
   await expect(heading(page)).toBeVisible()
-  await expect(state(page)).toContainText('Backups are working. The last one is from')
+  await expect(state(page)).toContainText('Backups are working. Latest backup')
   await expect(places(page)).toContainText('1 backup,')
-  await expect(places(page)).toContainText('Nowhere else yet')
+  await expect(places(page)).toContainText('No second folder')
 
   await button(page, 'Back up now').click()
   await expect(places(page)).toContainText('2 backups,')
@@ -80,24 +80,24 @@ test('a backup is made, the second folder is chosen and its disk goes away, and 
   mkdirSync(second, { recursive: true })
   await picks(page, second)
   await button(page, 'Choose…').click()
-  await expect(state(page)).toContainText('But the second folder is on the same disk.')
+  await expect(state(page)).toContainText('Both folders are on the same disk.')
   // It gets its first backup at once.
   await expect(places(page)).toContainText('3 backups,')
   await expect.poll(async () => (await backupsOf(nonlinear)).second?.last_copy ?? null).not.toBeNull()
   // Nobody tells of a disk that is pulled out. Whoever comes back to the window sees it.
   renameSync(second, `${second}-away`)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(places(page)).toContainText('It isn’t connected now. The last copy is from')
-  await expect(state(page)).toContainText('Backups are working. The last one is from')
+  await expect(places(page)).toContainText('The disk is disconnected. The last copy is from')
+  await expect(state(page)).toContainText('Backups are working. Latest backup')
 
   await button(page, 'Show in Finder').click()
   await expect.poll(() => lastAsked(nonlinear)).toEqual({ show_in_finder: { path: join(nonlinear.folder, 'backups') } })
 
   await nonlinear.kill()
-  await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
   await expect(places(page)).toContainText('3 backups,')
   await button(page, 'Back up now').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
 })
 
 test('a damaged file is put back, and the page leads to which one', async ({ nonlinear, openWindow }) => {
@@ -121,7 +121,7 @@ test('from looking inside a backup to going back to it: the question counts what
   if (!backup) throw new Error('The test copy has no backup.')
   const id = await file(nonlinear, 'Dye the wool')
   const page = await openWindow({ path: '/preferences/backups' })
-  await button(page, /^Look inside, /).click()
+  await button(page, /^Preview backup, /).click()
   const copies = () => lines(join(nonlinear.folder, '../copies.jsonl'))
   await expect.poll(copies).toHaveLength(1)
   const [copy] = copies()
@@ -130,9 +130,9 @@ test('from looking inside a backup to going back to it: the question counts what
   const inside = await browser.newPage()
   await inside.goto(`http://127.0.0.1:${String(copy?.['port'])}/preferences/backups#key=${String(copy?.['key'])}`)
   const bar = inside.getByRole('status', { name: 'About this copy' })
-  await expect(bar).toContainText('You can look at everything in it, and change nothing.')
-  await expect(inside.getByRole('main')).toContainText('a copy has no backups')
-  await button(inside, 'Go back to this backup…').click()
+  await expect(bar).toContainText('You can view everything in this backup. It’s read-only.')
+  await expect(inside.getByRole('main')).toContainText('a copy, so it has no backups')
+  await button(inside, 'Restore this backup…').click()
   const address = `/preferences/backups?go_back=${String(backup.at)}`
   await expect.poll(() => lastAsked(nonlinear)).toEqual({ new_window: { address } })
   // Something of the owner's in the folder of the copy stays, and the window says so first.
@@ -158,8 +158,8 @@ test('from looking inside a backup to going back to it: the question counts what
 
   // The question, in the window of every day.
   const question = await openWindow({ path: address })
-  const ask = question.getByRole('dialog', { name: /^Go back to / })
-  await expect(ask).toContainText('What happened since then isn’t in it: 1 new issue')
+  const ask = question.getByRole('dialog', { name: /^Restore the backup from / })
+  await expect(ask).toContainText('This backup doesn’t include these later changes: 1 new issue')
   await expect(ask).not.toContainText('working now')
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id, anyway: false, with: [] } })
@@ -167,13 +167,13 @@ test('from looking inside a backup to going back to it: the question counts what
   await picture(question, testInfo.outputPath('go-back.png'))
   // A press on words that came less than 1.5 seconds ago is held back, so this one is made again.
   await expect(async () => {
-    await ask.getByRole('button', { name: /^Go back to / }).click({ timeout: 1000 })
-    await expect(ask).toContainText('Nonlinear starts again in a moment.', { timeout: 500 })
+    await ask.getByRole('button', { name: /^Restore backup from / }).click({ timeout: 1000 })
+    await expect(ask).toContainText('Nonlinear will restart shortly.', { timeout: 500 })
   }).toPass()
   await expect.poll(() => lastAsked(nonlinear)).toMatchObject({ go_back: { to: backup.at } })
   // The app asks the windows once more, and one of them has something that isn't saved.
   await question.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:leaving', { detail: { how: 'stayed' } })))
-  await expect(ask).toContainText('Nonlinear then starts again.')
+  await expect(ask).toContainText('Nonlinear will then restart.')
   await expect(ask.getByRole('button', { name: 'Cancel' })).toBeEnabled()
 })
 
@@ -181,6 +181,6 @@ test('the real page has room in the smallest window', async ({ nonlinear, openWi
   mkdirSync(testInfo.outputDir, { recursive: true })
   await nonlinear.call({ owner: { set_second_backup_folder: { folder: testInfo.outputDir, from: null } } })
   const page = await openWindow({ path: '/preferences/backups', size: 'least', font: 'lexend' })
-  await expect(places(page)).toContainText('It is on the same disk')
+  await expect(places(page)).toContainText('Both folders are on the same disk')
   await expectWellMade(page)
 })

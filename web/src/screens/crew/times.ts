@@ -41,14 +41,14 @@ export function untilChoices(now: Ms): UntilChoice[] {
     { id: 'hour', name: 'For 1 hour', note: `Until ${time(now + HOUR)}`, at: now + HOUR },
     // The nearest first. At night that is the morning.
     ...(isNight ? both.toReversed() : both),
-    { id: 'own', name: 'Until a time of my own', note: '' },
-    { id: 'open', name: 'Until I say “Go on”', note: '', at: null },
+    { id: 'own', name: 'Until a specific time', note: '' },
+    { id: 'open', name: 'Until I resume new work', note: '', at: null },
   ]
 }
 
 /** Behind "Until" and "Paused until": "6:00 PM", "tomorrow at 9:00 AM", "Friday at 9:00 AM". */
 export function untilSaid(at: Ms | null, now: Ms): string {
-  return at === null ? 'you say “Go on”' : atTime(at, now).replace(/^(at|on) /, '')
+  return at === null ? 'you resume new work' : atTime(at, now).replace(/^(at|on) /, '')
 }
 
 /** What somebody can mean by "6:30 PM", "6 pm", "18:30" or "noon", in minutes after midnight. "2:00"

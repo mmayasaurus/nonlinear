@@ -1,4 +1,10 @@
 @layer screens {
+  /* A new step gives its heading the focus, for VoiceOver. */
+  .practice h2[tabindex='-1'],
+  .practice-nav h2 {
+    outline: none;
+  }
+
   .practice-body {
     display: flex;
     flex: 1;

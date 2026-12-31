@@ -63,7 +63,7 @@ function One({ goal, plan, lead, face, crew, ownerName, saving, off, onWho, onWr
           actions={
             <>
               <Button onPress={onNotNow}>Not now</Button>
-              <Button look="primary" icon="list" isPending={saving[LOOK]?.isSaving ?? false} off={off} onPress={onLook}>Look at it and start</Button>
+              <Button look="primary" icon="list" isPending={saving[LOOK]?.isSaving ?? false} off={off} onPress={onLook}>Review and start</Button>
             </>
           }
         >
@@ -71,12 +71,12 @@ function One({ goal, plan, lead, face, crew, ownerName, saving, off, onWho, onWr
             <strong>Nothing has started.</strong>{' '}
             <Words>
               {isFew && first.length > 0
-                ? `With your yes, ${few(first)} ${first.length === 1 ? 'begins' : 'begin'}.`
-                : `With your yes ${lead.name} makes ${count === 1 ? 'this issue' : `these ${String(count)} issues`}${first.length === 0 ? '' : ` and starts ${few(first)}`}.`}
+                ? `If you approve, ${few(first)} ${first.length === 1 ? 'begins' : 'begin'}.`
+                : `If you approve, ${lead.name} creates ${count === 1 ? 'this issue' : `these ${String(count)} issues`}${first.length === 0 ? '' : ` and starts ${few(first)}`}.`}
             </Words>
           </p>
           <p>
-            {plan.costs_money ? <strong>Some of it costs money beyond your plans.</strong> : 'It uses your plans, never money.'}
+            {plan.costs_money ? <strong>Some steps cost extra, even with your plans.</strong> : 'This uses your plans. There’s no extra charge.'}
             {least && !isFew && <span className="lead-least"><Words>{` ${least.account} has the least left: ${String(least.left)}% of ${least.window}.`}</Words></span>}
           </p>
         </Bar>
@@ -85,7 +85,7 @@ function One({ goal, plan, lead, face, crew, ownerName, saving, off, onWho, onWr
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, ${stepsOf(count)}`}</Words>} title={goal.text} />
       {isFew ? (
         <Tell mark={<Icon name="crew" size={22} color="acc" />} action={<Button icon="plus" onPress={onAdd}>Add an agent…</Button>}>
-          <strong>{crew.length === 1 ? 'Your crew can do 1 step at a time.' : `Your crew can do ${String(crew.length)} steps at once.`}</strong> That works too. It only takes longer.
+          <strong>{crew.length === 1 ? 'Your crew can do 1 step at a time.' : `Your crew can do ${String(crew.length)} steps at once.`}</strong> This will take longer.
         </Tell>
       ) : <Tell />}
       <ul ref={list} className="lead-flat" aria-label="The plan">
@@ -130,9 +130,9 @@ function Step({ piece: { key, title, number, done_means: means, who }, ends: [is
           label={`Who does ${step}`}
           look="field"
           size="medium"
-          none="Nobody yet"
+          none="Unassigned"
           off={off}
-          search={crew.length > 8 ? 'Find somebody' : undefined}
+          search={crew.length > 8 ? 'Find an agent' : undefined}
           choices={[
             ...crew.map(({ id, name, strengths }) => ({ id, name, icon: <FaceOf who={id} {...{ crew, ownerName }} size={22} />, ...(strengths.trim() !== '' && { note: strengths }) })),
             { id: 'owner', name: 'You', icon: <FaceOf who="owner" {...{ crew, ownerName }} size={22} /> },
@@ -143,7 +143,7 @@ function Step({ piece: { key, title, number, done_means: means, who }, ends: [is
       </div>
       <span className="lead-piece-more">
         <Menu label={`More about ${step}`} width={240} button={<IconButton icon="more" label={`More about ${step}`} size={28} />}>
-          <MenuItem icon="write" onAction={() => { onWrite(`Change ${step}: `) }}>Change this step…</MenuItem>
+          <MenuItem icon="write" onAction={() => { onWrite(`Change ${step}: `) }}>Edit step…</MenuItem>
           <MenuItem icon="close" onAction={() => { onWrite(`Leave out ${step}.`) }}>Leave it out…</MenuItem>
         </Menu>
       </span>

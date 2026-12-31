@@ -97,7 +97,7 @@ pub(crate) fn parse_labels(written: &[String]) -> Result<Vec<Label<'_>>, CoreErr
             .or_insert((place, label));
         if found.len() > LABELS {
             return Err(CoreError::Invalid(format!(
-                "An issue can have {LABELS} labels at most. Leave out the ones that matter least."
+                "Choose up to {LABELS} labels per issue. Keep the most important ones."
             )));
         }
     }

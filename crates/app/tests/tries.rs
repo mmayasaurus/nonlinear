@@ -1443,12 +1443,12 @@ fn quitting_asks_first_while_agents_work() {
         assert!(texts.contains("Quit Nonlinear?"), "{alert}");
         assert!(
             texts.contains(
-                "2 agents are working. They can go on, but Nonlinear can’t answer them until you \
-                 open it again."
+                "2 agents are working. They can keep working but won’t hear back from Nonlinear \
+                 until you reopen the app."
             ),
             "{alert}"
         );
-        assert_eq!(alert["return_presses"], "Keep it open", "{alert}");
+        assert_eq!(alert["return_presses"], "Keep open", "{alert}");
         // While the question is there everything goes on, and trying again changes nothing.
         assert!(is_reached(&mac.data()));
         for again in [
@@ -1464,7 +1464,7 @@ fn quitting_asks_first_while_agents_work() {
         if way == "the menu" {
             assert_eq!(app.does("return"), true);
         } else {
-            app.press("Keep it open");
+            app.press("Keep open");
         }
         until("no question", || app.does("alert").is_null().then_some(()));
         thread::sleep(A_MOMENT);
@@ -1875,7 +1875,7 @@ fn a_problem_at_the_start_is_shown_and_try_again_starts_anew() {
     let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
     assert_eq!(
         app.js(&problem, buttons),
-        json!(["Try again", "Show where it was in the Finder", "Quit"])
+        json!(["Try again", "Show previous location in Finder", "Quit"])
     );
     assert_eq!(
         app.js(&problem, "document.activeElement.textContent"),
@@ -1921,10 +1921,10 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     // What was written in the old window can still be read there.
     assert_eq!(app.windows()[&page]["visible"], true);
     // The step names the button that leads there, and what has to be put there.
-    let step = "press “Show where it was in the Finder”, and move it into the folder that opens. Its \
+    let step = "press “Show previous location in Finder”, and move it into the folder that opens. Its \
                 name has to be “data”";
     assert!(shown.contains(step), "{shown}");
-    app.click(&problem, "Show where it was in the Finder");
+    app.click(&problem, "Show previous location in Finder");
     let above = mac.data().parent().unwrap().to_owned();
     assert_eq!(app.asked("show_inside"), above.to_str().unwrap());
     fs::rename(&away, mac.data()).unwrap();
@@ -1995,7 +1995,7 @@ fn trying_again_waits_for_what_the_old_server_still_does() {
     let shown = app.js(&second, "document.body.innerText");
     let shown = shown.as_str().unwrap();
     assert!(!shown.contains("already open"), "{shown}");
-    assert!(shown.contains("still finishing something"), "{shown}");
+    assert!(shown.contains("waiting for the disk"), "{shown}");
     let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
     assert_eq!(app.js(&second, buttons), json!(["Try again", "Quit"]));
     // It lets go while the owner tries again, so nobody has to press twice.
@@ -2124,7 +2124,6 @@ fn quitting_while_it_tries_again_waits_as_well() {
         if lets_go {
             app.tell(&json!({ "hold_the_store": false }));
             assert!(app.ended().success());
-            assert!(!wal.exists());
         } else {
             // It can't wait for ever, but then it says so. This start never had the folder, so
             // nobody waits for it as for one that did.
@@ -2132,8 +2131,9 @@ fn quitting_while_it_tries_again_waits_as_well() {
             assert!(app.ended().success());
             let long = since.elapsed();
             assert!(long < Duration::from_secs(15), "{long:?}");
-            assert!(wal.exists());
         }
+        // It is closed in an orderly way all the same, so all of it is in the database.
+        assert!(!wal.exists());
         let log = app.log();
         assert_eq!(log.contains("without waiting"), !lets_go, "{log}");
     }
@@ -2200,7 +2200,7 @@ fn a_disk_that_takes_long_holds_nobody_up() {
     assert!(!has_problem());
     let problem = app.window("problem-");
     app.loaded(&problem);
-    app.click(&problem, "Show the folder in the Finder");
+    app.click(&problem, "Show folder in Finder");
     // The page answers while the disk doesn't.
     thread::sleep(A_MOMENT);
     assert_eq!(app.js(&problem, "1 + 1"), 2);
@@ -2255,7 +2255,7 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
         );
         assert!(shown.contains("has changed nothing"), "{shown}");
         assert!(!shown.contains("NONLINEAR_HOME"), "{shown}");
-        assert_eq!(shown.contains("Show the folder"), only_the_database);
+        assert_eq!(shown.contains("Show folder"), only_the_database);
         // Everything is there again as soon as the data is.
         move_it(away, &data);
         let again = ["Try again", "try again"][usize::from(only_the_database)];
@@ -2483,7 +2483,7 @@ fn the_first_day_of_all_leaves_the_note_too() {
         "{shown}"
     );
     // The Finder hides where it was, so a button leads there.
-    app.click(&problem, "Show where it was in the Finder");
+    app.click(&problem, "Show previous location in Finder");
     let above = fs::canonicalize(mac.data().parent().unwrap()).unwrap();
     let asked = app.asked("show_inside");
     assert_eq!(fs::canonicalize(asked.as_str().unwrap()).unwrap(), above);
@@ -2631,7 +2631,7 @@ fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
             }
             data.join("backups")
         } else {
-            says("In it is a folder whose name begins with “nonlinear-backup-”");
+            says("Look inside for a folder with a name starting with “nonlinear-backup-”");
             says("and the folder “files” too, if there is one");
             let mut own = fs::read_dir(&second)
                 .unwrap()
@@ -3010,7 +3010,7 @@ fn a_time_is_shown_as_the_mac_shows_it() {
 /// asks. Only a click on the second button there is a yes.
 #[test]
 fn beginning_anew_takes_a_second_yes() {
-    const BEGIN: &str = "Start over with an empty Nonlinear…";
+    const BEGIN: &str = "Start over with an empty database…";
     let (mac, issue) = with_an_old_start();
     let (data, away) = (mac.data(), mac.dir.path().join("away"));
     fs::rename(&data, &away).unwrap();
@@ -3027,10 +3027,7 @@ fn beginning_anew_takes_a_second_yes() {
     for no in ["close_alert", "Cancel"] {
         app.click(&problem, BEGIN);
         let alert = app.alert();
-        assert_eq!(
-            alert["buttons"],
-            json!(["Cancel", "Start over with an empty one"])
-        );
+        assert_eq!(alert["buttons"], json!(["Cancel", "Start over"]));
         let texts = alert["texts"].to_string();
         assert!(texts.contains("look there first"), "{texts}");
         // Return presses neither of them. The Mac gives a button of this name Escape instead.
@@ -3056,7 +3053,7 @@ fn beginning_anew_takes_a_second_yes() {
     app.alert();
     app.click(&problem, "Try again");
     thread::sleep(A_MOMENT);
-    app.press("Start over with an empty one");
+    app.press("Start over");
     let problem = app.next_problem(&problem);
     thread::sleep(A_MOMENT);
     assert!(!data.exists());
@@ -3065,7 +3062,7 @@ fn beginning_anew_takes_a_second_yes() {
     app.click(&problem, BEGIN);
     app.alert();
     fs::rename(&away, &data).unwrap();
-    app.press("Start over with an empty one");
+    app.press("Start over");
     let page = app.page();
     let old = app.call(&page, &json!({ "view": { "id": issue } }));
     assert_eq!(old["status"], 200, "{old}");
@@ -3078,7 +3075,7 @@ fn beginning_anew_takes_a_second_yes() {
     app.loaded(&problem);
     app.click(&problem, BEGIN);
     app.alert();
-    app.press("Start over with an empty one");
+    app.press("Start over");
     let page = app.page();
     let old = app.call(&page, &json!({ "view": { "id": issue } }));
     assert_eq!(old["status"], 404, "{old}");
@@ -3127,9 +3124,9 @@ fn a_refusal_of_the_core_has_a_page_with_steps() {
     let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
     assert_eq!(
         app.js(&problem, buttons),
-        json!(["Try again", "Show the folder in the Finder", "Quit"])
+        json!(["Try again", "Show folder in Finder", "Quit"])
     );
-    app.click(&problem, "Show the folder in the Finder");
+    app.click(&problem, "Show folder in Finder");
     assert_eq!(
         app.asked("show_in_finder")["path"],
         mac.data().to_str().unwrap()
@@ -3521,7 +3518,7 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
     assert_eq!(
         one,
         json!({
-            "name": one["name"], "lines": [1], "title": "agent-a is stuck", "above": "A copy for tests",
+            "name": one["name"], "lines": [1], "title": "agent-a is stuck", "above": "Test copy",
             "text": "TST-1, Some issue", "address": "/issue/TST-1",
         })
     );
@@ -3530,7 +3527,7 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
         let notice = &line["asked"]["notice"];
         (notice["lines"] == json!([1, 2])).then(|| notice.clone())
     });
-    assert_eq!(one["title"], "2 things need you");
+    assert_eq!(one["title"], "2 items need your attention");
     assert_eq!(app.send(json!({ "over": [1] })), json!([1, 2]));
     assert_eq!(app.send(json!({ "over": [1, 2] })), json!([]));
 }
@@ -3541,14 +3538,14 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
     let page = app.page();
     listen(&app, &page);
     // A second click can arrive before the main thread changes the window.
-    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
+    app.send(json!({ "click_notice": "/issue/TST-1", "then": "/waiting" }));
     hears(&app, &page, &json!(["go", "/waiting"]));
     // The first one would have been there before it.
     assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
 
     // Each click asks the disk first. Either answer can come last.
     app.js(&page, "window.went = []; 1");
-    let both = ["/issues/TST-1", "/waiting"];
+    let both = ["/issue/TST-1", "/waiting"];
     for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(2) {
         app.tell(&json!({ "click_notice": first }));
         app.send(json!({ "click_notice": last }));
@@ -3631,7 +3628,7 @@ fn the_guide_opens_by_its_key_and_by_the_help_menu_once_for_each_press() {
         is_open(open);
     }
     for open in [true, false] {
-        app.send(json!({ "do": "menu", "menu": "Help", "entry": "Open the guide" }));
+        app.send(json!({ "do": "menu", "menu": "Help", "entry": "Open guide" }));
         is_open(open);
     }
     for open in [true, false] {
@@ -3679,7 +3676,7 @@ fn while_a_window_is_in_front_the_page_says_it() {
     let told = app.send(json!({ "tell": notice(1, "needs_your_check") }));
     assert_eq!(told["Ok"], "in_the_page");
     let words = json!({
-        "title": "Something needs your check", "text": "TST-1, Some issue",
+        "title": "Work needs your review", "text": "TST-1, Some issue",
         "address": "/issue/TST-1",
     });
     hears(&app, &page, &json!(["told", words]));
@@ -3820,7 +3817,7 @@ fn the_menus_do_what_they_say() {
     for entry in [
         "About Nonlinear",
         "Licenses",
-        "Let your agents find Nonlinear…",
+        "Link non…",
         "Quit Nonlinear",
         "New issue",
         "Close window",
@@ -3887,7 +3884,7 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
     let page = app.page();
     // In the menu bar as well. The sign there is as big as the Mac shows it, so it isn't made
     // smaller, which would blur it.
-    let bar = |title: &str| json!({ "title": title, "says": "Nonlinear, a copy for tests", "size": [22.0, 22.0], "takes_its_color": true });
+    let bar = |title: &str| json!({ "title": title, "says": "Nonlinear, test copy", "size": [22.0, 22.0], "takes_its_color": true });
     let shows = |number: &str| {
         let badge = if number.is_empty() {
             Value::Null
@@ -3899,7 +3896,8 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
             (both == (badge.clone(), bar(number))).then_some(())
         });
     };
-    shows("");
+    // What waits from the first moment on is that there is no second backup folder.
+    shows("1");
     app.send(json!({ "waiting": 4 }));
     shows("4");
     app.send(json!({ "waiting": 0 }));
@@ -3913,12 +3911,12 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
     app.loaded(&problem);
     shows("");
     // The one that has stopped may still say something. Not even the next one shows that.
-    let too_late = || {
+    let too_late = |number: &str| {
         app.send(json!({ "waiting": 7, "of_start": 1 }));
         thread::sleep(A_MOMENT);
-        shows("");
+        shows(number);
     };
-    too_late();
+    too_late("");
     fs::rename(&away, mac.data()).unwrap();
     app.click(&problem, "Try again");
     until("the next server", || {
@@ -3926,15 +3924,16 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
         let mut labels = all.as_object()?.keys();
         labels.any(|label| label == "page-2").then_some(())
     });
-    too_late();
-    app.send(json!({ "waiting": 2 }));
-    shows("2");
+    // Now it also waits that Nonlinear had to stop.
+    too_late("2");
+    app.send(json!({ "waiting": 3 }));
+    shows("3");
 }
 
 /// The two run beside each other and have the same icon.
 #[test]
 fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
-    const LINE: &str = "This is a copy of Nonlinear for tests.";
+    const LINE: &str = "This is a test copy of Nonlinear.";
     let mac = Mac::new();
     mac.fill(|bench| {
         let agent = bench.agent("agent-a", "one");
@@ -3957,11 +3956,11 @@ fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
         }
         let says = app.does("bar")["says"].as_str().unwrap().to_owned();
         assert_eq!(says == "Nonlinear", everyday, "{says}");
-        assert_eq!(says == "Nonlinear, a copy for tests", !everyday, "{says}");
+        assert_eq!(says == "Nonlinear, test copy", !everyday, "{says}");
         app.tell(&json!({ "do": "quit" }));
         let texts = app.alert()["texts"].to_string();
         assert_eq!(texts.contains(LINE), !everyday, "{texts}");
-        app.press("Keep it open");
+        app.press("Keep open");
         let away = mac.dir.path().join("away");
         fs::rename(mac.data(), &away).unwrap();
         app.notices(&page);
@@ -3978,6 +3977,10 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
     let mac = Mac::new();
     let app = mac.start();
     let page = app.page();
+    // The address `/` leads on by itself.
+    let first = until("the first page", || {
+        Some(app.js(&page, "location.pathname")).filter(|at| at != "/")
+    });
     app.js(&page, "location.href = '/issue/TST-1'");
     until("the second page", || {
         (app.js(&page, "location.pathname") == "/issue/TST-1").then_some(())
@@ -4034,7 +4037,7 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
     // There was somewhere to go back to.
     app.js(&page, "history.back()");
     until("the first page", || {
-        (app.js(&page, "location.pathname") == "/").then_some(())
+        (app.js(&page, "location.pathname") == first).then_some(())
     });
 }
 
@@ -4136,7 +4139,7 @@ fn the_page_makes_the_link_to_non_and_no_start_asks_for_it() {
     let status = app.call(&page, &json!({ "window": "non_link" }));
     assert_eq!(status["body"]["ok"]["linked"], true);
     // Asked for by hand, it says that all is well.
-    let entry = "Let your agents find Nonlinear…";
+    let entry = "Link non…";
     app.menu("Nonlinear", entry);
     assert!(app.alert()["texts"].to_string().contains("nothing to do"));
     app.press("OK");
@@ -4152,7 +4155,7 @@ fn the_page_makes_the_link_to_non_and_no_start_asks_for_it() {
     symlink("/usr/bin/true", &link).unwrap();
     app.menu("Nonlinear", entry);
     app.alert();
-    app.press("Put the link there");
+    app.press("Link non");
     let refusal = app.alert()["texts"].to_string();
     assert!(refusal.contains("something else"), "{refusal}");
     app.press("OK");

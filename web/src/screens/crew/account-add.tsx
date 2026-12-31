@@ -68,11 +68,11 @@ export function AccountAdd({ accounts, usual, writing, isSaving = false, off, re
   const wanted = label.trim()
   const isTaken = accounts.some((one) => one.label.toLowerCase() === wanted.toLowerCase())
   // While it is on its way the new account may arrive in the list before the answer does.
-  const trouble = isTaken && !isSaving ? 'You have one with this name. Choose another.' : undefined
+  const trouble = isTaken && !isSaving ? 'That account name is taken. Choose another.' : undefined
   const waits = wanted === '' || trouble !== undefined
 
   const note = (one: Kind) => {
-    if (one.own_key) return 'Works with a key from your plan. Its maker’s guide shows where to put it.'
+    if (one.own_key) return 'Uses a key from your plan. The provider’s guide shows where to enter it.'
     const count = countOf(one)
     if (one.program === 'antigravity' && count > 0) {
       return 'Google keeps one sign-in for the whole Mac, so there can’t be a second one.'
@@ -101,12 +101,12 @@ export function AccountAdd({ accounts, usual, writing, isSaving = false, off, re
         ? <No>{refused}</No>
         : back
           ? `This is the sign-in that ${programs[back.program].name} itself uses on this Mac.`
-          : 'It gets a folder of its own, which isn’t in your backups.'}
+          : 'This account gets its own folder. Backups don’t include it.'}
       actions={
         <>
           <Button onPress={close}>Cancel</Button>
           <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
-            {kind.own_key || back ? 'Add it' : 'Add and sign in…'}
+            {kind.own_key || back ? 'Add account' : 'Add and sign in…'}
           </Button>
         </>
       }
@@ -134,7 +134,7 @@ export function AccountAdd({ accounts, usual, writing, isSaving = false, off, re
           })}
         />
         <Field
-          label="What do you want to call it?"
+          label="Account name"
           width={300}
           value={label}
           onChange={(text) => {

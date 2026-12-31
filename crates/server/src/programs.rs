@@ -46,11 +46,11 @@ const VERSION: usize = 40;
 const AT_ONCE: usize = 4;
 
 /// What is said about an account whose own folder isn't there.
-pub(crate) const GONE: &str = "The folder of this account isn't there any more. Put it back, or add the account again under \
-     another name.";
+pub(crate) const GONE: &str = "The account folder is missing. Restore it or add the account again \
+                               under a different name.";
 
-pub(crate) const LINK: &str = "There is a link in the place of this account's folder. Nonlinear doesn't go through it. \
-     Put the folder itself back.";
+pub(crate) const LINK: &str = "A link replaced this account's folder. Nonlinear won't follow it. \
+                               Restore the original folder.";
 
 /// The page of the maker of GLM that says where the key of its plan goes.
 const GUIDE: &str = "https://docs.z.ai/devpack/tool/claude";
@@ -375,8 +375,8 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
     match ask(command, places.patience, stop) {
         Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
             unknown(format!(
-                "{name} answered in a way that Nonlinear doesn't know yet, so it can't tell what \
-                 this account runs on."
+                "Nonlinear couldn't read the response from {name} or determine how this account is \
+                 signed in."
             ))
         }),
         Err(NoAnswer::NotStarted) => unknown(format!(

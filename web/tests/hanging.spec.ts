@@ -211,7 +211,7 @@ test('what hangs on a card goes along when the card moves', async ({ page }) => 
 test('if its card goes, a question closes, the next card has the focus, and it doesn\'t come back', async ({ page }) => {
   await page.clock.install()
   await openGallery(page)
-  for (const [key, title] of [['q', 'agent-a has this'], ['a', 'Put it in the trash?']] as const) {
+  for (const [key, title] of [['q', 'agent-a has this'], ['a', 'Move to Trash?']] as const) {
     await card(page, 'TST-1').focus()
     await keys(page, key)
     await expect(page.getByRole('dialog', { name: title })).toBeFocused()
@@ -309,7 +309,7 @@ test('what is typed in something that hangs on a card is not for the card', asyn
   const owner = card(page, 'TST-1').getByRole('button', { name: /Owner of TST-1/ })
   await owner.focus()
   await keys(page, 'a')
-  await expect(page.getByRole('dialog', { name: 'Put it in the trash?' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Move to Trash?' })).toBeVisible()
   await expect(owner).toHaveText('Nobody')
 })
 

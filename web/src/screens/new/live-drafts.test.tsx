@@ -157,7 +157,7 @@ test('two teams: begin a project in the first, cancel, switch to the second, Go 
   state.location = '/projects/new'
   draw(store, 'TST', <NewProject words={{}} close={close} />)
   state.fields.get('Name')?.onChange('Night shift')
-  state.fields.get('What it is for')?.onChange('In the morning I see what they did.')
+  state.fields.get('Description')?.onChange('In the morning I see what they did.')
   await vi.waitFor(() => { expect(server.drafts.size).toBe(2) })
   state.buttons.get('Cancel')?.onPress?.()
   expect(close).toHaveBeenCalledTimes(1)
@@ -178,7 +178,7 @@ test('two teams: begin a project in the first, cancel, switch to the second, Go 
   expect(state.location).toBe('/projects/new?team=TST')
   draw(store, 'WEB', <NewProject words={{}} close={close} />)
   expect(state.fields.get('Name')?.value).toBe('Night shift')
-  expect(state.fields.get('What it is for')?.value).toBe('In the morning I see what they did.')
+  expect(state.fields.get('Description')?.value).toBe('In the morning I see what they did.')
 
   // Add it: the project is created in TST (not WEB), TST's draft is cleared, and WEB's stays.
   state.buttons.get('Add Night shift')?.onPress?.()

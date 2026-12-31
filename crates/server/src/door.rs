@@ -472,6 +472,12 @@ impl App {
                 let look = blocking(move || Look::chosen(&store)).await?;
                 Ok(Good::Whole(pages::page(look)))
             }
+            // The one file that isn't built: it says how the owner wants the page.
+            (Address::Asset("look.css"), _) => {
+                let store = Arc::clone(&self.store);
+                let look = blocking(move || Look::chosen(&store)).await?;
+                Ok(Good::Whole(pages::look(&look)))
+            }
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
                 let bytes = self.whole_call(headers, body, caller).await?;
@@ -546,8 +552,7 @@ impl App {
         };
         let too_large = || {
             Refusal::too_large(format!(
-                "That is too long, so nothing was done. A call can be {} at most. Send a long \
-                 text as a file, and attach that.",
+                "The request exceeds the {} limit. Nothing changed. Attach long text as a file.",
                 nonlinear_wire::size_down(max as u64)
             ))
         };

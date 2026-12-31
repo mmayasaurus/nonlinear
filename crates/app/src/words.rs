@@ -71,18 +71,19 @@ fn happened(one: &MacNotice) -> String {
     let who = who.filter(|who| !who.is_empty());
     let who = who.as_deref().unwrap_or("An agent");
     match one.kind {
-        InboxKind::Asked => format!("{who} asks you something"),
+        InboxKind::Asked => format!("{who} has a question for you"),
         InboxKind::Reported => format!("{who} passed on your answer"),
         InboxKind::Stuck => format!("{who} is stuck"),
-        InboxKind::NeedsYourCheck => "Something needs your check".into(),
-        InboxKind::NeedsSomebody => "An issue needs somebody".into(),
-        InboxKind::FromNonlinear => "Nonlinear itself has trouble".into(),
-        InboxKind::NewFolder => "Nonlinear asks you something".into(),
+        InboxKind::NeedsYourCheck => "Work needs your review".into(),
+        InboxKind::NeedsSomebody => "An issue is unclaimed".into(),
+        InboxKind::FromNonlinear => "Nonlinear encountered a problem".into(),
+        InboxKind::NewFolder => "Confirm an agent’s identity".into(),
         InboxKind::SentBack => format!("{who} sent work back"),
         InboxKind::Finished => format!("{who} finished an issue"),
-        InboxKind::NamedYou => format!("{who} mentioned you in Rooms"),
+        InboxKind::NamedYou => format!("{who} sent you a message in Rooms"),
         InboxKind::WentInCircles => "Two agents need your help in Rooms".into(),
-        InboxKind::PullMerged => "A pull request is merged".into(),
+        InboxKind::Triage => "New in Triage".into(),
+        InboxKind::PullMerged => "A pull request was merged".into(),
         // Never told: this version has no words for it.
         InboxKind::Other => "Something happened".into(),
     }
@@ -99,7 +100,7 @@ fn about(one: &MacNotice) -> String {
         (Some(id), Some(title)) => format!("{id}, {title}"),
         (Some(id), None) => id.into(),
         (None, Some(title)) => title,
-        (None, None) => "Open Nonlinear to see what it is.".into(),
+        (None, None) => "Open Nonlinear for details.".into(),
     }
 }
 
@@ -115,6 +116,7 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         InboxKind::Reported
         | InboxKind::SentBack
         | InboxKind::Finished
+        | InboxKind::Triage
         | InboxKind::PullMerged
         | InboxKind::NamedYou
         | InboxKind::WentInCircles
@@ -128,19 +130,19 @@ fn count_needs(all: &[MacNotice]) -> usize {
 
 fn how_many(all: &[MacNotice]) -> String {
     match count_needs(all) {
-        0 => format!("{} things happened", all.len()),
-        1 => "1 thing needs you".into(),
-        many => format!("{many} things need you"),
+        0 => format!("{} updates", all.len()),
+        1 => "1 item needs your attention".into(),
+        many => format!("{many} items need your attention"),
     }
 }
 
 fn the_others(all: &[MacNotice]) -> String {
     let needs = count_needs(all);
     if needs == 0 || needs == all.len() {
-        "Open Nonlinear to see them.".into()
+        "Open Nonlinear for details.".into()
     } else {
         format!(
-            "And {} more happened. Open Nonlinear to see them.",
+            "Plus {} more. Open Nonlinear for details.",
             all.len() - needs
         )
     }

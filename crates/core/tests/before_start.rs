@@ -471,7 +471,7 @@ fn a_copy_with_something_else_in_it_is_still_named() {
             "{name}: {why}"
         );
         assert_ne!(
-            why.contains("there is nothing to go back to"),
+            why.contains("Nonlinear couldn't find a backup or a database copy"),
             named,
             "{name}: {why}"
         );
@@ -1503,8 +1503,8 @@ fn a_refusal_names_only_what_there_is_to_go_back_to() {
     let (_dir, folder) = cut_off();
     let store = open(&folder).unwrap();
     store.start_worked().unwrap();
-    let last = "take what was created last (not by a backup's name, the time in there is UTC): \
-                what is in the newest folder in before-start, or nonlinear.db from the newest \
+    let last = "compare creation times. Backup names use UTC. Use the latest available copy: the \
+                contents of the newest folder in before-start or nonlinear.db from the newest \
                 backup in ";
     for n in 0..16 {
         let [is_gone, backup, copy, text] = [1, 2, 4, 8].map(|bit| n & bit > 0);
@@ -1534,13 +1534,13 @@ fn a_refusal_names_only_what_there_is_to_go_back_to() {
             (false, true) if text => {
                 format!("{last}a second backup folder, if you ever chose one. WHAT TO DO in ")
             }
-            (true, _) => "go back to the newest backup in the folder \"backups\" in ".into(),
-            (false, true) => "go back to the newest folder in \"before-start\" in ".into(),
-            (false, false) => "there is nothing to go back to that Nonlinear can find: ".into(),
+            (true, _) => "restore the newest backup in the folder \"backups\" in ".into(),
+            (false, true) => "restore the newest folder in \"before-start\" in ".into(),
+            (false, false) => "Nonlinear couldn't find a backup or a database copy".into(),
         };
         assert!(then.starts_with(&says), "{what}: {why}");
         // Nobody can do that yet.
-        assert!(!why.to_lowercase().contains("restore"), "{what}: {why}");
+        assert!(!why.to_lowercase().contains("go back"), "{what}: {why}");
     }
 }
 

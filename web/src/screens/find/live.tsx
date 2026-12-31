@@ -70,7 +70,7 @@ export function LiveSearch() {
             return
           }
           if (address === undefined) {
-            toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })
+            toast({ text: 'This version can’t open that result yet.', note: 'A later one opens it from here.' })
             return
           }
           // Whoever comes back finds the words as they stand now.

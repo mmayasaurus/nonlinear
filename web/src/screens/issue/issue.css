@@ -848,6 +848,11 @@
       font-family: inherit;
       font-size: inherit;
       font-weight: 400;
+
+      /* Already 24px tall. When the time wraps, the extra hit area reaches into Status. */
+      &::before {
+        content: none;
+      }
     }
   }
   .issue-status-comma {
@@ -938,6 +943,11 @@
         width: 38px;
         height: 38px;
       }
+    }
+    /* Keep both claim actions on one line in the narrow sidebar. */
+    .issue-holder-acts .button {
+      padding: 0 4px;
+      font-size: 13px;
     }
     /* Its name needs all the room. */
     .issue-about[data-fact='project'] .picker-button > .mark {

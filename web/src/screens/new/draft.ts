@@ -1,4 +1,6 @@
-import type { Priority } from '../../icons/marks.tsx'
+import { priorities, type Priority } from '../../icons/marks.tsx'
+import type { Basics } from '../../wire/Basics.ts'
+import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
@@ -19,6 +21,8 @@ export interface IssueDraft {
   id: string
   /** The team's prefix. */
   team: string
+  template?: number | undefined
+  kind?: string | undefined
   title: string
   description: string
   /** Each line has an `id` of its own, so that the keyboard stays in it. */
@@ -34,6 +38,7 @@ export interface IssueDraft {
   labels: readonly number[]
   /** As in `IssueRow`: crew by name, and `owner`. */
   owners: readonly string[]
+  startsOn: string | null
   dueOn: string | null
   /** Sent already, see `Saved`. */
   files: readonly { sha: string; name: string }[]
@@ -69,11 +74,11 @@ export interface DraftLine {
     for several of a kind. */
 export function emptyDraft(id: string, { team, project, priority = 0, parent = null }: { team: string; project: number | null; priority?: Priority; parent?: string | null }): IssueDraft {
   // Only these four: `last` may be the whole draft that was sent.
-  return { id, team, project, priority, parent, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], dueOn: null, files: [] }
+  return { id, team, project, priority, parent, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], startsOn: null, dueOn: null, files: [] }
 }
 
 /** What is said of one that was sent and has no clear answer. */
-export const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
+export const UNCLEAR = 'Nonlinear can’t confirm yet whether the issue was created.'
 
 /** `owner` in the lists of the server: whoever sits here. */
 export const YOU = 'owner'
@@ -102,11 +107,54 @@ export function intoTeam(
   return {
     ...draft,
     team,
+    template: undefined,
     project: null,
     status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
     labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
     owners: draft.owners.filter((name) => name === YOU || crewOf(crew, team).some((one) => one.name === name)),
   }
+}
+
+/** Keep the values that were there first and anything edited since. A draft reopened
+    without the original snapshot keeps all its words, even if the template changed. */
+export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<Basics, 'labels' | 'crew' | 'projects'>, previous?: { before: IssueDraft; after: IssueDraft }) {
+  const shape = one.shape
+  const before = { ...draft }
+  if (previous && previous.after.id === draft.id && previous.after.team === draft.team && previous.after.template === draft.template) {
+    const { before: old, after } = previous
+    if (draft.title === after.title) before.title = old.title
+    if (draft.description === after.description) before.description = old.description
+    if (draft.kind === after.kind) before.kind = old.kind
+    if (draft.priority === after.priority) before.priority = old.priority
+    if (draft.project === after.project) before.project = old.project
+    before.labels = draft.labels.filter((id) => old.labels.includes(id) || !after.labels.includes(id))
+    before.owners = draft.owners.filter((name) => old.owners.includes(name) || !after.owners.includes(name))
+    before.doneMeans = draft.doneMeans.filter((line) => !after.doneMeans.some((added) => added.id === line.id && added.text === line.text && !old.doneMeans.some((kept) => kept.id === line.id)))
+  }
+  const labels = known.labels.filter((item) => (item.team === null || item.team === draft.team) && shape.labels.includes(labelInFull(item)))
+  const extra = shape.done_means.filter((text) => !before.doneMeans.some((line) => line.text === text))
+  const owner = shape.owner === YOU || crewOf(known.crew, draft.team).some((one) => one.name === shape.owner) ? shape.owner : null
+  const ids = new Set(before.doneMeans.map((line) => line.id))
+  let index = 0
+  const added = extra.map((text) => {
+    let id: string
+    do {
+      id = `template-${String(one.id)}-${String(index++)}`
+    } while (ids.has(id))
+    return { id, text }
+  })
+  const after: IssueDraft = {
+    ...before, template: one.id,
+    title: before.title || shape.title,
+    description: before.description || shape.description,
+    kind: before.kind ?? shape.kind ?? undefined,
+    priority: before.priority || priorities.find((level) => level === shape.priority) || 0,
+    project: before.project ?? known.projects.find((item) => item.team === draft.team && item.id === shape.project)?.id ?? null,
+    labels: before.labels.length ? before.labels : labels.map((item) => item.id),
+    owners: before.owners.length || !owner ? before.owners : [owner],
+    doneMeans: [...before.doneMeans, ...added],
+  }
+  return { before, after }
 }
 
 /** As the server takes it. All of it goes with this one call: nothing has to follow. */
@@ -116,7 +164,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     team: draft.team,
     title: draft.title.trim(),
     description: draft.description,
-    kind: null,
+    kind: draft.kind ?? null,
     area: null,
     priority: draft.priority,
     project: draft.project,
@@ -129,6 +177,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     outside: false,
     status: draft.status,
     owners: [...draft.owners],
+    ...(draft.startsOn !== null && { starts_on: draft.startsOn }),
     due_on: draft.dueOn,
     files: draft.files.map(({ name, sha }) => ({ name, sha })),
   }

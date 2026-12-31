@@ -96,7 +96,7 @@ const keep = (sample: Sample): Kept => ({
   files: sample.files ?? [], saving: {}, second: {}, known: asked.has('two') ? sample.page : undefined, sample, piece: 0,
 })
 
-const NOT_NOW = 'Not while Nonlinear doesn’t answer'
+const NOT_NOW = 'Unavailable while Nonlinear isn’t responding'
 
 /** Chats with made-up models: `gallery.html?only=chats`. After the # stands what is open:
     `#chats` nothing yet, `#chats/second` one chat by its name in `chats-samples.ts`,

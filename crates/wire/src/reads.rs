@@ -83,6 +83,9 @@ pub struct Spent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct InSettings {
+    pub triage: crate::TriageRule,
+    /// Uses of each template on issues still in the workspace.
+    pub templates: Vec<HowMany>,
     /// How many issues each status of the team has, finished ones too. One that has none isn't
     /// named. What is in the trash never counts here.
     pub statuses: Vec<HowMany>,

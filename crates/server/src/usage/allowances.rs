@@ -46,7 +46,7 @@ pub(crate) fn ask(
     };
     let folder = places.folder_of(account);
     if folder.as_ref().is_some_and(|path| !is_own_folder(path)) {
-        return failed("Put the account folder back to check this plan.".into());
+        return failed("Restore the account folder to check this plan.".into());
     }
     let sign_in = || failed(format!("Sign in to {name} with your plan."));
     if matches!(program, AiProgram::Claude | AiProgram::Codex) {
@@ -159,7 +159,7 @@ pub(crate) fn ask(
 fn odd(program: AiProgram, title: Option<&str>) -> Allowance {
     let name = name_of(program);
     let mut one = unknown(NotKnownWhy::NoAnswer(format!(
-        "{name} answered in a way Nonlinear doesn't know yet. Check usage in {name}."
+        "Nonlinear couldn't read the response from {name}. Check usage in {name}."
     )));
     if let Some(title) = title.and_then(label) {
         one.name = title.into();

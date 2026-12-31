@@ -129,7 +129,7 @@ function runTrash(switchTo: number | null) {
 test('a refusal to trash a template shows a toast when another template is open by then', async () => {
   const { refuse } = runTrash(2)
   await refuse()
-  expect(toasts).toEqual([{ text: '“Found on the way” isn’t in the trash.', note: 'Refused.', wrong: true, stays: true }])
+  expect(toasts).toEqual([{ text: '“Found on the way” wasn’t moved to Trash.', note: 'Refused.', wrong: true, stays: true }])
 })
 
 test('a refusal to trash a template shows no duplicate toast while that template is still open', async () => {
@@ -326,7 +326,7 @@ test('a refusal to rename a template shows a toast when the name is cleared whil
       const oneTree = (one.type as (props: unknown) => ReactNode)(one.props)
       const nameAsk = findEl<{ title?: string; onOpenChange?: (open: boolean) => void; onDone?: () => void }>(
         oneTree,
-        (el) => el.props.title === 'What is it called?' && typeof el.props.onDone === 'function',
+        (el) => el.props.title === 'Template name' && typeof el.props.onDone === 'function',
       )
       ask = nameAsk?.props
     }

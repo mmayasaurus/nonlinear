@@ -76,7 +76,7 @@ fn worn(b: &Bench) -> BTreeSet<(String, i64)> {
 /// Whether a question says that something is in the trash, and the database says so too: it is
 /// there, and `before` it had two labels of one group.
 fn no_longer_fits(b: &Bench, before: &BTreeSet<(String, i64)>, one: &ChangedSince) -> bool {
-    let says_so = format!("{} is in the trash. ", one.what);
+    let says_so = format!("{} is in Trash. ", one.what);
     if !(one.also.as_ref()).is_some_and(|also| also.starts_with(&says_so)) {
         return false;
     }

@@ -19,7 +19,8 @@ import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
-import { arrange } from '../issues/arrange.ts'
+import { useSelected } from '../command/selected.ts'
+import { NoMatches, useViewSearch, type SearchHere } from '../issues/view-search.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { DisplayMenu } from '../issues/display.tsx'
@@ -44,7 +45,7 @@ import { Turner } from './turner.tsx'
 import { WeekDay, WeekHeads } from './week.tsx'
 import './calendar.css'
 
-export interface CalendarProps extends Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
+export interface CalendarProps extends SearchHere, Omit<RowsLook, 'show' | 'words' | 'returnTo' | 'onWho' | 'whoIsOpen' | 'why'> {
   /** All that the place has, with their planned starts if there are any. The view decides which
       of them show. */
   rows: readonly PlannedRow[]
@@ -134,16 +135,13 @@ export function Calendar(props: CalendarProps) {
   if (!isBegun && hasDates) setIsBegun(true)
   const isNothing = rows.length === 0 && !hasProjectDates
   const isEmpty = isNothing || (!isBegun && !hasDates)
-  const height = Math.floor(useSize(weeksBox, !isEmpty && !isWeek, USUAL).height / (SHOWN / 7))
+  const { groups, matches: inView, inPlace, count, control, note, noHits } = useViewSearch(props)
+  const noResults = rows.length > 0 && inView.length === 0 && (noHits !== null || view.filter.length > 0)
+  const hasDays = !isEmpty && !noResults
+  const height = Math.floor(useSize(weeksBox, hasDays && !isWeek, USUAL).height / (SHOWN / 7))
 
   // ---------- What shows ----------
 
-  const groups = useMemo(() => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing' }, today, known), [rows, view, today, known])
-  const inView = useMemo(() => groups.flatMap((group) => group.rows), [groups])
-  const inPlace = useMemo(
-    () => arrange(rows, { ...view, layout: 'list', groupBy: 'nothing', filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0),
-    [rows, view, today, known],
-  )
   const from = isWeek ? weekShown(at, begins) : monthShown(month, begins)
   const bands = useMemo(() => bandsIn(projects, from, isWeek ? 1 : SHOWN / 7, today), [projects, from, isWeek, today])
   const weeks = useMemo(
@@ -228,6 +226,7 @@ export function Calendar(props: CalendarProps) {
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, nearest })
   const { chosen, choose } = useChosen({ shown: seen, isOwn })
   const picked = shown.filter(({ id }) => chosen.has(id))
+  useSelected(picked.map(({ id }) => id), () => { choose(new Set()) })
   const wasChosen = useRef(false)
   useEffect(() => {
     // The bar takes some of the room.
@@ -455,12 +454,14 @@ export function Calendar(props: CalendarProps) {
         <div className="issues-bar">
           {ways}
           <span className="issues-bar-end">
+            {control}
             <FilterMenu {...filtering} />
             <DisplayMenu {...{ view, onView: setView, usual, kept, known, showsProject }} without={['groups', 'show']} />
           </span>
         </div>
-        <FilterBar {...filtering} found={inView.length} of={inPlace} />
-        {!isEmpty && (
+        <FilterBar {...filtering} found={count} of={inPlace} />
+        {note}
+        {hasDays && (
           <Turner
             name={shownSaid}
             step={zoom}
@@ -482,9 +483,9 @@ export function Calendar(props: CalendarProps) {
               onDragStartCapture={() => { isByPointer.current = true }}
               onDragEndCapture={forget}
             >
-              {isEmpty ? (
+              {!hasDays ? (
                 <div className="issues-empty">
-                  {isNothing ? empty : (
+                  {noResults ? noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [] }) }} /> : isNothing ? empty : (
                     <NoDates
                       count={loose.length}
                       onShow={() => {

@@ -38,7 +38,7 @@ test('older words are only called lost once it is known that no project has thei
 
 test('only a rule sent to this project can put the draft away after a reload', () => {
   const text = 'Take turns.'
-  const resume = 'Go on writing: add a rule'
+  const resume = 'Resume draft: add a rule'
   const shown = (project: number | null, team: string | null) => {
     const props = {
       project: known.projects.find((one) => one.id === 1), crew: [], today: '2026-12-26',

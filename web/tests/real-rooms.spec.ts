@@ -7,7 +7,7 @@ test('an issue and its room share one draft and one saved comment across windows
   await nonlinear.call({ window: { list_room: { issue: id, hide: false } } })
   const issue = await openWindow({ path: `/issue/${id}` })
   const room = await openWindow({ path: `/rooms?room=${id}` })
-  const draft = issue.getByPlaceholder('Leave a comment')
+  const draft = issue.getByPlaceholder('Add comment')
   const field = room.locator('.room-write textarea')
   await draft.fill('Keep these words')
   await draft.blur()

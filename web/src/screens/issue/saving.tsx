@@ -13,7 +13,7 @@ type Says = { state: 'saving' | 'saved' } | { state: 'only_here'; says?: string 
 function draftOnly({ states }: Writing, place: Place): Says {
   const kept = states?.[place]
   if (kept?.state === 'only_here' || kept?.state === 'refused') return { state: 'only_here', says: kept.says }
-  if (kept) return { state: 'only_here', says: 'Not saved yet. Your words are kept as a draft.' }
+  if (kept) return { state: 'only_here', says: 'Changes haven’t been saved yet. Your text is in a draft.' }
   return { state: 'only_here' }
 }
 
@@ -65,20 +65,20 @@ export function SavingNote({ place, writing, isWriting = false, isElsewhere = fa
         <>
           <span>
             <Icon name="mac" size={14} />
-            <Words>{now.says ?? 'Not saved yet. It is only in this window.'}</Words>
+            <Words>{now.says ?? 'Unsaved changes are only in this window.'}</Words>
           </span>
           {isMine && !isWriting && (
             <Acts at={note}>
               {onGoOn && (
                 <StillWrites>
                   <Button look="text" onPress={onGoOn}>
-                    Go on writing
+                    Resume draft
                   </Button>
                 </StillWrites>
               )}
               {onSave && off === undefined && (
                 <Button look="text" onPress={onSave}>
-                  Save it
+                  Save
                 </Button>
               )}
               <Drop place={place} writing={writing} />
@@ -169,7 +169,7 @@ function Drop({ place, writing }: ActProps) {
         writing.onLeave(place)
       }}
     >
-      Throw mine away
+      Discard my draft
     </Button>
   )
 }

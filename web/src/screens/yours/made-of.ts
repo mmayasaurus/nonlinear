@@ -3,8 +3,9 @@ import type { Color, Colors } from '../../theme/palettes.ts'
 import type { Had } from '../../wire/Had.ts'
 import type { FieldKind, OwnChoice, OwnField, OwnValue } from '../table/own.ts'
 
-// What makes Nonlinear one's own: snoozing, reactions, favorites, fields and looks. The core has
-// nothing of this yet. These are the forms that its plan names for it, as the window would get
+// What makes Nonlinear one's own: snoozing, reactions, favorites, fields and looks. Looks are in the
+// core: `asLook` and `asKept` in screens/appearance/wear.ts go between its form and the one here. Of
+// the others the core has nothing yet. These are the forms that its plan names for it, as the window would get
 // them. Once they are in `src/wire/`, whoever connects the pages takes them from there and changes
 // this one file.
 

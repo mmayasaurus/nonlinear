@@ -47,7 +47,9 @@ fn short(lines: &[InboxLine]) -> Vec<(InboxKind, &str, &str, &str)> {
 }
 
 fn numbers(b: &Bench) -> (u32, u32) {
-    let Numbers { waiting, unread } = b.store.numbers().unwrap();
+    let Numbers {
+        waiting, unread, ..
+    } = b.store.numbers().unwrap();
     (waiting, unread)
 }
 
@@ -374,7 +376,7 @@ fn every_way_of_leaving_work_open_says_that_it_needs_somebody() {
     let quiet = left(&|b, _| b.pass(60 * MINUTE));
     assert_eq!(
         quiet,
-        needs("Nothing was heard from its agent for too long.")
+        needs("The claim expired after a period of inactivity.")
     );
 }
 
@@ -689,7 +691,7 @@ fn five_of_the_same_kind_within_ten_minutes_are_one_line_with_a_count() {
                 InboxKind::NeedsSomebody,
                 "TST-1",
                 "agent-a",
-                "Its agent let it go."
+                "The agent released the claim."
             ),
         ]
     );
@@ -882,8 +884,7 @@ fn the_owner_marks_lines_as_read() {
     let why = b.store.undo(&owner_ctx(), at + 1, None);
     assert_eq!(
         invalid(why),
-        "That you have read something can't be taken back. It stays in the inbox, where you \
-         find it again."
+        "You can’t undo marking an item as read. You can still find it in Inbox."
     );
 }
 

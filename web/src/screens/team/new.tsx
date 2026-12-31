@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { offToWrite, whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
@@ -23,8 +23,6 @@ export interface TeamNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   onMade: (prefix: string, name: string, made?: MadeLike) => void
   /** It is made, and the window doesn't know the new team yet. */
   isMade: boolean
-  /** Team prefix chosen in "Like" at first (for the gallery). */
-  initialLike?: string | undefined
   onClose: () => void
   off?: string | undefined
 }
@@ -34,22 +32,23 @@ export interface TeamNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
 const ABOUT = 'add-team'
 const NAME = 'name'
 const PREFIX = 'prefix'
+const LIKE = 'like'
 const NONE = ''
-const RULE = 'It takes 1 to 7 letters or digits, and starts with a letter. It can’t be changed later.'
+const RULE = 'Use 1 to 7 letters (A–Z) or digits (0–9), starting with a letter. You can’t change the prefix later.'
 
 /** Matches `team_settings::goes_along`, `copy_settings` and `add_team_like` in the core. */
 export const LIKE_NOTE =
-  'Its statuses, labels and proof rules come along, and also who checks each type of work and whether issues that name each other count as tied. Projects, repositories, people and rights don’t.'
+  'Copies statuses, labels, proof rules, review settings by work type, and how issue mentions are linked. Excludes projects, repositories, people, and permissions.'
 
 /** The small window that adds a team. "Cancel" and Esc keep what was written. */
-export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, off, useSend, useUnsaved, useDrafts }: TeamNewProps) {
+export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsaved, useDrafts }: TeamNewProps) {
   const writing = useDrafts(ABOUT)
   const sending = useSend()
   const name = textOf(writing, NAME)
   // Until somebody writes one, it goes by the name.
   const own = writing.drafts[PREFIX]?.text
   const prefix = own ?? prefixFrom(name)
-  const [chosenLike, setChosenLike] = useState(initialLike)
+  const chosenLike = textOf(writing, LIKE)
   const like = teams.some(({ prefix: existing }) => existing === chosenLike) ? chosenLike : NONE
   const taken = teams.map(({ prefix: existing }) => existing)
   const begins = useRef<HTMLInputElement>(null)
@@ -69,6 +68,7 @@ export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, of
     sending.send(op, (answer) => {
       writing.putAway(NAME, name)
       if (own !== undefined) writing.putAway(PREFIX, own)
+      if (chosenLike !== NONE) writing.putAway(LIKE, chosenLike)
       const made = typeof answer === 'object' && answer !== null && 'took' in answer ? (answer as MadeLike) : undefined
       onMade(prefix, trimmed, made)
     })
@@ -83,7 +83,7 @@ export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, of
       actions={
         <>
           <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={!canAdd} isPending={isBusy} off={off} onPress={add}>{name.trim() === '' ? 'Add it' : `Add ${name.trim()}`}</Button>
+          <Button look="primary" isDisabled={!canAdd} isPending={isBusy} off={off} onPress={add}>{name.trim() === '' ? 'Add team' : `Add ${name.trim()}`}</Button>
         </>
       }
     >
@@ -96,7 +96,7 @@ export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, of
         }}
       >
         <Field
-          label="What is it called?"
+          label="Team name"
           width={300}
           autoFocus
           off={whileAway(off)}
@@ -110,20 +110,20 @@ export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, of
           <div className="team-new-like">
             <div className="team-new-like-pick">
               <Picker
-                label="Like"
+                label="Copy settings from"
                 showLabel
                 look="field"
                 size="medium"
-                none="Nothing: the usual statuses"
+                none="None (default statuses)"
                 off={offToWrite(off)}
                 choices={[
-                  { id: NONE, name: 'Nothing: the usual statuses' },
+                  { id: NONE, name: 'None (default statuses)' },
                   ...teams.map(({ prefix: existing, name: teamName }) => ({ id: existing, name: teamName, right: existing })),
                 ]}
                 value={like}
                 onChange={(next) => {
                   letGoOfNo(sending)
-                  setChosenLike(next)
+                  writing.write(LIKE, next)
                 }}
               />
             </div>
@@ -131,7 +131,7 @@ export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, of
           </div>
         )}
         <Field
-          label="What do its issues begin with?"
+          label="Issue ID prefix"
           width={300}
           off={whileAway(off)}
           value={prefix}
@@ -149,11 +149,11 @@ export function TeamNew({ teams, onMade, isMade, initialLike = NONE, onClose, of
           }}
           autoComplete="off"
           spellCheck="false"
-          hint={isPrefix(prefix) ? `The first one will be called ${prefix}-1. ${RULE}` : RULE}
+          hint={isPrefix(prefix) ? `Your first issue will be ${prefix}-1. ${RULE}` : RULE}
           error={
-            isTaken ? `Another team has ${prefix} already. Write something else.`
+            isTaken ? `Another team uses ${prefix}. Choose a different prefix.`
             : isOdd ? `That can’t be used. ${RULE}`
-            : isMissing ? `Write what its issues begin with. ${RULE}`
+            : isMissing ? `Enter an issue ID prefix. ${RULE}`
             : undefined
           }
         />

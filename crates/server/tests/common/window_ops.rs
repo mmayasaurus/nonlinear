@@ -39,6 +39,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             room: None,
             text: "word".into(),
         },
+        WindowOp::CanvasSince {
+            canvas: 0,
+            since: 0,
+        },
+        WindowOp::FinishShapes {
+            canvas: 0,
+            seen: 0,
+            whole: vec![json!({"type":"text","id":"one","text":word})],
+        },
         WindowOp::RoomPage {
             room: nonlinear_wire::RoomId::Everyone,
             before: None,
@@ -142,6 +151,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Looks,
         WindowOp::Trash,
         WindowOp::BeforeTrash(TrashId {
             kind: TrashKind::Issue,

@@ -6,13 +6,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { finishes } from '../issues/flags.ts'
 
-/** An issue with what the core will say about its beginning. Until it does, these are left out. */
-export type PlannedRow = IssueRow & {
-  /** The day on which somebody plans to begin, such as `2026-12-31`. */
-  starts_on?: string | null
-  /** When somebody did begin. */
-  began_at?: number | null
-}
+export type PlannedRow = IssueRow
 
 export interface Move {
   /** All of them go in one step. */
@@ -38,7 +32,7 @@ export function toDay(rows: readonly PlannedRow[], held: PlannedRow, day: string
   const outAs = held.due_on === null ? 'has one' : 'has none'
   const move: Move = { edits: [], out: [], outAs, early: [], withStarts: [], day, by }
   for (const row of rows) {
-    const { due_on, starts_on = null } = row
+    const { due_on, starts_on } = row
     let due: string | null = null
     if (day !== null) {
       if ((due_on === null) !== (held.due_on === null)) {
