@@ -1,10 +1,11 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Title } from '../../parts/title.tsx'
-import { useAnswer, useBasics, useNotNow, useStore, useWhichData } from '../../store/hooks.tsx'
+import { Lost } from '../../store/carrier.ts'
+import { useAnswer, useBasics, useNotNow, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { DocsChoice } from '../../wire/DocsChoice.ts'
 import type { DocsEntry } from '../../wire/DocsEntry.ts'
 import type { DocsPlace } from '../../wire/DocsPlace.ts'
@@ -28,7 +29,7 @@ import { agentsInWords, folderOf, waysTo } from './words.ts'
 const docsHref = '/docs'
 const access = (folder: DocsPlace) => folder.agents ? 'read' : 'no'
 
-export function DocsFolders({ children }: { children: (folders: ReactNode) => ReactNode }) {
+export function DocsFolders({ children }: { children: (folders: ReactNode, empty: boolean) => ReactNode }) {
   const { projects, copy } = useBasics()
   const store = useStore()
   const data = useWhichData()
@@ -44,9 +45,9 @@ export function DocsFolders({ children }: { children: (folders: ReactNode) => Re
   const undoing = useUndoing()
   const { send, stateOf } = useSending()
   const adding = stateOf('add')
-  if (typeof copy === 'object') return children(null)
+  if (typeof copy === 'object') return children(null, true)
   const place = answer?.find((one) => String(one.id) === id)
-  const onChoose = () => store.call({ window: 'pick_docs_folder' }).then((picked) => {
+  const onChoose = () => store.call({ window: { pick_docs_folder: { replace: null } } }).then((picked) => {
     if (picked) choose({ ...picked, data })
   })
   const editing = settings && place?.path && !chosen ? place : undefined
@@ -57,7 +58,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode) => Re
   const onAdd = ({ agents, hidden, project }: NewFolder) => {
     const share = { agents: agents === 'read', hidden, project }
     const saved = chosen ? tell({ window: { add_docs_folder: { ...share, pick: chosen.pick } } })
-      : tell({ window: { change_docs_folder: { ...share, id: Number(id) } } })
+      : tell({ window: { change_docs_folder: { ...share, id: Number(id), from: editing?.revision ?? -1, pick: null } } })
     return saved.then((number) => {
       choose(null)
       go.to(folderHref(number, chosen ? '' : path))
@@ -71,11 +72,19 @@ export function DocsFolders({ children }: { children: (folders: ReactNode) => Re
     return result.then(() => { go.to(docsHref) })
   }
   if (chosen || editing) {
-    return <AddFolder {...{ projects, docsHref, onChoose, onCancel, onAdd, off }}
+    return <AddFolder key={chosen?.pick ?? id} {...{ projects, docsHref, onChoose, onCancel, onAdd, off }}
       choice={chosen ?? { name: editing?.name ?? '', path: editing?.path ?? '' }}
       {...(editing && { current: { ...editing, agents: access(editing) }, onRemove })} />
   }
-  if (place) return <Browse key={JSON.stringify([data, id, place.hidden])} {...{ place, path, onChoose }} />
+  if (place) {
+    const onReplace = () => store.call({ window: { pick_docs_folder: { replace: place.id } } }).then((picked) => {
+      if (!picked) return
+      const { id, agents, hidden, project, revision: from } = place
+      return tell({ window: { change_docs_folder: { id, agents, hidden, project, from, pick: picked.pick } } })
+        .then(() => { go.to(folderHref(id)) })
+    })
+    return <Browse key={JSON.stringify([data, id, place.revision])} {...{ place, path, onChoose, onReplace }} />
+  }
   return children(
     <section aria-labelledby="docs-folders">
       <div className="folder-home-head">
@@ -85,8 +94,9 @@ export function DocsFolders({ children }: { children: (folders: ReactNode) => Re
       {adding.problem && <Refused what="Couldn’t add the folder.">{adding.problem}</Refused>}
       {problem && <Refused what="Couldn’t load folders.">{problem}</Refused>}
       {id && answer && <Refused what="This folder isn’t in Docs.">Choose another folder or check Trash.</Refused>}
-      <ul className="docs-wikis">
-        {answer?.map((one) => (
+      {!answer && !problem && <p aria-busy="true">Loading folders…</p>}
+      {!!answer?.length && <ul className="docs-wikis">
+        {answer.map((one) => (
           <li key={one.id} className="docs-wiki">
             <Leads href={folderHref(one.id)} className="docs-wiki-name">
               <Icon name="folder" size={22} /><Title>{plainName(one.name)}</Title>
@@ -95,38 +105,43 @@ export function DocsFolders({ children }: { children: (folders: ReactNode) => Re
             <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
           </li>
         ))}
-      </ul>
+      </ul>}
     </section>,
+    answer?.length === 0,
   )
 }
 
-const read = (id: number, path: string, known: string | null = null, offset = 0, words = '', reveal = false) =>
-  ({ window: { read_docs_folder: { id, path, known, offset, words, reveal } } })
+const read = (id: number, path: string, known: string | null = null, offset = 0, words = '', reveal = false, visible: string[] = []) =>
+  ({ window: { read_docs_folder: { id, path, known, offset, words, reveal, visible } } })
 
 function useMatches(id: number, words: string) {
   const store = useStore()
   const settled = useSettled(words)
-  const [found, setFound] = useState<{ words: string; entries: DocsEntry[] }>()
+  const online = useStanding().is === 'here'
+  const [found, setFound] = useState<{ words: string; entries: DocsEntry[] | string }>()
   useEffect(() => {
-    if (!settled) return
+    if (!settled || !online) return
     let here = true
     store.call(read(id, '', null, 0, settled)).then((answer) => {
-      if (here) setFound({ words: settled, entries: typeof answer === 'object' && 'listing' in answer ? answer.listing.entries : [] })
-    }).catch(() => {
-      if (here) setFound({ words: settled, entries: [] })
+      if (here) setFound({ words: settled, entries: typeof answer === 'object' && 'listing' in answer ? answer.listing.entries : 'Reconnect the folder and try again.' })
+    }).catch((why: unknown) => {
+      if (here && !(why instanceof Lost)) setFound({ words: settled, entries: why instanceof Error ? why.message : 'Try again in a moment.' })
     })
     return () => { here = false }
-  }, [store, id, settled])
+  }, [store, id, settled, online])
   return found?.words === words ? found.entries : undefined
 }
 
 type Open = { path: string; answer?: DocsRead; problem?: string }
 
-function Browse({ place, path, onChoose }: { place: DocsPlace; path: string; onChoose: () => Promise<void> }) {
+function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: string; onChoose: () => Promise<void>; onReplace: () => Promise<void> }) {
   const { id } = place
   const go = useGo()
   const store = useStore()
   const off = useNotNow()
+  const online = useStanding().is === 'here'
+  const { send, stateOf } = useSending()
+  const replacing = stateOf('replace')
   const [expanded, onUnfold] = useState<ReadonlySet<string>>(new Set())
   const [seen, setSeen] = useState<Seen>({})
   const [opened, setOpened] = useState<Open>()
@@ -141,54 +156,89 @@ function Browse({ place, path, onChoose }: { place: DocsPlace; path: string; onC
   const hrefOf = (to: string) => folderHref(id, to)
   const settingsHref = hrefOf(path) + '&settings=1'
   const onOpen = (to: string) => { go.to(hrefOf(to)) }
-  const remember = (at: string, entries: DocsEntry[]) => {
-    setSeen((old) => JSON.stringify(old[at]) === JSON.stringify(entries) ? old : { ...old, [at]: entries })
-  }
-  const onLook = (at: string) => {
-    if (at === path) return Promise.resolve()
-    return store.call(read(id, at)).then((result) => {
-      if (typeof result === 'object' && 'listing' in result) remember(at, result.listing.entries)
+  const stamps = useRef(new Map<string, string>())
+  const visible = useRef(new Set<HTMLElement>())
+  const observer = useRef<IntersectionObserver>(null)
+  const watch = useCallback((row: HTMLElement | null) => {
+    if (!row) return undefined
+    const rows = visible.current
+    observer.current ??= new IntersectionObserver((changes) => {
+      for (const change of changes) {
+        const item = change.target as HTMLElement
+        if (change.isIntersecting && item.isConnected) rows.add(item)
+        else rows.delete(item)
+      }
     })
-  }
-  const refresh = useEffectEvent((active: () => boolean) => {
-    // Once-only reads don't enter the store's cache, even when a protected file is open.
-    const current = store.call(read(id, path, file?.stamp ?? null)).then(async (result) => {
-      if (!active()) return
-      if (result === 'away') {
+    const watching = observer.current
+    watching.observe(row)
+    return () => { watching.unobserve(row); rows.delete(row) }
+  }, [])
+  const load = async (at: string, active: () => boolean) => {
+    const current = at === path
+    const previous = Object.hasOwn(seen, at) ? seen[at] : undefined
+    const more = current && listing?.next === offset
+    const known = current ? file?.stamp ?? listing?.stamp : stamps.current.get(at)
+    const rows = current && listing ? [...visible.current].map((row) => row.dataset['key']?.split('/').at(-1) ?? '') : []
+    const result = await store.call(read(id, at, more ? null : known, more ? offset : 0, '', false, rows))
+    if (!active()) return
+    if (result === 'away') {
+      if (current) {
         const since = Date.now()
         setAway((before) => before ?? { disk: place.name, seen_at: since })
         setOpened({ path, answer: result })
+      }
+      return
+    }
+    if (current) setAway(null)
+    if (result === 'unchanged') return
+    if (typeof result === 'object' && 'times' in result) {
+      if (previous && result.times.length) {
+        const times = new Map(result.times)
+        const entries = previous.map((entry) => {
+          const time = times.get(entry.path.split('/').at(-1) ?? '')
+          return time === undefined || time === entry.at ? entry : { ...entry, at: time }
+        })
+        if (entries.some((entry, i) => entry !== previous[i])) setSeen((old) => ({ ...old, [at]: entries }))
+      }
+      return
+    }
+    if (typeof result === 'object' && 'listing' in result) {
+      const page = result.listing
+      if (more && listing.stamp !== page.stamp) {
+        // A new ordering needs a fresh first page.
+        setLimit({ path, offset: 0 })
         return
       }
-      setAway(null)
-      if (result === 'unchanged') return
-      if (typeof result === 'object' && 'listing' in result) {
-        let next = result.listing.next
-        while (next !== null && next <= offset && active()) {
-          const more = await store.call(read(id, path, null, next))
-          if (typeof more !== 'object' || !('listing' in more)) break
-          result.listing.entries.push(...more.listing.entries)
-          next = more.listing.next
-        }
-        if (!active()) return
-        result.listing.next = next
-        remember(path, result.listing.entries)
+      if (more && previous) page.entries = previous.concat(page.entries)
+      // Only a changed directory needs its previously displayed pages read again.
+      while (page.next !== null && page.entries.length < (previous?.length ?? 0) && active()) {
+        const rest = await store.call(read(id, at, null, page.next))
+        if (typeof rest !== 'object' || !('listing' in rest) || rest.listing.stamp !== page.stamp) return
+        page.entries.push(...rest.listing.entries)
+        page.next = rest.listing.next
       }
-      setOpened({ path, answer: result })
-    }).catch((why: unknown) => {
-      if (active()) {
+      if (!active()) return
+      stamps.current.set(at, page.stamp)
+      setSeen((old) => ({ ...old, [at]: page.entries }))
+    }
+    if (current) setOpened({ path, answer: result })
+  }
+  const onLook = (at: string) => at === path ? Promise.resolve() : load(at, () => true)
+  const refresh = useEffectEvent((active: () => boolean) => {
+    const current = load(path, active).catch((why: unknown) => {
+      if (active() && !(why instanceof Lost) && store.standing().is === 'here') {
         setAway(null)
-        setSeen((old) => Object.fromEntries(Object.entries(old).filter(([at]) => at !== path)))
         setOpened({ path, problem: why instanceof Error ? why.message : 'Try again in a moment.' })
       }
     })
     const parents = [...new Set(['', ...waysTo(path), ...expanded])].filter((at) => at !== path)
-    return Promise.allSettled([current, ...parents.map(onLook)]).then(() => undefined)
+    return Promise.allSettled([current, ...parents.map((at) => load(at, active))]).then(() => undefined)
   })
   const [again, check] = useState(0)
   const onLookAgain = () => { check((n) => n + 1); return Promise.resolve() }
   useEffect(() => {
     let here = true
+    if (!online) return
     let busy = false
     const look = () => {
       if (busy || document.hidden) return
@@ -205,7 +255,7 @@ function Browse({ place, path, onChoose }: { place: DocsPlace; path: string; onC
       clearInterval(timer)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [store, id, path, offset, again])
+  }, [store, id, path, offset, again, online])
   const show = (target: string, open_in: boolean) => store.call({ window: { show_docs_item: { id, path: target, open_in } } }).then(() => undefined)
   const openIn = () => {
     show(path, true).catch((why: unknown) => {
@@ -219,20 +269,29 @@ function Browse({ place, path, onChoose }: { place: DocsPlace; path: string; onC
     ? { path, name, kind: file?.kind ?? 'folder', at: 0, count: null } as const : undefined)
   const next = listing?.next
   const onMore = next == null ? undefined : () => { setLimit({ path, offset: next }) }
-  const contents = listing || away ? (
+  const different = answer === 'different'
+  const folderLoading = !here && (!path || entry?.kind === 'folder')
+  const canOpen = path !== '' && !away && !different && !listing && answer !== 'protected' && entry?.kind !== 'keys' && entry?.kind !== 'folder' && (file || here?.problem)
+  const contents = different ? (
+    <div className="folder-column">
+      <p role="alert">This looks like a different folder than the one you added.</p>
+      <Button off={off} isPending={replacing.isSending} onPress={() => { send('replace', onReplace) }}>Choose the folder again…</Button>
+      {replacing.problem && <Refused what="Couldn’t reconnect the folder.">{replacing.problem}</Refused>}
+    </div>
+  ) : listing || away || folderLoading ? (
     <Listing key={path} {...{ folder, name, hrefOf, settingsHref, onOpen, onLookAgain }}
       entries={Object.hasOwn(seen, path) ? seen[path] : undefined} problem={here?.problem} onLook={() => { check((n) => n + 1) }}
-      onMore={onMore} />
+      watch={watch} onMore={onMore} />
   ) : here?.problem ? <Refused what="Couldn’t open this file.">{here.problem}</Refused>
     : <Preview key={answer === 'protected' ? JSON.stringify([path, entry?.at]) : path} {...{ name, answer, reveal, hrefOf }} onClose={() => { onOpen(folderOf(path)) }} />
   return (
     <Folders
-      {...{ folder, entry, onOpen, seen, onLook, docsHref, settingsHref, hrefOf, onLookAgain, onUnfold, onMore, off }}
+      {...{ folder, entry, onOpen, seen, onLook, docsHref, settingsHref, hrefOf, onLookAgain, onUnfold, onMore, off, different }}
       open={path}
       read={contents}
       onAddFolder={onChoose}
-      onShowInFinder={(target) => show(target, false)}
-      onOpenIn={file ? openIn : undefined}
+      {...(!different && { onShowInFinder: (target: string) => show(target, false) })}
+      onOpenIn={canOpen ? openIn : undefined}
       useFound={function useFound(words) { return useMatches(id, words) }}
     />
   )

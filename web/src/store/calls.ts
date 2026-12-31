@@ -712,7 +712,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder',
+  'show_docs_item', 'pick_docs_folder',
   'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
@@ -789,7 +789,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (dialogs.has(name)) return 'always'
-  if (name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
+  if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open
   // that wasn't already allowed. Give it longer, but a lost reply must still time out.

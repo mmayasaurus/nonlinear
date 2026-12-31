@@ -17,7 +17,10 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
             )
             .unwrap(),
     );
-    let temp = tempfile::Builder::new().prefix("test-").tempdir().unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("test-")
+        .tempdir_in("/tmp")
+        .unwrap();
     let notes = temp.path().join("notes");
     fs::create_dir_all(notes.join(".hidden")).unwrap();
     let secret = "word-only-in-this-test";
@@ -37,21 +40,32 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
         folder: Some(notes),
         ..Default::default()
     });
-    let choice = ask(WindowOp::PickDocsFolder).await.unwrap();
-    let id = ask(WindowOp::AddDocsFolder {
+    let choice = ask(WindowOp::PickDocsFolder { replace: None })
+        .await
+        .unwrap();
+    let request = owner_ctx();
+    let add = WindowOp::AddDocsFolder {
         pick: choice["pick"].as_str().unwrap().into(),
         project: None,
         agents: false,
         hidden: false,
-    })
-    .await
-    .unwrap()
-    .as_i64()
-    .unwrap();
+    };
+    let add_again = || async {
+        crate::window::answer(&app, &window, add.clone(), request.clone(), None, &mut None).await
+    };
+    let id = add_again().await.unwrap().as_i64().unwrap();
+    assert_eq!(add_again().await.unwrap(), id);
     let read = |name, path: &str| for_agent(&app, &agent.ctx(), name, path.into(), 0);
     let missing = read("absent", "").unwrap_err().message;
     assert_eq!(read("notes", "").unwrap_err().message, missing);
+    let mut hits = Vec::new();
+    search(&app, &owner_ctx(), false, "visible", 10, &mut hits).unwrap();
+    assert!(hits.is_empty());
+    search(&app, &owner_ctx(), true, "visible", 10, &mut hits).unwrap();
+    assert_eq!(hits.len(), 1);
     let change = |agents| WindowOp::ChangeDocsFolder {
+        from: if agents { 0 } else { 2 },
+        pick: None,
         id,
         agents,
         project,
@@ -64,7 +78,14 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
         yes: true,
         ..Default::default()
     });
-    ask(change(true)).await.unwrap();
+    let yes = owner_ctx();
+    let share = || async {
+        crate::window::answer(&app, &window, change(true), yes.clone(), None, &mut None).await
+    };
+    share().await.unwrap();
+    desk.prepare(Answers::default());
+    assert!(ask(change(true)).await.is_err());
+    assert_eq!(share().await.unwrap(), id);
     assert_eq!(
         read("notes", "three.md").unwrap()["file"]["text"],
         "visible words"
@@ -79,6 +100,7 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     for path in ["keys.env", "one.md"] {
         assert_eq!(read("notes", path).unwrap_err().message, missing);
         let look = |reveal| WindowOp::ReadDocsFolder {
+            visible: vec![],
             id,
             path: path.into(),
             words: String::new(),
@@ -96,12 +118,28 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     }
     for ctx in [owner_ctx(), agent.ctx()] {
         let mut hits = Vec::new();
-        search(&app, &ctx, secret, 10, &mut hits).unwrap();
+        search(&app, &ctx, false, secret, 10, &mut hits).unwrap();
         assert!(hits.is_empty());
-        search(&app, &ctx, "visible", 10, &mut hits).unwrap();
+        search(&app, &ctx, false, "visible", 10, &mut hits).unwrap();
         assert_eq!(hits.len(), 1);
     }
-    std::os::unix::fs::symlink(temp.path(), temp.path().join("notes/out")).unwrap();
+    let here = temp.path().join("notes");
+    for i in (0..PAGE).rev() {
+        fs::write(here.join(format!("entry-{i:03}.txt")), "").unwrap();
+    }
+    fs::create_dir(here.join("z-folder")).unwrap();
+    fs::write(here.join(".md"), "").unwrap();
+    let first = read("notes", "").unwrap();
+    let items = first["listing"]["entries"].as_array().unwrap();
+    assert_eq!(items.len(), PAGE);
+    assert_eq!(items[0]["name"], "z-folder");
+    assert_eq!(items[1]["name"], ".md");
+    let next = first["listing"]["next"].as_u64().unwrap() as u32;
+    let last = for_agent(&app, &agent.ctx(), "notes", "".into(), next).unwrap();
+    let items = last["listing"]["entries"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[2]["name"], "three");
+    std::os::unix::fs::symlink(temp.path(), here.join("out")).unwrap();
     for open_in in [true, false] {
         assert!(
             ask(WindowOp::ShowDocsItem {
@@ -122,8 +160,49 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
         .await
         .is_err()
     );
+    let moved = temp.path().join("moved");
+    fs::rename(temp.path().join("notes"), &moved).unwrap();
+    fs::create_dir(temp.path().join("notes")).unwrap();
+    assert_eq!(read("notes", "three.md").unwrap_err().message, missing);
+    let look = WindowOp::ReadDocsFolder {
+        id,
+        path: String::new(),
+        words: String::new(),
+        offset: 0,
+        known: None,
+        visible: vec![],
+        reveal: false,
+    };
+    assert_eq!(ask(look).await.unwrap(), "different");
+    desk.prepare(Answers {
+        folder: Some(moved),
+        ..Default::default()
+    });
+    let picked = ask(WindowOp::PickDocsFolder { replace: Some(id) })
+        .await
+        .unwrap();
+    let again = WindowOp::ChangeDocsFolder {
+        id,
+        from: 1,
+        project,
+        hidden: true,
+        agents: true,
+        pick: Some(picked["pick"].as_str().unwrap().into()),
+    };
+    desk.prepare(Answers::default());
+    assert!(ask(again.clone()).await.is_err());
+    desk.prepare(Answers {
+        yes: true,
+        ..Default::default()
+    });
+    assert_eq!(ask(again).await.unwrap(), id);
+    assert_eq!(
+        read("notes", "three.md").unwrap()["file"]["text"],
+        "visible words"
+    );
     desk.prepare(Answers::default());
     ask(change(false)).await.unwrap();
+    assert_eq!(share().await.unwrap(), id);
     assert_eq!(read("notes", "three.md").unwrap_err().message, missing);
     for entry in fs::read_dir(app.store.dir()).unwrap() {
         let file = entry.unwrap().path();
@@ -136,42 +215,4 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
             )
         }
     }
-}
-
-#[test]
-fn docs_folders_fifty_thousand_files_dont_hold_a_claim() {
-    let b = Bench::quick();
-    let agent = b.agent("agent-a", "test");
-    let issue = b.issue("one");
-    let temp = tempfile::Builder::new().prefix("test-").tempdir().unwrap();
-    let folder = b.store.pick_docs_folder(temp.path(), None).unwrap();
-    b.store
-        .add_docs_folder(&owner_ctx(), &folder, None, false, false)
-        .unwrap();
-    for i in 0..50_000 {
-        fs::File::create(temp.path().join(i.to_string())).unwrap();
-    }
-    let app = App::new(Arc::new(b.store), 1, Settings::default()).unwrap();
-    let (send, started) = std::sync::mpsc::channel();
-    std::thread::scope(|scope| {
-        let scan = scope.spawn(|| {
-            let root = places(&app, &owner_ctx()).unwrap()[0].open().unwrap();
-            let mut count = 0;
-            entries(&root, "", false, |_| {
-                count += 1;
-                if count == 1 {
-                    send.send(()).unwrap()
-                }
-                true
-            })
-            .unwrap();
-            assert_eq!(count, 50_000);
-        });
-        started.recv().unwrap();
-        let start = Instant::now();
-        app.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
-        let elapsed = start.elapsed();
-        assert!(elapsed < Duration::from_millis(20), "{elapsed:?}");
-        scan.join().unwrap();
-    });
 }

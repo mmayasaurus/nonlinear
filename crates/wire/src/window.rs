@@ -493,7 +493,9 @@ pub enum WindowOp {
     },
 
     // ---- Folders in Docs ----
-    PickDocsFolder,
+    PickDocsFolder {
+        replace: Option<i64>,
+    },
     ShowDocsItem {
         id: i64,
         path: String,
@@ -507,6 +509,8 @@ pub enum WindowOp {
     },
     ChangeDocsFolder {
         id: i64,
+        from: i64,
+        pick: Option<String>,
         project: Option<i64>,
         agents: bool,
         hidden: bool,
@@ -514,6 +518,7 @@ pub enum WindowOp {
     /// Paths are always relative to the chosen folder. A reveal is one read only.
     ReadDocsFolder {
         id: i64,
+        visible: Vec<String>,
         path: String,
         words: String,
         offset: u32,

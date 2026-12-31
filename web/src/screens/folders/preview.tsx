@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -32,7 +32,7 @@ export function Preview({ answer, name, hrefOf, reveal, onClose }: Props) {
   if (answer === 'protected') return <Protected {...{ name, reveal, onClose }} />
   if (typeof answer !== 'object' || !('file' in answer)) return <p className="docs-waits" aria-busy="true">Opening file…</p>
   const { kind, text, media, links } = answer.file
-  if (kind === 'note' && text !== null) return <Note name={name.replace(/\.(md|markdown)$/i, '')} {...{ text, links, hrefOf }} />
+  if (kind === 'note' && text !== null) return <Note name={name.replace(/\.(md|markdown)$/i, '') || name} {...{ text, links, hrefOf }} />
   return (
     <section className="file-frame" aria-label={name}>
       <div className="file-frame-head"><h2><Words>{name}</Words></h2><span className="file-frame-state">Read only</span></div>
@@ -72,10 +72,14 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
   const [text, show] = useState<string>()
   const { send, stateOf } = useSending()
   const { problem, isSending } = stateOf('show')
+  const close = useRef<HTMLButtonElement>(null)
   const onShow = () => {
     send('show', () => reveal().then((result) => {
       if (typeof result !== 'object' || !('file' in result) || result.file.text === null) throw new Error('The file changed. Open it again.')
       show(result.file.text)
+      requestAnimationFrame(() => {
+        if (!document.activeElement || document.activeElement === document.body) close.current?.focus()
+      })
     }))
   }
   return (
@@ -92,7 +96,7 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
             </AskToShow>
           ) : (
             <>
-              <div className="keys-acts"><Button onPress={onClose}>Close file</Button></div>
+              <div className="keys-acts"><Button ref={close} onPress={onClose}>Close file</Button></div>
               <div className="keys-text"><TextView {...{ text, name }} /></div>
             </>
           )}

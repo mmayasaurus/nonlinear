@@ -76,7 +76,11 @@ impl Mac {
             return Ok(());
         };
         let path = folder.path();
-        let invalid = "Choose an app from Applications, outside the work folder.";
+        let invalid = if item.is_some() {
+            "Choose an app from Applications, outside the folder."
+        } else {
+            "Choose an app from Applications, outside the work folder."
+        };
         if !app.is_absolute() || app.starts_with(path) {
             return Err(invalid.into());
         }
@@ -93,7 +97,12 @@ impl Mac {
         }
         let shown = item.map_or_else(|| path.to_owned(), |(relative, _)| path.join(relative));
         let Some(name) = shown.to_str().filter(|s| is_readable_line(s)) else {
-            return Err("Check the name of the work folder and try again.".into());
+            return Err(if item.is_some() {
+                "Check the folder name and try again."
+            } else {
+                "Check the name of the work folder and try again."
+            }
+            .into());
         };
         if !self.yes(
             &format!("Open this {what} in {program}?\n\n{name}"),
@@ -120,7 +129,9 @@ impl Mac {
             {
                 return Err("The file changed. Open it again.".into());
             }
-            return self.outside.docs_item(file, Some(program));
+            return self
+                .outside
+                .docs_item(file, folder, relative, Some(program));
         }
         self.outside.open_in(path, program)
     }
@@ -290,7 +301,7 @@ impl Desk for Mac {
         if open_in {
             self.open_with(root, Some((path, file)))
         } else {
-            self.outside.docs_item(file, None)
+            self.outside.docs_item(file, root, path, None)
         }
     }
 

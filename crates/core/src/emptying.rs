@@ -1211,7 +1211,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Canvas, "DELETE FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (
         TrashKind::DocsFolder,
-        "UPDATE docs_folders SET path='',name='',device=0,inode=0,agents=0,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+        "UPDATE docs_folders SET path='',name='',device=0,inode=0,volume=NULL,agents=0,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (

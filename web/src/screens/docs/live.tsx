@@ -97,7 +97,7 @@ export function LiveDocs() {
   if (chosen) return <Screen title="Docs"><ProjectPages project={null} newFromHome={newFromHome} /></Screen>
   if (!docs.pages) return docs.problem ? <Problem>{docs.problem}</Problem> : null
   const pages = docs.pages
-  return <DocsFolders>{(folders) => <Docs {...docs} folders={folders} pages={pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
+  return <DocsFolders>{(folders, empty) => <Docs {...docs} folders={folders} noFolders={empty} pages={pages} files={docs.files} onNew={(name) => docs.onNew(name).then((id) => {
     setFresh(id)
     go.to(hrefOf({ id, project: null }))
   })} />}</DocsFolders>

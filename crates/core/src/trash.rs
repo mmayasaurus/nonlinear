@@ -652,6 +652,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Fact => return brain::trash(tx, None, one.id),
         TrashKind::Project => {
             one.mark(tx, Some(tx.now))?;
+            tx.conn.execute(
+                "UPDATE docs_folders SET agents=0 WHERE project_id=?1 AND agents",
+                [one.id],
+            )?;
             one.said().save(tx, "project.trash")?;
             for issue in issues_in(tx.conn, one.id, None)? {
                 tx.conn.execute(
@@ -662,7 +666,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             }
             return Ok(());
         }
-        TrashKind::Team => pass_projects(tx.conn, one.id, Lead::Trash)?,
+        TrashKind::Team => {
+            pass_projects(tx.conn, one.id, Lead::Trash)?;
+            // Only projects with no other live team still have this lead.
+            tx.conn.execute("UPDATE docs_folders SET agents=0 WHERE agents AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
+        }
         TrashKind::Issue
         | TrashKind::Comment
         | TrashKind::Link

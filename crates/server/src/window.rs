@@ -645,7 +645,7 @@ pub(crate) async fn answer(
             )
             .await
         }
-        WindowOp::PickDocsFolder => {
+        WindowOp::PickDocsFolder { replace } => {
             if app.is_only_looked_at() {
                 return Err(crate::docs_folders::missing());
             }
@@ -658,7 +658,7 @@ pub(crate) async fn answer(
             let Some(path) = picked.as_str().map(PathBuf::from) else {
                 return Ok(Value::Null);
             };
-            blocking(move || crate::docs_folders::picked(&app, &path)).await?
+            blocking(move || crate::docs_folders::picked(&app, &path, replace)).await?
         }
         WindowOp::AddDocsFolder {
             project,
@@ -673,11 +673,35 @@ pub(crate) async fn answer(
             ..
         } => {
             let by = ctx.clone();
-            let folder = at_the_store(app.clone(), move |app| {
-                crate::docs_folders::choice(app, &by, op)
+            let input = op.clone();
+            let previous = at_the_store(app.clone(), move |app| {
+                if !app.store.has_answered(&by)? {
+                    return Ok(None);
+                }
+                let call = if matches!(input, WindowOp::AddDocsFolder { .. }) {
+                    "add_docs_folder"
+                } else {
+                    "change_docs_folder"
+                };
+                let reply: Value = app.store.write(&by, call, &input, |_| {
+                    Err(nonlinear_core::CoreError::Invalid(
+                        "No saved answer. Try again.".into(),
+                    ))
+                })?;
+                Ok(Some(reply))
             })
             .await?;
-            if folder.increases_access(project, agents, hidden) {
+            if let Some(reply) = previous {
+                return Ok(reply);
+            }
+            let by = ctx.clone();
+            let input = op.clone();
+            let folder = at_the_store(app.clone(), move |app| {
+                crate::docs_folders::choice(app, &by, &input)
+            })
+            .await?;
+            let replacing = matches!(&op, WindowOp::ChangeDocsFolder { pick: Some(_), .. });
+            if (replacing && agents) || folder.increases_access(project, agents, hidden) {
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("share docs folder")?;
                 let scope = if let Some(id) = project {
@@ -717,18 +741,26 @@ pub(crate) async fn answer(
             }
             blocking(move || {
                 app.in_place()?;
-                let id = app
-                    .store
-                    .add_docs_folder(&ctx, &folder, project, agents, hidden)?;
-                if folder.id == 0 {
+                let id = app.store.save_docs_folder(
+                    &ctx,
+                    &folder,
+                    (project, agents, hidden),
+                    replacing,
+                    &op,
+                )?;
+                if folder.id == 0 || replacing {
                     let mut picked = app
                         .docs_pick
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if picked
-                        .as_ref()
-                        .is_some_and(|(_, current)| current == &folder)
-                    {
+                    let token = match &op {
+                        WindowOp::AddDocsFolder { pick, .. }
+                        | WindowOp::ChangeDocsFolder {
+                            pick: Some(pick), ..
+                        } => Some(pick),
+                        _ => None,
+                    };
+                    if picked.as_ref().map(|(key, _)| key) == token {
                         *picked = None
                     }
                 }

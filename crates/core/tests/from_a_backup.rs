@@ -158,6 +158,14 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
 fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
     for by_hand in [false, true] {
         let p = place();
+        let dir = tempfile::Builder::new()
+            .prefix("notes-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let picked = p.store.pick_docs_folder(dir.path(), None).unwrap();
+        p.store
+            .add_docs_folder(&owner_ctx(), &picked, None, true, false)
+            .unwrap();
         let (snapshot, a, key) = worked(&p);
         p.clock.advance(40 * DAY);
         let new = p.top.path().join("new");
@@ -168,7 +176,15 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         } else {
             restore_into(&snapshot.dir, &new).unwrap();
         }
-        let store = starts(&new, &p.clock);
+        let store = Arc::new(Store::open(Home::open(&new).unwrap(), p.clock.clone()).unwrap());
+        store.start_worked().unwrap();
+        let restored = store.docs_folders(&owner_ctx()).unwrap().remove(0);
+        assert!(!restored.agents);
+        store
+            .add_docs_folder(&owner_ctx(), &restored, None, true, false)
+            .unwrap();
+        store.after_going_back().unwrap();
+        assert!(store.docs_folders(&owner_ctx()).unwrap()[0].agents);
         assert_eq!((claims(&store), sessions(&store)), (0, 0), "{by_hand}");
         let told = notices(&store, PUT_BACK);
         assert_eq!(told.len(), 1, "{told:?}");

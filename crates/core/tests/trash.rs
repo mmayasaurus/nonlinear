@@ -394,6 +394,12 @@ fn putting_back_restores_every_link() {
             TrashKind::Crew => there(&b),
             _ => before.clone(),
         };
+        if kind == TrashKind::Project || (kind == TrashKind::Team && one == "TST") {
+            let folder = b.store.docs_folders(&owner_ctx()).unwrap().remove(0);
+            b.store
+                .add_docs_folder(&owner_ctx(), &folder, Some(project), true, false)
+                .unwrap();
+        }
         trash(&b, kind, &one);
         assert_ne!(
             difference(&before, &all_and(&b, &before)),

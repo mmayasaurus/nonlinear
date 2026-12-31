@@ -21,7 +21,7 @@ import './folders.css'
 export interface AddFolderProps {
   /** What was picked in the Mac's own window. */
   choice: FolderChoice
-  current?: Pick<NewFolder, 'agents' | 'project' | 'hidden'>
+  current?: Pick<NewFolder, 'agents' | 'project' | 'hidden'> & { revision?: number }
   onRemove?: () => Promise<void>
   projects: readonly Pick<ProjectView, 'id' | 'name'>[]
   docsHref: string
@@ -43,17 +43,21 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
   const [hidden, setHidden] = useState(current?.hidden ?? false)
   const name = plainName(given)
   const [asked, setAsked] = useState(path)
-  if (asked !== path) {
+  const [revision, setRevision] = useState(current?.revision)
+  const [changed, setChanged] = useState(false)
+  if (asked !== path || revision !== current?.revision) {
     // What was said of one folder says nothing about another.
     setAsked(path)
-    setAgents('no')
-    setProject(null)
-    setHidden(false)
+    setChanged(current !== undefined)
+    setRevision(current?.revision)
+    setAgents(current?.agents ?? 'no')
+    setProject(current?.project ?? null)
+    setHidden(current?.hidden ?? false)
   }
   const { send, stateOf } = useSending()
   // The folder comes in its place.
   const box = useGoesAway<HTMLDivElement>()
-  const [adding, choosing] = [stateOf('add'), stateOf('choose')]
+  const [adding, choosing, removing] = [stateOf('add'), stateOf('choose'), stateOf('remove')]
   return (
     <div ref={box} className="screen">
       <div className="screen-inside">
@@ -71,6 +75,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
             </div>
             {choosing.problem !== undefined && <Refused what="No other folder was chosen.">{choosing.problem}</Refused>}
             <p className="folder-note">Nonlinear can read these files. It won’t change them or keep copies.</p>
+            {changed && <p role="alert">Folder settings changed in another window. Review the new settings before saving.</p>}
             <div className="folder-agents">
               <Choices<Agents>
                 label="Allow agents to access this folder?"
@@ -109,7 +114,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
             <div className="folder-go">
               <Button
                 look="primary"
-                off={off}
+                off={removing.isSending ? 'Removing the folder…' : off}
                 isPending={adding.isSending}
                 onPress={() => {
                   send('add', () => onAdd({ write: false, agents, agents_see_keys: false, project, hidden }))
@@ -122,10 +127,11 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
             </div>
             {onRemove && (
               <div className="folder-go">
-                <Button off={off} isPending={adding.isSending} onPress={() => { send('add', onRemove) }}>Remove from Docs</Button>
+                <Button off={adding.isSending ? 'Saving settings…' : off} isPending={removing.isSending} onPress={() => { send('remove', onRemove) }}>Remove from Docs</Button>
                 <small>Your files will stay where they are on your Mac.</small>
               </div>
             )}
+            {removing.problem !== undefined && <Refused what="Couldn’t remove the folder.">{removing.problem}</Refused>}
             {adding.problem !== undefined && <Refused what="Couldn’t save the folder settings.">{adding.problem}</Refused>}
           </div>
         </Scroller>

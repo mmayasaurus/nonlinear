@@ -241,7 +241,7 @@ impl Tool {
                             | "fact"
                             | "why"
                             | "choice"
-                    ) | (_, "canvas")
+                    ) | (_, "canvas" | "project")
                         | ("canvas" | "note", "id")
                         | ("canvas_new", "title")
                         | ("canvas_draw", "say" | "note")
@@ -250,7 +250,7 @@ impl Tool {
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
                         | ("folder", "name" | "path" | "offset")
-                        | ("pages", "words" | "project")
+                        | ("pages", "words")
                         | ("page", "page" | "section" | "version")
                         | ("write_page", "text")
                         | ("comment" | "resolve", "text")

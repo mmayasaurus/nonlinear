@@ -112,8 +112,31 @@ impl CodeRoot {
     }
 }
 
+// The device number can change each time the Mac mounts a volume.
+#[cfg(target_os = "macos")]
+pub(crate) fn volume(path: &Path) -> Option<String> {
+    use objc2_foundation::{NSArray, NSString, NSURL};
+    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path.to_str()?), true);
+    let key = NSString::from_str("NSURLVolumeUUIDStringKey");
+    let values = url
+        .resourceValuesForKeys_error(&NSArray::from_slice(&[&*key]))
+        .ok()?;
+    let value = values.objectForKey(&key)?;
+    let id = uuid::Uuid::parse_str(&value.downcast_ref::<NSString>()?.to_string()).ok()?;
+    (!id.is_nil()).then(|| id.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn volume(_: &Path) -> Option<String> {
+    None
+}
+
 impl Fenced {
-    pub(crate) fn docs(path: &Path, identity: (u64, u64)) -> io::Result<Self> {
+    pub(crate) fn docs(
+        path: &Path,
+        identity: (u64, u64),
+        saved_volume: Option<&str>,
+    ) -> io::Result<Self> {
         let flags = READ | OFlags::DIRECTORY;
         let mut dir = File::from(open("/", flags, Mode::empty())?);
         for name in path
@@ -125,8 +148,13 @@ impl Fenced {
             }
             dir = File::from(openat(dir, name, flags, Mode::empty())?);
         }
-        if crate::home::number(&dir.metadata()?) != identity {
-            return Err(io::ErrorKind::PermissionDenied.into());
+        let (device, inode) = crate::home::number(&dir.metadata()?);
+        let same_disk = match saved_volume {
+            Some(id) => volume(path).as_deref() == Some(id),
+            None => device == identity.0,
+        };
+        if !same_disk || inode != identity.1 {
+            return Err(io::ErrorKind::InvalidData.into());
         }
         let root = Self {
             path: path.into(),
@@ -200,7 +228,7 @@ impl Fenced {
             if !self.repository {
                 // Opening a cloud placeholder can start a download.
                 let stat = rustix::fs::statat(&dir, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
-                if stat.st_flags & 0x4000_0000 != 0 {
+                if dataless(stat.st_flags) {
                     return Err(io::ErrorKind::NotFound.into());
                 }
             }
@@ -234,6 +262,12 @@ impl Fenced {
         self.check()?;
         Ok(dir)
     }
+}
+
+/// Opening a cloud placeholder could start a download.
+#[cfg(target_os = "macos")]
+pub fn dataless(flags: u32) -> bool {
+    flags & 0x4000_0000 != 0
 }
 
 fn folded(part: &str) -> String {

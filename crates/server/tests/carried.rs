@@ -235,7 +235,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeProgress
             | WindowOp::AddDocsFolder { .. }
             | WindowOp::ChangeDocsFolder { .. }
-            | WindowOp::PickDocsFolder
+            | WindowOp::PickDocsFolder { .. }
             | WindowOp::ShowDocsItem { .. }
             | WindowOp::ReadDocsFolder { .. }
             | WindowOp::ExportPages { .. }
@@ -3111,9 +3111,12 @@ async fn what_the_window_asks_of_the_mac() {
         (answer, desk.asked().pop().unwrap())
     };
 
-    let notes = tempfile::Builder::new().prefix("test-").tempdir().unwrap();
+    let notes = tempfile::Builder::new()
+        .prefix("test-")
+        .tempdir_in("/tmp")
+        .unwrap();
     chooses(notes.path());
-    let (answer, _) = asks(WindowOp::PickDocsFolder).await;
+    let (answer, _) = asks(WindowOp::PickDocsFolder { replace: None }).await;
     let choice: nonlinear_wire::DocsChoice = serde_json::from_value(answer).unwrap();
     let id: i64 = ask(
         &s,
@@ -3134,6 +3137,8 @@ async fn what_the_window_asks_of_the_mac() {
         &s,
         &window,
         Op::Window(WindowOp::ChangeDocsFolder {
+            from: 0,
+            pick: None,
             id,
             project: None,
             agents: true,
@@ -3163,6 +3168,7 @@ async fn what_the_window_asks_of_the_mac() {
         &s,
         &window,
         Op::Window(WindowOp::ReadDocsFolder {
+            visible: vec![],
             id,
             path: String::new(),
             words: String::new(),

@@ -153,6 +153,8 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    // Revoke before agents can sign on. A later retry must leave new grants alone.
+    tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
     tx.execute(
@@ -415,9 +417,6 @@ pub(crate) struct Settled {
 ///   `op = "after_going_back"`, the owner's notice is raised, a `"note"` line is written into
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
-    // An old backup can predate a decision to stop sharing.
-    tx.conn
-        .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The backup may predate a removal or a lower spending limit.
     tx.conn.execute(
         "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",
@@ -493,6 +492,9 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     }
     chat_says::end_coming_through(&step_tx, chat_through)?;
     if clear_global {
+        step_tx
+            .conn
+            .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
         // The program's conversation can go further than the backup. Keep the list of copies,
         // but never resume one of them. (In `ByHand` with a recorded `Pending`, `note` already
         // cleared these before any post-start work could begin.)

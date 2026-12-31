@@ -14,7 +14,10 @@ use rusqlite::Connection;
 pub fn pick_docs_folder(
     b: &Bench,
 ) -> (tempfile::TempDir, nonlinear_core::docs_folders::DocsFolder) {
-    let dir = tempfile::Builder::new().prefix("test-").tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("test-")
+        .tempdir_in("/tmp")
+        .unwrap();
     let folder = b.store.pick_docs_folder(dir.path(), None).unwrap();
     (dir, folder)
 }

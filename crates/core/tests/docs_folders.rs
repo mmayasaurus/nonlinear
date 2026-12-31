@@ -7,7 +7,7 @@ use tempfile::Builder;
 #[test]
 fn only_the_chosen_directory_and_never_a_link() {
     let b = Bench::quick();
-    let temp = Builder::new().prefix("test-").tempdir().unwrap();
+    let temp = Builder::new().prefix("test-").tempdir_in("/tmp").unwrap();
     let home = temp.path();
     let notes = home.join("notes");
     fs::create_dir_all(notes.join("inside")).unwrap();
@@ -57,6 +57,6 @@ fn only_the_chosen_directory_and_never_a_link() {
     assert!(root.directory("inside").is_err());
     fs::rename(&notes, home.join("moved")).unwrap();
     fs::create_dir(&notes).unwrap();
-    assert!(folder.open().is_err());
+    assert!(matches!(folder.open(), Err(e) if e.kind() == std::io::ErrorKind::InvalidData));
     assert_eq!(b.store.docs_folders(&owner_ctx()).unwrap()[0].id, id);
 }

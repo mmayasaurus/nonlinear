@@ -38,6 +38,9 @@ thiserror = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 tempfile = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { workspace = true, features = ["NSArray", "NSDictionary", "NSError", "NSString", "NSURL"] }
+
 [dev-dependencies]
 # Turns the bench on for this crate's own tests, so plain `cargo test` runs them.
 nonlinear-core = { path = ".", features = ["testing"] }

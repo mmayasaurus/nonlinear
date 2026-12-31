@@ -4,6 +4,7 @@ use std::path::Path;
 
 use nonlinear_wire::{is_readable_line, name_key};
 use rusqlite::{Connection, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::{Actor, CoreError, Ctx, Store, code::Fenced, home, pages::allowed_projects};
@@ -16,7 +17,9 @@ pub struct DocsFolder {
     pub project: Option<i64>,
     pub agents: bool,
     pub hidden: bool,
+    pub revision: i64,
     identity: (u64, u64),
+    volume: Option<String>,
 }
 
 impl DocsFolder {
@@ -28,7 +31,14 @@ impl DocsFolder {
     }
 
     pub fn open(&self) -> std::io::Result<Fenced> {
-        Fenced::docs(Path::new(&self.path), self.identity)
+        Fenced::docs(Path::new(&self.path), self.identity, self.volume.as_deref())
+    }
+
+    pub fn reselected(mut self, picked: Self) -> Self {
+        self.path = picked.path;
+        self.identity = picked.identity;
+        self.volume = picked.volume;
+        self
     }
 }
 
@@ -67,6 +77,15 @@ impl Store {
         &self,
         path: &Path,
         user: Option<&Path>,
+    ) -> Result<DocsFolder, CoreError> {
+        self.pick_docs_folder_for(path, user, None)
+    }
+
+    pub fn pick_docs_folder_for(
+        &self,
+        path: &Path,
+        user: Option<&Path>,
+        replace: Option<i64>,
     ) -> Result<DocsFolder, CoreError> {
         let data = self.dir().to_owned();
         let user = user.map(Path::to_owned);
@@ -151,7 +170,9 @@ impl Store {
                 project: None,
                 agents: false,
                 hidden: false,
+                revision: 0,
                 identity: home::number(&info),
+                volume: crate::code::volume(Path::new(path)),
             };
             picked.open().map_err(|_| unavailable())?;
             Ok::<_, CoreError>(picked)
@@ -159,7 +180,7 @@ impl Store {
         .ok_or_else(|| {
             CoreError::Invalid("The disk isn’t responding. Reconnect it and try again.".into())
         })??;
-        self.read(|c| check_place(c, 0, &picked.path, &picked.name))?;
+        self.read(|c| check_place(c, replace.unwrap_or(0), &picked.path, &picked.name))?;
         Ok(picked)
     }
 
@@ -171,7 +192,7 @@ impl Store {
         };
         self.read(|c| {
             let mut all = c.prepare(&format!(
-                "SELECT id, name, path, project_id, agents, hidden, device, inode
+                "SELECT id, name, path, project_id, agents, hidden, device, inode, volume, revision
                  FROM docs_folders
                  WHERE trashed_at IS NULL AND (?1 OR agents)
                    AND (project_id IS NULL OR project_id IN ({}))
@@ -186,6 +207,8 @@ impl Store {
                     project: r.get(3)?,
                     agents: r.get(4)?,
                     hidden: r.get(5)?,
+                    volume: r.get(8)?,
+                    revision: r.get(9)?,
                     identity: (r.get::<_, i64>(6)? as u64, r.get::<_, i64>(7)? as u64),
                 })
             })?;
@@ -201,7 +224,20 @@ impl Store {
         agents: bool,
         hidden: bool,
     ) -> Result<i64, CoreError> {
-        if folder.id == 0 || folder.increases_access(project, agents, hidden) {
+        let choice = (folder.id, &folder.path, project, agents, hidden);
+        self.save_docs_folder(ctx, folder, (project, agents, hidden), false, &choice)
+    }
+
+    pub fn save_docs_folder(
+        &self,
+        ctx: &Ctx,
+        folder: &DocsFolder,
+        settings: (Option<i64>, bool, bool),
+        replacing: bool,
+        input: &impl Serialize,
+    ) -> Result<i64, CoreError> {
+        let (project, agents, hidden) = settings;
+        if replacing || folder.id == 0 || folder.increases_access(project, agents, hidden) {
             let choice = folder.clone();
             if crate::ask_disk(Path::new(&folder.path), move || choice.open().is_ok()) != Some(true)
             {
@@ -217,8 +253,7 @@ impl Store {
         } else {
             "change_docs_folder"
         };
-        let choice = (folder.id, &folder.path, project, agents, hidden);
-        self.write(ctx, call, &choice, |tx| {
+        self.write(ctx, call, input, |tx| {
             if ctx.actor != Actor::Owner {
                 return Err(CoreError::Forbidden("Only the owner can change folders.".into()));
             }
@@ -232,17 +267,23 @@ impl Store {
                 check_place(c, 0, &folder.path, &folder.name)?;
                 let (device, inode) = folder.identity;
                 c.execute(
-                    "INSERT INTO docs_folders(name,path,device,inode,project_id,agents,hidden)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                    params![folder.name, folder.path, device as i64, inode as i64, project, agents, hidden],
+                    "INSERT INTO docs_folders(name,path,device,inode,project_id,agents,hidden,volume)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                    params![folder.name, folder.path, device as i64, inode as i64, project, agents, hidden, folder.volume],
                 )?;
                 (c.last_insert_rowid(), Value::Null)
             } else {
                 // The Mac asked about the previous access. A concurrent change needs a fresh decision.
+                if replacing {
+                    check_place(c, folder.id, &folder.path, &folder.name)?;
+                }
+                let (device, inode) = folder.identity;
                 let changed = c.execute(
-                    "UPDATE docs_folders SET project_id=?2, agents=?3, hidden=?4
-                     WHERE id=?1 AND trashed_at IS NULL AND agents=?5 AND project_id IS ?6 AND hidden=?7",
-                    params![folder.id, project, agents, hidden, folder.agents, folder.project, folder.hidden],
+                    "UPDATE docs_folders SET project_id=?2, agents=?3, hidden=?4,
+                     path=?5, device=?6, inode=?7, volume=?8, revision=revision+1
+                     WHERE id=?1 AND trashed_at IS NULL AND revision=?9 AND agents=?10",
+                    params![folder.id, project, agents, hidden, folder.path, device as i64,
+                            inode as i64, folder.volume, folder.revision, folder.agents],
                 )?;
                 if changed != 1 {
                     return Err(CoreError::Invalid("This folder changed. Open its settings again.".into()));

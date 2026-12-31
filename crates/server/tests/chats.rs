@@ -858,7 +858,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::PracticeReport
                 | WindowOp::PracticeProgress
-                | WindowOp::PickDocsFolder
+                | WindowOp::PickDocsFolder { .. }
                 | WindowOp::ShowDocsItem { .. }
                 | WindowOp::ReadDocsFolder { .. }
                 | WindowOp::ExportPages { .. }

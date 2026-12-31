@@ -15,7 +15,7 @@ import { Refused } from '../said/refused.tsx'
 import { Gone } from './gone.tsx'
 import { FolderHead } from './head.tsx'
 import { KeysFile } from './keys-file.tsx'
-import { IsAway, Listing } from './listing.tsx'
+import { IsAway, Listing, More } from './listing.tsx'
 import type { Folder, FolderEntry, OpenKeys, OpenNote, OpenTable, OpenText, OutsideChange } from './made-of.ts'
 import { Note } from './note.tsx'
 import { isNowhere, toList, toOpen } from './places.ts'
@@ -38,7 +38,7 @@ export interface FileHooks {
   useKeys: (path: string, isShown: boolean) => OpenKeys
   /** What has these words in its name, wherever it lies. `undefined` while it is looked for. Without
       words it asks for nothing. */
-  useFound: (words: string) => readonly FolderEntry[] | undefined
+  useFound: (words: string) => readonly FolderEntry[] | string | undefined
   usePageVersions: (page: number, version: number | null) => OldVersions
 }
 
@@ -86,6 +86,7 @@ const NEW = 'New note'
 /** A folder of the Mac in Docs: what lies in it at the left, and at the right what is open. */
 type ReadProps = Pick<FoldersProps, 'folder' | 'open' | 'entry' | 'onOpen' | 'seen' | 'onLook' | 'docsHref' | 'settingsHref' | 'hrefOf' | 'onAddFolder' | 'onLookAgain' | 'off' | 'useFound'> & {
   read: ReactNode
+  different?: boolean
   onMore?: (() => void) | undefined
   onUnfold: (paths: ReadonlySet<string>) => void
   onShowInFinder?: (path: string) => Promise<void>
@@ -103,7 +104,7 @@ export function Folders(props: FoldersProps | ReadProps) {
   const box = useGoesAway<HTMLDivElement>()
   const [words, setWords] = useState('')
   const hits = useFound(words.trim())
-  const found = useMemo(() => hits?.map(plainEntry), [hits])
+  const found = useMemo(() => typeof hits === 'string' ? undefined : hits?.map(plainEntry), [hits])
   /** The note that was made here last. */
   const [fresh, setFresh] = useState<string | null>(null)
   /** Those that were put in the trash here. */
@@ -180,7 +181,7 @@ export function Folders(props: FoldersProps | ReadProps) {
         ? []
         : [...waysTo(open).map((path) => ({ name: plainName(path.slice(path.lastIndexOf('/') + 1)), href: hrefOf(path) })), { name: entry?.name ?? plainName(open.slice(open.lastIndexOf('/') + 1)) }]),
   ]
-  const isAtRoot = open === '' && !isAtChanges
+  const isAtRoot = open === '' && !isAtChanges && !(live && props.different)
   const showInFinder = () => {
     onShowInFinder?.(isAtChanges ? '' : open).catch((why: unknown) => {
       toast({ text: 'The Finder didn’t show it', note: why instanceof Error ? why.message : 'Try again in a moment.', wrong: true })
@@ -205,7 +206,7 @@ export function Folders(props: FoldersProps | ReadProps) {
             </div>
             {/* With little room there is only this, and it has to say that the disk isn't here. */}
             {folder.away && <div className="folder-list-away"><IsAway away={folder.away} onLookAgain={props.onLookAgain} /></div>}
-            <FolderTree
+            {typeof hits === 'string' ? <Refused what="Couldn’t search the folder.">{hits}</Refused> : <FolderTree
               name={folder.name}
               seen={seen}
               onUnfold={live ? props.onUnfold : undefined}
@@ -220,10 +221,10 @@ export function Folders(props: FoldersProps | ReadProps) {
               isSearching={words.trim() !== ''}
               found={found}
               isOwn={(path) => own.current.has(path)}
-            />
+            />}
             <div className="docs-list-foot">
               {live && isAtRoot && !words.trim() && props.onMore && (
-                <span className="folder-list-away"><Button again onPress={props.onMore}>Show more</Button></span>
+                <div className="folder-list-away"><More onPress={props.onMore} returnTo={toList} /></div>
               )}
               {notUnfolded !== undefined && <Refused what={`“${plainName(unfolded?.split('/').at(-1) ?? '')}” wasn’t looked into.`}>{notUnfolded}</Refused>}
               {making.problem !== undefined && <Refused what="There is no new note.">{making.problem}</Refused>}

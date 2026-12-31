@@ -104,7 +104,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
         Op::Window(WindowOp::ShowDocsItem { .. }) => ("show docs item", Shows),
-        Op::Window(WindowOp::PickDocsFolder) => ("pick docs folder", Shows),
+        Op::Window(WindowOp::PickDocsFolder { .. }) => ("pick docs folder", Shows),
         Op::Window(WindowOp::AddDocsFolder { .. }) => ("add docs folder", Sets),
         Op::Window(WindowOp::ChangeDocsFolder { .. }) => ("change docs folder", Sets),
         Op::Window(WindowOp::ReadDocsFolder { .. }) => ("read docs folder", Shows),
@@ -1196,7 +1196,14 @@ impl Asked<'_> {
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => {
                 let mut hits = store.search_for(ctx, &words, limit)?;
-                crate::docs_folders::search(self.app, ctx, &words, limit, &mut hits)?;
+                crate::docs_folders::search(
+                    self.app,
+                    ctx,
+                    self.caller == Caller::Window,
+                    &words,
+                    limit,
+                    &mut hits,
+                )?;
                 value(Ok(hits))
             }
             // In a backup nothing is noted, not even who read a line of the shared brain.

@@ -3749,7 +3749,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CompanyKeys
         | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
-        | WindowOp::PickDocsFolder
+        | WindowOp::PickDocsFolder { .. }
         | WindowOp::ShowDocsItem { .. }
         | WindowOp::ReadDocsFolder { .. }
         | WindowOp::ExportPages { .. }
@@ -4021,7 +4021,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
-            WindowOp::NonLink | WindowOp::KeyModels { .. } | WindowOp::PickDocsFolder | WindowOp::ShowDocsItem {..} | WindowOp::ReadDocsFolder { .. } => 400,
+            WindowOp::NonLink | WindowOp::KeyModels { .. } | WindowOp::PickDocsFolder { .. } | WindowOp::ShowDocsItem {..} | WindowOp::ReadDocsFolder { .. } => 400,
             WindowOp::RunningText { .. } => 404,
             WindowOp::CanvasSince { .. }
             | WindowOp::BeforeJoin { .. }

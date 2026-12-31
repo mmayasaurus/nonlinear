@@ -63,6 +63,7 @@ pub struct DocsChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct DocsPlace {
+    pub revision: i64,
     pub id: i64,
     pub name: String,
     pub project: Option<i64>,
@@ -99,6 +100,7 @@ pub struct DocsEntry {
 #[serde(rename_all = "snake_case")]
 pub enum DocsRead {
     Listing {
+        stamp: String,
         entries: Vec<DocsEntry>,
         next: Option<u32>,
     },
@@ -109,7 +111,9 @@ pub enum DocsRead {
         stamp: String,
         links: Vec<(String, String)>,
     },
+    Times(Vec<(String, Ms)>),
     Unchanged,
+    Different,
     Away,
     Protected,
 }

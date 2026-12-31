@@ -348,7 +348,8 @@ fn only_one_file_reaches_other_programs() {
     // The key on the keyboard may have that name, but nothing that starts a program.
     let key = with("NSEventModifierFlags::Command");
     assert_eq!(with_word("Command"), key, "Command");
-    for other in ["NSWorkspace", "NSTask", "posix_spawn", "execv", "execve"] {
+    only_in("NSWorkspace", &[("outside.rs", 2)]);
+    for other in ["NSTask", "posix_spawn", "execv", "execve"] {
         only_in(other, &[]);
     }
     // No try gets as far as this, because it would open something on the screen.

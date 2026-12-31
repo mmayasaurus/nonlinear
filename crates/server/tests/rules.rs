@@ -748,7 +748,7 @@ fn docs_folders_only_read_the_disk() {
         ),
         (
             "crates/app/src/outside.rs",
-            "fn docs_item(&self, file:",
+            "impl Outside for TheMac {",
             "fn show_in_finder(",
         ),
     ] {

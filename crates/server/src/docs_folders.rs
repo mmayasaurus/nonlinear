@@ -42,6 +42,7 @@ pub(crate) fn list(app: &App, ctx: &Ctx, window: bool) -> Result<Value, Refusal>
             .filter(|f| window || f.agents)
             .map(|f| DocsPlace {
                 id: f.id,
+                revision: f.revision,
                 name: f.name,
                 project: f.project,
                 agents: f.agents,
@@ -52,10 +53,10 @@ pub(crate) fn list(app: &App, ctx: &Ctx, window: bool) -> Result<Value, Refusal>
     ))
 }
 
-pub(crate) fn picked(app: &App, path: &Path) -> Result<Value, Refusal> {
-    let folder = app
-        .store
-        .pick_docs_folder(path, app.settings.watching.user.as_deref())?;
+pub(crate) fn picked(app: &App, path: &Path, replace: Option<i64>) -> Result<Value, Refusal> {
+    let folder =
+        app.store
+            .pick_docs_folder_for(path, app.settings.watching.user.as_deref(), replace)?;
     let pick = new_key("pick_")?;
     let choice = DocsChoice {
         pick: pick.clone(),
@@ -66,20 +67,33 @@ pub(crate) fn picked(app: &App, path: &Path) -> Result<Value, Refusal> {
     Ok(json!(choice))
 }
 
-pub(crate) fn choice(app: &App, ctx: &Ctx, op: WindowOp) -> Result<DocsFolder, Refusal> {
-    match op {
-        WindowOp::AddDocsFolder { pick, .. } => app
-            .docs_pick
+pub(crate) fn choice(app: &App, ctx: &Ctx, op: &WindowOp) -> Result<DocsFolder, Refusal> {
+    let picked = |pick: &str| {
+        app.docs_pick
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .filter(|(key, _)| *key == pick)
+            .filter(|(key, _)| key == pick)
             .map(|(_, f)| f.clone())
-            .ok_or_else(|| Refusal::invalid("Choose the folder again in the Mac window.")),
-        WindowOp::ChangeDocsFolder { id, .. } => places(app, ctx)?
-            .into_iter()
-            .find(|f| f.id == id)
-            .ok_or_else(missing),
+            .ok_or_else(|| Refusal::invalid("Choose the folder again in the Mac window."))
+    };
+    match op {
+        WindowOp::AddDocsFolder { pick, .. } => picked(pick),
+        WindowOp::ChangeDocsFolder { id, from, pick, .. } => {
+            let folder = places(app, ctx)?
+                .into_iter()
+                .find(|f| f.id == *id)
+                .ok_or_else(missing)?;
+            if folder.revision != *from {
+                return Err(Refusal::invalid(
+                    "Folder settings changed. Review the new settings and try again.",
+                ));
+            }
+            match pick {
+                Some(key) => Ok(folder.reselected(picked(key)?)),
+                None => Ok(folder),
+            }
+        }
         _ => Err(missing()),
     }
 }
@@ -92,6 +106,7 @@ pub(crate) fn for_window(app: &App, ctx: &Ctx, op: WindowOp) -> Result<Value, Re
         offset,
         reveal,
         known,
+        visible,
     } = op
     else {
         return Err(missing());
@@ -111,6 +126,7 @@ pub(crate) fn for_window(app: &App, ctx: &Ctx, op: WindowOp) -> Result<Value, Re
             window: true,
             reveal,
             known,
+            visible,
         },
     )
 }
@@ -183,6 +199,7 @@ pub(crate) fn for_agent(
             window: false,
             reveal: false,
             known: None,
+            visible: vec![],
         },
     )
 }
@@ -194,6 +211,7 @@ struct Look {
     window: bool,
     reveal: bool,
     known: Option<String>,
+    visible: Vec<String>,
 }
 
 fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, Refusal> {
@@ -203,7 +221,11 @@ fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, R
         ask_disk(Path::new(&folder.path), move || look.at(&here)).unwrap_or(Ok(DocsRead::Away))?;
     // Permission may have been withdrawn while the disk was answering.
     if !places(app, ctx)?.contains(&folder)
-        || (!window && matches!(answer, DocsRead::Protected | DocsRead::Away))
+        || (!window
+            && matches!(
+                answer,
+                DocsRead::Protected | DocsRead::Away | DocsRead::Different
+            ))
     {
         return Err(missing());
     }
@@ -231,7 +253,25 @@ fn kind(path: &str) -> DocsKind {
     }
 }
 
-// Never follow a link, even for the date in a listing. Only inspect files on the page requested.
+fn changed_at(info: &rustix::fs::Stat) -> i64 {
+    info.st_mtime
+        .saturating_mul(1000)
+        .saturating_add(i64::from(info.st_mtime_nsec as u32) / 1_000_000)
+}
+
+fn modified(meta: &std::fs::Metadata) -> String {
+    format!(
+        "{}:{}:{}:{}:{}:{}",
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec(),
+        meta.ctime(),
+        meta.ctime_nsec()
+    )
+}
+
+// Never follow a link, even for the date in a listing.
 fn entries(
     root: &Fenced,
     parent: &str,
@@ -252,6 +292,10 @@ fn entries(
             continue;
         };
         let on_disk = i128::from(info.st_dev) as u64;
+        #[cfg(target_os = "macos")]
+        if nonlinear_core::code::dataless(info.st_flags) {
+            continue;
+        }
         if on_disk != device {
             continue;
         }
@@ -266,14 +310,13 @@ fn entries(
             _ => continue,
         };
         let name = if kind == DocsKind::Note {
-            name.rsplit_once('.').map_or(name, |(s, _)| s)
+            name.rsplit_once('.')
+                .filter(|(s, _)| !s.is_empty())
+                .map_or(name, |(s, _)| s)
         } else {
             name
         };
-        let at = info
-            .st_mtime
-            .saturating_mul(1000)
-            .saturating_add(i64::from(info.st_mtime_nsec as u32) / 1_000_000);
+        let at = changed_at(&info);
         if !visit(DocsEntry {
             name: name.into(),
             path,
@@ -326,52 +369,78 @@ impl Look {
         {
             return Err(missing());
         }
-        let Ok(root) = folder.open() else {
-            return Ok(DocsRead::Away);
+        let root = match folder.open() {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                return Ok(DocsRead::Different);
+            }
+            Err(_) => return Ok(DocsRead::Away),
         };
         if !self.words.is_empty() || root.directory(path).is_ok() {
-            let mut entries_here = Vec::new();
-            let mut skip = self.offset;
+            let mut all = Vec::new();
             let words = name_key(&self.words);
-            let mut visit = |entry: DocsEntry| {
-                if (!words.is_empty() && !name_key(&entry.name).contains(&words))
-                    || (!self.window
-                        && entry.kind != DocsKind::Folder
-                        && !can_read(&root, &entry.path))
-                {
-                    return true;
-                }
-                if skip > 0 {
-                    skip -= 1;
-                    return true;
-                }
-                entries_here.push(entry);
-                entries_here.len() <= PAGE
-            };
+            let mut stamp = String::new();
             if words.is_empty() {
-                entries(&root, path, folder.hidden, visit)?
+                let dir = root.directory(path).map_err(|_| missing())?;
+                let meta = dir.metadata().map_err(|_| missing())?;
+                stamp = modified(&meta);
+                if self.window && self.known.as_ref() == Some(&stamp) {
+                    // The directory has the same children. Only visible dates can have changed.
+                    let mut times = Vec::new();
+                    for name in self.visible.iter().take(PAGE) {
+                        if name.contains('/')
+                            || !inside(name)
+                            || (!folder.hidden && name.starts_with('.'))
+                        {
+                            continue;
+                        }
+                        if let Ok(info) = statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
+                            times.push((name.clone(), changed_at(&info)));
+                        }
+                    }
+                    return Ok(DocsRead::Times(times));
+                }
+                entries(&root, path, folder.hidden, |e| {
+                    all.push(e);
+                    true
+                })?;
             } else {
-                walk(&root, folder.hidden, &mut visit)
+                walk(&root, folder.hidden, |e| {
+                    if name_key(&e.name).contains(&words) {
+                        all.push(e);
+                    }
+                    true
+                });
             }
-            let next = (entries_here.len() > PAGE).then(|| self.offset.saturating_add(PAGE as u32));
-            entries_here.truncate(PAGE);
-            entries_here.sort_by_cached_key(|e| (e.kind != DocsKind::Folder, name_key(&e.name)));
+            all.sort_by_cached_key(|e| {
+                (
+                    e.kind != DocsKind::Folder,
+                    name_key(&e.name),
+                    e.path.clone(),
+                )
+            });
+            let mut page = Vec::new();
+            let mut next = None;
+            // The cursor counts sorted candidates, including any skipped private files.
+            for (i, entry) in all.into_iter().enumerate().skip(self.offset as usize) {
+                if !self.window && entry.kind != DocsKind::Folder && !can_read(&root, &entry.path) {
+                    continue;
+                }
+                if page.len() == PAGE {
+                    next = Some(i as u32);
+                    break;
+                }
+                page.push(entry);
+            }
             return Ok(DocsRead::Listing {
-                entries: entries_here,
+                entries: page,
                 next,
+                stamp,
             });
         }
         let file = root.file(path).map_err(|_| missing())?;
         let meta = file.metadata().map_err(|_| missing())?;
-        let stamp = format!(
-            "{}:{}:{}:{}:{}:{}",
-            meta.ino(),
-            meta.len(),
-            meta.mtime(),
-            meta.mtime_nsec(),
-            meta.ctime(),
-            meta.ctime_nsec()
-        );
+        let stamp = modified(&meta);
         if self.known.as_ref() == Some(&stamp) && self.window {
             return Ok(DocsRead::Unchanged);
         }
@@ -473,6 +542,7 @@ fn targets(root: &Fenced, path: &str, text: &str, hidden: bool) -> Vec<(String, 
 pub(crate) fn search(
     app: &App,
     ctx: &Ctx,
+    window: bool,
     words: &str,
     limit: usize,
     hits: &mut Vec<Hit>,
@@ -483,7 +553,7 @@ pub(crate) fn search(
     let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
     let mut found = Vec::new();
     let until = Instant::now() + Duration::from_secs(2);
-    for folder in places(app, ctx)? {
+    for folder in places(app, ctx)?.into_iter().filter(|f| window || f.agents) {
         if Instant::now() >= until || found.len() >= PAGE {
             break;
         }

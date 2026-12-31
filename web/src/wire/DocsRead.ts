@@ -2,4 +2,4 @@
 import type { DocsEntry } from "./DocsEntry.ts";
 import type { DocsKind } from "./DocsKind.ts";
 
-export type DocsRead = { "listing": { entries: Array<DocsEntry>, next: number | null, } } | { "file": { kind: DocsKind, text: string | null, media: string | null, stamp: string, links: Array<[string, string]>, } } | "unchanged" | "away" | "protected";
+export type DocsRead = { "listing": { stamp: string, entries: Array<DocsEntry>, next: number | null, } } | { "file": { kind: DocsKind, text: string | null, media: string | null, stamp: string, links: Array<[string, string]>, } } | { "times": Array<[string, number]> } | "unchanged" | "different" | "away" | "protected";

@@ -408,7 +408,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
         ("pages", &[], "id"),
-        ("docs_folders", &[], "id"),
+        ("docs_folders", &["revision"], "id"),
         ("page_links", &[], "page_id, name"),
         (
             "text_page_links",
