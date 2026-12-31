@@ -380,6 +380,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |
 | `WayMoreNow` | Way of working with review round options | not built | | |
 | `IssueStepsNow`, `IssueStepsNowSmall` | Issue steps with joined agent and switch | not built | | |
+| `ReviewRunning` | Reviews before a pull request | not built | Issue steps | Merino is fixing three problems Gemini found. The next reviewer waits for the fixes. |
 | `ReviewLastRound` | Question after last review round (4 buttons) | not built | | |
 | `OpenedEarly` | Notice when PR opened before review rounds | not built | | |
 | `CommandsPane` | Native pane approving owner's own commands | not built | | |
@@ -391,6 +392,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LiveKeyHeld` | Typing notice holding back suspected secret key | not built | | |
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
 | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/proof`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. |
+| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | not built | proof.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The differences table stays. |
+| `ReviewersAdd` | Add reviewer | not built | Team settings > Proof | Search accounts, models and agents. Paid reviews count toward the key’s limit. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
 | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` | Inbox Suggested tab with Take/Change/Leave | not built | | |
 | `PracticeFind` | Practice section in Preferences General | built | `/preferences`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
@@ -520,6 +523,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LeadFailedButtonsSmall` | Small-window three-tries screen with Pause and Stop | `page ready` | several.tsx, plan-runs.tsx | |
 | `PageMove` | Moving and folding pages inside a nested tree | `built` | `/docs`, page-tree.tsx, moving.ts | |
 | `PageShare` | Sharing a page with agents and other people | `begun` | `/project/:project/pages`, article.tsx, share.tsx | Agents can be kept out, read only or edit. No `Can suggest` or sharing with people. |
+| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives two agents access. “Send to…” sends one of them a link with a message. |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |

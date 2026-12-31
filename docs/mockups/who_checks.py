@@ -52,6 +52,12 @@ def WhoChecks(small=False, mode="Light"):
     Something else for pull requests, per-project and per-type-of-work differences,
     and folded Before a card moves."""
     p = Page()
+    proof = proof_body(p, small)
+    body = sidebar(p, "team", small) + main(proof)
+    return page("Proof: Who checks an agent’s work", p, body, small, mode=mode)
+
+
+def proof_body(p, small, review_row=""):
     intro_ = (
         f'<p style="margin: 0 0 {8 if small else 12}px; font-size: {13 if small else 14}px; '
         f'line-height: 1.44; max-width: 76ch; {MUT}; text-wrap: pretty">'
@@ -82,7 +88,7 @@ def WhoChecks(small=False, mode="Light"):
         f'<div>{rad(p, "Something else for pull requests", "The same", "The same", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=pr_pad)}</div>'
         f'</li>'
     )
-    team_card = card([team_head, pr_row], "Who checks an agent’s work for Nonlinear")
+    team_card = card([team_head, review_row or pr_row], "Who checks an agent’s work for Nonlinear")
 
     # Card 2: Differences by project, type of work, and type in a project (the nearest counts)
     diff_head = (
@@ -147,10 +153,12 @@ def WhoChecks(small=False, mode="Light"):
         if small else
         "Proof levels by type of work, required before moving, and branch checks."
     )
+    if review_row:
+        more_says = "Review filters, proof levels and checks before a card moves."
     more_card = (
         f'<div style="margin-top: {9 if small else 14}px; border: 1px solid var(--line); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card)">'
-        f'{_fold_row(p, "More options", 3, more_says, pad=13 if small else 16, small=small)}</div>'
+        f'{_fold_row(p, "More options", 5 if review_row else 3, more_says, pad=13 if small else 16, small=small)}</div>'
     )
 
     inner = intro_ + team_card + diff_head + diff_card + more_card
@@ -168,8 +176,7 @@ def WhoChecks(small=False, mode="Light"):
     head_ = pagehead("Settings of Nonlinear", "proof", tabs, right)
     if small:
         head_ = head_.replace("gap: 18px; min-height", "gap: 10px; min-height").replace("padding: 0 11px", "padding: 0 8px")
-    body = sidebar(p, "team", small) + main(head_ + col_)
-    return page("Proof: Who checks an agent’s work", p, body, small, mode=mode)
+    return head_ + col_
 
 
 # ================================================================

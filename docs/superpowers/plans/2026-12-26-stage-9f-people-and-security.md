@@ -880,6 +880,8 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 - [ ] **Step 3: Run, implement as drawn, run.** **Commit:** `git commit -m "web: add the screens for people and their teams"`
 
 ### Task 11b: "Other people" in the window "Share…", and a share's page *(first half)*
+
+On pages, keep "Only some…" for agents and AIs and "Send to…" for an agent, chat or room above "Other people", whether sharing with people is on or off. Keep the access check and the link to the latest text from Stage 7, Task 9b (`PageShareAgents`, `PageShareAgentsSmall`).
 **Files:** Create: `web/src/screens/share/`. Modify: `web/src/parts/share/{Share,OtherPeople}.tsx` (stage 7, Task 9b, which this task waits for), `web/src/screens/{project,issue,docs,files,canvas,rooms,chats,preferences,security,inbox}/`. Test: `web/tests/share.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes. The list is at the end of this plan.

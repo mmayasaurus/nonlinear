@@ -139,6 +139,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 6d/45 | Check rules at each step, and let only you turn a protection off | |
 | 6d/47 | Say a rule to an agent when it matters | |
 | 6d/48 | Say which step of the work comes next | |
+| 6d/49 | Choose reviewers in Proof and review changes before opening a pull request | |
 | 6d/50 | Run a command of your own as a step of the work | |
 | 6d/54 | Ways of working in the window, and how each rule is kept | |
 | 6d/54b | One box for every wish: "What should be different?" | |
@@ -733,6 +734,13 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Nonlinear follows the work on itself, and from here on an upgrade never loses anything.
 - Done: Cut off at any moment, an upgrade leaves the old version or the new one, and one copy from before it.
 - Done: "Who checks an agent's work" has its four choices, for a team, a project and a type of work, and the nearest one counts.
+- Done: Team settings > Proof has "Review before pull requests" with an on/off switch. Each project can have its own settings. The differences table stays.
+- Done: "Number of reviews" offers 1 by default, 2, 3 or "Custom…", with "Each review uses the reviewer’s plan." beside it.
+- Done: The owner can reorder Reviewers by dragging or using the keyboard. Ways of working set the count and use this same list.
+- Done: "Add reviewer…" searches by account across all connected AIs, keys, models at OpenRouter and other services, models on this Mac and crew members. New connections appear immediately.
+- Done: Each line can specify a model, effort and account or use the account's review defaults. Different models from the same company can have their own lines.
+- Done: Paid reviewers show the key's limit and the amount left. Free models say "Free". Models that can't run tests say "Reads only".
+- Done: "Only for changes over … lines" and "Not for documents" are under More options.
 - Done: An older app refuses a newer database in plain words.
 - Done: The owner has opened the release app on their Mac, chosen a second backup folder off the Mac, and added the crew.
 - Done: Every open task of the plans is an issue in it, brought by `scripts/bring-plans.py`. It ran in a test copy first, and the owner has seen the board there.
@@ -2165,7 +2173,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The reviewer looks by itself first, before it reads what others found.
 - Done: An important finding needs something that can be checked.
 - Done: If a finding says that a test fails, that test is run once.
-- Done: The first round goes to another family of models, and later ones to somebody new.
+- Done: The step is called "Review". After the build and the owner's commands, each review goes to the next eligible entry in the project's or team's list in Proof.
+- Done: Every connected account, key, service model, local model and crew member can be added without a fixed list of names.
+- Done: "Skip the AI that wrote it" starts on and uses the model's maker across accounts and services, including Claude through OpenRouter.
+- Done: Removing an account leaves its line off and marked "Not connected". The issue names each reviewer skipped and why, including a missing sign-in or exhausted allowance.
+- Done: If no reviewer is available, Nonlinear asks by default. The owner can choose to wait or continue without review.
+- Done: Adding a paid reviewer approves charges for its reviews only up to the key's limit.
+- Done: Every reviewer can read the change. Only those with folder access can run tests. Nonlinear tries a test named by a reviewer marked "Reads only".
+- Done: The next reviewer sees the builder's fixes. Reviews stop early by default when nothing important is found.
+- Done: The pull request waits until reviews finish. Agents the owner opened only get a reminder unless "Also for agents that I open myself" is on.
+- Done: The public pull request names reviewers and reports problems found and fixed only if the owner turns this on. It starts off.
 - Done: The findings go back to the conversation in which the work was done.
 - Done: Whoever built it answers each finding, and the next reviewer judges the answer.
 - Done: If nothing was changed in a round, it isn't repeated.
@@ -2316,7 +2333,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/6
 
 - For: An agent works on a page with the same few commands as on an issue, and can't write over somebody's words.
-- Done: A page read by `non` comes out exactly as it is saved.
+- Done: Agents get Markdown with headings, lists and tables. Picture names and numbers replace image data, visual details such as column widths stay out, and each long address appears once at the end of its section.
+- Done: Above about 2,000 words, the agent gets headings with sizes and the requested section first. "all" gives the full page.
+- Done: Reading with `--raw` returns the exact Markdown. Writing back preserves the page's formatting.
 - Done: An agent that read a page can write it without naming a version.
 - Done: Two sessions of one agent don't mix up what each has read.
 - Done: If both changed the same place, the agent gets both texts and the command to run next.
@@ -2368,6 +2387,9 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An agent that may only read is refused each change in one sentence.
 - Done: No agent finds a chat before the owner has pressed for it, whatever the project says.
 - Done: "Share…" stands at the head of each thing and in ⌘K, and in words beside it stands what holds, such as "Agents can read it".
+- Done: "Only some…" lets the owner pick agents and AIs. Unselected agents cannot find or access the page anywhere, including search and the shared brain.
+- Done: "Send to…" sends the owner's line and a link to an agent, chat or room. The link opens the latest version of the page.
+- Done: When the agent lacks access, the window says so and offers to change it. Sending the link alone never changes access.
 - Done: Giving more rights asks one question.
 - Done: "Other people" is one quiet line there as long as sharing with people is off.
 - Done: All other tests that the plan names for this task pass, too.
@@ -3385,7 +3407,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The list begins with what holds up the most, then with what is riskiest, and an entry can be put aside.
 - Done: Tests and files that programs made are folded, and the page says how many lines it leaves out.
 - Done: Each finding can be sent to the agent, asked about, called untrue or accepted with a reason, or made into an issue.
-- Done: "Something else for pull requests" under "Who checks an agent's work" counts for the next review.
+- Done: The pull request column in the Proof differences table starts at "The same" and counts for the next review.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9c/7
@@ -4358,6 +4380,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Before anything is shared, the owner sees who gets what, and what stays behind.
 - Done: If sharing with people is off, "Other people" is one quiet line that leads to it, and "Your agents" above it works as before.
+- Done: With sharing on or off, "Only some…" and "Send to…" keep working above "Other people", including the access check and link to the latest page.
 - Done: The window begins with "Can look" and without an end.
 - Done: People and groups are found by typing.
 - Done: It says before the press what goes along, what doesn't, and that nobody can call back what was read.
@@ -7574,6 +7597,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: An agent starts its work with the pages that matter for it, without being told of them.
 - Done: A hit says what it is, where it stands and why it was found.
+- Done: An agent's search returns matching passages of about 300 words from visible pages and respects "Only some…".
 - Done: The map of the pages lists them in order, each with one line on what it is about.
 - Done: If the map gets too long, it shows the upper levels and says how many more there are.
 - Done: A page without a text says so.

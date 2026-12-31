@@ -72,6 +72,7 @@ The approved look, and the scripts that draw it.
 - `teams_and_agents.py` (set `teams31`, December 18, 2026) brings teams and people together, shows an orchestrator’s agents beside its chat, and gives every page the same window tabs, sidebar sections and menus. See the list below for the four plans.
 - `chat_messages.py` (set `chats31`, December 18, 2026) shows message actions, chat add-ons and the controls around the text field.
 - `tool_store.py` (set `store31`, December 18, 2026) shows where to find tools, skills and plug-ins and how to change which ones a chat can use.
+- `reviewers.py` (set `review31`, December 18, 2026) shows reviewers in Proof, reviews on an issue and page sharing with agents.
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
@@ -726,3 +727,13 @@ The chat footer shows “62% context used.” Narrow chats show “62%” with t
 | Task 12b, the default and exceptions | `ToolsWhere` |
 
 Find more takes the place of the suggestions and Registry search in `ToolsUpdated`. The listings are examples. In the smallest window the list scrolls between the filters and the Registry switch. In `ToolsWhere`, Notion is on for Claims and status. The choices are Default, On and Off. In `ChatTools`, only Notion says “Changed for this chat.” Reset restores the project default. The percentages under “Context used” show how much of the chat’s context each item uses.
+
+### Set `review31` · Reviewers and sharing a page with agents
+
+| Plan | Drawings |
+| --- | --- |
+| Stage 1b, Task 20 and Stage 6d, Task 49, Team settings > Proof | `Reviewers`, `ReviewersDark`, `ReviewersSmall` |
+| Stage 6d, Task 49, add a reviewer and follow reviews on an issue | `ReviewersAdd`, `ReviewRunning` |
+| Stage 7, Task 9b and Stage 9f, Task 11b, Share… | `PageShareAgents`, `PageShareAgentsSmall` |
+
+`Reviewers` updates `WhoChecks` and keeps the differences table. Proof is the only place to set the order before a pull request. `ReviewRunning` shows two reviews selected from a list of three. `PageShareAgents` shows who has access and who will get a link.

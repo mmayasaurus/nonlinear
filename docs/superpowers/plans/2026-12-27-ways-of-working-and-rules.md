@@ -4,7 +4,7 @@
 
 **Goal:** Every piece of work goes through the steps that the owner chose for it, and every rule that they wrote reaches the agents in the way that suits it.
 
-**Architecture:** This is 6d, on top of 6c. A way of working is data, not a script. What comes next in it is one pure function that stage 6's driver asks. Adversarial review rounds are 9c's reviews, on a commit, so they can come before there is a pull request.
+**Architecture:** This is 6d, on top of 6c. A way of working is data, not a script. What comes next in it is one pure function that stage 6's driver asks. Review rounds are 9c's reviews, on a commit, so they can come before there is a pull request.
 
 **Tech Stack:** That of stage 6. **No new library.**
 
@@ -14,18 +14,18 @@
 
 ## The short design of 6d
 
-**Words used here.** *Way*: a list of steps. *Round*: one adversarial review of one commit. *Going back*: the work returns to whoever built it, inside of one step.
+**Words used here.** *Way*: a list of steps. *Round*: one review of one commit. *Going back*: the work returns to whoever built it, inside of one step.
 
 ### The steps
 
-A way is made of these. Each has who does it (a job, or somebody by name), how often it may go back to whoever built it (3 times at first), and what comes then.
+Review uses the list in Proof. For other steps, choose a job or name someone. Each step says how often work can go back to the builder (3 times at first) and what happens next.
 
 | Step | What you set | Who makes sure |
 |---|---|---|
 | **Plan first** | Your yes: always, only for big ones (more than 8 files, or risk from "look closer" on), never. Whether one more agent looks at it | Code: no building before it |
 | **Build** | Tests first, yes or no | "Tests first" is told, not made sure |
 | **Your commands** | Which ones. They have to end well | Code runs them itself |
-| **Adversarial review** | How many rounds. Stop early. Somebody new each round. Another family. What to look for. What counts: only important, or everything. What happens if something is still open at the end | Code counts the rounds and the open findings |
+| **Review** | Number of reviews. Use the ordered list in Team settings > Proof | Code counts reviews and open findings before the pull request |
 | **Second opinion** | Nothing. It is stage 6's | As there |
 | **Show me** | Whether you look before it goes on | Code: a picture, a link, or the sentence why there is none |
 | **Open the pull request** | Draft or ready. At most so many changed lines, else split | Code opens it |
@@ -41,21 +41,33 @@ A way is made of these. Each has who does it (a job, or somebody by name), how o
 | Way | Its steps | More runs than today |
 |---|---|---|
 | **Quick** | Build, your commands, pull request, merge | 0 |
-| **Usual** | Build with tests first, your commands, one round of adversarial review, pull request, check, merge | 1 |
+| **Usual** | Build with tests first, your commands, one round of review, pull request, check, merge | 1 |
 | **Careful** | Plan first (your yes only for big ones), build with tests first, your commands, three rounds (stopping when one finds nothing important), a second opinion, pull request (a draft, at most 400 changed lines), comments, check by another agent, merge (ask me from "look closer" on), afterwards | 4 |
 
 Where a way has no step for comments, a check or a merge, what holds today goes on: stage 6 answers comments, and the team's rule says who checks. The plan costs no run of its own if whoever builds writes it, which is so as long as the job "Plan" is open.
+
+**Reviewers** *(the owner, on 2026-12-31: "a "reviewers" setting, where users can set a rule for PRs to be reviewed by the user's choice of other AI types in descending order *before* they're actually submitted to github, so people can have their agents make fixes to things before they go through checks and everything?")*
+
+**Team settings > Proof > Review before pull requests** is the one place to set the list. Each project can have its own. Turn reviews on or off and choose "Number of reviews": 1 (the default), 2, 3 or "Custom…". Beside the number: "Each review uses the reviewer’s plan." A way of working can set the count, never a separate list.
+
+- **Reviewers.** Drag the handles or use the arrow keys to set the order. Each line names an AI and can specify a model, effort and account. "Default" uses the account's review settings. Two models from the same company can have separate lines.
+- **Add reviewer…** *(the owner: "Reviewers should list every type of model/account the user has set up, so if they plug in Openrouter or something they can have that as one of their set reviewer models")* Group choices by account and search them all from one field. Include every connected AI account, API key, every model offered through OpenRouter or another service with a key, models on this Mac and agents in the crew. Read the connections as they change. Never hardcode names.
+- **Paid** shows the key's limit and what's left. Adding the reviewer approves spending on its reviews up to that limit. Free models say "Free". Removing an account leaves its line off, marked "Not connected".
+- Every reviewer can read a change and report problems. Only one that can work in a folder can run tests. The others say "Reads only". Nonlinear runs a test named in a finding even when the reviewer can only read.
+- **More options** includes "Only for changes over … lines" and "Not for documents". Agents the owner starts get a reminder unless "Also for agents that I open myself" is on. Naming reviewers in the pull request is off by default because it is public. When enabled, it can say "Reviewed by Gemini: 3 found, 3 fixed".
+
+Drawings: `Reviewers`, `ReviewersDark`, `ReviewersSmall`, `ReviewersAdd`, `ReviewRunning`.
 
 ### What a round is
 
 1. **A round belongs to a commit.** It is written down before the reviewer starts.
 2. **The reviewer looks alone first.** It gets the issue, "Done means", your rules for reviewers, the change, and which tests were changed or removed. Not what the builder says, and not what earlier rounds found. When its own findings are in, it gets what is still open and says for each: mended, still there, or doesn't apply and why.
 3. **Important needs something to check:** a test that fails, a line, or a case with its steps. Without that it is kept as a small one.
-4. **Another family first, then somebody new.** If both can't be had, the one who looked longest ago looks again in a new conversation, and the page says so.
+4. **Take the next reviewer in order.** Build, run the owner's commands, then review before opening the pull request. "Skip the AI that wrote it" starts on and goes by the model's maker across accounts and services. Claude through OpenRouter is still Claude. Skip disconnected or signed-out reviewers and those with no allowance left. Show who was skipped and why. If no one can review, follow the owner's choice: wait, continue without review or ask me (the default). Send findings back to the builder's chat. The builder fixes them before the next reviewer sees the updated change. Stop early when a review finds nothing important (on by default). Hold the pull request until reviews finish so GitHub checks the reviewed change.
 5. **What changes after the last round is looked at again** if it is more than 100 lines or raises the risk: one more round, once. Smaller changes are named to whoever checks.
 6. **The builder can't talk a finding away.** It mends it, or says why it doesn't apply. The next reviewer decides, or you.
 
-**Points 2, 3, 5 and 6 are how it is at first.** Each is a setting of the step, under its folded line. The last one is in sight, because it gives a right:
+**Points 2, 3, 5 and 6 are how it is at first.** These review settings belong in Proof, under the folded line. The last one is in sight, because it gives a right:
 
 | At first | Instead | What can go wrong |
 |---|---|---|
@@ -171,7 +183,7 @@ It is the box for a new rule, on top of the page "Rules", and it also takes what
 | Ask me before you add a package | A rule |
 | Explain things as if I were new to this | A rule for every agent, always in mind |
 | Three reviews before every pull request | A step in a way of working |
-| agent-b should do all the reviews | A job in "Who does what" |
+| agent-b should do all the reviews | Reviewers in Team settings > Proof |
 
 **One card shows** what would be set, where it stands afterwards, and what it costs if it costs something ("about 2 more runs for each issue"). It has "Do it", "Change it first" and "Not now". A wish with two parts gets two cards. If it isn't clear, there is one question, never two. Money, sign-ins, commands, a company's own text, what protects you, and the hours, the number and the share of a plan of agents have a place of their own: the card says where, goes there with the number filled in, and makes no rule beside it.
 
@@ -274,7 +286,7 @@ pub struct WhichWay { pub fits: Filter, pub way: i64, pub from: Option<Risk> }  
 pub struct WayStep { pub id: u32, pub what: StepWhat, pub who: Option<ForWhom>, pub back: u32 }                      // `who` None: the job that belongs to the step
 pub enum StepWhat { PlanFirst { yes: PlanYes, looked_at: bool }, Build { tests_first: bool }, Commands { which: Vec<i64> }, Adversarial(Rounds), Opinion, ShowMe { ask: bool },
                     OpenPull { draft: bool, most_lines: Option<u32> }, Comments { wait_for: Vec<String>, minutes: Option<u32>, rounds: u32 }, Check { level: ProofLevel, different_here: bool }, Merge(MergeHow), Afterwards { note: bool, issues: bool, folder: bool } }
-pub struct Rounds { pub rounds: u32, pub stop_early: bool, pub new_each: bool, pub other_family: bool, pub look_for: Vec<LookFor>, pub counts: WhatCounts, pub then: StillOpen,
+pub struct Rounds { pub rounds: u32, pub stop_early: bool, pub look_for: Vec<LookFor>, pub counts: WhatCounts, pub then: StillOpen,
                     pub alone_first: bool, pub something_to_check: bool, pub again_from: Option<u32>, pub builder_may_close: bool }     // true, true, 100 lines, false at first
 pub enum PlanYes { Always, OnlyBig, Never }   pub enum LookFor { Security, LostData, Beginners, Own(String) }   pub enum WhatCounts { Important, Everything }
 pub enum StillOpen { AskMe, OneMoreBuilder, GoOnAndSay }   pub enum MergeHow { ByItself, AskMe, AskFrom(Risk) }
@@ -286,7 +298,7 @@ pub fn way_of(ways: &Ways, issue: &IssueRow, risk: Option<Risk>, today: Date) ->
 OwnerOp::{SaveWays { from: u32, body: NewWays }, SetWay { issue: String, way: Option<i64> }};     Inside::use_new_ways(pieces: Vec<i64>)     // the setting `ways.on`: as long as it is off, `way_of` isn't asked and all goes on as in stage 6
 Op::TakeWay { piece: i64, way: i64, why: String }                                   // for the main agent: a stricter one. With the tick for ways: any
 ```
-**Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner's, but for what can't be: there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Every other step may stand as often as they like, also after the merge. If a review only stands there, the page says when it is saved: "Then it is merged before anybody looked."
+**Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner's, but for what can't be: there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Reviews before pull requests follow the owner’s commands and must finish before the pull request opens. Other steps can repeat.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -327,7 +339,7 @@ pub struct PullText { pub title: String, pub body: String, pub commits: Vec<Stri
 pub struct RuleFacts { pub last_commit: Option<Ms>, pub failed: u32, pub done_means: bool, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
 pub fn in_force(rules: &[HouseRule], who: &WhoGets, repo: Option<&str>) -> Vec<InForce>;                                                  // pure: `goes_for`, and then of two `Checked` with a number for the same thing only the nearest. Says for each where it comes from, and what it counts in place of
 pub fn broken(rule: &Checked, change: &[SortedFile], text: &PullText, facts: &RuleFacts) -> Option<Broken>;    // pure
-pub struct Protections { pub no_force: bool, pub mine_too: bool,                                                             // mine_too: "Also for agents that I open myself". Who reviews and who checks: `who_checks` (1b, Task 20), and no field here
+pub struct Protections { pub no_force: bool, pub mine_too: bool,                                                             // mine_too: "Also for agents that I open myself". Who checks finished issues and open pull requests: `who_checks` (1b, Task 20), and no field here
                          pub at_once: u32, pub tries: u32, pub share_of_plan: u8, pub without_a_reading: bool,
                          pub turns_an_hour: u32, pub reviews_a_day: u32, pub handed_on: u32, pub small_tasks: u32,
                          pub yes_days: Option<u32>, pub pieces: u32, pub parts: u32, pub from_notes: u32, pub opinions: u32,  // yes_days None: until the goal is done
@@ -491,30 +503,39 @@ waiting_costs_nothing()                                // each `WaitsFor`: no ru
 a_joined_agent_moves_no_step()                         // it comments, proves and hands over; it takes over: same step, same round, no failed try
 ten_thousand_ways_end()                                // made-up ways, findings and stops: each ends in Finished or at the owner; no step is done twice, none is left out; one of them has 1,000 rounds and 1,000 times back, is stopped at round 300, goes on there, and `more_runs` counts it
 ```
-- [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, also for the first step: one row in `way_runs`; 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Adversarial review, round 2 of 3: 1 important finding, being mended").
+- [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, also for the first step: one row in `way_runs`; 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Review, round 2 of 3: 1 important finding, being mended").
 - [ ] **Step 3: Run, implement, run.** Expected: 15 passed. **Step 4: Commit.** `git commit -m "core: say which step comes next, and write it down first"`
 
-### Task 49: Server: rounds of adversarial review
+### Task 49: Reviewers and rounds of review before a pull request
 
-**Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs`
+**Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Also modify Team settings > Proof and its project settings. Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs` and the Proof page
 
 **Waits for:** Task 48, 9c's Tasks 3 and 4.
 
-**Interfaces. Consumes:** `begin_review`, `hand_in`, `NewFinding`, `Weight`, `may_judge`, `risk_of` (9c), `Shown` (stage 6), `rank` with `judges`, `new_each` and `family` (Task 27). **Produces:**
+**Interfaces. Consumes:** `begin_review`, `hand_in`, `NewFinding`, `Weight`, `may_judge`, `risk_of` (9c), `Shown` (stage 6), the project or team list in Proof, with eligibility checks from Task 27. **Produces:**
 ```rust
 pub struct ReviewOf { pub clone: i64, pub branch: String, pub commit: String, pub pull: Option<PullRef>, pub round: Option<i64> }     // takes the place of `pull: PullRef` in 9c's `begin_review`; the first three as in 11a's `PinnedTo::Lines`
 NewFinding { .., pub shows: Option<Shown> }                                                      // without it, `Must` is kept as `Should`
-RunKind::Reviews                                                                                 // a fresh worktree at that commit; reads, runs tests, changes nothing on the branch
+RunKind::Reviews                                                                                 // reads that commit; only reviewers with folder access can run tests in a fresh worktree; no branch changes
 Op::StillOpen { review: i64, each: Vec<(i64, OldOne)> }                                          // OldOne: Mended, StillThere, DoesntApply(String). Only after `hand_in` of the same review
 ```
-9c's reviews belong to a pull request. Here there is none yet, so they belong to a commit of a branch. When the pull request comes, they come along.
+9c's reviews belong to a pull request. Here there is none yet, so they belong to a commit of a branch. When the pull request comes, they stay linked to it in Nonlinear. Only publish the summary if the owner opted in.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 the_reviewer_looks_alone_first()                       // its brief has neither what the builder says nor any earlier finding; `StillOpen` before `hand_in` is refused
 an_important_one_needs_something_to_check()            // a failing test, a line of this commit, a case with steps; else it is kept as small and says why
 a_test_that_is_said_to_fail_is_run_once()              // in the reviewer's own copy, by us: it passes, so the finding is small
-another_family_first_then_somebody_new()               // four agents in two families, rounds 1 to 3; the page says "the same one as in round 1, in a new conversation"
+whatever_is_connected_can_be_added()
+claude_by_way_of_another_service_is_still_claude()
+a_reviewer_that_only_reads_says_so()
+a_paid_reviewer_stops_at_its_keys_limit()
+the_list_decides_who_reviews_next()
+whoever_wrote_it_is_skipped()
+one_without_allowance_is_skipped_and_named()
+nobody_left_asks()
+the_pull_request_waits_for_the_last_review()
+the_next_reviewer_gets_the_fixed_state()
 findings_go_back_to_the_same_conversation()            // all of them at once, not one by one
 the_builder_answers_and_the_next_one_judges()          // "doesn't apply" by the builder alone closes nothing
 a_round_that_changed_nothing_isnt_repeated()           // no commit and no answer: asked once, then a failed try
@@ -526,7 +547,7 @@ whoever_joined_had_a_part()                            // and is asked for no ro
 each_setting_of_a_round_does_that_and_nothing_else()   // the four of the design's table, one by one
 the_limit_comes_in_the_middle()                        // it rests as in stage 6 and goes on in the same round; no second reviewer begins
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 14 passed, and all of 9c's own. **Step 3: Commit.** `git commit -m "server: rounds of adversarial review before a pull request"`
+- [ ] **Step 2: Run, implement, run.** Expected: 23 passed, and all of 9c's own. **Step 3: Commit.** `git commit -m "server: rounds of review before a pull request"`
 
 ### Task 50: The owner's own commands
 
@@ -573,7 +594,7 @@ a_hundred_hard_stops_in_careful()                      // 6 pieces: each step on
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 next_step_says_what_is_done_and_what_is_missing()      // under 300 words, exit 0 in every case, also without a way and with everything missing
-the_hook_says_one_line_when_a_pull_request_is_opened() // the moment `OpensAPull`: "TST-12 goes the way Careful. Not done yet: adversarial review, 3 rounds." Exit 0, under 2 s, no refusal as it is at first
+the_hook_says_one_line_when_a_pull_request_is_opened() // the moment `OpensAPull`: "TST-12 goes the way Careful. Not done yet: review, 3 rounds." Exit 0, under 2 s, no refusal as it is at first
 non_pr_opens_it_all_the_same()                         // exit 0; its text gets the line "Opened before its 3 review rounds"
 the_card_says_it_and_it_isnt_clean()                   // `Not([Steps])`; whoever opens it another way gets the same on the card, and nothing is written on GitHub
 only_what_nonlinear_saw_counts_as_done()               // "I ran the tests" is "Not known"; reviews, comments, checks and proof are seen
@@ -581,7 +602,7 @@ a_round_can_be_asked_for_and_taken_by_somebody_on_shift()     // `non next` offe
 they_can_be_done_afterwards()                          // then: "Reviewed after it was opened: 3 rounds", and it can be clean
 merged_too_early_waits_for_a_check()                   // also at the level "checks are enough", and not when "Who checks an agent's work" says "Nobody"; one line in the Inbox; what a later round finds becomes issues
 reviews_begin_by_themselves_only_where_it_is_on()      // the pane alone turns it on; the 11th of a day waits, and at 80 % none, as long as those are the numbers
-held_back_only_where_the_owner_turned_it_on()          // `mine_too`: "Not yet: adversarial review, 3 rounds. Ask for one with `non next step --ask`." for `gh pr create`, `gh pr merge`, `non merge`, the call `merge-async` and each `Checked` that a command or a file can break, in each program's own form; `non pr` exits 2 with the same words; off, for another team, or once the steps are done: nothing is held
+held_back_only_where_the_owner_turned_it_on()          // `mine_too`: "Not yet: review, 3 rounds. Ask for one with `non next step --ask`." for `gh pr create`, `gh pr merge`, `non merge`, the call `merge-async` and each `Checked` that a command or a file can break, in each program's own form; `non pr` exits 2 with the same words; off, for another team, or once the steps are done: nothing is held
 a_hook_without_an_answer_holds_nothing()               // the server gone, or slower than 2 s; the page names the programs that can't take it, and says for Muse Code "Not tried yet"
 a_joined_agent_hears_the_steps_and_who_finishes()      // "agent-a has it and finishes it."
 with_nonlinear_closed_the_usual_message_and_nothing_else()
@@ -630,7 +651,7 @@ Op::LooksLikeAWish { said: i64 }                                                
 ```
 and table `wish_cards(said, part, done_at, not_now_at)` for cards in a chat. **"Do it" is no new call:** it is the `OwnerOp` that the page itself uses (`SaveWays`, `SaveRule`, `SaveJob`), with its undo and its refusal if something changed meanwhile. What a page saves only in the pane, goes to the pane from here too.
 
-How agents write or explain, and what they may do or have to do, is a rule. A number of reviews, a look at a screen or a plan first is a step. A name together with a kind of work is a job. "Every" and "all" mean every way that has less than that: "It will stand in Quick and Usual. Careful has it already." If no issue goes any way yet, the card adds that all issues go the way Usual from then on (`goes`). Words that don't say how many or where are the one question. Where something stands already, nothing is lost: a rule is one more line, and for a number or a name the card says what it was before ("Now 1 round, then 3").
+How agents write or explain, and what they may do or have to do, is a rule. A number of reviews, a look at a screen or a plan first is a step. A name together with a kind of work is a job. A choice of reviewers before a pull request goes to Proof. "Every" and "all" mean every way that has less than that: "It will stand in Quick and Usual. Careful has it already." If no issue goes any way yet, the card adds that all issues go the way Usual from then on (`goes`). Words that don't say how many or where are the one question. Where something stands already, nothing is lost: a rule is one more line, and for a number or a name the card says what it was before ("Now 1 round, then 3").
 
 - [ ] **Step 1: Write the failing test** `the_table()` for `find_place`, 30 sentences. Among them:
 
@@ -638,8 +659,8 @@ How agents write or explain, and what they may do or have to do, is a rule. A nu
 |---|---|
 | Ask me before you add a package | A rule for every agent, kept as Nonlinear decides |
 | Explain things as if I were new to this | A rule for every agent, always in mind |
-| Three reviews before every pull request | Adversarial review, 3 rounds, in Quick and Usual; "about 2 more runs for each issue, 3 more for those that go Quick" |
-| agent-b should do all the reviews | The job Adversarial review: agent-b, "Always". The card adds: "What agent-b built itself, somebody else reviews" |
+| Three reviews before every pull request | Review, 3 rounds, in Quick and Usual; "about 2 more runs for each issue, 3 more for those that go Quick" |
+| agent-b should do all the reviews | Reviewers in Proof: agent-b. The card shows when the AI that wrote the change will be skipped |
 | Explain things simply, and ask me before you add a package | Two cards |
 | In the project Website, write in short sentences | A rule for that project, always in mind |
 | Review more | One question: how many rounds? A card for 2 and one for 3 |

@@ -145,7 +145,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Hidden files of a folder | **Hide** / Show | "Some of them steer other programs." | At the folder, folded. Task 14 |
 | Pictures from the internet | **Only when I press** / Show them | "Whoever put it there sees when you look, and from where." | Preferences, General, folded. Task 12. The server fetches them, so the page stays shut |
 | Films | **A card** / Play them here | The same, and "Its code runs in a window beside your work." | The same place, folded. Playing waits for stage 11b's view for the running app, which is shut off from everything else |
-| "Share…", the part "Your agents" | Can't see it / Can read it / Can suggest (with Task 22 of [9i](2026-12-29-stage-9i-what-other-apps-do-well.md)) / Can write. At first **Can write** for a page, a canvas and a project, and **Can't see it** for a folder that you add and for a chat | "What agents read goes to their company." | The window "Share…" at the thing, and in words at its name, in sight. Tasks 5 and 9b; a folder: 14 |
+| "Share…", the part "Your agents" | On a page, "Only some…" lets you pick agents and AIs. Otherwise: Can't see it / Can read it / Can suggest (with Task 22 of [9i](2026-12-29-stage-9i-what-other-apps-do-well.md)) / Can write. At first **Can write** for a page, a canvas and a project, and **Can't see it** for a folder that you add and for a chat | "What agents read goes to their company." | The window "Share…" at the thing, and in words at its name, in sight. Tasks 5 and 9b; a folder: 14 |
 | May they see files in it that may hold passwords? (added on 2026-12-29) | **No** / Yes | "What is in there goes to their company, too." | At the folder, in sight as soon as agents see the folder. Task 14 |
 
 **"Add it anyway"** stands at a folder that Nonlinear advises against, and is saved nowhere: "Nonlinear then sees all that is in there, and it can be slow." A table or a folder that is bigger than the numbers below opens whole after one press, "This can get slow". A page that is bigger opens as plain text, and in the page editor after one press.
@@ -409,6 +409,10 @@ words_about_a_wrong_page_stand_beside_it()      // with who and when; also on a 
 **Live implementation (2026-12-30).** The command names below are in `crates/non/src/args.rs` and `pages.rs`. MCP derives `pages`, `page` and `write_page` from them in `tools.rs`. Only the command line accepts a file. Sign on and read the page before writing it. CLI and MCP quote page text and identify contributions by other agents. Only `non page NUMBER --raw` returns the exact Markdown.
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`
 
+**What an agent reads on a page (Task 9b).** Keep Markdown, including heading levels, lists and tables. In 194,041 characters of our notes and guide, stripping the formatting saved only 4.8%. Leave out column widths and other visual details. Give each picture's name and number in place of its data. Put each long web address once at the end of its section. These changes affect the reading copy only. Writing back must preserve the page's formatting.
+
+Above about 2,000 words, `non page` gives the headings and their sizes first, plus the section requested with `--section`. Choose "all" for the whole page. Keep `--raw` for exact Markdown. Tests: `a_big_page_gives_its_headings_first`, `what_an_agent_writes_back_keeps_the_formatting`.
+
 Commands: `non pages [words] [--project X]`; `non page "How claims work" [--section "…"] [--version 12]`; `non page write "…" [--section "…"] [--take-out] [--beside]`, `non page add "…" [--under "…"]`, `non page new "…" [--in "…"] [--project X]`, each with the text on standard input or by `--file`; `non page check "…" --until 2027-03-01 --how "…"`; `non page versions "…"`. As MCP tools `pages`, `page`, `write_page`.
 ```
 Page 12, version 8.
@@ -555,6 +559,15 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 ### Task 9b: One window "Share…", with the part "Your agents"
 
 **Files:** Create: `web/src/parts/share/{Share,YourAgents,OtherPeople}.tsx`. Modify: `crates/core/src/{search,next,claims,brief_parts,chats}.rs`, the heads of a page, a project and a chat. Test: `crates/core/tests/agents_may.rs`, `web/tests/share.spec.ts`
+
+**Sharing a page with agents** *(the owner, on 2026-12-31: "Do Docs pages have a "share" button for sharing the page with an agent or a team member etc? And are Docs pages converted into .md files in the DB that agents will be able to search as part of the shared brain? And if so, does it strip formatting for maximum token efficiency?")*
+
+Pages and their versions are stored as Markdown in the database. Search and `non pages WORDS` find titles and text. Task 6 covers how much of the page an agent reads. Sharing with people comes in Stage 9f.
+
+- **Only some…** under "Your agents" lets the owner pick agents and AIs. For everyone else, enforce "Can’t see it" everywhere, including search, links and the shared brain. Test: `a_page_for_some_agents_is_nowhere_for_the_others`.
+- **Send to…** in the same window takes an agent, chat or room and a line from the owner. Send a link that opens the latest text. If the agent can't see the page, say so and offer to change access. Sending a link never grants access by itself. Test: `send_to_gives_a_link_and_the_newest_text`.
+
+Drawings: `PageShareAgents`, `PageShareAgentsSmall`.
 
 **Begun for pages (2026-12-30).** `web/src/screens/docs/share.tsx` has “Your agents” in the window “Share…”, and in the page itself while only the owner sees it. It writes the page’s own `access`, and asks before every change. Missing: the table `agents_may`, projects, chats, “Can suggest” (9i, Task 22) and “Other people” (9f, Task 11b), which the page doesn’t show before they work. The part moves to `web/src/parts/share/` with the second thing that has it.
 

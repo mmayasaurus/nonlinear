@@ -12431,6 +12431,75 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "Reviewers.dc.html": {
+   "x": 0,
+   "y": 249540,
+   "w": 1440,
+   "h": 900,
+   "title": "Review before pull requests",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ReviewersDark.dc.html": {
+   "x": 1520,
+   "y": 249540,
+   "w": 1440,
+   "h": 900,
+   "title": "Review before pull requests, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ReviewersSmall.dc.html": {
+   "x": 3040,
+   "y": 249540,
+   "w": 960,
+   "h": 640,
+   "title": "Review before pull requests, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ReviewersAdd.dc.html": {
+   "x": 0,
+   "y": 250670,
+   "w": 1440,
+   "h": 900,
+   "title": "Add reviewer",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ReviewRunning.dc.html": {
+   "x": 1520,
+   "y": 250670,
+   "w": 1440,
+   "h": 900,
+   "title": "Review in progress",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageShareAgents.dc.html": {
+   "x": 0,
+   "y": 251800,
+   "w": 1440,
+   "h": 900,
+   "title": "Share a page with agents",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageShareAgentsSmall.dc.html": {
+   "x": 1520,
+   "y": 251800,
+   "w": 960,
+   "h": 640,
+   "title": "Share a page with agents, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -14501,6 +14570,13 @@
   "AgentsMayAll.dc.html",
   "AgentsMayMatch.dc.html",
   "AgentsMayProject.dc.html",
+  "Reviewers.dc.html",
+  "ReviewersDark.dc.html",
+  "ReviewersSmall.dc.html",
+  "ReviewersAdd.dc.html",
+  "ReviewRunning.dc.html",
+  "PageShareAgents.dc.html",
+  "PageShareAgentsSmall.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

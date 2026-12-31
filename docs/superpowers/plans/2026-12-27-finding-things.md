@@ -61,6 +61,8 @@ We found no trial that shows that meaning search makes agents *finish* more work
 6. **Too weak is no hit.** A hit by meaning alone needs a likeness of about 0.696330 (Task 4). That limit never takes away a hit by words, even on the last page of results. With no hits say "Nothing fits." A near miss may stand apart as "Closest by words". It never counts as a hit.
 7. **Each hit says** what it is, its name and heading, the passage, who wrote it, whether it is from outside, whether it is checked ("Due since 3 March"), and why it is there: "the same words", "Some of the words", "means nearly the same", or both. And it knows its exact place, also when a heading or a paragraph is there twice.
 
+For an agent, search returns matching passages of about 300 words from pages it can see, never whole pages. Respect "Only some…" in Share (Stage 7, Task 9b).
+
 **A passage** is what stands under one heading, cut at paragraphs, about 300 words at most. Use the pieces of stage 7's Task 3. Its place is the same however many pieces the model needs. The page's name and headings go before each piece. Task 4 checks what changes if the model reads the whole passage at once.
 
 ## The map

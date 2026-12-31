@@ -181,9 +181,9 @@ def JobWhoNow():
         f'{prot_fact}{job_instr}{folded}</div>'
     )
     d = dialog(
-        "Who does the adversarial review?",
+        "Who reviews open pull requests?",
         652,
-        title("Who does the adversarial review?", f'<span style="{MUT}">{what}.</span>')
+        title("Who reviews open pull requests?", f'<span style="{MUT}">{what}.</span>')
         + body
         + footer("Counts for work that starts from now on.", "Cancel", f'<button style="{PRIM}">Save</button>'),
     )
@@ -338,7 +338,7 @@ def InstructionsSeenNow(small=False, mode="Light"):
     toolbar = (
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: {7 if small else 9}px 0 {7 if small else 8}px">'
         f'{pick_("Who", "Madder", p.av("Madder", 18))}'
-        f'{pick_("Doing what", "Adversarial review")}'
+        f'{pick_("Doing what", "Review")}'
         f'{pick_("Where", "Claims and status", wave("--prog", 14))}'
         f'<span style="flex: 1"></span>{copy_btn}{contra_btn}</div>'
     )
@@ -353,7 +353,7 @@ def InstructionsSeenNow(small=False, mode="Light"):
     )
 
     if small:
-        # Pin the header controls at the top and scroll the pieces cleanly so Adversarial review starts unclipped and Nonlinear's own part + AGENTS.md stay visible
+        # Pin the header controls at the top and scroll the pieces cleanly so Review starts unclipped and Nonlinear's own part + AGENTS.md stay visible
         pinned = (
             f'<div style="flex: none; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); background: var(--panel)">'
             f'{crumb_}{toolbar}{summary}</div>'
@@ -450,6 +450,11 @@ def RevisePane():
 # ------------------------------------------------ 5. IssueRunsOnNow (Stage 6c)
 def _issue38_now(p, small=False, over=""):
     """Updated NON-38 issue page: adds Shetland joined and 'Go on with somebody else now'."""
+    body = issue38_body(p, small, over)
+    return sidebar(p, "board", small) + main(body)
+
+
+def issue38_body(p, small=False, over=""):
     about = "The list says what an issue is about, but not how long it has been waiting. Show it in plain words: “Today”, “3 days”, “2 weeks”."
     top_ = (
         f'<section style="flex: none; display: flex; flex-direction: column; gap: 6px">'
@@ -553,7 +558,7 @@ def _issue38_now(p, small=False, over=""):
                   .replace("padding: 26px 40px 30px; overflow: hidden; display: flex; flex-direction: column; gap: 20px",
                            "padding: 20px 40px 20px; overflow: hidden; display: flex; flex-direction: column; gap: 15px")
         )
-    return sidebar(p, "board", small) + main(w_html)
+    return w_html
 
 def IssueRunsOnNow():
     """Updated IssueRunsOn: adds 'Wait if a plan starts anew soon' with 60 min / Other… / Don't wait / No end."""
@@ -721,7 +726,7 @@ def WaysMoreNow(small=False, mode="Light"):
 
 # ------------------------------------------------ 7. WayMoreNow (Stage 6d)
 def WayMoreNow():
-    """Updated WayMore: Adversarial review has 'The builder may close a finding' in sight (off at first),
+    """Updated WayMore: Review has 'The builder may close a finding' in sight (off at first),
     More options OPEN with the 3 other round settings (alone first, something to check, again from 100 lines / Other… / Never),
     and Check that it works shows the 3 proof levels, Who checks (with Nobody has to check), and Different here."""
     p = Page()
@@ -752,7 +757,7 @@ def WayMoreNow():
             f'<span style="{SMALL}; {MUT}">{who_t}</span>{far(p)}</div></li>'
         )
 
-    # Open Adversarial review card
+    # Open Review card
     def sw_row(name, text, on_s=True):
         return (
             f'<li style="display: flex; align-items: center; gap: 10px; padding: 4px 0">'
@@ -763,12 +768,7 @@ def WayMoreNow():
     def ck_row(name, on_c=True):
         return f'<li><label style="display: flex; align-items: center; gap: 9px; min-height: 26px; font-size: 14px">{realtick(p, on_c, size=16)}{name}</label></li>'
 
-    first_m, then_m = JOBS[2][2]
-    does_btn = (
-        f'<button aria-haspopup="dialog" style="display: flex; align-items: center; gap: 7px; height: 28px; '
-        f'padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}; font-weight: 500">'
-        f'<span>{first_m[1]}, then {then_m[1]}</span><span style="{MUT}">as in Who does what</span>{DOWN(p, 11)}</button>'
-    )
+    does_btn = f'<a href="Reviewers.dc.html" style="{SEC}; height: 28px; {SMALL}">Reviewers in Proof{far(p)}</a>'
     # IN SIGHT because it gives a right: The builder may close a finding (Off at first)
     builder_close = (
         f'<div style="display: flex; align-items: center; gap: 12px; padding: 6px 14px; margin: 0 -14px; '
@@ -783,8 +783,6 @@ def WayMoreNow():
         f'<h3 style="margin: 0 0 2px; {SMALL}; font-weight: 500; {MUT}">In each round</h3>'
         f'<ul style="{UL}">'
         f'{sw_row("Stop early", "When a round finds nothing important", True)}'
-        f'{sw_row("Somebody new each round", "Doesn’t see what the last one thought", True)}'
-        f'{sw_row("Another family of models", "What Claude built, Claude doesn’t review", True)}'
         f'{sw_row("Looks alone first", "Off: sees earlier findings at once and looks for the same things again.", True)}'
         f'{sw_row("Important needs something to check", "A failing test, line, or steps. Off: more false alarms hold work up.", True)}'
         f'</ul></div>'
@@ -815,12 +813,12 @@ def WayMoreNow():
         f'<div style="flex: 1; min-width: 0; padding: 10px 14px 4px; border: 1px solid var(--line); '
         f'border-radius: 10px; background: var(--card); --ko: var(--card)">'
         f'<div style="display: flex; align-items: center; gap: 12px; margin-bottom: 6px">'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.3"><span style="display: block; font-size: 15px; font-weight: 700">Adversarial review</span>'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.3"><span style="display: block; font-size: 15px; font-weight: 700">Review</span>'
         f'<span style="display: block; {SMALL}; {MUT}">Tries to prove that the work is wrong</span></div>'
         f'{does_btn}{stepper("Rounds", 3)}</div>'
         f'{builder_close}'
         f'<div style="margin: 0 -14px; border-top: 1px solid var(--line)">'
-        f'{fold(p, "More options", 9, "Round settings and what counts.", end=changed(1), open_=True, pad=14).replace("min-height: 43px", "min-height: 36px")}</div>'
+        f'{fold(p, "More options", 7, "Round settings and what counts.", end=changed(1), open_=True, pad=14).replace("min-height: 43px", "min-height: 36px")}</div>'
         f'<div style="display: flex; gap: 26px; margin: 2px 0 7px">{left_col}{right_col}</div>'
         f'{bot_r("What counts", radios(p, "What counts", "Only what is important", "Only what is important", "Everything"), "What counts")}'
         f'{bot_r("Still something important after round 3?", radios(p, "After the last round", "Ask me", "Ask me", "One more builder", "Go on, and write it down"), "The last round")}'
@@ -1204,7 +1202,7 @@ def WayFile():
         f'border: 1px solid var(--prog); border-radius: 9px; background: var(--card); --ko: var(--card)">'
         f'<span style="flex: 1; min-width: 190px; line-height: 1.36"><span style="display: block; font-size: 14px; {B}">Unknown job: Security check</span>'
         f'<span style="display: block; {SMALL}; {MUT}">Not in your Who does what yet.</span></span>'
-        f'{rad(p, "Unknown job Security check", "Use Adversarial review", "Create job", "Use Adversarial review", pad=8)}</div>'
+        f'{rad(p, "Unknown job Security check", "Use Review", "Create job", "Use Review", pad=8)}</div>'
     )
     import_ticks = card([
         tick_row("Bring in 2 commands", "cargo fmt --check · scripts/check-names.sh · Confirms in the pane.", True),
