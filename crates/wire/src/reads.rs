@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{HistoryLine, Ms};
 
-/// One line of the shared brain: a decision, a rule, or something that an agent learned. The
-/// owner or somebody of the crew wrote it, so none of it is from outside.
+/// A decision keeps the outside label of its source in a room.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct FactView {
+    pub outside: bool,
     /// Its number, as an edit of `{ "fact": 7 }` and the trash take it.
     pub id: i64,
     /// `decision`, `learned` or `rule`.

@@ -402,6 +402,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("import_removed", &[], "source,kind,id"),
         ("import_marks", &[], "source,kind,of"),
         ("comments", &[], "id"),
+        ("messages", &[], "id"),
         ("attachments", &[], "id"),
         ("attachment_versions", &[], "id"),
         // When a brief last held a line, and whose, is noted by looking at one.

@@ -195,6 +195,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Team => ["team", "teams", "team"],
         TrashKind::View => ["view", "saved_views", "view"],
         TrashKind::OwnField => ["own_field", "own_fields", "field"],
+        TrashKind::Message => ["message", "messages", "message"],
         TrashKind::Canvas => ["canvas", "canvases", "canvas"],
         TrashKind::Note => ["note", "notes", "note"],
         TrashKind::Chat => ["chat", "chats", "chat"],
@@ -266,6 +267,9 @@ impl Binned {
                 "name, NULL, project_id, iif(project_id IS NULL, team_id, NULL), NULL, emptied_at"
             }
             TrashKind::OwnField => "name, NULL, NULL, team_id, NULL, emptied_at",
+            TrashKind::Message => {
+                "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
+            }
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
@@ -299,6 +303,7 @@ impl Binned {
                     TrashKind::Team => format!("the team {name}"),
                     TrashKind::View => format!("the view “{name}”"),
                     TrashKind::OwnField => format!("the field “{name}”"),
+                    TrashKind::Message => format!("message m{id}"),
                     TrashKind::Note => format!("note {id}"),
                     TrashKind::Canvas => format!("canvas {id}"),
                     TrashKind::Chat => format!("chat number {id}"),
@@ -625,6 +630,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Label
         | TrashKind::View
         | TrashKind::OwnField
+        | TrashKind::Message
         | TrashKind::Canvas
         | TrashKind::Note
         | TrashKind::Template
@@ -648,6 +654,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
+        TrashKind::Message => "message.trash",
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
         TrashKind::Chat => "chat.trash",
@@ -732,6 +739,7 @@ pub(crate) fn take_out(
         }
         TrashKind::View => "view.put_back",
         TrashKind::OwnField => "own_field.put_back",
+        TrashKind::Message => "message.put_back",
         TrashKind::Canvas => "canvas.put_back",
         TrashKind::Note => "note.put_back",
         TrashKind::Chat => "chat.put_back",

@@ -71,6 +71,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   seen_room: 'passed over',
   list_room: 'passed over',
   comment: isNew('Move it to Trash instead.'),
+  decide_from: isNew('Move it to Trash instead.'),
   learn: isNew('Move it to Trash instead.'),
   add_team: isNew('Move it to Trash instead.'),
   add_team_like: 'goes back',

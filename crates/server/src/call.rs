@@ -117,6 +117,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
         Op::Run(_) => ("run", Shift),
+        Op::Runs(_) => ("background tasks", Shift),
+        Op::Window(WindowOp::Running(_)) => ("running", Shows),
+        Op::Window(WindowOp::RunningCounts) => ("running counts", Shows),
+        Op::Window(WindowOp::RunningText { .. }) => ("running text", Shows),
+        Op::Window(WindowOp::StopRunning { .. }) => ("stop running", Sets),
         Op::Told { .. } => ("told", Shift),
         Op::Claim { .. } => ("claim", Works),
         Op::Unclaim { .. } => ("unclaim", Works),
@@ -200,6 +205,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
+        Op::Window(WindowOp::DecideFrom { .. }) => ("decide from a message", Stores),
+        Op::Window(WindowOp::FindInRooms { .. }) => ("find in rooms", Shows),
         Op::Window(WindowOp::RoomPage { .. }) => ("room page", Shows),
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
@@ -422,7 +429,7 @@ impl Arrived {
 
     /// A hook can show a refusal, but never the notice beside it.
     pub(crate) fn reads_refusal(&self) -> bool {
-        self.is_read && !matches!(self.op, Ok(Op::Run(_)))
+        self.is_read && !matches!(self.op, Ok(Op::Run(_) | Op::Runs(_)))
     }
 }
 
@@ -449,6 +456,7 @@ pub(crate) async fn answer(
                 | Op::AnswerNote { .. }
                 | Op::Owner(OwnerOp::SettleNote { .. })
                 | Op::Run(_)
+                | Op::Runs(_)
                 | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
         )
     {
@@ -530,6 +538,22 @@ pub(crate) async fn answer(
         }
         _ => false,
     };
+    let launcher = if matches!(call.op, Ok(Op::SignOn { wrapped: true, .. }))
+        && app.settings.window.is_some()
+        && let Caller::Crew(crew) = caller
+        && let Some(ends) = link.and_then(Link::ends)
+        && let Some(run) = call.place.session.clone()
+    {
+        // The companion will name this process again. Neither its word alone
+        // nor a slow system lookup may hold up the start.
+        let look = blocking(move || crate::running::launcher(ends));
+        match timeout(Duration::from_millis(500), look).await {
+            Ok(Ok(Some(process))) => Some((crew, run, process)),
+            _ => None,
+        }
+    } else {
+        None
+    };
     let call = Arrived { is_there, ..call };
     // Then comes its turn, from finding its session to the end, and only then a
     // place among those that are worked on. So whoever has a place waits for no
@@ -548,6 +572,10 @@ pub(crate) async fn answer(
     let app = Arc::clone(app);
     blocking(move || {
         let answer = work_on(&app, caller, call, visitor);
+        if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
+        {
+            crate::running::signed_on(&app, crew, &run, session, process);
+        }
         // Not before it is done, whether or not anybody still waits for it.
         drop((place, turn));
         answer
@@ -857,6 +885,7 @@ impl Asked<'_> {
                     Op::SignOn { .. }
                     | Op::RunsAs { .. }
                     | Op::Run(_)
+                    | Op::Runs(_)
                     | Op::RunsOn
                     | Op::NameInFolder { .. },
                 ),
@@ -964,7 +993,11 @@ impl Asked<'_> {
             }
             return Ok(false);
         };
-        Ok(self.is_there && store.runs_as(who.crew, run, &process)?)
+        let known = self.is_there && store.runs_as(who.crew, run, &process)?;
+        if known {
+            crate::running::confirmed(self.app, who.crew, run, &process);
+        }
+        Ok(known)
     }
 
     fn carry_out(
@@ -1241,6 +1274,11 @@ impl Asked<'_> {
                     CoreError::SignOnRequired("No active session here. Sign on first.".into())
                         .into(),
                 )
+            }
+            Op::Runs(said) => {
+                self.is_read = false;
+                let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
+                value(crate::running::heard(self.app, who.crew, self.place, said))
             }
             Op::Run(report) => {
                 let Some(who) = &self.visitor else {

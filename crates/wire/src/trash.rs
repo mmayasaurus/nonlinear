@@ -33,6 +33,8 @@ pub enum TrashKind {
     OwnField,
     /// A chat with an AI model, with what was said in it and the files that went along.
     Chat,
+    /// A message outside an issue. Issue rooms use Comment.
+    Message,
     /// A look that was saved under a name.
     Look,
     /// A font of the owner's own, with its files.
@@ -40,7 +42,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 17] = [
+    pub const ALL: [TrashKind; 18] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -56,6 +58,7 @@ impl TrashKind {
         TrashKind::View,
         TrashKind::OwnField,
         TrashKind::Chat,
+        TrashKind::Message,
         TrashKind::Look,
         TrashKind::Font,
     ];

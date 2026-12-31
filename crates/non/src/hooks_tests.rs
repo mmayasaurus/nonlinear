@@ -27,6 +27,7 @@ fn the_program_is_the_one_that_is_named() {
             if !program.facts().tried {
                 assert!(!shown.text.contains("Codex"));
                 assert!(!shown.text.contains("mcp_tool"));
+                assert!(!shown.text.contains("Subagent"));
             }
         }
     }
@@ -92,6 +93,8 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
+                "SubagentStart",
+                "SubagentStop",
                 "UserPromptSubmit",
             ][..],
         ),
@@ -104,6 +107,8 @@ fn the_settings_run_the_hook_at_each_moment_that_matters() {
                 "SessionEnd",
                 "SessionStart",
                 "Stop",
+                "SubagentStart",
+                "SubagentStop",
                 "UserPromptSubmit",
             ],
         ),

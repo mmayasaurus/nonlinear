@@ -520,6 +520,15 @@ fn lines(
 
 // A local event can name something that came with the copy.
 fn outside_name(conn: &Connection, kind: &str, side: &Value) -> Result<bool, CoreError> {
+    if kind.starts_with("brain.")
+        && let Some(id) = side["brain"].as_i64()
+    {
+        return Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM brain WHERE id=?1 AND outside)",
+            [id],
+            |r| r.get(0),
+        )?);
+    }
     let (of, key) = match kind {
         "issue.status" => ("status", "column"),
         "issue.project" | "team.who_checks" => ("project", "project"),
@@ -598,6 +607,7 @@ fn trashed_words(
         ),
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
         // By its number alone. Its name is made of the owner's words.
+        "message" => (id.map(|id| format!("Message m{id}")), false),
         "chat" => (id.map(chat_number), false),
         "canvas" => (id.map(|n| format!("Canvas {n}")), false),
         "note" => (id.map(|n| format!("Note {n}")), false),
@@ -784,8 +794,20 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
-        "room.say" => number("message").map(|id| format!("Message m{id}")),
-        "room.list" => text("issue"),
+        "room.say" => match number("message") {
+            Some(id) => Some(
+                match one(
+                    conn,
+                    "SELECT 'm' || answers FROM messages WHERE id=?1 AND answers IS NOT NULL",
+                    id,
+                )? {
+                    Some(parent) => format!("Message m{id} in reply to {parent}"),
+                    None => format!("Message m{id}"),
+                },
+            ),
+            None => None,
+        },
+        "room.list" | "room.hide" => text("issue"),
         "room.read" => number("count")
             .and_then(|n| usize::try_from(n).ok())
             .map(|n| nonlinear_wire::counted(n, "message"))
@@ -1063,17 +1085,21 @@ fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
 fn comment(conn: &Connection, event: i64, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
-            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside
+            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside, answers
              FROM comments WHERE id = ?1 AND trashed_at IS NULL",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<i64>>(3)?)),
         )
         .optional()?;
-    let Some((body, file, outside)) = found else {
+    let Some((body, file, outside, parent)) = found else {
         return Ok((None, false));
     };
     let body = said_until_later(conn, event, ("comment.body", id), Field::Body)?.unwrap_or(body);
     let (said, name_is_outside) = with_file(conn, Some(body), file)?;
+    let said = match parent {
+        Some(id) => said.map(|words| format!("Reply to c{id}: {words}")),
+        None => said,
+    };
     Ok((said, outside || name_is_outside))
 }
 

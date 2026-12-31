@@ -444,7 +444,11 @@ const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
     LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
     CROSS JOIN room_names n ON n.room_id=r.id
     WHERE p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
-       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL";
+       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL
+    UNION SELECT n.event_id FROM room_names n JOIN messages m ON m.id=n.message_id
+        WHERE m.trashed_at IS NOT NULL
+    UNION SELECT n.event_id FROM room_names n JOIN comments c ON c.id=n.comment_id
+        WHERE c.trashed_at IS NOT NULL";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
@@ -635,7 +639,7 @@ fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
                       UNION SELECT issue_id FROM snoozed WHERE whose='owner' AND woke_at IS NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
                   WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
-                    AND l.kind {happened})"
+                    AND l.kind {happened} AND l.event_id NOT IN ({HIDDEN_ROOMS}))"
         ),
         [],
         |r| r.get(0),
@@ -727,6 +731,14 @@ impl Store {
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
                    AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_ROOMS})
+                   AND event_id NOT IN (
+                       SELECT n.event_id FROM room_names n JOIN rooms r ON r.id=n.room_id
+                       LEFT JOIN projects p ON p.id=r.project_id
+                       WHERE n.message_id IN (SELECT after ->> 'message' FROM events WHERE id>?2 AND kind='message.put_back')
+                          OR r.project_id IN (SELECT after ->> 'project' FROM events WHERE id>?2 AND kind='project.put_back')
+                          OR p.team_id IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')
+                          OR r.crew_a IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back')
+                          OR r.crew_b IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back'))
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id

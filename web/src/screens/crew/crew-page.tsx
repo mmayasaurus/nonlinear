@@ -32,6 +32,9 @@ import { doingNow } from './words.ts'
 export interface CrewPageProps {
   /** In the order in which they stand. */
   members: readonly CrewMember[]
+  running?: ReadonlyMap<number, string>
+  total?: string
+  countsProblem?: string | undefined
   retired: readonly RetiredView[]
   accounts: readonly AccountView[]
   links: CrewLinks
@@ -65,7 +68,7 @@ export interface CrewPageProps {
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, drop, onAdd, bringingBack = {}, folders, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, running, total, countsProblem, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, drop, onAdd, bringingBack = {}, folders, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -100,6 +103,7 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
         >
           <div className="crew-inside">
           <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
+          {countsProblem && <p role="alert">{countsProblem}</p>}
           {members.length === 0 ? (
             <div className="crew-empty">
               <Empty icon="crew" title="No agents yet">
@@ -108,6 +112,7 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
             </div>
           ) : (
             <>
+              {total && <h2 className="crew-counts">{members.length} {members.length === 1 ? 'agent' : 'agents'}, {total}</h2>}
               <div className="crew-titles crew-columns" aria-hidden="true">
                 <span>Agent</span>
                 <span>Strengths</span>
@@ -127,6 +132,7 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
                       setTo(null)
                       setChecked((ids) => on ? [...ids, member.crew.id] : ids.filter((id) => id !== member.crew.id))
                     }}
+                    running={running?.get(member.crew.id)}
                     href={links.agent(member.crew.id)}
                     isChosen={member.crew.id === chosen}
                     isPaid={isPaid(member)}
@@ -301,6 +307,7 @@ interface MemberProps {
   selected: boolean | undefined
   moving: boolean | undefined
   onSelect: (on: boolean) => void
+  running: string | undefined
   member: CrewMember
   href: string
   isChosen: boolean
@@ -309,8 +316,10 @@ interface MemberProps {
   menu: ReactNode
 }
 
-function Member({ selected, moving, onSelect, member: { crew, last_heard, work }, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
-  const { words, color } = doingNow(work, crew.on_shift, isAskedToStop)
+function Member({ selected, moving, onSelect, member: { crew, last_heard, work }, running, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
+  const nowDoing = doingNow(work, crew.on_shift, isAskedToStop)
+  const { color } = nowDoing
+  const words = running && !work.has.length && !work.checks.length ? nowDoing.word : nowDoing.words
   const isLoud = color !== 'ink' && color !== 'mut'
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
@@ -322,6 +331,7 @@ function Member({ selected, moving, onSelect, member: { crew, last_heard, work }
           <span>
             <strong><Words>{crew.name}</Words></strong>
             <small className="crew-family">{crew.family}</small>
+            {running && <small>{running}</small>}
             <small className="crew-now-below" style={isLoud ? now : undefined} data-loud={isLoud || undefined}>{words}</small>
           </span>
         </span>

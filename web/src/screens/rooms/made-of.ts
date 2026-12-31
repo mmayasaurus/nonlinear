@@ -60,6 +60,7 @@ export interface SaidView {
   answers: SaidId | null
   names: NamedView[]
   files: AttachmentView[]
+  readBy?: Map<number, Ms>
   became: MadeOf[]
   /** Who settled the talk that this began, and when. */
   settled: [string, Ms] | null
@@ -71,6 +72,8 @@ export type Line = { said: SaidView } | { asks: AskView } | { handoff: Handoff }
 
 /** A page of a room, the oldest line first. */
 export interface RoomPage {
+  unread?: [SaidId, number] | null
+  participants?: number[]
   lines: Line[]
   /** There are older ones. */
   more: boolean

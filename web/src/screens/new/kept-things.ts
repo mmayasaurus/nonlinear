@@ -4,6 +4,7 @@ import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
+import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
 import { parseChatFiles } from '../chats/live.tsx'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
@@ -33,7 +34,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
   if (about === 'crew' && name.startsWith('account ')) return 'account'
-  if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks')) return 'message'
+  if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT)) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
   return agent && `agent ${agent.id === undefined ? 'new' : String(agent.id)}`
 }
@@ -171,12 +172,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (/^chat-\d+$/.test(about)) {
     const at = { screen: '/chats' } as const
-    if (name === 'words' || name === 'picks') {
+    if (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT) {
       const written = textOf('words')
+      const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
       const files = parseChatFiles(textOf('picks')).map(({ name: fileName }) => fileName)
       return {
         title: written === '' && files.length > 0 ? 'Files waiting to send in a chat' : 'A message in a chat',
-        words: [written, files.join(', ')].filter((part) => part !== '').join('\n'),
+        words: [written, files.join(', '), ...quotes].filter((part) => part !== '').join('\n'),
         at,
       }
     }
@@ -184,6 +186,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     if (name === 'instructions') return { title: 'Instructions for a chat', words, at }
     if (name.startsWith('line ')) return { title: `A setting in a chat (${name.slice(5)})`, words, at }
     return { title: 'Something in a chat', words, at }
+  }
+  if (name === CODE_QUOTES_DRAFT && (isIssue(about) || about.startsWith('room-'))) {
+    return {
+      title: isIssue(about) ? `Quoted code for ${about}` : 'Quoted code in a room',
+      words: quotesIn(words).map(quoteLabel).join('\n'),
+      at: { screen: '/rooms', choices: { room: about } },
+    }
   }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }

@@ -26,7 +26,7 @@ export function Project(props: ScreenProps) {
   const { project, page } = props
   if (!project) return null
   if (page === 'canvases') return <ProjectPlace project={project} page="canvases"><ProjectCanvases project={project} /></ProjectPlace>
-  if (page === 'room') return <ProjectPlace project={project} page="room"><ProjectRoom project={project} /></ProjectPlace>
+  if (page === 'room') return <ProjectRoom project={project} />
   if (page !== 'brain') return <ProjectIssues {...props} />
   return <ProjectPlace project={project} page="brain"><ProjectBrain project={project} /></ProjectPlace>
 }

@@ -96,7 +96,7 @@ fn end(
     done.into_iter().collect()
 }
 
-fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     // Rounds and companions ask the same system. If it hangs, only the thread that
     // asked can give its place back, even after its caller has stopped waiting.
     static ROOM: Semaphore = Semaphore::const_new(8);

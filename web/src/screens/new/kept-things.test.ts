@@ -152,14 +152,19 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
   const sha = 'a'.repeat(64)
   const picks = formatChatFiles([{ sha, name: 'spec.md', size: 120 }]) ?? ''
   expect(parseChatFiles(picks)).toEqual([{ sha, name: 'spec.md', size: 120 }])
+  const quote = JSON.stringify([{ key: '1', path: 'src/a.rs', from: 1, to: 2, code: 'let x = 0;' }])
+  expect(said(draft('TST-1', 'code quotes', quote))[0]).toMatchObject({
+    words: 'a.rs, lines 1 to 2', at: { screen: '/rooms', choices: { room: 'TST-1' } },
+  })
   expect(said(
     draft('chat-4', 'words', 'Look at this'),
     draft('chat-4', 'picks', picks),
+    draft('chat-4', 'code quotes', quote),
     draft('chat-4', 'name', 'Release notes'),
     draft('chat-4', 'instructions', 'Be brief'),
     draft('chat-4', 'line stop', 'End'),
   )).toEqual([
-    { title: 'A message in a chat', words: 'Look at this\nspec.md', at: { screen: '/chats' } },
+    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chats' } },
     { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats' } },
     { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats' } },
     { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats' } },

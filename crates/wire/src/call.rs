@@ -449,6 +449,8 @@ pub enum Op {
     /// What a hook or `non run` says about the run in the call's place. Answers
     /// `Reported`. It counts as a sign of life for that very run, and for no other.
     Run(Report),
+    /// What a hook sees in this exact run. Answers whether it belongs to the caller.
+    Runs(crate::RunsSaid),
     /// The agent has got to see this notice.
     Told {
         notice: Notice,

@@ -19,7 +19,7 @@ export function useNewIssueIn(project?: ProjectView) {
 }
 
 /** A page of a project below its head, which is the same on all of them. */
-export function ProjectPlace({ project, page, children }: { project: ProjectView; page: 'issues' | 'room' | 'brain' | 'canvases'; children: ReactNode }) {
+export function ProjectPlace({ project, page, extra, children }: { project: ProjectView; page: 'issues' | 'brain' | 'room' | 'canvases'; extra?: ReactNode; children: ReactNode }) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
@@ -46,6 +46,7 @@ export function ProjectPlace({ project, page, children }: { project: ProjectView
       crew={here}
       onNew={isBuilt('/new') ? onNew : undefined}
       off={off}
+      extra={extra}
     >
       {children}
       {isAsking && <TrashingProject project={project} onClose={() => { setAsking(false) }} />}

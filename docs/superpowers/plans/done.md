@@ -98,12 +98,13 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 5/1 | begun | #39, #125, #171 | The drawings are there, including the missing room states. The trial with real programs and the owner's yes to the new drawings aren't done. |
-| 5/2 | begun | #0 | Issue rooms share comments and their source labels. Emptying a project clears its room history and Inbox entries. File uploads and individual message trash outside issues are missing. |
+| 5/2 | begun | #0 | Issue rooms share comments, sources and attachments. Replies, receipts and individual message Trash work across rooms. Other rooms still lack attachments. |
 | 5/3 | begun | #0 | Holder delivery follows the round limit. Ordinary comments and restored notices skip repeat reminders. Defaults include 2,000 characters per agent message and 90% of a known allowance. The controls, account policies and full shift states are missing. |
-| 5/4 | begun | #0 | Briefs flag other agents’ messages. Room reads page forward and retries skip inaccessible messages. The full range of text and load cases is untested. |
-| 5/6 | begun | #0 | The live calls and changes for Rooms are in place. Running chats and the calls for turning messages into other work are separate. |
-| 5/7 | begun | #0 | The commands, tools and hooks share Rooms. Repeat a room read for the next unread messages. Only the typed command takes a file, on an issue. Creating work from a message is missing. |
-| 5/11 | begun | #172, #0 | Rooms use live data, including partner teams, shared drafts and read counts. Issue moves keep the same editor. Browser verification, files outside issues, message actions and the full circle controls remain. |
+| 5/4 | begun | #0 | Room reads keep the first read time and show reply IDs and available context. Retries recheck access. The 10,000-message browser test passed before the wave merge. |
+| 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. Creating issues and facts, replacing a decision and setting review dates are still open. |
+| 5/6 | begun | #0 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
+| 5/7 | begun | #0 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
+| 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser tests passed before the wave merge. Files outside issues, settling and full circle controls remain. |
 | 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
 | 5/13 | begun | #172 | The crew states, pausing, take-back and stop-all screens are built in the gallery with made-up data. Core and server support and connecting them to the live Crew page are missing. |
 | 6/1 | begun | #39, #125, #171 | The drawings are there, including the missing orchestrator states. The trial with real accounts and the owner's yes to the new drawings aren't done. |
@@ -161,7 +162,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 |---|---|---|---|
 | 11/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
 | 11/4 | begun | #0 | The server follows work folders live, checks linked worktrees and renamed password files, and limits both previews. Calls include `WindowOp::{CodeFolders, CodeLook, CodeFile, CodeTree}` and `GET /v1/folders/<n>/live`. Missing: only folders of repositories that the owner added, the owner's own list of secret files, new and removed lines for each file in the list, and notes. |
-| 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". It shows agent summaries, syntax colors, recent saves, file search and a narrow picker. Missing: notes and marking lines, exact authors and caret positions, and verification in WebKit. |
+| 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". It shows agent summaries, syntax colors, recent saves, file search and a narrow picker. WebKit tests passed before the wave merge. Notes, marking lines on the issue page, exact authors and caret positions remain. |
+| 11/6b | begun | #0 | The sidebar has Overview, Changes, Diff, Files, line marking and quoting. Changes and single files share the Code reader. Revealing a password file lets you read it only in that tab. The Background tasks tab follows direct messages and issue rooms. The gallery and guides cover the sidebar. WebKit tests passed before the wave merge. |
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
@@ -175,6 +177,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/8 | begun | #143, #0 | New chat defaults omit unsupported settings. Connected to the server for chat-side model tuning, switching, `mac_start`, and `MacModels`/`EngineView` state notes. Missing: the dedicated Mac models management page ("Your own models" settings, `BigStart` dialog wiring, and adding/changing/stopping engines from Preferences). |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
+| watching/7 | begun | #0 | Hooks, window calls, change notices and the test server example feed Background tasks. Crew and the selected agent’s work panel show counts. WebKit tests passed before the wave merge. Crew still needs a list of tasks under each agent. |
+| watching/8 | begun | #0 | The server follows verified children of `non run` and offers Stop for those commands. Live process checks on a Mac, project chat streams, their launches and program-specific stops remain. |
+| watching/9 | begun | #0 | Direct messages and issue rooms share a live task list and badge. Opening a task reads output. Stop waits for a list update, and asking the agent adds to the draft. Project chats and WebKit verification remain. |
 | tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |
 | keys/1 | begun | #88, #171 | The keys are drawn, and Anthropic profiles were added. The cloud-run pages (`CloudFirst` and the rest), `KeyAddressUnknown` and the owner's yes are missing. |
 | keys/9 | begun | #0 | The API keys section on AI accounts (add, edit, replace, remove, all-keys monthly limit, custom services, host privacy options, Mac password window handoff, paused-after-backup state), chat picker/spend/limit/paused handling, welcome link, gallery (`keys`), guide article (`api-keys`), and `real-keys.spec.ts` are built. Links to the company’s billing and key pages use the company catalog. Removal lists affected recent chats. Stale dialogs can’t overwrite changes in another window. Missing: agents/issues/projects/usage on keys, "Hold it exactly", issue/test limits, key walks, and running `real-keys.spec.ts` outside the sandbox. |

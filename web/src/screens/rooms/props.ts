@@ -16,6 +16,7 @@ export interface RoomHere {
   /** Who is in it, in the order in which they stand: in "Everyone" the whole crew, in a project
       who works there, on an issue who wrote there or has it, and the two of a talk of two. */
   agents: readonly AgentNow[]
+  fields?: Readonly<Record<string, { name: string; text: string }>> | undefined
   /** Who has the issue of this room. */
   holder: AgentNow | undefined
   /** The status of that issue, for its mark. `stuck` if it is stuck. */
@@ -82,11 +83,19 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   onEarlier: () => void
   /** Everything up to this message was on the screen. */
   onSeen: (upto: SaidId) => void
+  underComment?: (id: number) => ReactNode
+  onTrash?: (id: SaidId) => void
+  /** Bring a search result or a linked message into view. */
+  jump?: { key: string } | undefined
+  markedAll?: boolean
   onLeaveCircle?: (circle: CircleView, then: () => void) => void
   /** Puts a line into the clipboard with which somebody can tell this agent that a message waits. */
   onCopyLine: (crew: number) => void
   onCopyLink?: (said: SaidId) => void
+  /** Opens a quoted code location in the sidebar (from a draft tag or a sent owner message). */
+  onOpenQuote?: ((quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => void) | undefined
   /** Opens what makes something of a message: "New issue" for an issue, `Become` for the others. */
+  onDecide?: (said: SaidView) => void
   onMake?: (kind: Kind, said: SaidView) => void
 }
 

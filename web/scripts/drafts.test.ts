@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { answerDraft } from '../src/parts/question.tsx'
+import { CODE_QUOTES_DRAFT } from '../src/parts/side-tabs/code-quote.ts'
 import { checkDrafts } from '../src/parts/verdict.tsx'
 import { aboutAgent, commentOn } from '../src/phone/screens/crew/drafts.ts'
 import { INSTRUCTIONS, NAME as CHAT_NAME, WORDS, lineDraft } from '../src/screens/chats/props.ts'
@@ -12,7 +13,7 @@ import { aboutNew, parts } from '../src/screens/new/kept.ts'
 import { aboutOf } from '../src/screens/panes/store.ts'
 import { ABOUT, NAME } from '../src/screens/preferences/owners-name.ts'
 import { filing } from '../src/store/listed.ts'
-import { DRAFT, draftAbout, draftsOf } from '../src/store/ops.ts'
+import { DRAFT, draftAbout, draftsOf, roomKey } from '../src/store/ops.ts'
 import type { What } from '../src/wire/What.ts'
 
 const core = join(import.meta.dirname, '../../crates/core/src/prefs.rs')
@@ -24,12 +25,18 @@ test('both a field setter and a direct draft write name their field', () => {
   expect(writtenFields("write('team')\ndrafts.write('note', text)")).toEqual(['team', 'note'])
 })
 
+const roomDrafts = {
+  abouts: [roomKey('everyone'), roomKey({ one: 4 }), roomKey({ project: 2 })],
+  fields: ['comment', 'comment names', 'become m41', CODE_QUOTES_DRAFT],
+}
+
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
-  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
+  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
   'screens/yours/saved-views.tsx': { abouts: ['team-TST', 'project-2', 'saved-2'], fields: ['view-name'] },
   'screens/templates/templates.tsx': { abouts: ['template-1-new'], fields: ['Title', 'Text', 'Done means', 'Sub-issues', 'Name'] },
-  'gallery/rooms.tsx': { abouts: ['room-everyone', 'room-one-4', 'room-project-2'], fields: ['comment', 'comment names', 'become m41'] },
+  'gallery/rooms.tsx': roomDrafts,
+  'screens/rooms/live.tsx': roomDrafts,
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },
 }
 
@@ -83,6 +90,9 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
   check('team-TST', 'new-field')
   check(ABOUT, NAME)
   const issue = 'TST-1'
+  check(roomKey({ issue }), 'room file')
+  check(roomKey({ issue }), CODE_QUOTES_DRAFT)
+  check(roomKey({ pair: [5, 4] }), CODE_QUOTES_DRAFT)
   const things: What[] = [{ issue }, { team: 'TST' }, { project: 2 }, { status: 1 }, { fact: 3 }, { label: 4 }, { crew: 4 }, { comment: 1 }]
   for (const what of things) {
     const about = draftAbout(what)

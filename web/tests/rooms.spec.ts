@@ -98,7 +98,7 @@ for (const [name, look] of [['the smallest window', {}], ['the smallest window, 
     await expect(page.getByRole('heading', { level: 1, name: 'TST-21, the import' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Rooms' })).toBeHidden()
     await expect(page.getByRole('complementary')).toBeHidden()
-    await expect(page.locator('.room-head p')).toHaveText('4 agents, and you', { useInnerText: true })
+    await expect(button(page, 'Show who’s in this room, 4 agents and you')).toContainText('4')
     for (const room of rooms) {
       await open(page, room, look)
       await expect(scrolls(page)).toBeVisible()
@@ -667,9 +667,8 @@ test('a message becomes a decision or a fact, with words of one’s own', async 
   await open(page, 'TST-21')
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
   await enter(page, 'More about the message of agent-g')
-  await expect(page.getByRole('menuitem')).toHaveText([/^Reply/, /^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem')).toHaveText([/^Reply$/, /^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
+  await page.getByRole('menuitem', { name: /^A decision…/ }).focus()
   await page.keyboard.press('Enter')
   await expect(dialog.getByRole('heading', { name: 'Make it a decision' })).toBeVisible()
   await expect(dialog).toContainText('agent-g, 2:42 PM')
@@ -767,6 +766,9 @@ test('an open talk that was never settled can be settled from its menu, and an a
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem')).toHaveCount(0)
+  // The keys rest for a moment after a menu has gone.
+  await page.waitForTimeout(500)
 
   // A refusal shows below the talk and keeps focus on the menu button.
   await meanwhile(page, 'fails')

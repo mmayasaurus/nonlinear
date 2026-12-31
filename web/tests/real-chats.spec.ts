@@ -135,11 +135,21 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await button(page, /^picked\b/).click()
   await expect(field(page)).toBeVisible()
 
+  const chat = page.locator('.chat[data-chat]')
+  await expect(chat.getByRole('button', { name: /^(Show|Hide) sidebar/ })).toBeVisible()
+  const id = await chat.getAttribute('data-chat')
+  if (!id) throw new Error('The chat number is missing.')
+  const text = JSON.stringify([{ key: '1', path: 'src/example.rs', from: 1, to: 2, code: 'let x = 0;' }])
+  await nonlinear.call({ window: { set_draft: { key: `draft.chat-${id}.code quotes`, there: null, value: { from: '', text } } } })
+  await expect(chat.locator('.squote-drafts')).toContainText('example.rs, lines 1 to 2')
+
   // Hold after the first chunk so the test sees live streaming before pressing Stop.
   standIn.hold()
   await field(page).fill('Tell me a short story')
   await button(page, 'Send').click()
 
+  await expect(chat.locator('.squote-drafts')).toHaveCount(0)
+  await expect(chat.locator('.squote-sent')).toContainText('example.rs, lines 1 to 2')
   await expect(said(page).getByText('Tell me a short story')).toBeVisible()
   await expect(said(page).getByText('First piece')).toBeVisible()
   await expect(button(page, 'Stop')).toBeVisible()
@@ -155,6 +165,8 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   // Reloading keeps the open chat, its messages, and its stopped state.
   standIn.release()
   await page.reload()
+  await expect(chat.locator('.squote-drafts')).toHaveCount(0)
+  await expect(chat.locator('.squote-sent')).toContainText('example.rs, lines 1 to 2')
   await expect(said(page).getByText('Tell me a short story')).toBeVisible()
   await expect(said(page).getByText('First piece')).toBeVisible()
   await expect(page.getByText('Stopped here')).toBeVisible()

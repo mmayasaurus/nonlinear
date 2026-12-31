@@ -305,6 +305,7 @@ fn putting_back_restores_every_link() {
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (canvas, note) = common::bin::annotated(&b, &id);
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let message = common::bin::room_message(&b, "Hello?");
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
     let font = common::own_font(&b);
@@ -338,6 +339,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Message, message),
         (TrashKind::Canvas, canvas.to_string()),
         (TrashKind::Note, note.to_string()),
         (TrashKind::Look, look.to_string()),
@@ -2224,6 +2226,7 @@ fn every_column_with_a_text_is_thought_of() {
         .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
+            ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
             ("issues", "title") => format!("'{WORD}'"),
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("teams", "repos")

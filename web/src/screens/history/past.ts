@@ -128,7 +128,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat', canvas: 'a canvas', note: 'a note', look: 'a saved look',
+  attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
   font: 'a font',
   view: 'a saved view', own_field: 'a custom field',
@@ -224,6 +224,7 @@ const deeds: Record<string, string> = {
   'room.say': 'sent a message in Rooms',
   'room.read': 'read messages in Rooms',
   'room.told': 'delivered a message notification',
+  'room.hide': 'hid an issue from Rooms',
   'room.list': 'added an issue to Rooms',
   'chat.say': 'wrote in a chat',
   'chat.answer': 'kept the answer in a chat',

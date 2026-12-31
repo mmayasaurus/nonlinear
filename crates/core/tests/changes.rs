@@ -372,7 +372,7 @@ fn changes_name_each_issue_once() {
     assert_eq!(made, with_inbox(&[&one, &child]));
     assert_eq!(
         after(&b, || set(&child, "done")),
-        with_inbox(&[&one, &child])
+        with_rooms(&[&one, &child])
     );
     assert_eq!(after(&b, || say(&child)), with_rooms(&[&child]));
     // Once this one is finished, that one is free.
@@ -382,9 +382,9 @@ fn changes_name_each_issue_once() {
     );
     assert_eq!(
         after(&b, || set(&two, "canceled")),
-        with_inbox(&[&one, &two])
+        with_rooms(&[&one, &two])
     );
-    assert_eq!(after(&b, || set(&one, "review")), with_inbox(&[&one]));
+    assert_eq!(after(&b, || set(&one, "review")), with_rooms(&[&one]));
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
@@ -1149,8 +1149,20 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("agent-a", "room.read", "", "1 message")],
     );
     says(
-        &|| b.store.list_room(&owner(), one).unwrap(),
+        &|| b.store.trash(&owner(), TrashKind::Message, "1").unwrap(),
+        &[("owner", "message.trash", "Message m1", "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Message, "1").unwrap(),
+        &[("owner", "message.put_back", "", "Message m1")],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one, false).unwrap(),
         &[("owner", "room.list", "", one)],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one, true).unwrap(),
+        &[("owner", "room.hide", "", one)],
     );
     let file = |name: &str| {
         let (sha, _) = b.store.save_blob(&owner(), name.as_bytes()).unwrap();

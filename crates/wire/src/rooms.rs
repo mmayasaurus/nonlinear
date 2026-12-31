@@ -131,6 +131,13 @@ pub struct RoomView {
 pub struct RoomPage {
     pub lines: Vec<RoomLine>,
     pub more: bool,
+    // First unread message and count, including earlier pages.
+    pub unread: Option<(SaidId, u32)>,
+    // Reads without a delivery notice, for the owner's messages on this page.
+    pub read_by: Vec<(SaidId, i64, Ms)>,
+    // Issue participants from the whole conversation, even on a short page.
+    pub participants: Vec<i64>,
+    pub decisions: Vec<(SaidId, i64)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

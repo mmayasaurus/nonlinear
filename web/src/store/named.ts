@@ -97,9 +97,10 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 const calls: Record<string, (id: string) => string> = {
   set_field: (id) => `A field on ${id}`,
   react: (id) => `A reaction on ${id}`,
+  decide_from: () => 'A decision from a room',
   say: () => 'A message in Rooms',
   seen_room: () => 'Mark messages as read',
-  list_room: () => 'Show an issue in Rooms',
+  list_room: () => 'Change the list of issue rooms',
   comment: (id) => `A comment on ${id}`,
   submit: () => 'A new issue',
   judge: () => 'A Triage decision',

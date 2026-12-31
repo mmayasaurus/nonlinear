@@ -6,9 +6,22 @@ import { useNextLine } from '../../parts/lines.ts'
 import { MenuItem, MenuLines } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { byName, near } from './emoji.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
+import { called } from '../issue/happened.ts'
+import { byName, emoji, near } from './emoji.ts'
 import type { Emoji, Reaction } from './made-of.ts'
 import './reactions.css'
+
+export const allEmoji = [...near.map((one) => ({ ...one, words: [] })), ...emoji]
+
+export function marksOn(marks: IssueView['reactions'], comment: number | null, going: (emoji: string) => boolean): Reaction[] {
+  const groups = new Map<string, string[]>()
+  for (const mark of marks ?? []) {
+    if (mark.comment !== comment) continue
+    groups.set(mark.emoji, [...(groups.get(mark.emoji) ?? []), mark.by])
+  }
+  return Array.from(groups, ([emoji, by]) => ({ emoji, by: by.map(called), mine: by.includes('owner'), isGoing: going(emoji) }))
+}
 
 interface ReactionsProps {
   /** What they are under, for VoiceOver: "the comment by agent-a". */

@@ -84,6 +84,7 @@ fn seen_by(op: &Op) -> fn() {
         }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
+        Op::Runs(_) => a_task_is_private_and_a_late_start_cant_bring_it_back,
         Op::WhoseRun => whose_run_it_is,
         Op::Retired { .. } => who_was_retired,
         Op::NameInFolder { .. } => whether_a_name_in_a_folder_counts,
@@ -129,11 +130,17 @@ fn seen_by(op: &Op) -> fn() {
                 what_the_owner_is_told
             }
             WindowOp::CanvasSince { .. } | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
-            WindowOp::RoomPage { .. } | WindowOp::SeenRoom { .. } | WindowOp::ListRoom { .. } => {
-                a_room_reaches_the_window_and_only_its_recipient
-            }
+            WindowOp::DecideFrom { .. }
+            | WindowOp::FindInRooms { .. }
+            | WindowOp::RoomPage { .. }
+            | WindowOp::SeenRoom { .. }
+            | WindowOp::ListRoom { .. } => a_room_reaches_the_window_and_only_its_recipient,
             WindowOp::Looks => how_the_window_looks,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
+            WindowOp::Running(_)
+            | WindowOp::RunningCounts
+            | WindowOp::RunningText { .. }
+            | WindowOp::StopRunning { .. } => a_task_is_private_and_a_late_start_cant_bring_it_back,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::AddLink { .. }
@@ -2494,6 +2501,24 @@ async fn a_room_reaches_the_window_and_only_its_recipient() {
     assert_eq!(refused(&s, &a, page.clone()).await, "403");
     let contents: RoomPage = ask(&s, &window, page).await;
     assert_eq!(contents.lines.len(), 1);
+    let found: Vec<(RoomId, nonlinear_wire::SaidId)> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::FindInRooms {
+            room: None,
+            text: "private".into(),
+        }),
+    )
+    .await;
+    assert_eq!(found, [(room.clone(), sent.id)]);
+    let decision = Op::Window(WindowOp::DecideFrom {
+        room: room.clone(),
+        from: sent.id,
+        text: "A choice".into(),
+        project: None,
+    });
+    assert_eq!(refused(&s, &a, decision.clone()).await, "403");
+    let _: i64 = ask(&s, &window, decision).await;
     assert_eq!(
         refused(
             &s,
@@ -2517,7 +2542,15 @@ async fn a_room_reaches_the_window_and_only_its_recipient() {
         }),
     )
     .await;
-    let () = ask(&s, &window, Op::Window(WindowOp::ListRoom { issue: id })).await;
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ListRoom {
+            issue: id,
+            hide: false,
+        }),
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -3561,9 +3594,7 @@ async fn what_was_used_and_what_was_done() {
     assert!(!s.store.counts_tokens().unwrap());
 }
 
-/// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
-#[tokio::test]
-async fn which_account_and_which_hooks() {
+fn with_programs() -> (Server, Agent, PathBuf) {
     let desk = Arc::new(StandIn::default());
     let window = Window::new(desk, CopyKind::Test).unwrap();
     let key = window.key.clone();
@@ -3575,6 +3606,80 @@ async fn which_account_and_which_hooks() {
         settings.places = Some(places);
     });
     let window = Agent { key, ..s.owner() };
+    (s, window, home)
+}
+
+#[tokio::test]
+async fn a_task_is_private_and_a_late_start_cant_bring_it_back() {
+    let (s, window, home) = with_programs();
+    let issue = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    let b = s.agent("agent-b").await.run("run-1");
+    let say = async |who: &Agent, op: Value| {
+        let mut place = who.place();
+        place["program"] = json!("claude");
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        s.post(&who.key, serde_json::to_vec(&call).unwrap())
+            .await
+            .ok()
+    };
+    say(&a, json!({"run":{"started":"new"}})).await;
+    say(&a, json!({"claim":{"id": issue}})).await;
+    let began = json!(Op::Runs(nonlinear_wire::RunsSaid::Began(
+        nonlinear_wire::HookTask {
+            id: "123".into(),
+            what: Some("Read".into()),
+            ..Default::default()
+        }
+    )));
+    let end = json!({"runs":{"ended":{"id":"other"}}});
+    let before: i64 = s.one("SELECT count(*) FROM events");
+    assert_eq!(say(&b, began.clone()).await, false);
+    assert_eq!(say(&a, began.clone()).await, true);
+    say(&a, end).await;
+    say(&a, json!({"runs":{"began":{"id":"other"}}})).await;
+    let counts: Vec<nonlinear_wire::RunningCount> =
+        ask(&s, &window, Op::Window(WindowOp::RunningCounts)).await;
+    assert_eq!(counts[0].live, 1);
+    let list = json!(Op::Window(WindowOp::Running(
+        nonlinear_wire::RunningFor::Issue(issue)
+    )));
+    let lines = async || s.call(&window, list.clone()).await.ok()["lines"].clone();
+    let shown = lines().await;
+    assert_eq!(shown.as_array().unwrap().len(), 1, "{shown}");
+    let id = shown[0]["id"].as_str().unwrap().to_string();
+    let show = json!(Op::Window(WindowOp::RunningText { id: id.clone() }));
+    let stop = json!(Op::Window(WindowOp::StopRunning { id }));
+    for op in [list.clone(), show.clone(), stop.clone()] {
+        s.call(&b, op).await.refused(403);
+    }
+    s.call(&window, stop).await.refused(400);
+    let folder = home.join(".claude/projects/a/run-1/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    let elsewhere = s.dir.path().join("other");
+    fs::write(
+        &elsewhere,
+        r#"{"type":"user","message":{"content":"private"}}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&elsewhere, folder.join("agent-123.jsonl")).unwrap();
+    assert_eq!(s.call(&window, show).await.ok()["words"], "");
+    say(&a, json!({"runs":{"all":[]}})).await;
+    assert_eq!(lines().await[0]["state"], "done");
+    let counts: Vec<nonlinear_wire::RunningCount> =
+        ask(&s, &window, Op::Window(WindowOp::RunningCounts)).await;
+    assert_eq!(counts[0].helpers + counts[0].commands, 0);
+    s.clock.advance(5 * 60_000);
+    assert_eq!(lines().await, json!([]));
+    say(&a, began).await;
+    assert_eq!(lines().await, json!([]));
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+}
+
+/// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
+#[tokio::test]
+async fn which_account_and_which_hooks() {
+    let (s, window, home) = with_programs();
     let new = NewAccount {
         label: "Second".into(),
         program: AiProgram::Claude,

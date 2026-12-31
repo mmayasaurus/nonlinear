@@ -167,8 +167,9 @@ function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 
           {(chat, standing) => (
             <section className="chat" data-chat={chat}>
               <span className="chat-panes">
+                <button aria-label="Show sidebar" />
                 {standing.panes}
-                <button className="icon-button" aria-label={`More about Chat ${String(chat)}`} />
+                <button className="icon-button" aria-haspopup="true" aria-label={`More about Chat ${String(chat)}`} />
                 {standing.putAway}
               </span>
               <div className="chat-write"><textarea aria-label="Write to Model" /></div>

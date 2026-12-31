@@ -746,6 +746,11 @@ impl Going {
                 "SELECT id FROM links WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
             (
+                TrashKind::Message,
+                "SELECT id FROM messages WHERE room_id IN
+                 (SELECT id FROM rooms WHERE project_id IN (SELECT value FROM json_each(:projects)))",
+            ),
+            (
                 TrashKind::Comment,
                 "SELECT id FROM comments WHERE issue_id IN (SELECT value FROM json_each(:issues))",
             ),
@@ -1066,19 +1071,23 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Comment,
+        "DELETE FROM inbox WHERE kind IN ('named_you','went_in_circles') AND event_id IN
+         (SELECT event_id FROM room_names WHERE comment_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Comment,
         "UPDATE inbox SET comment_id = NULL
          WHERE comment_id IN (SELECT value FROM json_each(:these))",
     ),
     (
-        TrashKind::Project,
+        TrashKind::Message,
         "DELETE FROM inbox WHERE event_id IN
-         (SELECT n.event_id FROM rooms r JOIN room_names n ON n.room_id=r.id
-          WHERE r.project_id IN (SELECT value FROM json_each(:these)))",
+         (SELECT event_id FROM room_names WHERE message_id IN (SELECT value FROM json_each(:these)))",
     ),
     (
-        TrashKind::Project,
-        "UPDATE messages SET body = '', trashed_at = :now WHERE room_id IN
-         (SELECT id FROM rooms WHERE project_id IN (SELECT value FROM json_each(:these)))",
+        TrashKind::Message,
+        "UPDATE messages SET body = '', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Comment,
@@ -2204,6 +2213,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Team,
         TrashKind::View,
         TrashKind::OwnField,
+        TrashKind::Message,
         TrashKind::Canvas,
         TrashKind::Note,
         // Those of a chat have its number and no word. They go like the others, so that
@@ -2224,6 +2234,13 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;
+    }
+    if going.of(TrashKind::Message).next().is_some() {
+        blank(
+            conn,
+            "kind='room.say' AND after ->> 'message' IN (SELECT value FROM json_each(?2))",
+            going.list(TrashKind::Message),
+        )?;
     }
     if going.of(TrashKind::Project).next().is_some() {
         blank(

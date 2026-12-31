@@ -70,6 +70,7 @@ function goesAlong({ kind, holds }: BeforeTrash): [IconName, number, string][] {
   const all: [IconName, number, string][] = [
     ['folder', projects, some(projects, 'project')],
     ['mine', issues, `${some(issues, 'issue')}: ${howFar}`],
+    ['comment', holds.messages, some(holds.messages, 'room message')],
     ['file', files, `${some(files, 'file')} on them`],
     ['tag', labels, some(labels, 'label')],
     ['brain', facts, facts === 1 ? 'decision, rule or thing that an agent learned' : 'decisions, rules and things that agents learned'],

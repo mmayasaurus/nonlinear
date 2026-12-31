@@ -55,6 +55,16 @@ pub enum WindowOp {
         id: i64,
         name: String,
     },
+    DecideFrom {
+        room: crate::RoomId,
+        from: crate::SaidId,
+        text: String,
+        project: Option<i64>,
+    },
+    FindInRooms {
+        room: Option<crate::RoomId>,
+        text: String,
+    },
     /// The changed things and history after this canvas change.
     CanvasSince {
         canvas: i64,
@@ -76,6 +86,8 @@ pub enum WindowOp {
     },
     ListRoom {
         issue: String,
+        #[serde(default)]
+        hide: bool,
     },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
@@ -543,6 +555,18 @@ pub enum WindowOp {
     /// The addresses that were open lately, newest first, without anything in the trash, gone,
     /// or in a team that isn't there any more. Answers a list of strings.
     Lately,
+    /// Answers RunningNow. Follow the running and crew parts.
+    Running(crate::RunningFor),
+    /// Answers a list of RunningCount, one for each agent.
+    RunningCounts,
+    /// Answers RunningText. Ask only while the line is open.
+    RunningText {
+        id: String,
+    },
+    /// Ask once, only for a line that says it stops here.
+    StopRunning {
+        id: String,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

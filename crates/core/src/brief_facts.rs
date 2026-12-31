@@ -28,6 +28,7 @@ struct Fact {
     /// Its number.
     id: i64,
     text: String,
+    outside: bool,
     source: Option<String>,
     author: String,
     at: Ms,
@@ -91,7 +92,7 @@ pub(crate) fn decided(about: &About) -> Result<Vec<Entry>, CoreError> {
 /// or its project has gone since.
 fn from_here(about: &About) -> Result<Vec<Fact>, CoreError> {
     let mut statement = about.conn.prepare(
-        "SELECT text, source, author, at, id FROM brain
+        "SELECT text, source, author, at, id, outside FROM brain
          WHERE kind = 'decision' AND source IN (SELECT value FROM json_each(?1))
            AND trashed_at IS NULL
          ORDER BY id DESC",
@@ -152,6 +153,7 @@ pub(crate) fn learned(about: &About) -> Result<Vec<Entry>, CoreError> {
 fn fact(r: &Row) -> rusqlite::Result<Fact> {
     Ok(Fact {
         id: r.get(4)?,
+        outside: r.get(5)?,
         text: r.get(0)?,
         source: r.get(1)?,
         author: r.get(2)?,
@@ -169,7 +171,7 @@ fn matched(about: &About, kind: &str, except: Option<&str>) -> Result<Vec<Fact>,
         return Ok(Vec::new());
     };
     let mut statement = about.conn.prepare(&format!(
-        "SELECT b.text, b.source, b.author, b.at, b.id FROM search
+        "SELECT b.text, b.source, b.author, b.at, b.id, b.outside FROM search
          JOIN brain b ON search.kind = b.kind AND b.id = search.ref
          WHERE search MATCH ?4 AND {APPLIES} AND (?5 IS NULL OR b.source IS NULL
              OR b.source NOT IN (SELECT value FROM json_each(?5)))
@@ -187,7 +189,7 @@ fn matched(about: &About, kind: &str, except: Option<&str>) -> Result<Vec<Fact>,
 /// The rules that apply to this issue, the oldest first: all of them.
 fn rules(about: &About) -> Result<Vec<Fact>, CoreError> {
     let mut statement = about.conn.prepare(&format!(
-        "SELECT b.text, b.source, b.author, b.at, b.id FROM brain b
+        "SELECT b.text, b.source, b.author, b.at, b.id, b.outside FROM brain b
          WHERE {APPLIES}
          ORDER BY b.id"
     ))?;
@@ -208,7 +210,7 @@ fn entry(about: &About, kind: &str, fact: &Fact) -> Result<String, CoreError> {
     } else {
         format!("By {by}, {when}.")
     };
-    let text = quoted_by(&fact.text, false, about.another(&author));
+    let text = quoted_by(&fact.text, fact.outside, about.another(&author));
     let mut entry = format!("{head}\n{text}");
     if let Some(source) = &fact.source {
         entry = format!("{entry}\n{}", field("Source", source, false));

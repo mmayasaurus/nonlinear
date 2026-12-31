@@ -29,7 +29,7 @@ export function draftsFor(chosen: readonly ShownInTrash[], drafts?: DraftQuestio
 /** What it is called in the list. */
 export function calledInTrash({ kind, id, title }: TrashItem): string {
   if (kind === 'issue') return `${id}, ${title}`
-  return kind === 'comment' ? `“${title}”` : title
+  return kind === 'comment' || kind === 'message' ? `“${title}”` : title
 }
 
 const who = (author: string | null) => (author === 'owner' ? 'you' : author)
@@ -79,6 +79,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `Link${there}`
     case 'file':
       return `File${there}${holds.versions > 1 ? `, ${counted(holds.versions, 'version')}` : ''}`
+    case 'message':
+      return author === null ? 'Room message' : `Room message by ${who(author) ?? ''}`
     case 'comment':
       return `Comment${there}${author === null ? '' : `, by ${who(author) ?? ''}`}`
     case 'template':

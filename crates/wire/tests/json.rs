@@ -427,7 +427,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         json!([
             "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "asks",
             "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "rooms", "lately",
-            "looks"
+            "running", "looks"
         ])
     );
 }
@@ -695,7 +695,7 @@ fn the_trash_and_an_undo_look_like_this() {
         to_value(TrashKind::ALL).unwrap(),
         json!([
             "canvas", "note", "issue", "comment", "file", "link", "project", "label", "template",
-            "fact", "crew", "team", "chat", "look", "font"
+            "fact", "crew", "team", "chat", "message", "look", "font"
         ])
     );
     let holds = json!({

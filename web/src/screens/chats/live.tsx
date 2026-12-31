@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { Button } from '../../parts/button.tsx'
 import { restAfter, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
+import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { useAnswer, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
 import type { ChatList } from '../../wire/ChatList.ts'
@@ -505,6 +506,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
   const newIssues = useNewIssues()
+  const sidebar = useLiveChatSidebar(chat, standing?.isActiveSurface ?? true)
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
 
   const draftAbout = `chat-${String(chat)}`
@@ -731,6 +733,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     <Chat
       isLoading={isLoading}
       textOnly={'account' in page.chat.place}
+      sidebar={sidebar}
       page={page}
       models={models}
       accounts={accounts}
@@ -949,6 +952,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
       <OwnWindow chat={chat} kept={kept} off={off}>
         {(panes) => (
           <LiveChat
+            key={chat}
             isLoading={isLoading}
             chat={chat}
             models={models}

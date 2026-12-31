@@ -2,22 +2,25 @@
 title: Chats
 chapter: Working with agents
 screens: [/chats, /chat/:chat]
-related: [ai-accounts, drafts, trash]
-words: [conversation, models, prompt, streaming, side by side, tabs]
-files: [web/src/screens/chats/live.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
-gallery: [chats]
+related: [ai-accounts, rooms, code-tab]
+words: [conversation, models, prompt, streaming, side by side, tabs, sidebar, quote, code]
+files: [web/src/screens/chats/live.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
+gallery: [chats, chats?show=overview, chats?show=changes, chats?show=file, chats?show=tasks, chats?show=many, chats?show=empty]
 keys: [chat]
 checked: 2026-12-30 2ffbd22b4
 tried: not yet
 ---
-Chat with a model through a signed-in Claude Code or Codex account, an [API key](guide:api-keys), or a model running on your Mac. Answers stream in as they are written, and chats stay saved in Nonlinear alongside your work. Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command`.
+Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command`. Choose a model from a signed-in AI account, an [API key](guide:api-keys), or your Mac. Replies appear as the model writes them, and Nonlinear saves each conversation.
 
 ## Good to know
 
-- If your program doesn’t support chats here, choose a provider under **Connect with an API key** in the model picker. Check the price and spending limits before sending a message.
-- Pick a model on the start screen or choose `button:New chat` (or `button:Every model…`) to start a conversation and adjust model settings before the first message.
-- Unsent messages and attached files are kept automatically as drafts and appear on `screen:/drafts` if you leave before sending.
-- While a model is answering, press `button:Stop` to halt it. What arrived so far stays on screen, and you can choose `button:Go on` or `button:Ask again`.
-- Use the settings control beside the message box to adjust effort, instructions, and other options offered by that model, or choose `button:Go on with another model…` to switch models mid-conversation.
-- You can keep several chats open at once as tabs, side by side, floating over the workspace, or in their own windows. Use `button:Arrange`, `key:command`, or `key:fill-page` to rearrange panes.
-- Choose `button:All chats` to search across your chats, and use a chat’s three-dots menu to `button:Rename` it, `button:Make an issue from this`, or `button:Move to the trash` (which you can undo with `key:undo` or restore from `screen:/trash`).
+- Pick a model on the start screen or choose `button:New chat` or `button:Every model…`. If your program doesn’t support chats, choose **Connect with an API key**. Check prices and spending limits first.
+- Use the settings beside the message box to adjust effort and instructions. Choose `button:Go on with another model…` to switch models during a chat.
+- Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Go on` or `button:Ask again`.
+- Use `button:Arrange`, `key:command` or `key:fill-page` to work in tabs, side by side, in floating panes or in separate windows.
+- Search with `button:All chats`. Open a chat’s menu to `button:Rename` it, `button:Make an issue from this` or `button:Move to the trash`. Press `key:undo` or restore it from [Trash](guide:trash).
+- Each chat starts with its sidebar closed. Choose `button:Show sidebar` or press `key:sidebar`. Each chat keeps its tabs, their order and the sidebar width.
+- Open **Changes** to inspect an issue’s work folder. Choose `button:Quote in chat` on a changed file or selected lines. The quote appears above your draft. Select a sent quote to return to the code.
+- If a file might contain passwords or keys, check the destination before you confirm the quote.
+- Press `key:reopen-side-tab` to reopen the last closed tab. In a small window, choose `button:Back to chat` to return to your message.
+- To follow helpers and commands, open a direct message or an issue in [Rooms](guide:rooms). Choose **Background tasks** from the sidebar’s plus menu.

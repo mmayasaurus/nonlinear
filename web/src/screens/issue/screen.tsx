@@ -7,7 +7,6 @@ import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { called } from './happened.ts'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -34,7 +33,7 @@ import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
-import { emoji, near } from '../yours/emoji.ts'
+import { allEmoji, marksOn } from '../yours/reactions.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
 import { useFields } from '../yours/live-fields.tsx'
 import type { FilledIn } from '../yours/made-of.ts'
@@ -426,15 +425,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
               const status = Object.entries(saving).find(([place, one]) => place.startsWith(reaction(to)) && one?.state === 'refused')?.[1]
               return status?.state === 'refused' ? status.says : undefined
             },
-            onIssue: true, all: [...near.map((one) => ({ ...one, words: [] })), ...emoji],
-            of: (to) => {
-              const groups = new Map<string, string[]>()
-              for (const mark of issue.reactions ?? []) {
-                if (mark.comment !== ('comment' in to ? to.comment : null)) continue
-                groups.set(mark.emoji, [...(groups.get(mark.emoji) ?? []), mark.by])
-              }
-              return Array.from(groups, ([emoji, by]) => ({ emoji, by: by.map(called), mine: by.includes('owner'), isGoing: isOnItsWay(writing, reaction(to) + emoji) }))
-            },
+            onIssue: true, all: allEmoji,
+            of: (to) => marksOn(issue.reactions, 'comment' in to ? to.comment : null, (emoji) => isOnItsWay(writing, reaction(to) + emoji)),
             onReact: (to, mark, then) => { react(to, mark, true, then) },
             onTakeBack: (to, mark, then) => { react(to, mark, false, then) },
           },

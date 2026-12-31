@@ -68,6 +68,20 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     ops.extend([
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
+        WindowOp::RunningCounts,
+        WindowOp::RunningText { id: word.into() },
+        WindowOp::StopRunning { id: word.into() },
+        WindowOp::DecideFrom {
+            room: nonlinear_wire::RoomId::Everyone,
+            from: nonlinear_wire::SaidId::Message(1),
+            text: "A choice".into(),
+            project: None,
+        },
+        WindowOp::FindInRooms {
+            room: None,
+            text: "word".into(),
+        },
         WindowOp::CanvasSince {
             canvas: 0,
             since: 0,
@@ -87,6 +101,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             upto: nonlinear_wire::SaidId::Message(1),
         },
         WindowOp::ListRoom {
+            hide: false,
             issue: "TST-1".into(),
         },
         WindowOp::AskLinearKey,

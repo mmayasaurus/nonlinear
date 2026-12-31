@@ -3,4 +3,4 @@
 /**
  * Something that isn't an issue and changes as a whole.
  */
-export type Part = "canvases" | "notes" | "teams" | "projects" | "labels" | "crew" | "names" | "brain" | "asks" | "inbox" | "backups" | "prefs" | "drafts" | "trash" | "usage" | "chats" | "views" | "fields" | "snooze" | "rooms" | "lately" | "looks";
+export type Part = "canvases" | "notes" | "teams" | "projects" | "labels" | "crew" | "names" | "brain" | "asks" | "inbox" | "backups" | "prefs" | "drafts" | "trash" | "usage" | "chats" | "views" | "fields" | "snooze" | "rooms" | "lately" | "running" | "looks";

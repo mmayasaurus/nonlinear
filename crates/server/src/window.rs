@@ -83,6 +83,7 @@ pub(crate) async fn answer(
             &op,
             WindowOp::CanvasSince { .. }
                 | WindowOp::Rows(_)
+                | WindowOp::FindInRooms { .. }
                 | WindowOp::RoomPage { .. }
                 | WindowOp::SeenRoom { .. }
                 | WindowOp::ListRoom { .. }
@@ -226,6 +227,23 @@ pub(crate) async fn answer(
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }
+        WindowOp::DecideFrom {
+            room,
+            from,
+            text,
+            project,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.decide_from(&ctx, &room, from, &text, project))
+            })
+            .await
+        }
+        WindowOp::FindInRooms { room, text } => {
+            at_the_store(app, move |app| {
+                value(app.store.find_in_rooms(&ctx, room.as_ref(), &text))
+            })
+            .await
+        }
         WindowOp::CanvasSince { canvas, since } => {
             at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
         }
@@ -255,8 +273,11 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::ListRoom { issue } => {
-            at_the_store(app, move |app| value(app.store.list_room(&ctx, &issue))).await
+        WindowOp::ListRoom { issue, hide } => {
+            at_the_store(app, move |app| {
+                value(app.store.list_room(&ctx, &issue, hide))
+            })
+            .await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
         WindowOp::SavedViews => at_the_store(app, move |app| value(app.store.saved_views())).await,
@@ -437,6 +458,27 @@ pub(crate) async fn answer(
                 () = app.live.over() => Err(CoreError::Stopping.into()),
             }
         }
+        WindowOp::Running(for_whom) => {
+            at_the_store(app, move |app| value(crate::running::of(app, for_whom))).await
+        }
+        WindowOp::RunningCounts => {
+            at_the_store(app, |app| value(crate::running::counts(app))).await
+        }
+        WindowOp::RunningText { id } => {
+            blocking(move || {
+                app.in_place()?;
+                value_of(crate::running::text_of(&app, &id))
+            })
+            .await?
+        }
+        WindowOp::StopRunning { id } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::running::stop(&app, &id)?;
+                Ok(Value::Null)
+            })
+            .await?
+        }
         WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
         WindowOp::WorkOf { crew } => {
             at_the_store(app, move |app| value(app.store.member_at_work(crew))).await
@@ -512,14 +554,26 @@ pub(crate) async fn answer(
                 let Some(places) = &app.settings.places else {
                     return Ok(json!([]));
                 };
-                value(hooks::list(places, &app.store, data(app)?.as_deref()))
+                value(hooks::list(
+                    places,
+                    &app.asked.stop,
+                    &app.store,
+                    data(app)?.as_deref(),
+                ))
             })
             .await
         }
         WindowOp::HookChange { place, does } => {
             at_the_store(app, move |app| {
                 let places = places(app)?;
-                let change = hooks::show(places, &app.store, data(app)?.as_deref(), &place, does)?;
+                let change = hooks::show(
+                    places,
+                    &app.asked.stop,
+                    &app.store,
+                    data(app)?.as_deref(),
+                    &place,
+                    does,
+                )?;
                 Ok(json!(change))
             })
             .await
@@ -529,7 +583,14 @@ pub(crate) async fn answer(
             let turn = app.busy.with("change hooks")?;
             at_the_store(app, move |app| {
                 let what = (place.as_str(), does, seen.as_str());
-                hooks::change(places(app)?, &app.store, data(app)?.as_deref(), &ctx, what)?;
+                hooks::change(
+                    places(app)?,
+                    &app.asked.stop,
+                    &app.store,
+                    data(app)?.as_deref(),
+                    &ctx,
+                    what,
+                )?;
                 drop(turn);
                 Ok(Value::Null)
             })

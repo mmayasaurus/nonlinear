@@ -18,6 +18,7 @@ import type { ProofFile } from "./ProofFile.ts";
 import type { React } from "./React.ts";
 import type { Report } from "./Report.ts";
 import type { RoomId } from "./RoomId.ts";
+import type { RunsSaid } from "./RunsSaid.ts";
 import type { SaidId } from "./SaidId.ts";
 import type { Say } from "./Say.ts";
 import type { Sign } from "./Sign.ts";
@@ -40,4 +41,4 @@ blocked_by: Array<string>,
 /**
  * The IDs of issues that don't block it any more.
  */
-not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp };
+not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "runs": RunsSaid } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp };

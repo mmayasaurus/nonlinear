@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -23,8 +24,8 @@ import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { asOneLine } from '../said/folders.ts'
-import { Changes, type Side } from './changes.tsx'
+import { asOneLine, lastOf } from '../said/folders.ts'
+import { Changes, type LineRange, type QuotedLines, type Side } from './changes.tsx'
 import { first, inOrder, isHidden, nameOf, newest, placeOf } from './files.ts'
 import './code.css'
 
@@ -57,6 +58,12 @@ export interface Details {
 }
 
 export interface CodeTabProps {
+  compact?: boolean
+  /** A sidebar with an issue picker or a pin has its own first row. */
+  followIn?: HTMLDivElement | null | undefined
+  /** A single-file tab keeps the issue and comparison in place of the list. */
+  single?: string | undefined
+  onOpenOwnTab?: ((file: CodeChange) => void) | undefined
   crew?: readonly CrewView[]
   issue?: Pick<IssueView, 'claim' | 'comments'> | undefined
   /** All folders of the issue, the newest work first. */
@@ -81,8 +88,19 @@ export interface CodeTabProps {
   open: (file: CodeChange, details: Details) => ReactNode
 }
 
-export function CodeTab({ issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, open }: CodeTabProps) {
-  const isSmall = useMedia('(max-width: 1100px)')
+export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, open }: CodeTabProps) {
+  const box = useGoesAway<HTMLDivElement>()
+  const narrow = useMedia(compact ? '(max-width: 1199px)' : '(max-width: 1100px)')
+  const [smallPane, setSmallPane] = useState(false)
+  useEffect(() => {
+    const element = box.current
+    if (!compact || !element || single) return
+    const observer = new ResizeObserver(() => { setSmallPane(element.clientWidth < 540) })
+    observer.observe(element)
+    return () => { observer.disconnect() }
+  }, [box, compact, single])
+  const isSmall = narrow || (compact && smallPane)
+  const statusRole = compact ? undefined : 'status'
   const files = useMemo(() => inOrder(look?.files ?? []), [look])
   const latest = newest(files)
   const chosen = follows ? latest?.path : path
@@ -94,9 +112,10 @@ export function CodeTab({ issue, crew, folders, folder, onFolder, against, onAga
   }, [files, query])
 
   // Both reveal buttons grant access only for this visit to this file. Never keep it in history.
-  const key = (file: CodeChange) => JSON.stringify([folder.n, against, file.path, file.was])
+  const key = (file: CodeChange) => JSON.stringify([folder.n, against, file.path, file.was, isHidden(file)])
+  const currentKey = current && key(current)
   const [shown, reveal] = useState<{ key: string; tries: number }>()
-  if (shown && (!current || shown.key !== key(current))) reveal(undefined)
+  if (shown && shown.key !== currentKey) reveal(undefined)
   const show = (file: CodeChange) => {
     onOpen(file.path)
     const forFile = key(file)
@@ -128,7 +147,14 @@ export function CodeTab({ issue, crew, folders, folder, onFolder, against, onAga
   const author = (file: CodeChange) => working && file.at !== null && file.at >= working.since ? working.crew : notes.byPath.get(file.path)?.by
   const portrait = (name: string | undefined) => name && <Portrait name={name} face={crew?.find((one) => one.name === name)?.portrait} size={22} />
 
-  const picker = isSmall && files.length > 0 && (
+  const comparison = <Picker<Against> label="Compare changes" none="Compare changes" look="plain" caret choices={comparisons} value={against} onChange={onAgainst} />
+  const follow = files.length > 0 && (
+    <WhileHere className="code-follow">
+      <Switch label="Follow along" isSelected={follows} onChange={(on) => { if (on || !current) onFollow(on); else onOpen(current.path) }} />
+      {!compact && !isSmall && <small>Opens each file as it’s saved.</small>}
+    </WhileHere>
+  )
+  const picker = !single && isSmall && files.length > 0 && (
     <WhileHere className="code-picker">
       <Picker label="Changed files" none="Choose a file" look="plain" caret width={320} search="Find a file"
         choices={files.map((file) => ({
@@ -140,43 +166,55 @@ export function CodeTab({ issue, crew, folders, folder, onFolder, against, onAga
     </WhileHere>
   )
   return (
-    <div className="code" ref={useGoesAway<HTMLDivElement>()}>
+    <div className="code" ref={box} data-small={isSmall || undefined}>
+      {compact && !single && <div className="code-bar">
+        <div className="code-compare">
+          {comparison}
+          {followIn ? createPortal(follow, followIn) : follow}
+        </div>
+        {picker}
+      </div>}
       <div className="code-work">
-        <section className="code-files" aria-label="Files">
+        {!single && !(compact && isSmall) && <section className="code-files" aria-label="Files">
           <div className="code-base">
-            <Picker<Against> label="Compare changes" none="Compare changes" look="plain" caret choices={comparisons} value={against} onChange={onAgainst} />
+            {!compact && comparison}
             {!isSmall && <Field label="Find a file" hideLabel placeholder="Find a file" icon="search" look="medium" value={query} onChange={search} />}
           </div>
-          {picker}
-          {!isSmall && query.trim() !== '' && matches.length === 0 && look && <p className="code-message" role="status">No matching files.</p>}
-          {!isSmall && <Files files={matches} selected={current?.path} onOpen={onOpen} onShow={show} {...{ active, author, portrait }} />}
+          {!compact && picker}
+          {!isSmall && query.trim() !== '' && matches.length === 0 && look && <p className="code-message" role={statusRole}>No matching files.</p>}
+          {!isSmall && <Files files={matches} selected={current?.path} onOpen={onOpen} onShow={show} {...{ active, author, portrait, onOpenOwnTab }} />}
           {!isSmall && look && look.more > 0 && <p className="code-message">{look.more.toLocaleString('en-US')} more files aren’t listed.</p>}
-          {files.length > 0 && (
-            <WhileHere className="code-follow">
-              <Switch label="Follow along" isSelected={follows} onChange={(on) => { if (on || !current) onFollow(on); else onOpen(current.path) }} />
-              {!isSmall && <small>Opens each file as it’s saved.</small>}
-            </WhileHere>
-          )}
-        </section>
+          {!compact && follow}
+        </section>}
         <div className="code-main">
-          <div className="code-tools">
+          {single ? (
+            <div className="scode-head-bar">
+              <span className="scode-issue-label"><Words>{single}</Words></span>
+              {comparison}
+            </div>
+          ) : <div className="code-tools">
             {folders.length > 1 ? (
               <Picker label="Work folder" none="Choose a folder" value={folder.n} onChange={onFolder} caret width={420}
                 choices={folders.map(({ n, path: place, crew }) => ({ id: n, name: asOneLine(crew.join(', ')), note: asOneLine(place) }))} />
             ) : <span className="code-who"><AsNamed>{folder.crew.join(', ')}</AsNamed></span>}
-            <div className="code-folder"><FolderPath>{folder.path}</FolderPath></div>
+            {compact ? (
+              <div className="code-folder code-folder-short" title={asOneLine(folder.path)}>
+                <span aria-hidden="true"><AsNamed>{lastOf(folder.path)}</AsNamed></span>
+                <span className="unseen"><FolderPath>{folder.path}</FolderPath></span>
+              </div>
+            ) : <div className="code-folder"><FolderPath>{folder.path}</FolderPath></div>}
             {look && <div className="code-branch"><strong><AsNamed>{look.branch ?? 'No branch'}</AsNamed></strong><small>{look.compared_with}</small></div>}
             {openIn}
-          </div>
-          {problem !== undefined && look && <p className="code-message" role="status">{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
+          </div>}
+          {problem !== undefined && look && <p className="code-message" role={statusRole}>{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
           {problem !== undefined && !look && <Empty icon="folder" title="Can’t show this folder">{problem}</Empty>}
-          {problem === undefined && !look && <p className="code-message" role="status">Checking files…</p>}
-          {look && (current ? open(current, {
-            heading: !isSmall && <h2><AsNamed>{nameOf(current.path)}</AsNamed></h2>,
+          {problem === undefined && !look && <p className="code-message" role={statusRole}>Checking files…</p>}
+          {look && (current ? <Fragment key={currentKey}>{open(current, {
+            heading: (single || !isSmall) && <h2><AsNamed>{nameOf(current.path)}</AsNamed></h2>,
             summary: summary?.text && <div className="code-summary">{portrait(summary.by)}<div><strong>What this does</strong><Markdown text={summary.text} /></div></div>,
             writer: active === current.path ? author(current) : undefined,
             comparedWith: look.compared_with, tries: shown?.tries ?? 0, onShow: () => { show(current) },
-          }) : files.length === 0 ? (
+          })}</Fragment> : files.length === 0 ? (
             <Empty icon="file" title="No changes yet">Files appear here as soon as they’re saved.</Empty>
           ) : (
             <Empty icon="file" title="No changes in this file"><Words>{`${asOneLine(nameOf(chosen ?? ''))} matches the version you’re comparing with. Choose another file.`}</Words></Empty>
@@ -187,7 +225,8 @@ export function CodeTab({ issue, crew, folders, folder, onFolder, against, onAga
   )
 }
 
-function Files({ files, selected, onOpen, onShow, active, author, portrait }: {
+function Files({ files, selected, onOpen, onShow, active, author, portrait, onOpenOwnTab }: {
+  onOpenOwnTab: CodeTabProps['onOpenOwnTab']
   files: readonly CodeChange[]
   selected: string | undefined
   onOpen: (path: string) => void
@@ -210,11 +249,19 @@ function Files({ files, selected, onOpen, onShow, active, author, portrait }: {
     <div className="code-list" ref={around}>
       <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 46 }} shouldObserveItemSize>
         <GridList {...lettersAreShortcuts} aria-label="Changed files" data-place="code-files" className="code-rows"
-          items={lines} dependencies={[selected, active, author, portrait, onShow]} onAction={(key) => { onOpen(String(key)) }}>
+          items={lines} dependencies={[selected, active, author, portrait, onShow, onOpenOwnTab]} onAction={(key) => { onOpen(String(key)) }}>
           {({ id, file, head }) => file ? (
             <GridListItem id={id} className="code-row" textValue={asOneLine(`${nameOf(id)}, ${file.how ? did[file.how] : 'may hold passwords'}`)}
               // A line of React Aria passes no `aria-current` on.
-              render={(line) => <div {...line} {...(id === selected && { 'aria-current': 'true' })} />}>
+              render={(line) => (
+                <div {...line} {...(id === selected && { 'aria-current': 'true' })}
+                  onClickCapture={onOpenOwnTab ? (event) => {
+                    if (!event.altKey) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    onOpenOwnTab(file)
+                  } : undefined} />
+              )}>
               {portrait(author(file))}
               <div className="code-entry">
                 <strong><AsNamed>{nameOf(id)}</AsNamed></strong>
@@ -222,7 +269,7 @@ function Files({ files, selected, onOpen, onShow, active, author, portrait }: {
                   <small>{active === id ? <span className="code-active">Writing now</span> : <>{did[file.how]}{file.at !== null && <>, <Ago at={file.at} short /></>}</>}</small>
                 ) : placeOf(id) !== '' && <small><AsNamed>{placeOf(id)}</AsNamed></small>}
               </div>
-              {!file.how && <Button size="small" look="plain" label={`Show ${asOneLine(id)} anyway`} onPress={() => { onShow(file) }}>Show it anyway</Button>}
+              {!file.how && <Button size="small" look="plain" label={`Show it anyway, ${asOneLine(id)}`} onPress={() => { onShow(file) }}>Show it anyway</Button>}
             </GridListItem>
           ) : (
             <GridListItem id={id} isDisabled className="code-place" textValue={asOneLine(head ?? '')}><AsNamed>{head ?? ''}</AsNamed></GridListItem>
@@ -233,7 +280,24 @@ function Files({ files, selected, onOpen, onShow, active, author, portrait }: {
   )
 }
 
-interface OpenFileProps extends Details {
+export interface FileQuoteRequest extends QuotedLines {
+  path: string
+  was: string | null
+  /** True when the server flagged this file as potentially holding passwords. */
+  serverFlagged: boolean
+}
+
+export interface OpenFileProps extends Details {
+  /** Opens this file in its own sidebar tab. */
+  onOpenOwnTab?: ((change: CodeChange) => void) | undefined
+  /** Quotes marked lines or this file into the chat beside it. */
+  onQuote?: ((quote: FileQuoteRequest) => void) | undefined
+  /** Lines to unfold, mark, and scroll into view. */
+  highlightLines?: LineRange | undefined
+  /** Suppresses live regions when rendered inside the sidebar beside a talk. */
+  quiet?: boolean | undefined
+  /** Forces unified diff mode (for sidebar tabs). */
+  forceUnified?: boolean | undefined
   change: CodeChange
   /** Nothing until the first answer. */
   file: CodeFile | undefined
@@ -243,9 +307,14 @@ interface OpenFileProps extends Details {
   onSide: (side: Side) => void
 }
 
-export function OpenFile({ change, heading, file, problem, onShow, isShowing, side, onSide, summary, writer, comparedWith }: OpenFileProps) {
+export function OpenFile({ change, heading, file, problem, onShow, isShowing, side, onSide, summary, writer, comparedWith,
+  tries, onOpenOwnTab, onQuote, highlightLines, quiet, forceUnified }: OpenFileProps) {
   const place = placeOf(change.path)
-  const head = (more: ReactNode) => !heading && !more && !place && !change.was ? null : (
+  const statusRole = quiet ? undefined : 'status'
+  const hidden = file?.kind === 'hidden' || (isHidden(change) && (!file || tries === 0))
+  // Permission to read a hidden file lasts for this visit. It never grants permission to quote it.
+  const restricted = isHidden(change) || tries > 0
+  const head = (more: ReactNode) => !onOpenOwnTab && !heading && !more && !place && !change.was ? null : (
     <div className="code-name">
       <div className="code-title">
         {heading}
@@ -255,7 +324,10 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
           </small>
         )}
       </div>
-      {more}
+      <div className="code-name-acts">
+        {onOpenOwnTab && <Button size="snug" look="quiet" onPress={() => { onOpenOwnTab(change) }}>Open in its own tab</Button>}
+        {more}
+      </div>
     </div>
   )
   const section = useGoesAway<HTMLElement>()
@@ -263,13 +335,20 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
   const stay = () => { section.current?.focus({ preventScroll: true }) }
   return (
     <section className="code-file" aria-label="File changes" tabIndex={-1} ref={section}>
-      {!file || file.kind === 'hidden' ? head(null) : null}
-      {problem !== undefined && <p className="code-message" role="status">{problem}</p>}
-      {(file?.kind === 'hidden' || (!file && problem !== undefined && isHidden(change))) ? (
+      {!file || hidden ? head(null) : null}
+      {problem !== undefined && <p className="code-message" role={statusRole}>{problem}</p>}
+      {hidden ? (
         <Empty icon="key" title="This file may hold passwords" actions={<Button isPending={isShowing} onPress={() => { stay(); onShow() }}>Show it anyway</Button>}>
           It stays visible until you open another file or leave this tab. Agents may still be able to read it.
         </Empty>
-      ) : file ? <Changes {...{ file, head, side, onSide, stay, summary, writer, comparedWith }} path={change.path} /> : problem === undefined && <p className="code-message" role="status">Reading the file…</p>}
+      ) : file ? (
+        <Changes {...{ file, head, side, onSide, stay, writer, comparedWith, forceUnified }} path={change.path}
+          summary={restricted ? null : summary}
+          highlightLines={restricted ? undefined : highlightLines}
+          onQuote={!restricted && onQuote ? (quoted) => {
+            onQuote({ ...quoted, path: change.path, was: change.was, serverFlagged: isHidden(change) })
+          } : undefined} />
+      ) : problem === undefined && <p className="code-message" role={statusRole}>Reading the file…</p>}
     </section>
   )
 }
