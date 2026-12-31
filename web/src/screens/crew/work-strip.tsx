@@ -23,6 +23,7 @@ import { doingNow } from './words.ts'
 import './work-strip.css'
 
 interface WorkStripProps {
+  profile?: boolean
   /** The crew list brings only what an agent does now. `WindowOp::WorkOf` brings all of its work, so
       ask that for the one whose strip is open. */
   member: CrewMember
@@ -57,7 +58,7 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, running, isKnown = true, missing, links, messageHref, rulesHref, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
+function Strip({ profile, member, running, isKnown = true, missing, links, messageHref, rulesHref, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
   const { onIssue, others } = workPulls(work)
@@ -74,7 +75,7 @@ function Strip({ member, running, isKnown = true, missing, links, messageHref, r
   return (
     <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" place={place} label={`What ${crew.name} is working on`}>
-        <header className="work-head">
+        {!profile && <header className="work-head">
           <Portrait name={crew.name} face={crew.portrait} size={40} silent />
           <div className="work-who">
             <h2>
@@ -92,13 +93,14 @@ function Strip({ member, running, isKnown = true, missing, links, messageHref, r
               <IconButton icon="close" label="Close" size={28} iconSize={15} onPress={onClose} />
             </span>
           )}
-        </header>
-        {(messageHref || rulesHref) && (
+        </header>}
+        {!profile && (messageHref || rulesHref) && (
           <div className="work-actions">
             {messageHref && <Button href={messageHref} size="small" icon="comment" label={`Message ${crew.name}`}>Message</Button>}
             {rulesHref && <Button href={rulesHref} size="small" label={`View rules for ${crew.name}`}>View rules</Button>}
           </div>
         )}
+        {profile && isKnown && <div><Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />{running && <p>{running}</p>}</div>}
         {work.waiting_on_you > 0 && (
           <Asks href={links.questions(crew)}>
             <Icon name="waiting" size={17} color="ask" />
@@ -108,6 +110,7 @@ function Strip({ member, running, isKnown = true, missing, links, messageHref, r
             </span>
           </Asks>
         )}
+        {profile && extra}
         {isKnown && isIdle && (
           <Empty title={`${crew.name} has no claims`}>
             {crew.on_shift
@@ -115,7 +118,7 @@ function Strip({ member, running, isKnown = true, missing, links, messageHref, r
               : 'The agent can claim an issue when it returns. You can assign it as an owner now.'}
           </Empty>
         )}
-        <Part title="Claimed">{work.has.map((row) => line(row, since(row), { showsProof: true }))}</Part>
+        <Part title={profile ? 'Does now' : 'Claimed'}>{work.has.map((row) => line(row, since(row), { showsProof: true }))}</Part>
         <Part title="Checking">{work.checks.map((row) => line(row, since(row)))}</Part>
         <Part title="Also owns">{work.owns.map((row) => line(row, null))}</Part>
         <Part title="In the last day">
@@ -130,7 +133,7 @@ function Strip({ member, running, isKnown = true, missing, links, messageHref, r
         {work.pulls_in_all > work.pulls.length && (
           <p className="work-rest">Showing the first {work.pulls.length} of {counted(work.pulls_in_all, 'pull request')} and any others on the issues above.</p>
         )}
-        {extra}
+        {!profile && extra}
         {/* It is there before it says something, or VoiceOver wouldn't read it. */}
         <div role="status">
           {missing === 'loading' && <p className="work-rest work-soon">Loading other issues and recent work…</p>}

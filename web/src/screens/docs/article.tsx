@@ -518,7 +518,7 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
-        {!note && <MenuItem icon="link" onAction={() => { copyLater('the page link', Promise.resolve(pageHref(page))) }}>Copy page link</MenuItem>}
+        {!note && <MenuItem icon="link" onAction={() => { copyLater('the page link', Promise.resolve(pageHref(page))) }}>Copy link</MenuItem>}
         {!note && <MenuItem icon="undo" onAction={onVersions}>Versions</MenuItem>}
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
         {onPrivateInside && <MenuItem icon="person" off={off} onAction={onPrivateInside}>Add a private subpage</MenuItem>}

@@ -481,6 +481,13 @@
       color: var(--mut);
     }
   }
+  .issue-web-link {
+    flex-wrap: wrap;
+
+    > .issue-saving {
+      flex-basis: 100%;
+    }
+  }
   /* As with the text: found by the keys and the pointer, and quiet otherwise. */
   :is(.issue-line, .issue-other, .issue-parent):not(:hover) > .icon-button:not(:focus-visible, [aria-expanded='true']),
   .issue-said:not(:hover) .issue-text-tools > .icon-button:not(:focus-visible, [aria-expanded='true'], [aria-label*='your comment']) {

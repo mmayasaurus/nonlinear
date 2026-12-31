@@ -4,11 +4,12 @@ import { restAfter, type Sending } from '../../parts/drafts.ts'
 import { CODE_QUOTES_DRAFT } from '../../parts/side-tabs/code-quote.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
 import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
-import { useAnswer, useDrafts, useLast, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useDrafts, useLast, useNotNow, useSend, useStanding, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { Store } from '../../store/store.ts'
@@ -35,7 +36,7 @@ import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/l
 import { fileLine } from '../new/kept.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
@@ -335,12 +336,14 @@ interface StreamOverlay {
   words?: { said: number; piece: number; text: string } | undefined
 }
 
+const openChat = (chat: number) => ({ window: { chats: { open: { chat, before: null } } } })
+
 function useLiveChatPage(chat: number, created: ChatRow | undefined, models: readonly ModelView[]) {
   const store = useStore()
   const data = useWhichData()
   // The list can catch up before Open. Keep the new chat's field mounted meanwhile.
   const fallback = useLast(created, `${String(data)}:${String(chat)}`)
-  const openOp = useMemo(() => ({ window: { chats: { open: { chat, before: null } } } }), [chat])
+  const openOp = useMemo(() => openChat(chat), [chat])
   const { answer: serverPage, isGone, problem } = useAnswer(openOp, BY_CHATS)
 
   const [older, setOlder] = useState<{ data: number; latest: ChatPage; full: ChatPage }>()
@@ -816,7 +819,7 @@ function LiveChat({ chat, isLoading, modelProblem, fallback, models, accounts, c
         // model or send the waiting message. Only resume the turn that was here.
         if (store.whichData() !== data || !page.said.length) return
         preparing.send(draftAbout, async () => {
-          const now = await store.call({ window: { chats: { open: { chat, before: null } } } })
+          const now = await store.call(openChat(chat))
           if (store.whichData() !== data || !('mac' in now.chat.place) || now.chat.place.mac.model !== model ||
               now.chat.state !== 'quiet' || now.said.at(-1)?.id !== page.said.at(-1)?.id ||
               store.unsaved().some(({ op }) => sendsOrChangesModel(op, chat))) return
@@ -875,19 +878,26 @@ export function ChatsScreen() {
     setBrowsingKey({ row, onPicked })
   }, [])
 
-  // Newly created chats appear in `list` right away so `ManyChats` can open and focus them without waiting.
-  const [pendingNew, setPendingNew] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
+  const [linked, setLinked] = useWords('chat')
+  const id = Number(linked)
+  const valid = /^[1-9]\d*$/.test(linked) && Number.isSafeInteger(id)
+  const standing = useStanding()
+  // LiveChat watches this same answer once the pane opens.
+  const { answer: target, isGone, problem: trouble } = useAnswer(valid ? openChat(id) : undefined, BY_CHATS)
+
+  // The list can be a step behind a new chat or too short to include an older one.
+  const [unlisted, setUnlisted] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
     data,
     rows: {},
   })
-  const extra = useMemo(() => {
-    const known = new Set(listAnswer?.chats.map(({ id }) => id))
-    return Object.values(pendingNew.rows).filter(({ id }) => !known.has(id))
-  }, [listAnswer, pendingNew.rows])
-  if (pendingNew.data !== data) setPendingNew({ data, rows: {} })
-  else if (extra.length !== Object.keys(pendingNew.rows).length) {
+  const listed = useMemo(() => new Set(listAnswer?.chats.map(({ id }) => id)), [listAnswer])
+  const extra = useMemo(() => Object.values(unlisted.rows).filter(({ id }) => !listed.has(id)), [listed, unlisted.rows])
+  if (unlisted.data !== data) setUnlisted({ data, rows: {} })
+  else if (target && !listed.has(id) && unlisted.rows[id] !== target.chat) {
+    setUnlisted({ data, rows: { ...unlisted.rows, [id]: target.chat } })
+  } else if (extra.length !== Object.keys(unlisted.rows).length) {
     // Once listed, it must be able to disappear again, including into Trash in another window.
-    setPendingNew({ data, rows: Object.fromEntries(extra.map((row) => [row.id, row])) })
+    setUnlisted({ data, rows: Object.fromEntries(extra.map((row) => [row.id, row])) })
   }
   const list = useMemo<ChatList>(() => {
     const base = listAnswer ?? EMPTY_LIST
@@ -922,6 +932,16 @@ export function ChatsScreen() {
   const starting = useSend()
   const opening = useSend()
   const many = useRef<ManyChatsRef>(null)
+  useEffect(() => {
+    if (!linked || !many.current) return
+    if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
+    else if (isGone) toast({ text: 'This chat is unavailable. Check Trash.', wrong: true })
+    else if (target) many.current.open(id)
+    else if (trouble) toast({ text: 'Couldn’t open this chat. Try again.', note: trouble, wrong: true })
+    else if (standing.is === 'away' || standing.is === 'over') toast({ text: 'Try the chat link again when Nonlinear reconnects.', wrong: true })
+    else return
+    setLinked('')
+  }, [linked, valid, id, isGone, target, trouble, standing.is, setLinked])
 
   useEffect(() => {
     const read = () => many.current?.commands()
@@ -939,6 +959,7 @@ export function ChatsScreen() {
     <>
     {lost.length > 0 && <div className="chat-lost">{lost.map((chat) => <ChatDraft key={chat} chat={chat} />)}</div>}
     <ManyChats
+      key={data}
       ref={many}
       list={list}
       models={models}
@@ -973,7 +994,7 @@ export function ChatsScreen() {
             state: 'quiet',
             found: null,
           }
-          setPendingNew((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
+          setUnlisted((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
           store.askAgain(LIST_OP).catch(() => undefined)
           then(chatId)
         })
@@ -987,7 +1008,7 @@ export function ChatsScreen() {
           {...{ isLoading, modelProblem }}
           key={chat}
           chat={chat}
-          fallback={pendingNew.rows[chat]}
+          fallback={unlisted.rows[chat]}
           models={models}
           accounts={accounts}
           companyKeys={companyKeys}
@@ -1002,7 +1023,7 @@ export function ChatsScreen() {
           onSignIn={onSignIn}
           standing={standing}
           onTrashed={() => {
-            setPendingNew((now) => {
+            setUnlisted((now) => {
               if (!(chat in now.rows)) return now
               const rows = Object.fromEntries(Object.entries(now.rows).filter(([id]) => Number(id) !== chat))
               return { ...now, rows }

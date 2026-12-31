@@ -168,7 +168,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `SetupFile`, `SetupFileSmall` | Opening `.nonlinear-setup` file with unticked verbatim texts | not built | | |
 | `SetupForMe` | Setup: accounts and how you work prompt | not built | | |
 | `SetupForMeAll`, `SetupForMeAllSmall`, `SetupForMeAllDark` | Setup summary with off switches for rights | not built | | |
-| `SetupEnd`, `SetupEndSmall` | Setup end summary and left-for-later list | not built | | |
+| `SetupEnd`, `SetupEndSmall` | Setup end summary and left-for-later list | begun | welcome/left.tsx | General lists skipped steps. No end summary. |
 | `Accounts`, `AccountsDark`, `AccountsSmall` | AI accounts list with sign-in states | built | `/crew/accounts`, accounts-page.tsx | |
 | `AccountsAsking` | AI accounts row while signing in | built | `/crew/accounts`, accounts-page.tsx | |
 | `AccountAdd` | Dialog adding another AI account | built | `/crew/accounts`, account-add.tsx | |
@@ -238,7 +238,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PreferencesEasy`, `PreferencesEasyDark`, `PreferencesEasySmall` | Preferences General folded under two More options | not built | | |
 | `PreferencesEasyOpen` | Preferences General with both folded sections open | not built | | |
 | `PreferencesEasyChanged` | Folded Preferences showing `2 changed` count | not built | | |
-| `CommandSetting` | Command menu finding a folded Preferences setting | not built | live.tsx | `⌘K` does not search individual settings or show their on/off state |
+| `CommandSetting` | Command menu finding a folded Preferences setting | begun | command/settings.ts | Finds and focuses indexed settings. No current values |
 | `SettingsGeneral`, `SettingsGeneralDark`, `SettingsGeneralSmall` | Full Preferences General in grouped left list | begun | `/preferences`, shell.tsx, settings-side.tsx, general.tsx | The grouped list is live. General still lacks the drawn cards. |
 | `SettingsNotices` | Preferences > Notices | not built | | Suggested changes from people start on, those from agents off. |
 | `SettingsAppearance` | Appearance, custom colors, saved looks, fonts and icons | built | `/preferences/look`, appearance/live.tsx, appearance.tsx | Colors, fonts and icons use tabs. The separate Text size and More options rows are missing. |
@@ -859,7 +859,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PhoneCopyLimits` | 4 KB cut text, Mac files, retry, late accept | begun | issue.tsx, one.tsx | Gallery only; cut-text banner, retry, late-accept exist, Mac-only file limits card incomplete |
 | `PhoneChat`, `PhoneChatDark` | Phone agent chat with earlier load, redacted secret, Stop | not built | | |
 | `PhoneChatWays` | Phone chats: Give and start, read-only, chats off | not built | | |
-| `FileDamaged`, `FileDamagedDark` | Damaged file screen with backup restore, Finder, keep | not built | | |
+| `FileDamaged`, `FileDamagedDark` | Damaged file screen with backup restore, Finder, keep | begun | files/file-page.tsx, live-file.tsx | Save or show a damaged copy after a warning. No individual restore or dismissal. |
 | `AccountProfiles` | Account detail with paid credits, fast modes, Anthropic profiles | not built | | |
 | `AccountGeminiOut` | Main-agent picker showing signed-out Gemini row | not built | | |
 | `HowItGets`, `HowItGetsSmall`, `HowItGetsDark` | Preferences How it gets there listing all relay ways | not built | | |

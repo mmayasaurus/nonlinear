@@ -44,6 +44,7 @@ export interface MilestonesProps {
   onSave: (to: Written, from: Milestone | null) => Promise<unknown>
   /** `before`: the one that it stands before now. `null`: it is the last one. */
   onMove: (milestone: Milestone, before: number | null) => Promise<unknown>
+  onNewIssue?: ((milestone: number) => void) | undefined
   onTrash: (milestone: Milestone) => void
   off: string | undefined
 }
@@ -151,7 +152,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
   )
 }
 
-function Row({ one, today, isHere, onShow, onTrash, onEdit, onDiscard, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void; onDiscard: () => void }) {
+function Row({ one, onNewIssue, today, isHere, onShow, onTrash, onEdit, onDiscard, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void; onDiscard: () => void }) {
   const { id, name, note, all, done, begun } = one
   const isDone = isFinished(one)
   const isBegun = hasDraft(writing, id)
@@ -174,6 +175,7 @@ function Row({ one, today, isHere, onShow, onTrash, onEdit, onDiscard, writing, 
         )}
       </div>
       <Menu label={name} width={200} button={<IconButton icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
+        {onNewIssue && <MenuItem icon="plus" off={off} onAction={() => { onNewIssue(id) }}>New issue…</MenuItem>}
         <MenuItem icon="write" off={offToWrite(off)} onAction={onEdit}>{isBegun ? 'Continue editing' : 'Edit'}</MenuItem>
         {isBegun && <MenuItem onAction={onDiscard}>Discard draft</MenuItem>}
         <MenuRule />

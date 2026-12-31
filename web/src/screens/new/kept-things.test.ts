@@ -108,7 +108,7 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
   // "How to work here" lives on Shared brain, not in Project settings.
   expect(said(draft('project-7', 'agreement', 'Ask first'), draft('project-7', 'new learned', 'Leftover'), draft('project-7', 'other', 'Lost'))).toEqual([
     { title: 'The text “How to work here” of Wool', words: 'Ask first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
-    { title: 'Something new for the shared brain of Wool', words: 'Leftover' },
+    { title: 'Something new for the shared brain of Wool', words: 'Leftover', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
     { title: 'Something about Wool', words: 'Lost' },
   ])
 

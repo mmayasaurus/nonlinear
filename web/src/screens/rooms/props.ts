@@ -68,6 +68,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   fileHref: (file: AttachmentView) => string
   /** Where a decision or a fact stands. */
   madeHref?: (made: MadeOf) => string
+  onOpenDecision?: (id: number) => void
   /** A question of an agent, with all that is needed to answer it. It is the `Question` part in a
       component that has a `useSend()` of its own, with `key={askKey(ask)}`, as on "Waiting on
       you". The same question is answered in both places at once. */

@@ -25,7 +25,7 @@ export function leadsTo({ kind, id, file, project }: Pick<Hit, 'kind' | 'id' | '
   if (kind === 'page' && isBuilt('/docs')) return pageHref({ project, id: Number(id) })
   if (kind === 'file' && file !== null && isBuilt(FILE)) return addressOf(FILE, { issue: id, file })
   if (kind === 'issue' || kind === 'comment' || kind === 'file') return isBuilt(ISSUE) ? addressOf(ISSUE, { issue: id }) : undefined
-  return project !== null && isBuilt(PROJECT) ? addressOf(PROJECT, { project, page: 'brain' }) : undefined
+  return project !== null && isBuilt(PROJECT) ? `${addressOf(PROJECT, { project, page: 'brain' })}?fact=${encodeURIComponent(id)}` : undefined
 }
 
 const issuePlaces: Record<string, string | undefined> = { description: 'Description', done_means: 'Done means' }

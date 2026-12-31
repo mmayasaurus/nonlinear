@@ -38,6 +38,7 @@ interface BoardProps extends RowsProps {
   focusOn: (id: string) => void
   /** The issues that would be here if their team didn't hide the status, in their columns. */
   hidden: readonly Group[]
+  newInStatus?: ((statuses: number[]) => (() => void) | undefined) | undefined
   /** When the whole board has no issues at all: keep the columns and explain each one. */
   emptyBoard?: { onNew?: (() => void) | undefined } | undefined
   /** Cards can be moved by hand. */
@@ -139,6 +140,7 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, em
           <Column
             key={group.id}
             group={group}
+            newInStatus={props.newInStatus}
             props={props}
             lit={lit}
             list={list}
@@ -176,6 +178,7 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, em
 }
 
 interface ColumnProps {
+  newInStatus?: BoardProps['newInStatus']
   group: Group
   props: RowsProps
   lit: readonly string[]
@@ -218,9 +221,10 @@ function emptyColumn(group: Group, hasCard: boolean, onNew: (() => void) | undef
   return says ? <p className="issue-column-empty">{says}</p> : null
 }
 
-function Column({ group, props, lit, list, carrying, isNear, watch, scrolled, isOpen, canFold, empty, onTurn }: ColumnProps) {
+function Column({ group, newInStatus, props, lit, list, carrying, isNear, watch, scrolled, isOpen, canFold, empty, onTurn }: ColumnProps) {
   const { known } = props
   const name = groupHead(group.of, known).title
+  const add = group.of.by === 'status' ? newInStatus?.(group.of.statuses) : undefined
   const said = `${name}, ${issues(group.rows.length)}`
   if (!isOpen) {
     const strip = (
@@ -250,6 +254,9 @@ function Column({ group, props, lit, list, carrying, isNear, watch, scrolled, is
     >
       <h2 className="issue-column-head">
         <GroupHead group={group} known={known} />
+        {add && (
+          <IconButton icon="plus" label={`New issue with status ${name}`} size={26} iconSize={15} off={props.off} onPress={add} />
+        )}
         {canFold && (
           <IconButton
             icon="chevron"

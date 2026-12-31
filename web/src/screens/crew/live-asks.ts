@@ -7,7 +7,9 @@ import type { Look } from '../../store/calls.ts'
 import { useStore, useWhichData } from '../../store/hooks.tsx'
 import type { GoesBy, Unsaved } from '../../store/store.ts'
 import type { AskView } from '../../wire/AskView.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { rulesPageOf } from '../house-rules/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf, agentPage } from '../shell/screen.ts'
 import { sortWaiting } from '../waiting/sort.ts'
@@ -26,21 +28,24 @@ export const byCrew: GoesBy = { parts: ['crew'] }
 /** The address stands by itself, so that the list of all addresses can name it. */
 export const pullPage: CrewLinks['pull'] = ({ repo, number }) => new URL(`/${repo}/pull/${String(number)}`, 'https://github.com/').href
 
-export function useCrewLinks(asks?: readonly AskView[]): CrewLinks {
+export function useCrewLinks(asks?: readonly AskView[]) {
   const isBuilt = useIsBuilt()
   return useMemo(() => {
     const page = (name?: string) => addressOf('/crew/:page?', name === undefined ? {} : { page: name })
+    // The work count can arrive first. Never open another agent's question in its place.
+    const questions = asks && isBuilt('/waiting') ? sortWaiting(asks, []).question : []
+    const askedBy = ({ name }: CrewView) => questions.flatMap((one) =>
+      one.kind === 'question' && one.ask.crew === name
+        ? [{ href: `${addressOf('/waiting')}?open=${one.key}`, question: one.ask.question }]
+        : [])
     return {
-      issue: (id) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : undefined),
+      issue: (id: string) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : undefined),
       pull: pullPage,
       agent: agentPage,
-      questions: ({ name }) => {
-        if (!asks || !isBuilt('/waiting')) return undefined
-        // The work count can arrive first. Never open another agent's question in its place.
-        const first = sortWaiting(asks, []).question.find((one) => one.kind === 'question' && one.ask.crew === name)
-        return first && `${addressOf('/waiting')}?open=${first.key}`
-      },
+      askedBy,
+      questions: (crew: CrewView) => askedBy(crew)[0]?.href,
       accounts: page('accounts'),
+      rules: (id: number) => isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(id)) : undefined,
     }
   }, [isBuilt, asks])
 }

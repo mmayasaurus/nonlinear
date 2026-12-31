@@ -17,6 +17,7 @@ import { copyLater } from '../copying.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import { showThere, useKeptView } from '../issues/kept-view.ts'
 import type { Condition } from '../issues/view.ts'
+import { useNewIssues } from '../new/live.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
 import type { Milestone } from '../planning/made-of.ts'
@@ -65,11 +66,12 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const off = useNotNow()
   const today = useToday()
   const undoing = useUndoing()
-  const { crew, teams } = useBasics()
+  const { crew, teams, projects } = useBasics()
   const edit = useNotedEdit()
   const say = useSaidHere(true)
   const planned = plannedOf(plan.planned)
   const { project } = planned
+  const draftsForIssues = useNewIssues()
   const what = { project: project.id }
   const about = `project-${String(project.id)}`
   const goal = useNotedField(what, 'goal', project.goal)
@@ -130,11 +132,11 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
     ]
     // A map leaves finished issues out, and a timeline and a calendar those without a date.
     const layout = view.layout === 'board' || view.layout === 'table' ? view.layout : 'list'
-    showThere(about, { ...view, filter, layout, finished: 'all', snoozed: 'show' })
+    showThere(about, { ...view, filter, layout, finished: 'all', snoozed: 'show' }, store.whichData())
     go.to(addressOf(PAGE, { project: project.id, page: 'issues' }))
   }
   const change = (changes: Change[]) => edit([{ what, changes }])
-  const onDays = (to: ProjectDays, from: ProjectDays) => change((['starts_on', 'due_on'] as const).filter((field) => to[field] !== from[field]).map((field) => ({ field, from: from[field], to: to[field] })))
+  const dates = (to: ProjectDays, from: ProjectDays) => (['starts_on', 'due_on'] as const).filter((field) => to[field] !== from[field]).map((field) => ({ field, from: from[field], to: to[field] }))
 
   /** `isInForm`: the form says itself what was refused. Otherwise the window does. */
   const save = (from: Milestone | null, to: MilestoneForm, before: number | null, says: string, isInForm = true) => {
@@ -176,6 +178,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
         <Overview
           {...shared}
           others={others}
+          projects={projects}
           update={update}
           waiting={plan.draft && { draft: plan.draft, since: plan.since }}
           isUpdateOnItsWay={onItsWay !== undefined}
@@ -192,6 +195,10 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           noCourse={noCourse}
           sayAfter={sayAfter}
           onSayAfter={(to) => { setWeeks(to ?? 0) }}
+          onNewIssue={isBuilt('/new') ? (milestone) => {
+            draftsForIssues.beginAt({ team: project.team, project: project.id, milestone })
+            go.to('/new')
+          } : undefined}
           onSaveMilestone={(to, from) => {
             const next = from && planned.steps[planned.steps.findIndex(({ id }) => id === from.id) + 1]
             return save(from, { id: from?.id ?? 0, project: project.id, ...to }, next?.id ?? null, from ? 'Milestone updated.' : 'Milestone added.')
@@ -208,8 +215,11 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           }}
           onState={(to, from) => change([{ field: 'state', from, to }])}
           onLead={(to, from) => change([{ field: 'lead', from, to }])}
-          onDays={onDays}
-          onShift={(days) => onDays({ starts_on: project.starts_on && later(project.starts_on, { days }), due_on: project.due_on && later(project.due_on, { days }) }, project)}
+          onDays={(to, from) => change(dates(to, from))}
+          onShift={(days, also = []) => edit([project, ...also].map((one) => ({
+            what: { project: one.id },
+            changes: dates({ starts_on: one.starts_on && later(one.starts_on, { days }), due_on: one.due_on && later(one.due_on, { days }) }, one),
+          })))}
           onWaitsFor={(id, on) => change([{ field: 'waits_for', from: { add: planned.waits_for, remove: [] }, to: { add: on ? [id] : [], remove: on ? [] : [id] } }])}
         />
       )}
