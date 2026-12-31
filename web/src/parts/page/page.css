@@ -366,8 +366,10 @@
     display: flex;
     color: var(--mut);
 
+    /* The two stand side by side, and a press half a pixel within the edge of 24 already counts for the
+       other one. */
     .icon-button {
-      width: 24px !important;
+      width: 25px !important;
       height: 26px !important;
     }
   }

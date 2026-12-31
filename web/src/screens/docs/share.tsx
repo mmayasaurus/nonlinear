@@ -60,10 +60,14 @@ export function YourAgents({ page, what, inside, onAccess, returnTo, off, look }
   const around = useRef<HTMLDivElement>(null)
   // A note lies in a folder, and who sees that is chosen there.
   const choices = what === 'note' ? levels.filter(({ id }) => id !== 'none') : levels
-  /** The choice itself, which has the focus again once the question has gone. */
-  const choiceOf = (which: Access) => {
-    const all = around.current?.querySelectorAll<HTMLElement>('[role=radio], input[type=radio]')
-    return all?.[choices.findIndex(({ id }) => id === which)] ?? null
+  /** What is chosen now, which has the focus again once the question has gone. It is looked up on the
+      page: when the question goes because it was answered, this still knows only the choice before. */
+  const chosen = () => {
+    const one = around.current?.querySelector<HTMLElement>('[role=radio][aria-checked=true], input[type=radio]:checked')
+    // React Aria's row of buttons hands the first focus from outside to the one that had it last. Only
+    // the next one stays where it is put.
+    one?.focus()
+    return one
   }
   const agents = page.project === null ? 'All your agents' : 'All agents in this project'
   const given = { label: 'Your agents', off, value: wants ?? access, onChange: ask }
@@ -96,7 +100,7 @@ export function YourAgents({ page, what, inside, onAccess, returnTo, off, look }
           onCancel={() => {
             ask(undefined)
           }}
-          returnTo={() => choiceOf(access) ?? returnTo()}
+          returnTo={() => chosen() ?? returnTo()}
         />
       ) : look === 'bar' && <small>{agents} have the same access. {COMPANY}</small>}
     </div>

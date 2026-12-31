@@ -22,8 +22,7 @@ const agentIn = async (nonlinear: Nonlinear, page: number) => {
 test('what an agent writes shows beside the cursor, and the piece with the cursor waits', async ({ nonlinear, openWindow }) => {
   const page = await make(nonlinear, 'First paragraph.\n\nSecond paragraph.\n\n* a point\n* another\n')
   const saved = async () => (await nonlinear.call(read(page))).text
-  // The page is loaded anew at the end, and that cuts its stream of changes.
-  const window = await openWindow({ path: `/docs?doc=${String(page)}`, causes: [/^failed: \/v1\/changes$/] })
+  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
   await field(window).getByText('First paragraph.').click()
   await window.keyboard.press('End')
   const write = await agentIn(nonlinear, page)
@@ -65,9 +64,12 @@ test('what an agent writes shows beside the cursor, and the piece with the curso
   await window.keyboard.type(' Typed by mistake.')
   await window.keyboard.press('ControlOrMeta+z')
   await expect(field(window)).not.toContainText('Typed by mistake.')
-  await expect(field(window)).toContainText('A last line of theirs.')
-  await window.reload()
-  await expect(field(window)).toContainText('And mine, says the agent.')
+  await expect(field(window)).toContainText('A last line of theirs, and one more thing.')
+  // Another window has what was saved. To load this one anew would cut what is on its way.
+  await expect.poll(saved).not.toContain('Typed by mistake.')
+  const other = await openWindow({ path: `/docs?doc=${String(page)}` })
+  await expect(field(other)).toContainText('And mine, says the agent.')
+  await expect(field(other)).toContainText('My own words.')
   expect(await saved()).toContain('* a point\n* another point\n')
 })
 
@@ -94,6 +96,8 @@ test('a page is made of blocks by the keyboard, and saved as Markdown', async ({
   await expect(window.getByRole('listbox', { name: 'Insert' })).toBeVisible()
   await window.keyboard.press('Escape')
   await expect(window.getByRole('listbox')).toHaveCount(0)
+  // The / and the blank before it.
+  await window.keyboard.press('Backspace')
   await window.keyboard.press('Backspace')
   for (let left = 'boxes'.length; left > 0; left--) await window.keyboard.press('Shift+ArrowLeft')
   await window.keyboard.press('ControlOrMeta+b')

@@ -70,6 +70,12 @@
     margin: -4px -11px -4px -1px;
     border-radius: 5px;
 
+    /* It reaches over the icon behind it, and all of it can be pressed. */
+    &:is(button) {
+      position: relative;
+      z-index: 1;
+    }
+
     &[data-hovered] {
       background: var(--sel);
       --ko: var(--sel);
