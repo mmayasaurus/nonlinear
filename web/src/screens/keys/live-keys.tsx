@@ -88,7 +88,7 @@ export function LiveAddKeyDialog({
     if (row) setWaitingForKey({ cancelled: false, rowId: row.id })
   }
   const [changing, setChanging] = useState<'edit' | 'remove'>()
-  const { drafts, write, throwAway } = useDrafts('crew')
+  const { drafts, write, putAway } = useDrafts('crew')
   const draft = company === undefined ? KEY_FORM : `${KEY_FORM} ${company}`
 
   const waiting = data?.keys.find((one) => one.id === waitingForKey?.rowId)
@@ -129,6 +129,8 @@ export function LiveAddKeyDialog({
   )
 
   const handleSave = (settings: KeySettings) => {
+    // The fields stay open meanwhile. Whatever is changed in them until then stays a draft.
+    const sent = drafts[draft]?.text
     setSaving(true)
     setRefused(undefined)
     store
@@ -136,7 +138,7 @@ export function LiveAddKeyDialog({
       .then(
         async (rowId) => {
           setSaving(false)
-          throwAway(draft)
+          if (sent !== undefined) putAway(draft, sent)
           const needsKey = settings.service === null || settings.service.needs_key
           if (!needsKey) {
             store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
