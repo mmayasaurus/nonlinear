@@ -1,5 +1,4 @@
 import { labelName, priorities, priorityName } from '../../icons/marks.tsx'
-import { listed } from '../../parts/listed.ts'
 import { repeatWords } from '../repeats/words.ts'
 import { isOwn, type OwnBy, type Known } from '../issues/view.ts'
 import { ownName } from '../issues/arrange.ts'
@@ -239,28 +238,41 @@ export function allHaveToBe(count: number): string | undefined {
 
 export const triggerField = (field: string) => field === 'own' ? 'any custom field' : field === 'due_on' ? 'due date' : field.replaceAll('_', ' ')
 
-export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>, known: Known): string {
+type SentenceRule = Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>
+
+export function sentence(rule: SentenceRule, known: Known): string {
+  return plainly(automationSaid(rule, known))
+}
+
+export function automationSaid(rule: SentenceRule, known: Known): Piece[] {
   const trigger = rule.options?.when ?? 'enters_triage'
-  if (typeof trigger === 'object' && 'clock' in trigger) return `${repeatWords({ ...trigger.clock, each: 1 })}, file an issue from “${rule.name}”.`
-  const start = typeof trigger === 'string' ? {
-    enters_triage: 'an issue enters Triage', filed: 'an issue is created', got_stuck: 'an issue gets stuck',
-    sent_back: 'an issue is sent back for the second time', parts_ended: 'the last sub-issue closes',
-  }[trigger] : 'changed' in trigger ? trigger.changed === 'own' ? 'a custom field changes' : `the ${triggerField(trigger.changed)} changes` :
-    `the status changes to ${known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE}`
-  const conditions = plainly(between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and'))
-  const actions = rule.then.map((effect) => {
-    if ('own' in effect) return `set ${known.fields?.find((f) => f.id === effect.own)?.name ?? 'an unavailable field'} to ${effectName(effect, known)}`
-    if ('accept' in effect) return `mark “${effect.accept}” as met without proof`
-    if ('field' in effect) return `change the ${effectName(effect, known)}`
-    if ('tell' in effect) return 'notify me in Inbox'
-    if ('comment' in effect) return 'add a comment'
-    if ('wake' in effect) return 'unsnooze it'
-    if ('trash' in effect) return 'move it to Trash'
-    const name = effectName(effect, known)
-    if ('leave_triage' in effect || 'to_team' in effect) return `move it to ${name}`
-    if (effect.set.field === 'labels') return `add the label ${name}`
-    if (effect.set.field === 'owners') return `assign it to ${name}`
-    return `set the ${effect.set.field} to ${name}`
+  if (typeof trigger === 'object' && 'clock' in trigger) return [
+    chosen(repeatWords({ ...trigger.clock, each: 1 })), { text: ', file an issue from “' }, chosen(rule.name), { text: '”.' },
+  ]
+  const start: Piece[] = typeof trigger === 'string' ? {
+    enters_triage: [{ text: 'an issue enters ' }, chosen('Triage')],
+    filed: [{ text: 'an issue is ' }, chosen('created')],
+    got_stuck: [{ text: 'an issue ' }, chosen('gets stuck')],
+    sent_back: [{ text: 'an issue is ' }, chosen('sent back for the second time')],
+    parts_ended: [chosen('the last sub-issue'), { text: ' closes' }],
+  }[trigger] : 'changed' in trigger
+    ? [{ text: trigger.changed === 'own' ? 'a ' : 'the ' }, chosen(trigger.changed === 'own' ? 'custom field' : triggerField(trigger.changed)), { text: ' changes' }]
+    : [{ text: 'the status changes to ' }, chosen(known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE)]
+  const conditions = between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and')
+  const actions = rule.then.map((effect): Piece[] => {
+    const name = chosen(effectName(effect, known))
+    if ('own' in effect) return [{ text: `set ${known.fields?.find((f) => f.id === effect.own)?.name ?? 'an unavailable field'} to ` }, name]
+    if ('accept' in effect) return [{ text: 'mark “' }, name, { text: '” as met without proof' }]
+    if ('field' in effect) return [{ text: 'change the ' }, name]
+    if ('tell' in effect) return [{ text: 'notify me in Inbox' }]
+    if ('comment' in effect) return [{ text: 'add a comment' }]
+    if ('wake' in effect) return [{ text: 'unsnooze it' }]
+    if ('trash' in effect) return [{ text: 'move it to Trash' }]
+    if ('leave_triage' in effect || 'to_team' in effect) return [{ text: 'move it to ' }, name]
+    if (effect.set.field === 'labels') return [{ text: 'add the label ' }, name]
+    if (effect.set.field === 'owners') return [{ text: 'assign it to ' }, name]
+    return [{ text: `set the ${effect.set.field} to ` }, name]
   })
-  return `When ${start}${conditions ? ` and ${conditions}` : ''}, ${listed(actions, 'and')}.`
+  return [{ text: 'When ' }, ...start, ...(conditions.length ? [{ text: ' and ' }, ...conditions] : []),
+    { text: ', ' }, ...between(actions, 'and'), { text: '.' }]
 }

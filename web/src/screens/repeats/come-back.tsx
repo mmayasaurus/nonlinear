@@ -98,6 +98,7 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       />
     </Line>
   )
+  const time = <TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} />
   const choices = (
     <div className="repeat-form">
       {'templates' in what && (
@@ -107,18 +108,19 @@ export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, o
       )}
       <Line name="Every">
         {onLook ? <EveryPick {...{ draft, off }} onRepeat={setRepeat} onOdd={isOdd('each')} /> : <>
-          <Segments off={off} label="Repeat every" value={unitOf(every)} choices={(['day', 'week', 'month'] as const).map((id) => ({ id, name: id }))}
+          <Picker off={off} label="Repeat every" none="" caret value={unitOf(every)} choices={(['day', 'week', 'month'] as const).map((id) => ({ id, name: id }))}
             onChange={(unit) => { setRepeat({ every: everyFrom(unit, today) }) }} />
           {typeof every === 'object' && 'week' in every && <div className="repeat-days">
             <Boxes several label="On which days" off={off} choices={boxes} value={every.week.map(String)} onChange={(days) => { setRepeat({ every: { week: days.map(Number) } }) }} />
           </div>}
           {typeof every === 'object' && 'month_day' in every && <Picker label="Day of month" none="" caret off={off} choices={dates} value={every.month_day} onChange={(month_day) => { setRepeat({ every: { month_day } }) }} />}
         </>}
+        {schedule && <span className="automation-at">at {time}</span>}
       </Line>
-      <Line name="At"><TimePick value={draft.repeat.at} off={off} onChange={(at) => { setRepeat({ at }) }} /></Line>
+      {!schedule && <Line name="At">{time}</Line>}
       {onLook && start}
       {(onLook || schedule) && <>
-        <Line name="Due date"><DuePick value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
+        <Line name="Due date"><DuePick segments={!!schedule} value={draft.due_after_days} off={off} onChange={(due_after_days) => { change({ due_after_days }) }} onOdd={isOdd('due')} /></Line>
         <Line name="Assignment">
           <WhoPick useTemplate={!!schedule} {...{ who, crew, off }} turns={draft.turns} onWho={(next) => { write({ who: next }) }} onTurns={(now) => { change({ turns: now }) }} />
         </Line>
@@ -311,29 +313,28 @@ function TimePick({ value, off, onChange }: { value: string; off: string | undef
 const Opens = () => <span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span>
 
 const usualDue = [null, 0, 1, 2, 3, 5, 7, 14]
-function DuePick({ value, off, onChange, onOdd }: { value: number | null; off: string | undefined; onChange: (days: number | null) => void; onOdd: (is: boolean) => void }) {
+function DuePick({ segments, value, off, onChange, onOdd }: { segments: boolean; value: number | null; off: string | undefined; onChange: (days: number | null) => void; onOdd: (is: boolean) => void }) {
   const [isOther, setOther] = useState(false)
-  const all = usualDue.includes(value) || isOther ? usualDue : [...usualDue, value]
+  const usual = segments ? [3, 5, 7, null] : usualDue
+  const all = usual.includes(value) || segments ? usual : [...usual, value]
+  const other = isOther || (segments && !usual.includes(value))
+  const pick = {
+    label: 'Due date', off, value: other ? OTHER : String(value),
+    choices: [...all.map((days) => ({ id: String(days), name: dueAfter(days) })), { id: OTHER, name: 'Other…' }],
+    onChange: (id: string) => {
+      setOther(id === OTHER)
+      if (id === OTHER) {
+        if (value === null) onChange(1)
+        return
+      }
+      onOdd(false)
+      onChange(id === 'null' ? null : Number(id))
+    },
+  }
   return (
     <>
-      <Picker
-        label="Due date"
-        none=""
-        caret
-        off={off}
-        choices={[...all.map((days) => ({ id: String(days), name: dueAfter(days) })), { id: OTHER, name: 'Other…' }]}
-        value={isOther ? OTHER : String(value)}
-        onChange={(id) => {
-          setOther(id === OTHER)
-          if (id === OTHER) {
-            if (value === null) onChange(1)
-            return
-          }
-          onOdd(false)
-          onChange(id === 'null' ? null : Number(id))
-        }}
-      />
-      {isOther && <><Count label="How many days later" value={value ?? 1} least={0} most={9999} off={off} onChange={onChange} onOdd={onOdd} /><span>days later</span></>}
+      {segments ? <Segments {...pick} /> : <Picker {...pick} none="" caret />}
+      {other && <><Count label="How many days later" value={value ?? 1} least={0} most={9999} off={off} onChange={onChange} onOdd={onOdd} /><span>days later</span></>}
     </>
   )
 }

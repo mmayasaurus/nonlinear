@@ -8,7 +8,29 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Face, OWNER, whoName } from '../issues/words.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { Effect, RuleBy } from './made-of.ts'
-import { added } from './words.ts'
+import type { When } from '../../wire/When.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { added, automationSaid } from './words.ts'
+
+export const triggers = {
+  enters_triage: { name: 'Enters Triage', icon: 'triage' },
+  filed: { name: 'Issue created', icon: 'plus' },
+  becomes: { name: 'Status changes to', icon: 'list' },
+  sent_back: { name: 'Sent back twice', icon: 'flag' },
+  clock: { name: 'Schedule issue…', icon: 'undo' },
+  changed: { name: 'Field changes', icon: 'write' },
+  got_stuck: { name: 'Gets stuck', icon: 'blocked' },
+  parts_ended: { name: 'Last sub-issue closes', icon: 'check' },
+} as const
+
+export type Trigger = keyof typeof triggers
+export const triggerOf = (when: When = 'enters_triage'): Trigger =>
+  typeof when === 'string' ? when : 'clock' in when ? 'clock' : 'becomes' in when ? 'becomes' : 'changed'
+
+export function Sentence({ rule, known }: { rule: Parameters<typeof automationSaid>[0]; known: Known }) {
+  return automationSaid(rule, known).map(({ text, isChosen }, i) =>
+    isChosen ? <strong key={i}><Words>{text}</Words></strong> : <Words key={i}>{text}</Words>)
+}
 
 /** What the rules of a team can ask and set. */
 export interface RuleKnown {
@@ -123,6 +145,11 @@ export function kindOf(effect: Effect): { kind: EffectKind; id: string } | null 
 
 export function effectIcon(effect: Effect, given: RuleKnown): IconName | ReactElement {
   const its = kindOf(effect)
+  if ('tell' in effect) return 'inbox'
+  if ('trash' in effect) return 'trash'
+  if ('comment' in effect) return 'comment'
+  if ('wake' in effect) return 'sun'
+  if ('accept' in effect) return 'check'
   if (!its) return 'write'
   if (its.kind === 'priority') return <PriorityMark level={Number(its.id)} size={14} silent />
   return effectChoices(its.kind, given).find(({ id }) => id === its.id)?.icon ?? effects[its.kind].icon

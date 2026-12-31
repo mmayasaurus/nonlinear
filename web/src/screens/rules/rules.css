@@ -372,8 +372,10 @@
 }
 
 @layer screens {
+  .automation-tools,
   .automation-actions,
-  .automation-meta {
+  .automation-triggers,
+  .automation-template .automation-meta {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -381,20 +383,161 @@
   }
   .automation-actions {
     margin-block: 10px;
+  }
+  .automation-tools {
+    justify-content: flex-end;
+    margin-bottom: 14px;
 
-    > strong:first-child,
-    > span:first-child {
-      margin-inline-end: auto;
+    &[data-empty] {
+      justify-content: flex-start;
+    }
+    .picker {
+      margin-right: auto;
     }
   }
-  .automation-meta {
-    font-size: 13px;
-    color: var(--mut);
+  .automation-list {
+    .rule:last-child {
+      border-bottom: none;
+    }
+    .rule-grip:not([data-hovered], [data-focus-visible]) .grip,
+    .rule-grip:is([data-hovered], [data-focus-visible]) > :first-child {
+      display: none;
+    }
+    .rule-words[data-off] .rule-name {
+      color: var(--mut);
+    }
+    .rule-name {
+      width: 100%;
+      font-weight: 400;
+
+      &[data-focus-visible],
+      &[data-press-held] {
+        outline: 2px solid var(--acc);
+      }
+    }
+    .automation-meta {
+      display: block;
+      margin-top: 2px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .rule-why-off {
+      margin: 12px 0 2px;
+
+      > p:first-child .mark {
+        display: none;
+      }
+      > div > p {
+        flex-basis: 100%;
+      }
+      .rule-repair {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
   }
-  .automation-actions h2 {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
+  .automation-empty {
+    line-height: 1.5;
+    margin-bottom: 20px;
+
+    > p {
+      max-width: 64ch;
+      color: var(--mut);
+      font-size: 15px;
+      margin-top: 4px;
+    }
+    header {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      margin: 22px 0 8px;
+    }
+    header span,
+    .automation-idea p {
+      font-size: 13px;
+      color: var(--mut);
+    }
+  }
+  .automation-symbol {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    background: var(--well);
+    --ko: var(--well);
+    margin-bottom: 9px;
+  }
+  .automation-idea {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    padding: 14px 8px 14px 16px;
+
+    > div:first-of-type {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .automation-idea + .automation-idea,
+  .automation-run + .automation-run {
+    border-top: 1px solid var(--line);
+  }
+  .automation-triggers {
+    gap: 7px;
+
+    .button,
+    .picker-button {
+      height: 32px;
+      padding-inline: 10px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .button[aria-pressed='true'],
+    .picker-button:not([data-none]) {
+      border-color: var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+
+      .mark {
+        color: var(--acc);
+      }
+    }
+  }
+  .rule-form:has(.automation-triggers) {
+    gap: 14px;
+
+    .rule-tried {
+      overflow-wrap: anywhere;
+      line-height: 1.5;
+    }
+    .rule-tried header {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 2px 12px;
+    }
+    .rule-tried h3 {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .more-options {
+      border-top: 1px solid var(--line);
+      padding-top: 5px;
+    }
+  }
+  .automation-head {
+    margin-bottom: 16px;
+
+    > .button-text {
+      color: var(--mut);
+      font-size: 17px;
+    }
+    h2 {
+      flex: 1 1 150px;
+      font-size: 18px;
+    }
   }
   .automation-history {
     margin-block: 20px;
@@ -404,19 +547,17 @@
       color: var(--mut);
     }
   }
-  .automation-empty,
   .automation-summary {
-    padding: 16px;
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: var(--card);
-    --ko: var(--card);
+    background: var(--well);
+    --ko: var(--well);
     line-height: 1.5;
   }
   .automation-next {
-    background: var(--sel);
+    background: var(--soft);
     border-color: var(--acc);
-    --ko: var(--sel);
+    --ko: var(--soft);
   }
   .automation-schedule {
     > h3 {
@@ -434,20 +575,62 @@
     }
     .repeat-line {
       padding: 9px 16px;
+
+      > span {
+        width: 124px;
+      }
     }
     .repeat-line + .repeat-line {
       border-top: 1px solid var(--line);
     }
+    .repeat-turns {
+      width: auto;
+      max-width: 100%;
+    }
+    .segments {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    .repeat-days {
+      max-width: 100%;
+    }
+    .boxes {
+      flex-wrap: wrap;
+    }
+    .more-options {
+      margin-top: 16px;
+    }
+  }
+  .automation-at {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
   .automation-template {
     padding: 16px;
     line-height: 1.6;
+    overflow-wrap: anywhere;
 
-    .automation-meta > span {
+    > strong {
+      font-size: 17px;
+    }
+    > p {
+      color: var(--mut);
+      white-space: pre-wrap;
+    }
+    .automation-meta {
       margin-top: 8px;
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 2px 7px;
+
+      > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 13px;
+        font-weight: 600;
+      }
     }
     h4 {
       margin-top: 12px;
@@ -458,25 +641,147 @@
     ul {
       padding-left: 16px;
       list-style: circle;
+      line-height: 2;
     }
-  }
-  .automation-run + .automation-run {
-    border-top: 1px solid var(--line);
   }
   .automation-summary,
   .automation-run {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 8px 14px;
     align-items: center;
     padding: 14px 16px;
 
     > div {
-      flex: 1;
+      flex: 1 1 230px;
       min-width: 0;
+      overflow-wrap: anywhere;
     }
-    p {
+    p,
+    time,
+    .automation-undo {
       color: var(--mut);
       font-size: 13px;
+    }
+  }
+  .automation-summary > div {
+    flex-basis: 300px;
+
+    strong time {
+      color: inherit;
+      font-size: inherit;
+    }
+  }
+  .automation-run {
+    min-height: 72px;
+    line-height: 1.45;
+  }
+  .automation-issue {
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mut);
+
+    .link {
+      color: inherit;
+      text-decoration-color: transparent;
+
+      &[data-hovered] {
+        text-decoration-color: currentcolor;
+      }
+    }
+  }
+  .automation-undo {
+    min-width: 95px;
+    text-align: right;
+    margin-left: auto;
+  }
+
+  @media (max-height: 700px), (max-width: 1100px) {
+    .rule-form:has(.automation-triggers) {
+      gap: 10px;
+
+      .automation-triggers {
+        gap: 5px;
+      }
+      .automation-triggers :is(.button, .picker-button) {
+        height: 28px;
+        padding-inline: 8px;
+      }
+    }
+    .automation-list .rule {
+      padding-block: 8px;
+    }
+    .automation-schedule .repeat-line {
+      padding: 6px 12px;
+
+      > span {
+        width: 92px;
+      }
+      .box {
+        width: 29px;
+      }
+    }
+  }
+
+  @media (max-width: 680px) {
+    .automation-head {
+      h2 {
+        flex-basis: 45%;
+      }
+    }
+    .automation-idea {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 8px;
+
+      > svg {
+        display: none;
+      }
+      > .switch-field {
+        grid-area: 1 / 2;
+      }
+      .button {
+        justify-self: start;
+      }
+    }
+    .automation-schedule .repeat-line,
+    .rule-form:has(.automation-triggers) .rule-part {
+      flex-direction: column;
+      gap: 3px;
+
+      > strong,
+      > span {
+        line-height: 1.5;
+      }
+    }
+    .automation-run > div {
+      flex-basis: 100%;
+    }
+    .automation-summary > div {
+      flex-basis: calc(100% - 40px);
+    }
+    .rule-form:has(.automation-triggers) {
+      .rule-clash,
+      .rule-tried li {
+        flex-wrap: wrap;
+      }
+      .segments {
+        max-width: 100%;
+        flex-wrap: wrap;
+      }
+    }
+    .automation-list .rule-right .switch,
+    .automation-idea .switch {
+      min-height: 44px;
+    }
+    .automation-list .rule-grip {
+      height: 36px;
+    }
+    .automation-list .rule-name {
+      font-size: 14px;
     }
   }
 }
