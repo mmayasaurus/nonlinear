@@ -80,6 +80,8 @@ test('pasting a list into New issue lets you toggle parents and parts, keep a dr
   // Closing keeps the pasted list and its ticks as a draft and reopens them intact.
   await page.keyboard.press('Escape')
   await expect(many).toHaveCount(0)
+  // The dialog closes before the browser finishes going back from /new.
+  await expect(page).toHaveURL(/\/drafts$/)
   await page.keyboard.press('c')
   await expect(many.getByRole('heading', { name: 'New issues in' })).toBeVisible()
   await expect(rows).toHaveCount(5)
