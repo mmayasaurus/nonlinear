@@ -114,12 +114,13 @@ impl Count {
     pub fn cost(
         &self,
         id: i64,
+        form: Form,
         row: &CompanyRow,
         name: &str,
         rates: &Rates,
         input_guess: u64,
     ) -> ChatBill {
-        let cached = if row.auth == Auth::Versioned {
+        let cached = if form == Form::Messages {
             self.read + self.write
         } else {
             0

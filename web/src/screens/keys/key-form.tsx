@@ -332,6 +332,9 @@ export function KeyFormDialog({
                     </div>
                   )}
                 </RadioGroup>
+                {selectedCompany?.keys_url && (
+                  <div><Button href={selectedCompany.keys_url} icon="link">Get a key</Button></div>
+                )}
               </div>
             ) : (
               <div className="key-readonly">

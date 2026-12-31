@@ -15,10 +15,10 @@ const now = Date.now()
 const ago = (minutes: number) => now - minutes * MINUTE
 
 export const sampleCompanies: readonly Company[] = [
-  { id: 'co-a', name: 'Company A', hosts: false, custom: false, lists_models: true },
-  { id: 'co-b', name: 'Company B', hosts: false, custom: false, lists_models: true },
-  { id: 'router-co', name: 'Router Service', hosts: true, custom: false, lists_models: true },
-  { id: 'custom', name: 'Another service', hosts: false, custom: true, lists_models: false },
+  { id: 'co-a', name: 'Company A', hosts: false, custom: false, lists_models: true, keys_url: null },
+  { id: 'co-b', name: 'Company B', hosts: false, custom: false, lists_models: true, keys_url: null },
+  { id: 'router-co', name: 'Router Service', hosts: true, custom: false, lists_models: true, keys_url: null },
+  { id: 'custom', name: 'Another service', hosts: false, custom: true, lists_models: false, keys_url: null },
 ]
 
 export const sampleKeyRows: readonly KeyRow[] = [
@@ -33,6 +33,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
       hosts: null,
     },
     state: 'saved',
+    models_at: null,
     changed_at: ago(120),
     today: 6_200_000,
     spent: 31_400_000,
@@ -51,6 +52,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
       hosts: null,
     },
     state: 'saved',
+    models_at: null,
     changed_at: ago(60),
     today: 2_300_000,
     spent: 46_200_000,
@@ -69,6 +71,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
       hosts: { which: 'no_training', only: [], order: [], allow_fallbacks: true },
     },
     state: 'saved',
+    models_at: null,
     changed_at: ago(30),
     today: 4_100_000,
     spent: 12_400_000,
@@ -92,6 +95,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
       hosts: null,
     },
     state: 'waiting',
+    models_at: null,
     changed_at: ago(15),
     today: 0,
     spent: 0,
@@ -110,6 +114,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
       hosts: null,
     },
     state: 'removed',
+    models_at: null,
     changed_at: ago(400),
     today: 0,
     spent: 8_500_000,
@@ -178,15 +183,14 @@ export const sampleModels420: KeyModels = {
 }
 
 export const sampleKeyModelViews: readonly ModelView[] = [
-  { id: 101, name: 'model-a', place: { key: { id: 1 } }, can: [], usual: {}, note: null },
-  { id: 102, name: 'model-free', place: { key: { id: 3 } }, can: [], usual: {}, note: null },
-  { id: 103, name: 'model-unpriced', place: { key: { id: 2 } }, can: [], usual: {}, note: null },
+  { id: 101, name: 'model-a', place: { key: { id: 1 } }, can: [], usual: {}, note: 'Work key' },
+  { id: 102, name: 'model-free', place: { key: { id: 3 } }, can: [], usual: {}, note: 'Router personal' },
+  { id: 103, name: 'model-unpriced', place: { key: { id: 2 } }, can: [], usual: {}, note: 'Fast key' },
 ]
 
 export const sampleKeyPrices: KeyModelPrices = new Map([
   [priceLookupKey(1, 'model-a'), { price: { input: 600_000, output: 2_400_000 }, is_from: false }],
   [priceLookupKey(3, 'model-free'), { price: { input: 0, output: 0 }, is_from: false }],
-  [priceLookupKey(2, 'model-unpriced'), { price: null, is_from: false }],
 ])
 
 export const sampleKeyChat: ChatPage = {

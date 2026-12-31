@@ -24,6 +24,9 @@ pub(crate) fn offered(store: &Store) -> Result<Vec<ModelView>, CoreError> {
             continue;
         };
         let mut can = Vec::new();
+        if row.chat(&settings).0 == crate::talk::forms::Form::Messages {
+            can.push(crate::talk::forms::longest_answer());
+        }
         if !row.levels.is_empty() {
             let steps = std::iter::once(ChatStep {
                 value: "default".into(),
@@ -92,10 +95,15 @@ pub(crate) fn service(app: &App, key: &CompanyKey) -> Result<Service, String> {
     Service::new(app, &key.row.settings, (!keyless(key)).then_some(saved)).map_err(String::from)
 }
 
-fn check(app: &App, service: &Service) -> Result<(Option<i64>, &'static str), Refusal> {
+enum CheckedKey {
+    Accepted(Option<i64>),
+    Rejected(&'static str),
+}
+
+fn check(app: &App, service: &Service) -> Result<CheckedKey, Refusal> {
     let test = service.row.check;
     let path = match test {
-        Check::None => return Ok((None, FIRST)),
+        Check::None => return Ok(CheckedKey::Accepted(None)),
         Check::List => service
             .row
             .list
@@ -107,22 +115,30 @@ fn check(app: &App, service: &Service) -> Result<(Option<i64>, &'static str), Re
         .request(&agent, path, None, false)
         .map_err(Refusal::invalid)?;
     let status = reply.status().as_u16();
-    if status == 401 || (matches!(test, Check::Rights(_)) && status == 400) {
-        return Err(Refusal::invalid(WRONG));
+    let invalid = status == 400
+        && (matches!(test, Check::Rights(_))
+            || (service.auth == companies::Auth::NativeList
+                && http::read_json(&mut reply).is_ok_and(|v| {
+                    v["error"]["details"].as_array().is_some_and(|details| {
+                        details.iter().any(|d| d["reason"] == "API_KEY_INVALID")
+                    })
+                })));
+    if status == 401 || invalid {
+        return Ok(CheckedKey::Rejected(WRONG));
     }
     if status == 403 && matches!(test, Check::List) {
-        return Ok((None, FIRST));
+        return Ok(CheckedKey::Accepted(None));
     }
     if !reply.status().is_success() {
         return Err(Refusal::invalid(http::refused(status)));
     }
     if matches!(test, Check::List) {
-        return Ok((None, FIRST));
+        return Ok(CheckedKey::Accepted(None));
     }
     let value = http::read_json(&mut reply).map_err(Refusal::invalid)?;
     let balance = match test {
         Check::Rights(_) if value["team_blocked"] == true || value["api_key_blocked"] == true => {
-            return Err(Refusal::invalid(
+            return Ok(CheckedKey::Rejected(
                 "Access is blocked. Check your account with the service.",
             ));
         }
@@ -133,11 +149,10 @@ fn check(app: &App, service: &Service) -> Result<(Option<i64>, &'static str), Re
             .and_then(|d| d["total_balance"].as_str()?.parse::<f64>().ok()),
         _ => None,
     };
-    Ok((
+    Ok(CheckedKey::Accepted(
         balance
             .filter(|n| n.is_finite() && n.abs() <= 9e9)
             .map(|n| (n * 1e6).round() as i64),
-        FIRST,
     ))
 }
 
@@ -158,7 +173,14 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
         .settings
         .window
         .as_ref()
-        .filter(|w| matches!(w.copy, CopyKind::Everyday | CopyKind::Test))
+        .filter(|w| {
+            matches!(w.copy, CopyKind::Everyday | CopyKind::Test)
+                || (matches!(w.copy, CopyKind::Backup { .. })
+                    && matches!(
+                        op,
+                        WindowOp::CompanyKeys | WindowOp::KeyModels { refresh: false, .. }
+                    ))
+        })
         .ok_or_else(|| Refusal::forbidden("Manage keys in your everyday window."))?;
     let store = &app.store;
     match op {
@@ -248,41 +270,55 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                 .as_ref()
                 .map_or(row.host, |s| s.address.as_str());
             // A previous attempt may have saved the item just before the app stopped.
-            let saved = if key.row.state == KeyState::Waiting {
+            let mut saved = if key.row.state == KeyState::Waiting {
                 app.safe
                     .get(&key.item)
                     .map_err(crate::linear_key::keychain)?
             } else {
                 None
             };
-            let secret = if let Some(secret) = saved {
-                secret
-            } else {
-                let typed = desk.ask_secret(&AskFor {
-                    title: format!("Enter the key for {}", row.name),
-                    why: format!(
-                        "{}\nSend this key only to {destination}.\nDay: {}\nMonth: {}",
-                        settings.name, amount(settings.limits.day), amount(settings.limits.month)
-                    ),
-                    below:
-                        "Your key stays in the Keychain. Chats can spend money when you select it."
-                            .into(),
-                    button: "Save key",
-                })
-                .and_then(Secret::trimmed);
-                match typed {
-                    Ok(s) if s.open().iter().all(u8::is_ascii_graphic) => s,
-                    Err(NotTyped::Cancelled) => return Ok(Value::Null),
-                    Err(NotTyped::NotShown(why)) => return Err(Refusal::invalid(why)),
-                    _ => {
-                        return Err(Refusal::invalid(
-                            "Paste the entire key without spaces or line breaks.",
-                        ));
+            let (service, balance) = loop {
+                let recovering = saved.is_some();
+                let secret = if let Some(secret) = saved.take() {
+                    secret
+                } else {
+                    let typed = desk
+                        .ask_secret(&AskFor {
+                            title: format!("Enter the key for {}", row.name),
+                            why: format!(
+                                "{}\nSend this key only to {destination}.\nDay: {}\nMonth: {}",
+                                settings.name, amount(settings.limits.day), amount(settings.limits.month)
+                            ),
+                            below: "Your key stays in the Keychain. Chats can spend money when you select it.".into(),
+                            button: "Save key",
+                        })
+                        .and_then(Secret::trimmed);
+                    match typed {
+                        Ok(s) if s.open().iter().all(u8::is_ascii_graphic) => s,
+                        Err(NotTyped::Cancelled) => return Ok(Value::Null),
+                        Err(NotTyped::NotShown(why)) => return Err(Refusal::invalid(why)),
+                        _ => {
+                            return Err(Refusal::invalid(
+                                "Paste the entire key without spaces or line breaks.",
+                            ));
+                        }
+                    }
+                };
+                let service =
+                    Service::new(app, settings, Some(secret)).map_err(Refusal::invalid)?;
+                match check(app, &service)? {
+                    CheckedKey::Accepted(balance) => break (service, balance),
+                    CheckedKey::Rejected(why) if !recovering => return Err(Refusal::invalid(why)),
+                    CheckedKey::Rejected(_) => {
+                        // Only a definite rejection invalidates an interrupted save.
+                        app.in_place()?;
+                        store.takes_changes()?;
+                        app.safe
+                            .take_away(&key.item)
+                            .map_err(crate::linear_key::keychain)?;
                     }
                 }
             };
-            let service = Service::new(app, settings, Some(secret)).map_err(Refusal::invalid)?;
-            let (balance, words) = check(app, &service)?;
             app.in_place()?;
             store.takes_changes()?;
             if app.live.is_over() {
@@ -298,7 +334,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                 )
                 .map_err(crate::linear_key::keychain)?;
             store.company_key_state(ctx, id, seen, false, balance)?;
-            json!(words)
+            json!(FIRST)
         }
         WindowOp::ForgetCompanyKey { id, seen } => {
             let key = seen_key(app, id, seen)?;

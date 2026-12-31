@@ -224,7 +224,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::AskCompanyKey { .. }) => ("ask company key", Sets),
         Op::Window(WindowOp::ForgetCompanyKey { .. }) => ("forget company key", Sets),
         Op::Window(WindowOp::AllKeysLimit { .. }) => ("all keys limit", Sets),
-        Op::Window(WindowOp::KeyModels { .. }) => ("key models", Shows),
+        Op::Window(WindowOp::KeyModels { refresh, .. }) => {
+            ("key models", if *refresh { Sets } else { Shows })
+        }
         Op::Window(WindowOp::PickKeyModel { .. }) => ("pick key model", Sets),
         Op::Window(WindowOp::AskLinearKey) => ("ask linear key", Sets),
         Op::Window(WindowOp::LinearKey) => ("linear key", Shows),

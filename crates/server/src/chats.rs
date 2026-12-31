@@ -1521,8 +1521,11 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     };
     if let Some(wait) = wait {
         book.set(app, chat, ChatState::Waits(wait));
-    } else if matches!(book.state(chat), ChatState::Waits(ChatWait::Turn { .. })) {
-        // It doesn't wait for its turn any more, however this went.
+    } else if matches!(
+        book.state(chat),
+        ChatState::Waits(ChatWait::Turn { .. } | ChatWait::Problem(_))
+    ) {
+        // The turn ended, so there is no longer a queue or retry to wait for.
         book.set(app, chat, ChatState::Writes);
     }
     drop(book);

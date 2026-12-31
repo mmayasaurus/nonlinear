@@ -76,6 +76,18 @@ pub enum End {
 
 /// Messages needs a number. This is what goes along if the owner set none.
 pub const MESSAGES_MOST: u32 = 32_000;
+pub(crate) const LONGEST_ANSWER: &str = "max_tokens";
+
+pub(crate) fn longest_answer() -> nonlinear_wire::ChatSetting {
+    nonlinear_wire::ChatSetting::Number {
+        name: LONGEST_ANSWER.into(),
+        label: "Longest answer".into(),
+        says: "In tokens.".into(),
+        from: 1.0,
+        to: 1e9,
+        usual: f64::from(MESSAGES_MOST),
+    }
+}
 
 impl Form {
     pub fn path(self) -> &'static str {
@@ -101,7 +113,7 @@ impl Form {
             }
             Form::Messages => {
                 rename(&mut body, "stop", "stop_sequences");
-                body.entry("max_tokens").or_insert(json!(MESSAGES_MOST));
+                body.entry(LONGEST_ANSWER).or_insert(json!(MESSAGES_MOST));
                 let mut own = json!({ "messages": messages.collect::<Vec<_>>() });
                 if !question.instructions.is_empty() {
                     own["system"] = json!(question.instructions);

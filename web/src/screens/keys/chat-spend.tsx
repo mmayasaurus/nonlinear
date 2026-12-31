@@ -11,16 +11,18 @@ import './keys.css'
 export function KeyChatFoot({
   place,
   said,
+  more,
   companyKeys,
 }: {
   place: ChatPlace
+  more?: boolean
   said: readonly Pick<ChatSaid, 'bill'>[]
   companyKeys?: CompanyKeys | undefined
 }) {
   const row = keyRowOf(place, companyKeys)
   const company = row ? companyNameOf(row.settings.company, companyKeys?.companies ?? []) : undefined
   const summary = sumChatBills(said)
-  const spendText = formatChatSpend(summary)
+  const spendText = formatChatSpend(summary, more)
   const monthCap = row && row.settings.limits.month !== 'no'
     ? `${formatMoney(row.spent)} of ${formatLimit(row.settings.limits.month)} this month`
     : null

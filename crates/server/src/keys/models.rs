@@ -16,6 +16,7 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
             let agent = http::agent(app.here.port);
             let native = row.auth == Auth::NativeList;
             let mut models = Vec::new();
+            let mut seen = std::collections::HashSet::new();
             let mut request = path.to_owned();
             let word = service
                 .key
@@ -50,6 +51,7 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                         || word.is_some_and(|word| {
                             name.contains(word) || title.is_some_and(|title| title.contains(word))
                         })
+                        || !seen.insert(name.to_owned())
                     {
                         continue;
                     }
@@ -120,6 +122,7 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
         match load() {
             Ok(new) => {
                 app.store.cache_key_models(id, key.row.changed_at, &new)?;
+                app.live.name(nonlinear_wire::Part::Chats);
                 list = new;
             }
             Err(why) => list.problem = Some(why),

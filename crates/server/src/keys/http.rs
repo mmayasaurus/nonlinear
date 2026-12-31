@@ -13,7 +13,7 @@ use ureq::{
     tls::{RootCerts, TlsConfig, TlsProvider},
     unversioned::{
         resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
-        transport::{DefaultConnector, NextTimeout},
+        transport::{ConnectionDetails, Connector, DefaultConnector, NextTimeout},
     },
 };
 
@@ -69,7 +69,9 @@ impl Resolver for Checked {
         config: &Config,
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, Error> {
-        let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
+        let addresses = DefaultResolver::default()
+            .resolve(uri, config, timeout)
+            .map_err(|_| Error::HostNotFound)?;
         if addresses.iter().any(|a| {
             !allowed(a.ip(), uri.scheme_str() == Some("https"))
                 || (a.ip().to_canonical().is_loopback() && a.port() == self.port)
@@ -77,6 +79,22 @@ impl Resolver for Checked {
             return Err(Error::HostNotFound);
         }
         Ok(addresses)
+    }
+}
+
+// A socket error during connect costs nothing. The same error while reading
+// a reply can mean the service has already billed the request.
+impl Connector for Checked {
+    type Out = <DefaultConnector as Connector>::Out;
+
+    fn connect(
+        &self,
+        details: &ConnectionDetails,
+        chained: Option<()>,
+    ) -> Result<Option<Self::Out>, Error> {
+        DefaultConnector::new()
+            .connect(details, chained)
+            .map_err(|_| Error::ConnectionFailed)
     }
 }
 
@@ -122,7 +140,7 @@ pub(crate) fn agent(port: u16) -> Agent {
                 .build(),
         )
         .build();
-    Agent::with_parts(config, DefaultConnector::new(), Checked { port })
+    Agent::with_parts(config, Checked { port }, Checked { port })
 }
 
 pub(crate) struct Service {
@@ -176,7 +194,7 @@ impl Service {
         &self,
         agent: &Agent,
         path: &str,
-        body: Option<&[u8]>,
+        body: Option<(&[u8], &mut bool)>,
         public: bool,
     ) -> Result<Response<Body>, &'static str> {
         if log::STATIC_MAX_LEVEL > log::LevelFilter::Info {
@@ -211,7 +229,20 @@ impl Service {
             req = req.header(name, value);
         }
         match body {
-            Some(bytes) => agent.run(req.body(bytes).map_err(|_| ADDRESS)?),
+            Some((bytes, sent)) => {
+                let response = agent.run(req.body(bytes).map_err(|_| ADDRESS)?);
+                *sent = match &response {
+                    Ok(reply) => reply.status().is_success(),
+                    Err(
+                        Error::HostNotFound
+                        | Error::ConnectionFailed
+                        | Error::BadUri(_)
+                        | Error::Http(_),
+                    ) => false,
+                    Err(_) => true,
+                };
+                response
+            }
             None => agent.run(req.body(()).map_err(|_| ADDRESS)?),
         }
         .map_err(|_| AWAY)
@@ -242,12 +273,10 @@ pub(crate) fn refused(status: u16) -> &'static str {
         401 => WRONG,
         402 => "You're out of credit. Check your balance with the service.",
         403 => "This key doesn't have access. Check its permissions and spending limits.",
-        404 | 410 => "This model isn't available. Choose another model.",
+        404 | 410 => "The service couldn't find that page. Check the service address.",
         429 => "The service is busy. Try again in a moment.",
         300..=399 => "The service redirected the request. Check the address.",
-        400 | 422 => {
-            "The service couldn't use this request. Check the model, settings, and attachments."
-        }
+        400 | 422 => "The service couldn't use this request. Check your settings and try again.",
         _ => "The service couldn't answer. Try again later.",
     }
 }

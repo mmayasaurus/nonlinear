@@ -338,7 +338,7 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
             );
         }
         let models: &[&str] = if row.host.is_empty() {
-            &["plain", "broken", "stop", "refused", "busy"]
+            &["plain", "broken", "stop", "refused", "busy", "forget"]
         } else {
             &["model-a"]
         };
@@ -360,13 +360,17 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
                         if said["state"] != "coming" {
                             break said.clone();
                         }
-                        if name == "stop"
+                        if matches!(name, "stop" | "forget")
                             && !stopped
                             && said["words"]
                                 .as_str()
                                 .is_some_and(|s| s.starts_with("Hell"))
                         {
-                            ok(json!({"chats":{"stop":{"chat":chat}}})).await;
+                            if name == "forget" {
+                                ok(json!({"forget_company_key":{"id":id,"seen":seen(id)}})).await;
+                            } else {
+                                ok(json!({"chats":{"stop":{"chat":chat}}})).await;
+                            }
                             stopped = true;
                         }
                     }
@@ -393,12 +397,14 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
             }
             match name {
                 "broken" => assert!(message["state"]["failed"].is_string()),
-                "stop" => assert_eq!(message["state"], "stopped"),
+                "stop" | "forget" => assert_eq!(message["state"], "stopped"),
                 _ => assert_eq!(message["state"], "whole"),
             }
         }
         let key = app.store.company_key(id).unwrap();
-        ok(json!({"forget_company_key":{"id":id,"seen":seen(id)}})).await;
+        if key.row.state != nonlinear_wire::KeyState::Removed {
+            ok(json!({"forget_company_key":{"id":id,"seen":seen(id)}})).await;
+        }
         assert!(app.safe.get(&key.item).unwrap().is_none());
         assert!(crate::keys::service(&app, &key).is_err());
     }

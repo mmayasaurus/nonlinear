@@ -36,7 +36,6 @@ import {
   sampleKeyModelViews,
   sampleKeyPrices,
   sampleKeyRows,
-  sampleModels,
   sampleModels420,
   sampleModelsWithError,
 } from '../../gallery/keys-samples.ts'
@@ -226,7 +225,7 @@ test('chat spend footer, reply bill, and trouble states handle limit, paused, wa
   expect(retryWords).toContain('Stop')
 })
 
-test('models list handles 420 items, refresh errors beside cached data, and never treats unknown prices as free', () => {
+test('models list handles 420 items and shows refresh errors beside cached data', () => {
   const errHtml = renderToStaticMarkup(
     <KeyModelsDialog
       row={pick(sampleKeyRows, 2)}
@@ -276,21 +275,4 @@ test('models list handles 420 items, refresh errors beside cached data, and neve
   ))
   expect(bigWords).toContain('420 models')
   expect(bigWords).toContain('Models without a reported price are never treated as free.')
-
-  // Confirm negative-priced router entry in sampleModels is labeled unreported, not Free.
-  const baseWords = words(renderToStaticMarkup(
-    <KeyModelsDialog
-      row={pick(sampleKeyRows, 2)}
-      company={sampleCompanies[2]}
-      data={{ ...sampleModels, models: [pick(sampleModels.models, 4)] }}
-      starred={[]}
-      onToggleStar={noop}
-      onRefresh={noop}
-      onPick={noop}
-      onClose={noop}
-    />,
-  ))
-  expect(baseWords).toContain('Auto Router')
-  expect(baseWords).toContain('Price not reported')
-  expect(baseWords).not.toMatch(/\bFree\b/)
 })

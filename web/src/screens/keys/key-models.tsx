@@ -62,11 +62,14 @@ export function KeyModelsDialog({
   const starredSet = useMemo(() => new Set(starred), [starred])
   const allModels = useMemo(() => data?.models ?? [], [data?.models])
   const listsModels = company?.lists_models ?? allModels.length > 0
-  const hasStarred = starred.length > 0
+  const showStarred = onlyStarred || starred.length > 0
   const hasFree = useMemo(() => allModels.some((one) => isFreePrice(one.price)), [allModels])
   const hasPictures = useMemo(() => allModels.some((one) => one.pictures === true), [allModels])
   const hasTools = useMemo(() => allModels.some((one) => one.tools === true), [allModels])
 
+  const showFree = onlyFree || hasFree
+  const showPictures = onlyPictures || hasPictures
+  const showTools = onlyTools || hasTools
   const filtered = useMemo(() => {
     const query = typed.trim()
     const matching = allModels.filter((model) => {
@@ -149,12 +152,12 @@ export function KeyModelsDialog({
           />
         </div>
 
-        {listsModels && (hasStarred || hasFree || hasPictures || hasTools) && (
+        {listsModels && (showStarred || showFree || showPictures || showTools) && (
           <div className="models-chips">
-            {hasStarred && <Chip isOn={onlyStarred} onChange={setOnlyStarred}>Starred</Chip>}
-            {hasFree && <Chip isOn={onlyFree} onChange={setOnlyFree}>Free</Chip>}
-            {hasPictures && <Chip isOn={onlyPictures} onChange={setOnlyPictures}>Pictures</Chip>}
-            {hasTools && <Chip isOn={onlyTools} onChange={setOnlyTools}>Tools</Chip>}
+            {showStarred && <Chip isOn={onlyStarred} onChange={setOnlyStarred}>Starred</Chip>}
+            {showFree && <Chip isOn={onlyFree} onChange={setOnlyFree}>Free</Chip>}
+            {showPictures && <Chip isOn={onlyPictures} onChange={setOnlyPictures}>Pictures</Chip>}
+            {showTools && <Chip isOn={onlyTools} onChange={setOnlyTools}>Tools</Chip>}
           </div>
         )}
 
@@ -179,8 +182,9 @@ export function KeyModelsDialog({
           filtered.length === 0 ? (
             <div className="models-list-wrap">
               <p className="models-empty" role="status">
-                No listed model matches “<Words>{trimmed}</Words>”.
-                {trimmed !== '' && ' You can still use the exact model ID above.'}
+                {trimmed === ''
+                  ? 'No listed model matches these filters.'
+                  : <>No listed model matches “<Words>{trimmed}</Words>”. You can still use the exact model ID above.</>}
               </p>
             </div>
           ) : (

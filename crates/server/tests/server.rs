@@ -3295,7 +3295,13 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::ShowKeptCopies
+            WindowOp::SaveCompanyKey { .. }
+            | WindowOp::AskCompanyKey { .. }
+            | WindowOp::ForgetCompanyKey { .. }
+            | WindowOp::AllKeysLimit { .. }
+            | WindowOp::KeyModels { .. }
+            | WindowOp::PickKeyModel { .. }
+            | WindowOp::ShowKeptCopies
             | WindowOp::NonLink
             | WindowOp::LinkNon
             | WindowOp::KeptInCopies
@@ -3372,6 +3378,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AskAboutFolders { .. }
         | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
+        | WindowOp::SaveCompanyKey { .. }
+        | WindowOp::AskCompanyKey { .. }
+        | WindowOp::ForgetCompanyKey { .. }
+        | WindowOp::AllKeysLimit { .. }
+        | WindowOp::PickKeyModel { .. }
+        | WindowOp::KeyModels { refresh: true, .. }
         | WindowOp::AskLinearKey
         | WindowOp::ForgetLinearKey
         | WindowOp::PracticeOpen
@@ -3415,6 +3427,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PracticeIssueUrl { .. }
         | WindowOp::PracticeReport
         | WindowOp::PracticeProgress
+        | WindowOp::CompanyKeys
+        | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
@@ -3671,7 +3685,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
             | WindowOp::LinearKey => 403,
-            WindowOp::NonLink => 400,
+            WindowOp::NonLink | WindowOp::KeyModels { .. } => 400,
             WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(

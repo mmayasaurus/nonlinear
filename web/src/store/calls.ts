@@ -542,7 +542,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_company_key', 'forget_company_key', 'key_models',
+  'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
   'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
@@ -604,7 +604,9 @@ export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
-  if (dialogs.has(chats === undefined ? callName(op) : nameOf(chats))) return 'always'
+  const name = chats === undefined ? callName(op) : nameOf(chats)
+  if (dialogs.has(name)) return 'always'
+  if (name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open
   // that wasn't already allowed. Give it longer, but a lost reply must still time out.

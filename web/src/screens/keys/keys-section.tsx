@@ -1,7 +1,9 @@
+import { useRef } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -9,6 +11,7 @@ import { SettingsLine } from '../../parts/settings.tsx'
 import type { Company } from '../../wire/Company.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
+import { Goes } from '../goes.tsx'
 import { HeardAt } from '../crew/heard.tsx'
 import {
   companyNameOf,
@@ -57,12 +60,13 @@ export function KeysSection({
   onConfirmNoKey,
   onAllLimit,
 }: KeysSectionProps) {
+  const list = useNextLine()
   const active = (data?.keys ?? []).filter(({ state }) => state !== 'removed')
   const removed = (data?.keys ?? []).filter(({ state }) => state === 'removed')
   const hasPaused = active.some(({ state }) => state === 'paused')
   const hasSpending = (data?.spent ?? 0) > 0 || (data?.held ?? 0) > 0 || (data?.unknown ?? 0) > 0
   const showSummary = data !== undefined && (active.length > 0 || removed.length > 0 || data.month !== 'no' || hasSpending)
-  const addOff = offToWrite(off ?? (data === undefined ? 'Waiting for API key settings to load' : undefined))
+  const addOff = data === undefined ? problem ?? 'Loading API keys…' : offToWrite(off)
 
   return (
     <section className="keys-section" aria-labelledby="api-keys-heading" aria-busy={isLoading || undefined}>
@@ -80,7 +84,7 @@ export function KeysSection({
 
       <Refused what="API keys couldn’t be loaded.">{problem}</Refused>
 
-      {data === undefined && problem === undefined ? (
+      {data === undefined && problem === undefined && (
         <div className="keys-none" role="status">
           <Icon name="key" size={20} />
           <div>
@@ -88,7 +92,8 @@ export function KeysSection({
             <p>Checking saved keys and spending totals.</p>
           </div>
         </div>
-      ) : (
+      )}
+      {data !== undefined && (
         <>
           {hasPaused && (
             <div className="keys-banner" role="alert">
@@ -116,12 +121,12 @@ export function KeysSection({
               <Button onPress={onAdd} off={addOff}>Add a key…</Button>
             </div>
           ) : (
-            <ul className="settings-list" aria-label="API keys">
+            <ul ref={list} className="settings-list" aria-label="API keys">
               {active.map((row) => (
                 <KeyRowLine
                   key={row.id}
                   row={row}
-                  companies={data?.companies ?? []}
+                  companies={data.companies}
                   off={off}
                   isPending={pendingKeyId === row.id}
                   note={inlineNote?.keyId === row.id ? inlineNote : undefined}
@@ -141,7 +146,7 @@ export function KeysSection({
               <h3>Removed keys (kept for spending history)</h3>
               <ul className="settings-list" aria-label="Removed API keys">
                 {removed.map((row) => (
-                  <RemovedKeyLine key={row.id} row={row} companies={data?.companies ?? []} />
+                  <RemovedKeyLine key={row.id} row={row} companies={data.companies} />
                 ))}
               </ul>
             </div>
@@ -252,6 +257,7 @@ function KeyRowLine({
       <Icon name="key" size={19} color="prog" />
     )
 
+  const menu = useRef<HTMLButtonElement>(null)
   const primaryAction =
     row.state === 'waiting' ? (
       needsKey ? (
@@ -285,11 +291,11 @@ function KeyRowLine({
       tone={tone}
       action={
         <div className="keys-row-actions">
-          {primaryAction}
+          {primaryAction && <Goes to={menu}>{primaryAction}</Goes>}
           <Menu
             label={row.settings.name}
             width={220}
-            button={<IconButton icon="more" label={`More about ${row.settings.name}`} size={32} iconSize={18} />}
+            button={<IconButton ref={menu} icon="more" label={`More about ${row.settings.name}`} size={32} iconSize={18} />}
           >
             <MenuItem icon="write" off={off} onAction={onEdit}>Edit…</MenuItem>
             {needsKey && <MenuItem icon="key" off={off} onAction={onReplace}>Replace the key…</MenuItem>}

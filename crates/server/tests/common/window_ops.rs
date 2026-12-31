@@ -18,11 +18,54 @@ const SECOND: WhichAccount = WhichAccount {
     id: Some(1),
 };
 
+// Stale settings exercise every call without saving a key or contacting a company.
+pub fn company_key_ops(word: &str) -> Vec<WindowOp> {
+    use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings};
+    vec![
+        WindowOp::CompanyKeys,
+        WindowOp::SaveCompanyKey {
+            id: Some(1),
+            seen: Some(-1),
+            settings: KeySettings {
+                name: word.into(),
+                company: word.into(),
+                limits: KeyLimits {
+                    day: KeyLimit::No,
+                    month: KeyLimit::No,
+                    month_day: 1,
+                },
+                hosts: None,
+                service: None,
+                retry_seconds: Some(0),
+            },
+        },
+        WindowOp::AskCompanyKey { id: 1, seen: -1 },
+        WindowOp::ForgetCompanyKey { id: 1, seen: -1 },
+        WindowOp::AllKeysLimit {
+            month: KeyLimit::No,
+            seen: -1,
+        },
+        WindowOp::KeyModels {
+            id: 1,
+            refresh: false,
+        },
+        WindowOp::KeyModels {
+            id: 1,
+            refresh: true,
+        },
+        WindowOp::PickKeyModel {
+            id: 1,
+            name: word.into(),
+        },
+    ]
+}
+
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
 /// Everything about a file is about the attachment with the number 1, and what could go to the
 /// trash is `TST-1`.
 pub fn window_ops(word: &str) -> Vec<WindowOp> {
-    vec![
+    let mut ops = company_key_ops(word);
+    ops.extend([
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
         WindowOp::AskLinearKey,
@@ -285,7 +328,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
-    ]
+    ]);
+    ops
 }
 
 /// The names of all calls of a kind, as they are sent. serde lists them when it gets one that

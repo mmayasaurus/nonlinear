@@ -33,21 +33,26 @@ impl Hosts {
             if model.contains(':') {
                 return Err(NONE);
             }
-            let mut list = self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if list.as_ref().is_none_or(|(at, data)| {
-                at.elapsed() >= Duration::from_secs(300)
-                    || !data["data"]
-                        .as_array()
-                        .is_some_and(|rows| rows.iter().any(|r| r["model_id"] == model))
-            }) {
+            let lock = || {
+                self.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+            };
+            let mut list = lock();
+            if list
+                .as_ref()
+                .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(300))
+            {
+                drop(list);
                 let since = Instant::now();
                 let fresh = service
                     .get(agent, service.row.strict_hosts.ok_or(NONE)?, true)
                     .map_err(|_| NONE)?;
-                *list = Some((since, fresh));
+                list = lock();
+                // Another chat may have fetched a newer list while we waited.
+                if list.as_ref().is_none_or(|(at, _)| *at < since) {
+                    *list = Some((since, fresh));
+                }
             }
             let (at, data) = list.as_ref().ok_or(NONE)?;
             if at.elapsed() >= Duration::from_secs(300) {
