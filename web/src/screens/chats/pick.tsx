@@ -195,7 +195,7 @@ interface AnyPickProps extends PickProps {
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
 }
 
-const whyWords: Record<NoTalk, { state: string; does?: string }> = {
+export const whyWords: Record<NoTalk, { state: string; does?: string }> = {
   sign_in: { state: 'Not signed in', does: 'Sign in…' },
   paid_key: { state: 'Uses a paid key. Sign in with your plan to use this account.', does: 'Sign in…' },
   own_key: { state: 'This plan key only works in the program. Add an API key for chats.' },

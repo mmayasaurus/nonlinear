@@ -96,6 +96,10 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  /** Project conversations use the same controls, with the live issues and suggestions below each answer. */
+  afterMessage?: (id: number, returnTo: () => HTMLElement | null | undefined) => ReactNode
+  projectFoot?: ReactNode
+  sendOff?: string | undefined
   isLoading?: boolean | undefined
   modelProblem?: string | undefined
   textOnly?: boolean
@@ -129,4 +133,13 @@ export interface ChatProps {
   isNow?: boolean | undefined
   /** Optional tabbed sidebar beside this chat (Overview, Changes, Changed files, Files, Tasks). */
   sidebar?: TalkSidebar | undefined
+}
+
+/** The card keeps a way back to the composer for after a decision. */
+export function AfterMessage({ id, render, returnTo }: {
+  id: number
+  render: NonNullable<ChatProps['afterMessage']>
+  returnTo: () => HTMLElement | null | undefined
+}) {
+  return render(id, returnTo)
 }

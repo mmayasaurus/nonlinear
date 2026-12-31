@@ -205,6 +205,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
   | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'orchestrator_face' | 'orchestrator_model' | 'orchestrator_tuning'
   | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
@@ -372,6 +373,8 @@ export class Store {
   #wordChats = ''
   #wordStream: AbortController | undefined
   #wordAgain: ReturnType<typeof setTimeout> | undefined
+  #wordEnd: ReturnType<typeof setTimeout> | undefined
+  #wordQuiet = true
   #lastWordsHeard = Date.now()
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
@@ -557,6 +560,7 @@ export class Store {
     for (const end of this.#ends.splice(0)) end()
     clearTimeout(this.#again)
     clearTimeout(this.#wordAgain)
+    clearTimeout(this.#wordEnd)
     this.#stream?.abort()
     this.#wordStream?.abort()
     this.#wake?.()
@@ -577,11 +581,17 @@ export class Store {
       if (!current) return
       current.delete(heard)
       if (current.size === 0) this.#wordWatchers.delete(chat)
-      this.#syncWords(false)
+      // Plan, the issue panel and Chats can show the same conversation in turn.
+      // Give the next view time to take over a quiet stream. Mid-answer it needs
+      // a fresh stream that starts with the whole text, not just the next piece.
+      if (this.#wordWatchers.size === 0 && this.#wordQuiet && this.#wordStream && !this.#wordStream.signal.aborted) {
+        this.#wordEnd = setTimeout(() => { this.#syncWords(false) }, 2_000)
+      } else this.#syncWords(false)
     }
   }
 
   #syncWords(restart: boolean) {
+    clearTimeout(this.#wordEnd)
     const ids = [...this.#wordWatchers.keys()].filter((id) => Number.isInteger(id) && id > 0).sort((a, b) => a - b)
     const key = ids.join(',')
     if (!restart && key === this.#wordChats) return
@@ -599,6 +609,7 @@ export class Store {
     if (!follow || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
     const stream = new AbortController()
     this.#wordStream = stream
+    this.#wordQuiet = true
     this.#lastWordsHeard = Date.now()
     let gotAny = false
     follow(
@@ -613,8 +624,12 @@ export class Store {
           return
         }
         const news = said.ok as unknown as ChatNews
+        if ('state' in news) this.#wordQuiet = news.state === 'quiet'
         const listeners = this.#wordWatchers.get(news.chat)
-        if (!listeners) return
+        if (!listeners) {
+          if ('words' in news || !this.#wordQuiet) this.#syncWords(false)
+          return
+        }
         for (const tell of [...listeners]) tell(news)
       },
       stream.signal,
@@ -635,6 +650,10 @@ export class Store {
   #afterWords(stream: AbortController, ids: readonly number[], key: string, tries: number) {
     if (this.#wordStream === stream) this.#wordStream = undefined
     if (stream.signal.aborted || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
+    if (this.#wordWatchers.size === 0) {
+      this.#syncWords(false)
+      return
+    }
     clearTimeout(this.#wordAgain)
     this.#wordAgain = setTimeout(() => {
       this.#wordAgain = undefined
@@ -2136,6 +2155,7 @@ export class Store {
     this.#previous = undefined
     this.#line.hold()
     clearTimeout(this.#wordAgain)
+    clearTimeout(this.#wordEnd)
     this.#stream?.abort()
     this.#wordStream?.abort()
     this.#wake?.()

@@ -4,6 +4,7 @@ import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { copyLater } from '../copying.ts'
 import { rulesPageOf } from '../house-rules/live.tsx'
+import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { isAt, useGo } from '../shell/router.tsx'
@@ -63,7 +64,7 @@ export function ProjectPlace({ project, page, action, extra, isQuiet = false, ch
       }}
       crew={here}
       action={action}
-      extra={extra}
+      extra={<><Ask project={project.id} />{extra}</>}
     >
       {children}
       {isAsking && <TrashingProject project={project} onClose={() => { setAsking(false) }} />}

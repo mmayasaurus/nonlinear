@@ -24,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::chat_search;
-use crate::chats::{kept, owner_only, there};
+use crate::chats::{check_lead, kept, owner_only, there};
 use crate::files::{file_name, whole_file};
 use crate::search::{cut, one_line};
 use crate::sent::is_named_from_now;
@@ -167,6 +167,19 @@ impl Store {
         files: &[NewChatFile],
         drawings: &[ChatDrawing],
     ) -> Result<nonlinear_wire::ChatSent, CoreError> {
+        self.chat_reply(ctx, chat, words, files, drawings, None)
+    }
+
+    /// A private question can only be answered by sending a message in that chat.
+    pub fn chat_reply(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        words: &str,
+        files: &[NewChatFile],
+        drawings: &[ChatDrawing],
+        purpose: Option<nonlinear_wire::ChatPurpose>,
+    ) -> Result<nonlinear_wire::ChatSent, CoreError> {
         owner_only(ctx)?;
         // Kept as a message without words, so that it is one for everything that asks.
         let words = if says_nothing(words) { "" } else { words };
@@ -175,7 +188,19 @@ impl Store {
         let hashes: Vec<_> = all.clone().map(|file| file.sha.as_str()).collect();
         let looked: Vec<_> = all.map(|file| self.checked(&file.sha)).collect();
         let save = |tx: &Tx| {
-            there(tx.conn, chat)?;
+            let row = there(tx.conn, chat)?.row;
+            check_lead(tx.conn, &row)?;
+            let notes = purpose == Some(nonlinear_wire::ChatPurpose::Notes);
+            if notes
+                && (row.lead_project.is_none()
+                    || words.is_empty()
+                    || !files.is_empty()
+                    || !drawings.is_empty())
+            {
+                return Err(CoreError::Invalid(
+                    "To suggest issues, paste the notes in the project’s Plan tab.".into(),
+                ));
+            }
             let mut looked = looked.into_iter();
             let mut attached: Vec<_> = files.iter().zip(&mut looked).collect();
             let mut text = words.to_owned();
@@ -196,11 +221,23 @@ impl Store {
             fits(words, attached.len())?;
             let waiting = waiting_messages(tx.conn, chat)?;
             tx.conn.execute(
-                "INSERT INTO chat_said(chat_id, said_by, state, at, words)
-                 VALUES(?1, 'owner', 'waits', ?2, ?3)",
-                params![chat, tx.now, words],
+                "INSERT INTO chat_said(chat_id, said_by, state, at, words, plan_notes)
+                 VALUES(?1, 'owner', 'waits', ?2, ?3, ?4)",
+                params![chat, tx.now, words, notes],
             )?;
             let said = tx.conn.last_insert_rowid();
+            if let Some(nonlinear_wire::ChatPurpose::AnswerTo(question)) = purpose
+                && (words.is_empty()
+                    || tx.conn.execute(
+                        "UPDATE chat_said SET plan_reply=?1 WHERE id=?2 AND chat_id=?3
+                     AND plan_question IS NOT NULL AND plan_reply IS NULL",
+                        (said, question, chat),
+                    )? != 1)
+            {
+                return Err(CoreError::Invalid(
+                    "That question needs an answer and must still be open in this chat. Check the conversation and try again.".into(),
+                ));
+            }
             for (file, looked) in attached {
                 let name = file_name(&file.name)?;
                 let (sha, size) = whole_file(tx.conn, self.dir(), &file.sha, looked)?;
@@ -224,7 +261,15 @@ impl Store {
             Ok(nonlinear_wire::ChatSent { said, waiting })
         };
         // A repeated message without drawings keeps its old request hash.
-        if drawings.is_empty() {
+        if let Some(purpose) = purpose {
+            self.write_naming(
+                ctx,
+                "chat_say",
+                &(chat, words, files, drawings, purpose),
+                &hashes,
+                save,
+            )
+        } else if drawings.is_empty() {
             self.write_naming(ctx, "chat_say", &(chat, words, files), &hashes, save)
         } else {
             self.write_naming(
@@ -252,6 +297,20 @@ impl Store {
             )?;
             if took == 0 {
                 return Ok(None);
+            }
+            // A change of role can race a program starting. Refuse the
+            // handoff here too, rolling the message back to waiting.
+            if let Some(chat) = tx
+                .conn
+                .query_row(
+                    "SELECT c.id FROM chats c JOIN chat_said s ON s.chat_id = c.id
+                 WHERE s.id = ?1 AND c.lead_project IS NOT NULL",
+                    [said],
+                    |r| r.get(0),
+                )
+                .optional()?
+            {
+                crate::orchestrator::chat_project(tx.conn, chat)?;
             }
             tx.conn.execute(
                 "INSERT INTO chat_said(chat_id, said_by, state, model, answers, at)
@@ -312,6 +371,7 @@ impl Store {
             let Some(model) = model else {
                 return Ok(None);
             };
+            check_lead(tx.conn, &there(tx.conn, chat)?.row)?;
             if resume {
                 waiting = waiting_messages(tx.conn, chat)?;
                 if let Some(&id) = waiting.first() {
@@ -599,12 +659,12 @@ impl Store {
     /// The same conversation, with files, for a model that gets each message separately.
     pub fn chat_turns_before(&self, id: i64, before: i64) -> Result<Vec<ChatSaid>, CoreError> {
         self.read(|conn| {
-            there(conn, id)?;
+            check_lead(conn, &there(conn, id)?.row)?;
             let ids = turn_ids(conn, id, before, true)?;
             let mut end = ids.iter().max().map(|last| last.saturating_add(1));
             let mut messages = BTreeMap::new();
             while end.is_some() {
-                let (page, more) = said_before(conn, id, end)?;
+                let (page, more) = said_before(conn, id, end, true)?;
                 end = page.first().map(|s| s.id);
                 messages.extend(page.into_iter().map(|s| (s.id, s)));
                 if !more {
@@ -789,7 +849,7 @@ fn add_words(conn: &Connection, words: &BTreeMap<i64, String>) -> Result<Vec<i64
     Ok(refused)
 }
 
-fn add_note(tx: &Tx, chat: i64, words: &str) -> Result<i64, CoreError> {
+pub(crate) fn add_note(tx: &Tx, chat: i64, words: &str) -> Result<i64, CoreError> {
     at_most(LINE, words, "A line of Nonlinear's own in a chat", SHORTER)?;
     tx.conn.execute(
         "INSERT INTO chat_said(chat_id, said_by, state, at, words)
@@ -825,12 +885,19 @@ fn end_answer(
     let (chat, words): (i64, String) = tx
         .conn
         .query_row(sql, [said], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // Keep the whole reply for a different model to continue from. Only
+    // the prose goes into search. The window shows the rest as a card.
+    let searchable = if state == "whole" {
+        crate::plan_chat::proposed(tx, chat, said, &words)?.unwrap_or(&words)
+    } else {
+        &words
+    };
     // An answer that says nothing is kept as one without words, as a message is.
     if !words.is_empty() && says_nothing(&words) {
         let sql = "UPDATE chat_said SET words = '' WHERE id = ?1";
         tx.conn.execute(sql, [said])?;
     }
-    chat_search::said_row(tx.conn, chat, said, &words)?;
+    chat_search::said_row(tx.conn, chat, said, searchable)?;
     if let Some(words) = note {
         add_note(tx, chat, words)?;
     }
@@ -849,10 +916,13 @@ pub(crate) fn said_before(
     conn: &Connection,
     chat: i64,
     before: Option<i64>,
+    for_model: bool,
 ) -> Result<(Vec<ChatSaid>, bool), CoreError> {
     let mut statement = conn.prepare(
-        "SELECT s.id,s.said_by,s.state,s.failed,s.model,s.at,s.words,h.key_id,h.input,h.output,h.cost,h.reported
+        "SELECT s.id,s.said_by,s.state,s.failed,s.model,s.at,s.words,h.key_id,h.input,h.output,h.cost,h.reported,
+                s.plan_question,r.words,r.at,s.plan_notes
          FROM chat_said s LEFT JOIN key_holds h ON h.said=s.id AND h.settled=1
+         LEFT JOIN chat_said r ON r.id=s.plan_reply AND r.chat_id=s.chat_id
          WHERE s.chat_id = ?1 AND s.id < ?2 ORDER BY s.id DESC",
     )?;
     let mut rows = statement.query(params![chat, before.unwrap_or(i64::MAX)])?;
@@ -865,7 +935,32 @@ pub(crate) fn said_before(
         let (by, state): (String, String) = (row.get(1)?, row.get(2)?);
         let words: String = row.get(6)?;
         bytes += words.len();
+        let ask = if let Some(text) = row.get::<_, Option<String>>(12)? {
+            let (question, choices) = serde_json::from_str(&text)?;
+            let answer: Option<String> = row.get(13)?;
+            bytes += text.len() + answer.as_ref().map_or(0, String::len);
+            Some(nonlinear_wire::AskView {
+                id: row.get(0)?,
+                issue: None,
+                crew: None,
+                question,
+                choices,
+                pick: None,
+                reason: None,
+                meanwhile: None,
+                asked_at: row.get(5)?,
+                answer,
+                answered_at: row.get(14)?,
+                reported_by: None,
+                reopened_at: None,
+                folder: None,
+                closed_itself: false,
+            })
+        } else {
+            None
+        };
         said.push(ChatSaid {
+            ask,
             bill: if let Some(key_id) = row.get(7)? {
                 use nonlinear_wire::{ChatBill, KeyCost};
                 let number = |i: usize| row.get::<_, Option<i64>>(i).map(|n| n.map(|n| n as u64));
@@ -888,7 +983,11 @@ pub(crate) fn said_before(
                 "model" => SaidBy::Model,
                 _ => SaidBy::Note,
             },
-            words,
+            words: if for_model && row.get::<_, bool>(15)? {
+                crate::plan_chat::quoted_notes(&words)
+            } else {
+                words
+            },
             files: Vec::new(),
             state: match &*state {
                 "whole" => SaidState::Whole,
@@ -979,11 +1078,18 @@ fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<Stri
         return Ok(String::new());
     }
     let mut statement =
-        conn.prepare("SELECT said_by, state, words FROM chat_said WHERE id = ?1")?;
+        conn.prepare("SELECT said_by, state, words, plan_notes FROM chat_said WHERE id = ?1")?;
     let (mut blocks, mut long) = (Vec::new(), 0);
     for id in ids {
-        let (by, state, words): (String, String, String) =
-            statement.query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let (by, state, words, notes): (String, String, String, bool) = statement
+            .query_row([id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
+        let words = if notes {
+            crate::plan_chat::quoted_notes(&words)
+        } else {
+            words
+        };
         let who = match (&*by, &*state) {
             ("owner", _) => "The owner",
             (_, "whole") => "The model",

@@ -7,25 +7,26 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { askOfDraft, questionOf } from '../../parts/question.tsx'
+import { askOfDraft, goneAnswer, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { isShown } from '../../parts/stays-shown.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import {
-  Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useFollowing, useTuner, useWish, whyHeld, whyNoSending, WORDS, Write,
+  AfterMessage, Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useFollowing, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
   type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
-import { toTalk } from './frame.tsx'
+import { toTalk, toTheTop } from './frame.tsx'
 import { Live, type IssuesHere } from './live.tsx'
 import type { BelowAll } from './made-of.ts'
 import { Asks, Offer, Rests, Step } from './offer.tsx'
 import { PageHeadTabs, type PageTab } from './tabs.tsx'
-import { ask, cut, intoLine, type LeadName } from './words.ts'
+import { ask, cut, intoLine, memberName, type LeadName } from './words.ts'
 import './plan.css'
 
 /** The draft that says which issue the next message is about, among those of the chat. */
@@ -38,7 +39,7 @@ export const askPlace = (ask: number) => `answer ${String(ask)}`
 
 /** Puts the number of an issue into the line of the chat. What stands in the line stays. */
 export function askAbout(writing: Pick<ChatWriting, 'write'>, issue: string) {
-  writing.write(ABOUT, issue)
+  writing.write(ABOUT, issue, '', 'choice')
 }
 
 /** Writes the beginning of a message into the line of the chat, below what stands there. */
@@ -88,21 +89,26 @@ export interface TalkProps extends IssuesHere, Undoing {
 
 /** The chat with a project's orchestrator, as a panel beside the page that one looks at. It is
     the same chat everywhere, so what stands in its line goes along. */
-export function Talk(props: TalkProps) {
+type Panel = Pick<TalkProps, 'id' | 'lead' | 'face' | 'project' | 'chat' | 'below' | 'foot' | 'onChats' | 'place' | keyof IssuesHere>
+export function Talk(props: TalkProps | Panel) {
   return <One key={props.chat.page.chat.id} {...props} />
 }
 
-function One({ id, lead, face, project, chat: { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf }, below, foot, onChats, place, issueOf, hrefOf, known, onTakeOffer, onLeaveOffer, onAnswer, ...undoing }: TalkProps) {
+function One(props: TalkProps | Panel) {
+  const { id, lead, face, project, below, foot, onChats, place, issueOf, hrefOf, known } = props
+  const { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf,
+    afterMessage, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, isLoading, modelProblem, textOnly } = props.chat
+  const actions = 'onTakeOffer' in props ? props : undefined
   const { chat, said } = page
   const here = { issueOf, hrefOf, known }
-  const sent = undoing.saving
+  const sent = actions?.saving ?? {}
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const last = said.at(-1)
   const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
   // Whoever closes it did so here. Else the keys rest.
-  const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : undefined)
+  const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : toTheTop)
   const field = () => panel.current?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
   /** Where the focus goes from what hangs on the chat. A narrower window can have hidden the chat. */
   const toLine = () => {
@@ -121,9 +127,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
     const asked = askOfDraft(draft)
     if (asked !== null) {
       const one = said.flatMap((it) => below[it.id]?.asks ?? []).find(({ id }) => id === asked)
-      if (one?.answer === null || sent[askPlace(asked)]?.isSaving) return null
-      if (one) return `as an answer to “${questionOf(one.question).asked}”, which is over`
-      return page.more ? null : 'as an answer to a question that is over'
+      return sent[askPlace(asked)]?.isSaving ? null : goneAnswer(one, page.more)
     }
     const setting = settingOfDraft(draft)
     if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
@@ -143,7 +147,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
     ['Not asked.', saving.ask_too?.refused],
   ]
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
-  const waitsFor = chat.state === 'starts' ? 'Waits until it’s ready' : chat.state === 'writes' ? 'Waits until this answer is over' : 'Not sent yet'
+  const away = about?.runs?.is === 'on_computer' && about.runs.away !== undefined ? about.runs.computer : undefined
 
   return (
     <aside
@@ -162,7 +166,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = off === undefined && !textOnly && !inSmallWindow(event.target) ? 'copy' : 'none'
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
@@ -172,7 +176,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
         // What hangs on this chat, as a small window does, isn't the chat.
         if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
+        if (mayAttach(dropped, folders, textOnly ? TEXT_ONLY : off)) does.onAddFiles(dropped)
       }}
     >
       <header className={place.is === 'plan' ? 'lead-head lead-head-plan' : 'lead-head'}>
@@ -202,7 +206,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
         <div>
           {page.more && (
             <>
-              <More look="quiet" size="small" again isPending={saving.older?.isSaving ?? false} onPress={does.onOlder} off={off}>Show earlier messages</More>
+              <More look="quiet" size="small" again isPending={saving.older?.isSaving ?? false} onPress={does.onOlder} off={off}>Show what was said before</More>
               <Refused what="Not shown.">{saving.older?.refused}</Refused>
             </>
           )}
@@ -211,35 +215,36 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
               const its = below[one.id]
               const card = { lead, face, off, returnTo: toLine }
               return [
-                <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor} isLast={one === last} pictureOf={pictureOf} />,
+                <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === last} pictureOf={pictureOf} />,
+                afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={toLine} />,
                 ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
                 ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
                 its?.issues && <Live key={`${String(one.id)} issues`} ids={its.issues} said={one.at} {...here} />,
                 ...(its?.did ?? []).map((did, i) => {
                   const row = did.issue === null ? undefined : issueOf(did.issue)
-                  return <Changed key={`${String(one.id)} did ${String(did.lines[0]?.event ?? i)}`} {...undoing} did={did} all={its?.did ?? []} titleOf={(id) => issueOf(id)?.title ?? ''} who={lead.name} off={off} issue={row && { kind: row.status_kind, href: hrefOf(row.id) }} />
+                  return actions && <Changed key={`${String(one.id)} did ${String(did.lines[0]?.event ?? i)}`} {...actions} did={did} all={its?.did ?? []} titleOf={(id) => issueOf(id)?.title ?? ''} who={lead.name} off={off} issue={row && { kind: row.status_kind, href: hrefOf(row.id) }} />
                 }),
-                ...(its?.offers ?? []).map((offer) => (
+                ...(its?.offers ?? []).map((offer) => actions && (
                   <Offer
                     key={`offer ${String(offer.id)}`}
                     {...card}
                     offer={offer}
-                    nameOf={(crew) => known.crew.find(({ id }) => id === crew)?.name ?? 'somebody else'}
+                    nameOf={(crew) => memberName(known, crew)}
                     taking={sent[takePlace(offer.id)]}
                     leaving={sent[leavePlace(offer.id)]}
-                    onTake={(then) => { onTakeOffer(offer.id, then) }}
-                    onLeave={(then) => { onLeaveOffer(offer.id, then) }}
+                    onTake={(then) => { actions.onTakeOffer(offer.id, then) }}
+                    onLeave={(then) => { actions.onLeaveOffer(offer.id, then) }}
                   />
                 )),
-                ...(its?.asks ?? []).map((one) => (
-                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} writing={writing} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => onAnswer(one.id, words, then)} />
+                ...(its?.asks ?? []).map((one) => actions && (
+                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} writing={writing} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => actions.onAnswer(one.id, words, then)} />
                 )),
               ]
             })}
           </ol>
           <div role="status" className="chat-between">
             <AllOff value={off}>
-              <Trouble {...{ page, accounts, model, moreOfChat, saving, does }} returnTo={toLine} more={about} onOther={() => { setOpens('goes_on') }} />
+              <Trouble {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }} returnTo={toLine} more={about} onOther={() => { setOpens('goes_on') }} />
             </AllOff>
           </div>
         </div>
@@ -249,6 +254,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
       <div className="chat-lost"><YouWereWriting {...writing} drop={drop} gone={gone} /></div>
 
       <div className="chat-nos">
+        {props.chat.projectFoot}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
@@ -267,14 +273,15 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
                   }),
               }}
               isBusy={isBusy(chat)}
-              notNow={whyNoSending(page, about)}
+              notNow={whyNoSending(page, about, companyKeys)}
+              textOnly={textOnly ?? false}
               noPictures={about?.pictures === false}
               onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
               tune={
                 <>
                   {chip}
                   <Tune
-                    {...{ page, tuner, model, accounts, writing, saving, does }}
+                    {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
                     more={about}
                     isOpen={opens === 'tune'}
                     onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
@@ -286,6 +293,9 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
               foot={
                 <>
                   <div>{foot}</div>
+                  {afterMessage && ('key' in chat.place
+                    ? <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
+                    : <Where talks={false} place={chat.place} runs={about?.runs} />)}
                   {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
                 </>
               }
@@ -300,7 +310,8 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, more }}
+          {...{ models, accounts, more, isLoading, modelProblem, companyKeys, keyPrices, onManageKeys }}
+          onBrowseKeyModels={onBrowseKeyModels && ((row) => { setOpens(null); onBrowseKeyModels(row, other.want) })}
           off={off ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(textOf(writing, WORDS), files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}

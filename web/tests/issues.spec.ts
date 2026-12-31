@@ -2671,13 +2671,15 @@ test('in the least room, one column opens by default: the first todo, else the f
   await expect(columns).toHaveCount(1)
   await expect(columns).toContainText('To do')
 
+  // Keep the whole fixture for the reset. Playwright only needs to infer the team fields here.
+  const fixture: Pick<Known, 'teams'> = usuallyKnown
   // A second team with another todo status name still leaves only the first todo column open.
   await page.evaluate((base) => {
     const first = base.teams[0]
     if (!first) return
     const second = { ...first, id: 2, prefix: 'OTH', name: 'OTH', statuses: [{ id: 24, name: 'Next', kind: 'todo', hidden: false }] }
     window.gallery.give({ known: { teams: [...base.teams, second] } })
-  }, usuallyKnown)
+  }, fixture)
   await expect(page.locator('.issue-strip').filter({ hasText: 'Next' })).toBeVisible()
   await expect(columns).toHaveCount(1)
   await expect(columns).toContainText('To do')
@@ -2690,14 +2692,14 @@ test('in the least room, one column opens by default: the first todo, else the f
     }))
     const rows = window.gallery.rows.filter(({ status_kind }) => status_kind !== 'progress')
     window.gallery.give({ known: { teams }, rows })
-  }, usuallyKnown)
+  }, fixture)
   await expect(columns).toHaveCount(1)
   await expect(columns).toContainText('In review')
 
   // Grouping by another field follows the same rule, and opening another column by hand counts more.
   await page.evaluate((base) => {
     window.gallery.give({ known: base, view: { groupBy: 'priority' } })
-  }, usuallyKnown)
+  }, fixture)
   await expect(columns).toHaveCount(1)
   await expect(columns).toContainText('Urgent')
   await page.locator('.issue-strip').filter({ hasText: 'High' }).focus()
