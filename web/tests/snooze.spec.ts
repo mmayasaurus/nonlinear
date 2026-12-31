@@ -232,7 +232,7 @@ test('nor after the question about a claim stood open for so long, and the claim
   await page.clock.fastForward('03:00')
   await button(page, 'End claim and snooze').press('Enter')
   await expect(over(page)).toBeVisible()
-  await expect(page.getByText('agent-a has this')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Claimed by agent-a', exact: true })).toBeVisible()
   await expectSent(page)
 })
 

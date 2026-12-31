@@ -338,7 +338,7 @@ test('an agent whose teams are in the trash is no agent of every team, and can b
   await open(page, 'crew', { trashed: '1' })
   const some = dialog(page).getByRole('radio', { name: 'Only some' })
   // One of its teams is there, and one isn't.
-  await choose(page, 'agent-a', 'Change')
+  await choose(page, 'agent-a', 'Edit')
   await expect(some).toBeChecked()
   await expect(dialog(page)).toContainText('OLD is in the trash. When it comes back, it may work there too.')
   // Without its tick it lacks a team because of that, and not because of the trash. Nothing is
@@ -352,7 +352,7 @@ test('an agent whose teams are in the trash is no agent of every team, and can b
   await press(page, 'Cancel')
   await expect(dialog(page)).toHaveCount(0)
 
-  await choose(page, 'agent-b', 'Change')
+  await choose(page, 'agent-b', 'Edit')
   await expect(some).toBeChecked()
   await expect(dialog(page)).toContainText('It can’t work anywhere now, because OLD and BIN are in the trash. Choose another team.')
   // In the smallest window that hint is below the edge, so the foot says it as well.
@@ -362,7 +362,7 @@ test('an agent whose teams are in the trash is no agent of every team, and can b
   await press(page, 'Save')
   await expect(dialog(page)).toHaveCount(0)
   // "Every team" is a change, although no team shows before it and none after.
-  await choose(page, 'agent-b', 'Change')
+  await choose(page, 'agent-b', 'Edit')
   await dialog(page).getByRole('radio', { name: 'Every team' }).press('Space')
   await press(page, 'Save')
   await expect(dialog(page)).toHaveCount(0)
@@ -866,7 +866,7 @@ test('an account counts as signed in only once its program says so', async ({ pa
     await page.keyboard.press('Enter')
   })
   expect(await didOnly(page, 'ask again')).toEqual([])
-  await expect(codex).toContainText('Not knownCodex didn’t answer within 10 seconds.')
+  await expect(codex).toContainText('UnknownCodex didn’t answer within 10 seconds.')
   await expect(codex).not.toContainText('open in Terminal')
   await expect(codex).not.toContainText('Signed in with a plan')
   // Nothing but that and its menu.

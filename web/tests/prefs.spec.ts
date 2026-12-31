@@ -800,7 +800,7 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   // A claim that began since: nobody "set it to agent-a", and nothing "goes back to none".
   await open(page, 'HistoryChangedClaim')
   const claim = page.getByRole('alertdialog', { name: 'Something has changed since then' })
-  await expect(claim).toContainText('If you go on, a claim ends.')
+  await expect(claim).toContainText('If you continue, a claim ends.')
   await expect(claim.getByRole('listitem')).toHaveText(['TST-1, claimagent-a works on TST-1 by now, and that would end.'])
   await expect(claim).not.toContainText(/set it to|Go back to none|Now:/)
 
@@ -910,7 +910,7 @@ test('what is put back is the line that was pressed, the next line has the focus
   await lines.nth(1).getByRole('button').focus()
   await page.keyboard.press('Enter')
   await page.clock.runFor(60)
-  await expect(page.getByRole('alert')).toHaveText('It wasn’t put back. TST-14 is gone for good, so its file has nowhere to go.')
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t restore this item. TST-14 is gone for good, so its file has nowhere to go.')
   await expect(lines).toHaveCount(6)
   await expect(lines.nth(1).getByRole('button')).toBeFocused()
 

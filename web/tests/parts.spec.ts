@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { enter, openGallery } from './gallery.ts'
+import { enter, openGallery, undoToast } from './gallery.ts'
 
 // Everything here is done with the keys alone, unless a test is about the pointer.
 
@@ -12,7 +12,7 @@ test('a guide link opens another article and its word can be explained with the 
   const said = await openGallery(page, { only: 'guide', show: 'bring-back' })
   const article = page.getByRole('article')
   await article.getByRole('link', { name: 'claim' }).press('Enter')
-  const word = article.getByRole('button', { name: 'What “claim” means' })
+  const word = article.getByRole('button', { name: 'Definition of “claim”' })
   await word.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -418,9 +418,9 @@ test.describe('with a clock of our own', () => {
     // With something to press there is more time, and none runs while the focus is there.
     await enter(page, 'With something to press')
     await page.clock.runFor(6_100)
-    await button(page, 'Undo').focus()
+    await undoToast(page).focus()
     await page.clock.runFor(60_000)
-    await expect(button(page, 'Undo')).toBeFocused()
+    await expect(undoToast(page)).toBeFocused()
     await keys(page, 'Enter')
     await expect(toasts).toHaveText('It is back.')
     // The toast is gone, and the focus is back where it was before.
@@ -508,10 +508,10 @@ test.describe('with a clock of our own', () => {
     await openGallery(page)
     const more = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-toasts')))
     await enter(page, 'With something to press')
-    await button(page, 'Undo').focus()
+    await undoToast(page).focus()
     await more()
     await more()
-    await expect(button(page, 'Undo')).toBeFocused()
+    await expect(undoToast(page)).toBeFocused()
     await expect(page.locator('.toast')).toHaveCount(3)
     await keys(page, 'Enter')
     await expect(button(page, 'With something to press')).toBeFocused()
@@ -529,7 +529,7 @@ test.describe('with a clock of our own', () => {
     await expect(page.getByRole('dialog', { name: 'Add an account' })).toBeVisible()
     // By its role, so this is what VoiceOver finds too.
     await expect(page.getByRole('status')).toContainText('The label “Database” is off again.')
-    await button(page, 'Undo').click()
+    await undoToast(page).click()
     await expect(page.getByRole('status')).toHaveText('It is back.')
     await expect(page.getByRole('dialog', { name: 'Add an account' })).toBeVisible()
   })

@@ -135,7 +135,7 @@ test('a key that is held down, and a double press, open the issues once', async 
   await pointAt(page, graph(page))
   await page.mouse.click(...await middle(graph(page)), { clickCount: 2 })
   expect(await called(page)).toHaveLength(2)
-  const number = button(page, 'Everything out of the other tracker, 9 of 16 issues done. Show issues')
+  const number = button(page, '9 of 16 done in Everything out of the other tracker: show the issues')
   await pointAt(page, number)
   await page.mouse.click(...await middle(number), { clickCount: 2 })
   expect((await called(page)).slice(2)).toEqual(['onShow milestone 2 all now'])
@@ -143,7 +143,7 @@ test('a key that is held down, and a double press, open the issues once', async 
 
 test('quick presses on two different numbers open both, even when counted as a double press', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  const all = button(page, 'Everything out of the other tracker, 9 of 16 issues done. Show issues')
+  const all = button(page, '9 of 16 done in Everything out of the other tracker: show the issues')
   const begun = button(page, '6 begun in Everything out of the other tracker: show the issues')
   await pointAt(page, all)
   await press(page)
@@ -228,7 +228,7 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await page.keyboard.press('Home')
   await expect(graph(page)).toHaveAttribute('aria-valuetext', 'Monday, October 19: 28 in all, unknown: begun, 0 done, unknown: not begun')
   await enter(page, 'Show as a table')
-  await expect(page.getByRole('row', { name: /Oct 19/ })).toHaveText('Oct 1928Not known0Not known')
+  await expect(page.getByRole('row', { name: /Oct 19/ })).toHaveText('Oct 1928Unknown0Unknown')
   await expect(page.locator('.graph-key')).toHaveText('Unknown before November 8: how many had begun.')
 })
 
@@ -242,7 +242,7 @@ test('a step says until when it is and how far it has come, and the present one 
   ])
   await expect(steps(page)).toContainText('1 of 4 finished')
   await expect(steps(page).getByRole('img', { name: 'Current step' })).toHaveCount(1)
-  await enter(page, 'Everything out of the other tracker, 9 of 16 issues done. Show issues')
+  await enter(page, '9 of 16 done in Everything out of the other tracker: show the issues')
   await enter(page, '6 begun in Everything out of the other tracker: show the issues')
   await enter(page, 'Add a step')
   expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now', 'onAddStep'])
@@ -250,7 +250,7 @@ test('a step says until when it is and how far it has come, and the present one 
 
 test('a step that goes away gives the focus to the next one, and one that moves keeps it', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  const number = 'Undo and checks that hold, 3 of 9 issues done. Show issues'
+  const number = '3 of 9 done in Undo and checks that hold: show the issues'
   await button(page, number).focus()
   const planned = await shown(page)
   await others(page, { planned: { ...planned, steps: [...planned.steps].reverse() } })
@@ -484,7 +484,7 @@ test('two days chosen in one small window: the second goes on from the first', a
   await enter(page, 'Start date: October 19')
   await page.keyboard.type('Oct 26 2026')
   await page.keyboard.press('Enter')
-  const to = page.getByRole('dialog').getByRole('textbox', { name: 'End date' })
+  const to = page.getByRole('dialog').getByRole('textbox', { name: 'To', exact: true })
   await expect(to).toBeFocused()
   await to.fill('Feb 15 2027')
   await page.keyboard.press('Enter')

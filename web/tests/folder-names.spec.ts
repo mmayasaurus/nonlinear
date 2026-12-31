@@ -537,7 +537,7 @@ test('the page with all folders shows the same names the same way', async ({ pag
   await open(page, 'CrewFoldersOdd')
   const rows = page.getByRole('region', { name: 'Folders' }).getByRole('listitem')
   await expect(rows).toHaveCount(5)
-  await expect(rows.locator('strong')).toHaveText(['agent-a�Your answer applies to�Nothing at all', 'a�gent-b', 'שלום', '\u0430gent-a', 'agent-'.repeat(16)])
+  await expect(rows.locator('strong')).toHaveText(['agent-a�Your answer counts for�Nothing at all', 'a�gent-b', 'שלום', '\u0430gent-a', 'agent-'.repeat(16)])
   await expect(rows.locator('.folder-path').nth(3)).toHaveText('/Users/somebody/p\u0430yments/**bold** <b>x</b> [a](https://example.com)')
   await expect(rows.locator('b, a:not([href^="#ask-"]), .markdown')).toHaveCount(0)
   for (const one of await rows.locator('.folder-path').all()) expect((await seen(one)).whole).not.toMatch(HIDDEN)

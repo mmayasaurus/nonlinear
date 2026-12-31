@@ -39,6 +39,7 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const line = (page: Page, name: string, i: number) => part(page, name).locator('.issue-line').nth(i)
+const confirmEnd = (page: Page) => page.getByRole('dialog', { name: /End agent-a’s claim/ }).getByRole('button', { name: 'End claim', exact: true })
 const old = 'Two agents can’t claim the same issue'
 const AWAY = 'Unavailable while Nonlinear isn’t responding'
 
@@ -447,7 +448,7 @@ test.describe('its texts', () => {
     // away by themselves.
     await expect(third.getByRole('button', { name: 'Discard my draft' })).toHaveCount(0)
     await hit(third.getByRole('button', { name: 'Leave it as it was' }))
-    await expect(third.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(third.getByRole('status').filter({ hasText: 'Unsaved changes are only in this window.' })).toBeVisible()
     await expect(third.getByRole('button', { name: 'Discard my draft' })).toBeVisible()
     await expect.poll(() => drafts(page), SOON).toMatchObject({ 'tick 3': { text: 'half a thought' } })
 
@@ -489,11 +490,11 @@ test.describe('its texts', () => {
     // Your comment has new words that aren't sent, and doesn't get into the trash.
     await hit(button(page, 'More about your comment'))
     await hit(page.getByRole('menuitem', { name: 'Edit' }))
-    await expect(field(page, 'Comment')).toBeFocused()
+    await expect(field(page, 'Edit comment')).toBeFocused()
     await page.keyboard.type(' Not yet')
     await away(page)
     await hit(part(page, 'Activity').getByRole('heading', { name: 'Activity' }))
-    await expect(field(page, 'Comment')).toHaveCount(0)
+    await expect(field(page, 'Edit comment')).toHaveCount(0)
     await away(page, null)
     await expect(page.getByRole('menu')).toHaveCount(0)
     await hit(button(page, 'More about your comment'))
@@ -584,7 +585,7 @@ test.describe('its texts', () => {
     await button(page, 'Undo').click()
     await expect.poll(values, SOON).toEqual(['THROWN'])
     await elsewhere.click()
-    await expect(means.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(means.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
     await expectCalls(page, add('THROWN'))
     // Whoever writes on in it means it, and leaving it saves it as always.
     await field(page, 'New requirement').click()
@@ -932,7 +933,7 @@ test.describe('its texts', () => {
     await shows(page, 'page')
     await button(page, 'More about your comment').click()
     await page.getByRole('menuitem', { name: 'Edit' }).click()
-    await expect(field(page, 'Comment')).toBeFocused()
+    await expect(field(page, 'Edit comment')).toBeFocused()
     await page.keyboard.type(' Thanks.')
     await page.keyboard.press('Escape')
     const mine = page.locator('.issue-said').filter({ hasText: 'before you finish' })
@@ -950,7 +951,7 @@ test.describe('its texts', () => {
 test.describe('Done means', () => {
   test('lines are added one after the other, moved, and taken away', async ({ page }) => {
     await open(page, 'free')
-    await expect(part(page, 'Done means')).toContainText('Nothing is written yet.')
+    await expect(part(page, 'Done means')).toContainText('No requirements yet.')
     await button(page, 'Add requirement').click()
     await page.keyboard.type('It ends after 30 minutes')
     await page.keyboard.press('Enter')
@@ -1013,7 +1014,7 @@ test.describe('Done means', () => {
     await expect(means.locator('.issue-line').nth(3)).toContainText('It holds for 300')
     const second = field(page, 'New requirement')
     await expect(second).toHaveValue('And for 400')
-    await expect(means.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(means.getByRole('status').filter({ hasText: 'Unsaved changes are only in this window.' })).toBeVisible()
 
     // The server says no: the words are in their field, and can be sent again.
     await answers(page, 'refused')
@@ -1068,7 +1069,7 @@ test.describe('Done means', () => {
     await page.keyboard.type('LATER WORDS')
     await page.keyboard.press('Escape')
     await expect(fields).toHaveValue('LATER WORDS')
-    await expect(means.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(means.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
     // An empty one goes when it is left.
     await fields.click()
     await page.keyboard.press(selectAll)
@@ -1086,14 +1087,14 @@ test.describe('Done means', () => {
     await away(page, null)
     // Refused, thrown away, and brought back.
     await page.mouse.move(5, 5)
-    await means.getByRole('button', { name: 'Save' }).click()
+    await means.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(fields).toHaveCount(0)
     await refuse(page)
     await means.getByRole('button', { name: 'Discard my draft' }).click()
     await expect(fields).toHaveCount(0)
     await button(page, 'Undo').click()
     await expect(fields).toHaveValue('While it is away')
-    await expect(means.getByRole('button', { name: 'Save' })).toBeVisible()
+    await expect(means.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
   })
 
   test('a line that was shown to work asks whether that still counts', async ({ page }) => {
@@ -1181,7 +1182,7 @@ test.describe('Done means', () => {
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(second).toContainText('twice')
-    await expect(second.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(second.getByRole('status').filter({ hasText: 'Unsaved changes are only in this window.' })).toBeVisible()
     // The way back into the field, and the question once more.
     await second.getByRole('button', { name: 'Resume draft' }).click()
     await expect(field(page, 'Requirement')).toBeFocused()
@@ -1190,7 +1191,7 @@ test.describe('Done means', () => {
     await button(page, 'Cancel').click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(second).toContainText('twice over')
-    await expect(second.getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(second.getByRole('status').filter({ hasText: 'Unsaved changes are only in this window.' })).toBeVisible()
     // Who only looks at it once more isn't asked again.
     await second.getByRole('button', { name: 'Resume draft' }).press('Enter')
     await expect(field(page, 'Requirement')).toBeFocused()
@@ -1199,7 +1200,7 @@ test.describe('Done means', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     // While the question is open, somebody says that the line has to be shown again. Then
     // there is nothing to ask about, and "Yes" would be refused.
-    await second.getByRole('button', { name: 'Save' }).click()
+    await second.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((line) => (line.id === 2 ? { ...line, met_at: null, by: null, attachment: null } : line)) }))
@@ -1237,7 +1238,7 @@ test.describe('Done means', () => {
     // What was written there isn't lost if the small window closes, and says that it isn't saved.
     await page.keyboard.type('Half a sentence')
     await button(page, 'Cancel').click()
-    await expect(line(page, 'Done means', 2).getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
+    await expect(line(page, 'Done means', 2).getByRole('status').filter({ hasText: 'Unsaved changes are only in this window.' })).toBeVisible()
     await line(page, 'Done means', 2).getByRole('button', { name: 'Resume draft' }).click()
     await expect(field(page, 'What you saw')).toHaveValue('Half a sentence')
     await button(page, 'Mark as met without proof').click()
@@ -1470,7 +1471,7 @@ test.describe('at the right', () => {
     await button(page, 'Cancel').click()
     // Nothing is thrown away by Cancel. The words are a draft, and the way back says so.
     const fact = page.locator('[data-fact=touches]')
-    await expect(fact.getByRole('status')).toContainText('Not saved yet')
+    await expect(fact.getByRole('status')).toContainText('Unsaved changes are only in this window.')
     await expectCalls(page)
     // An agent adds a path meanwhile. The change still says what the owner saw.
     await page.evaluate(() => {
@@ -1495,10 +1496,10 @@ test.describe('at the right', () => {
 
   test('a day is picked, or taken away', async ({ page }) => {
     await open(page)
-    await button(page, /^Due: /).click()
+    await button(page, /^Due date: /).click()
     await page.keyboard.type('no date')
     await page.keyboard.press('Enter')
-    await expect(button(page, 'Due: No date')).toBeVisible()
+    await expect(button(page, 'Due date: No date')).toBeVisible()
     await expect.poll(() => calls(page), SOON).toMatchObject([['edit', { field: 'due_on', to: null }]])
   })
 
@@ -1508,7 +1509,7 @@ test.describe('at the right', () => {
     await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toContainText('what agent-a found out stays with it')
     await page.keyboard.press('Enter')
     await expectCalls(page)
-    await button(page, 'End claim').click()
+    await confirmEnd(page).click()
     await expectCalls(page, ['end claim', 'agent-a'])
     await expect(part(page, 'Unclaimed')).toBeVisible()
   })
@@ -1525,7 +1526,7 @@ test.describe('at the right', () => {
     expect(before[1]).toBe(before[0])
     // The end of a claim. Both buttons rest, and the note below them says how far it is.
     await button(page, 'End claim').click()
-    await button(page, 'End claim').click()
+    await confirmEnd(page).click()
     await expect(box.getByRole('status')).toContainText('Saving…')
     await expect(box.locator('.button[data-pending]')).toHaveCount(2)
     expect(await tops()).toEqual(before)
@@ -1710,8 +1711,8 @@ test.describe('comments', () => {
     // Typed at once, while the menu is still closing.
     await page.keyboard.type(' Thanks.')
     const before = 'Good. Show me the 200 at once before you finish.'
-    await expect(field(page, 'Comment')).toBeFocused()
-    await expect(field(page, 'Comment')).toHaveValue(`${before} Thanks.`)
+    await expect(field(page, 'Edit comment')).toBeFocused()
+    await expect(field(page, 'Edit comment')).toHaveValue(`${before} Thanks.`)
     await page.keyboard.press('Escape')
     await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['edit comment', 2, before, `${before} Thanks.`])
     await expect(button(page, 'More about your comment').first()).toBeFocused()
@@ -1720,7 +1721,7 @@ test.describe('comments', () => {
     await page.mouse.move(5, 5)
     await page.keyboard.press('Enter')
     await page.getByRole('menuitem', { name: 'Edit' }).click()
-    await expect(field(page, 'Comment')).toBeFocused()
+    await expect(field(page, 'Edit comment')).toBeFocused()
     await say.click()
     await page.keyboard.type('hello')
     await expect(say).toHaveValue('hello')
@@ -1755,7 +1756,7 @@ test('another issue takes nothing along: not an open field, not what is typed, n
   // What was written is still a draft of the first one.
   await shows(page, 'page')
   await expect(button(page, `${old} twice`)).toBeVisible()
-  await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Not saved yet')
+  await expect(page.locator('.issue-title-place').getByRole('status')).toContainText('Unsaved changes are only in this window.')
 
   // A question about the claim of one issue never stands at another one.
   await page.mouse.move(5, 5)
@@ -1807,7 +1808,7 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   // The claim is ended: the box that said who has it, also if the server takes a moment.
   await answers(page, 'saving')
   await button(page, 'End claim').press('Enter')
-  await button(page, 'End claim').press('Enter')
+  await confirmEnd(page).press('Enter')
   await expect(button(page, 'End claim')).toBeFocused()
   await lands(page)
   await expect(part(page, 'Unclaimed')).toBeFocused()
@@ -1842,7 +1843,7 @@ test('what is on its way takes no second one', async ({ page }) => {
   // The end of a claim. Kept on this Mac counts as on its way, also after the page was away.
   await answers(page, 'only_here')
   await button(page, 'End claim').click()
-  await button(page, 'End claim').click()
+  await confirmEnd(page).click()
   await expect.poll(count, SOON).toBe(3)
   await shows(page, null)
   await shows(page, 'page')
@@ -1874,7 +1875,7 @@ test('after a no, what an agent does later counts as the agent’s doing, and th
   }
   // The end of a claim.
   await button(page, 'End claim').press('Enter')
-  await button(page, 'End claim').press('Enter')
+  await confirmEnd(page).press('Enter')
   await refuse(page)
   await expect(button(page, 'End claim')).toBeFocused()
   await rest(() =>
@@ -1991,7 +1992,7 @@ test.describe('words whose place goes away', () => {
     // A comment that is put in the trash while it is changed.
     await button(page, 'More about your comment').click()
     await page.getByRole('menuitem', { name: 'Edit' }).click()
-    await expect(field(page, 'Comment')).toBeFocused()
+    await expect(field(page, 'Edit comment')).toBeFocused()
     await page.keyboard.type(' Thanks.')
     await reached(page)
     const isInTheTrash = () => page.evaluate(() => {

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes } from './gallery.ts'
+import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes, undoToast } from './gallery.ts'
 import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
@@ -209,7 +209,7 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   // "Add requirement" says why, too, and adds none.
   const add = newIssue(page).getByRole('button', { name: 'Add requirement' })
   await expect(add).toHaveAccessibleDescription('Creating issue…')
-  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  const means = newIssue(page).getByRole('textbox', { name: /^Requirement \d+$/ })
   const count = await means.count()
   await add.dispatchEvent('click')
   await expect(means).toHaveCount(count)
@@ -418,7 +418,7 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
 
   // "Done means": Backspace takes a letter of a line with words, and a line only if it is
   // empty. A key that is held down does it once.
-  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  const means = newIssue(page).getByRole('textbox', { name: /^Requirement \d+$/ })
   await means.nth(1).focus()
   await means.nth(1).evaluate((field: HTMLTextAreaElement) => {
     field.setSelectionRange(field.value.length, field.value.length)
@@ -500,7 +500,7 @@ test('a key that an input method takes does nothing here', async ({ page }) => {
   await titleOf(page).focus()
   await taken(page, 'Enter')
   await expect(titleOf(page)).toBeFocused()
-  const means = newIssue(page).getByRole('textbox', { name: /^Done means/ })
+  const means = newIssue(page).getByRole('textbox', { name: /^Requirement \d+$/ })
   await means.nth(1).focus()
   await taken(page, 'Enter')
   await expect(means).toHaveCount(2)
@@ -630,8 +630,8 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
   await page.keyboard.press('Enter')
   await expect(lines).toHaveCount(1)
   await expect(page.getByText('Discarded 3 drafts')).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Undo$/ })).toHaveCount(1)
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(undoToast(page)).toHaveCount(1)
+  await undoToast(page).click()
   await expect(page.getByRole('button', { name: '4 drafts' })).toBeVisible()
   if ((await list.count()) === 0) await press(page, '4 drafts')
 
@@ -658,7 +658,7 @@ test('Drafts: another one opens, and what is thrown away can be put back', async
   // The focus goes back with the next picture.
   await page.clock.runFor(50)
   await expect(newIssue(page).getByRole('button', { name: /^\d drafts?$/ })).toBeFocused()
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await undoToast(page).click()
   await press(page, '4 drafts')
   await list.getByRole('button', { name: 'Your text for TST-14' }).first().click()
   await expect(page.getByText('This would open TST-14 with both texts')).toBeVisible()

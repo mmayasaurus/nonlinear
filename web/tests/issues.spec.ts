@@ -2488,7 +2488,7 @@ test('a filter narrows what shows, says so, and one press takes it off', async (
   await expect.poll(() => ids(page)).toEqual(['TST-21', 'TST-6'])
   const filters = page.getByRole('group', { name: 'Filters' })
   await expect(filters).toContainText('2 of 22 issues')
-  await filters.getByRole('button', { name: 'Flag is Stuck or Needs your check' }).click()
+  await filters.getByRole('button', { name: 'Flag is Stuck or Needs your review' }).click()
   await page.getByRole('radio', { name: 'is not' }).click()
   await page.keyboard.press('Escape')
   await expect(filters).toContainText('20 of 22 issues')
