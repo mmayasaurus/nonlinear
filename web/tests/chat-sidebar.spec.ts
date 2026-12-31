@@ -31,7 +31,8 @@ test('agent talk sidebar follows live changes, opens a file tab, quotes two line
   save('claims.rs', 'fn one() {}\nfn two() {}\nfn three() {}\n')
   await agent.call({ comment: { id, body: 'What this does (claims.rs): Checks for overlapping claims.' } })
 
-  const page = await openWindow({ path: `/rooms?room=room-one-${String(agentId)}` })
+  // Its reload below cuts the connection for news.
+  const page = await openWindow({ path: `/rooms?room=room-one-${String(agentId)}`, causes: [/^failed: \/v1\/changes$/] })
   await expect(page.getByRole('heading', { level: 1, name: 'agent-a' })).toBeVisible()
 
   // Make sure the sidebar is open, then add Changes from the "+" menu.

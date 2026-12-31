@@ -23,7 +23,7 @@ import { readGiven, resolveGiven, takenAfter, whoCanBeNamed } from './naming.ts'
 import { keepMessage, NAMES, WORDS } from './write.tsx'
 import { RoomTalk } from './talk.tsx'
 import { useNow } from './use-now.ts'
-import { groupsOf, hasSettled, nowSaid, roomKey, whoIsIn } from './words.ts'
+import { groupsOf, hasSettled, howMany, nowSaid, roomKey, whoIsIn } from './words.ts'
 import './rooms.css'
 
 /** What came out of a room, for its right side. The words are those of the thing itself. */
@@ -285,7 +285,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
       <h1><Title lines={1}>{here.name}</Title></h1>
       {list && sidebar ? (
         <div className="room-faces">
-          <Button size="small" label={`Show who’s in this room, ${many}${many.includes('you') ? '' : ' and you'}`} onPress={() => { sidebar.controller.open({ kind: 'overview' }) }}>
+          <Button size="small" label={`Show who’s in this room, ${howMany(here.agents.length, 'agent')} and you`} onPress={() => { sidebar.controller.open({ kind: 'overview' }) }}>
             {here.agents.slice(0, 2).map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={18} silent />)}
             {here.agents.length}
           </Button>
