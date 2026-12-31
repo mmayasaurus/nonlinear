@@ -81,7 +81,7 @@ export function KeysSection({
         </div>
         {active.length > 0 && (
           <Button data-setting="api-keys" icon="plus" onPress={onAdd} off={addOff}>
-            Add a key
+            Add a key…
           </Button>
         )}
       </div>

@@ -43,7 +43,7 @@ export function BlockMenu({ page, pos, button, isOpen, onOpenChange, onDone }: B
       )}
       {!inTable && <MenuItem off={moveBy(-1)(state) ? undefined : 'It’s already first'} right="⌥⇧↑" onAction={run(moveBy(-1))}>Move up</MenuItem>}
       {!inTable && <MenuItem off={moveBy(1)(state) ? undefined : 'It’s already last'} right="⌥⇧↓" onAction={run(moveBy(1))}>Move down</MenuItem>}
-      {inList && <MenuItem off={indent(state) ? undefined : 'There’s no item above it'} right="⌘]" onAction={run(indent)}>Indent</MenuItem>}
+      {inList && <MenuItem off={indent(state) ? undefined : 'There’s no list item above this one.'} right="⌘]" onAction={run(indent)}>Indent</MenuItem>}
       {inList && <MenuItem off={outdent(state) ? undefined : 'Can’t unindent this item'} right="⌘[" onAction={run(outdent)}>Unindent</MenuItem>}
       <MenuRule />
       <MenuItem icon="trash" onAction={run(inTable ? deleteTable : removeBlock(pos))}>{inTable ? 'Delete table' : 'Delete block'}</MenuItem>

@@ -169,7 +169,7 @@ export function Appearance(props: AppearanceProps) {
   const [newName, setNewName] = useState('')
   const sentName = useRef<string | null>(null)
   useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You left before your look was saved.' : `${off}.` }),
-    'In “Save this look…”, save or clear the name.')
+    'Choose “Save look” or clear the look name.')
   const [notes, setNotes] = useState<Notes>({ kept: null, mended: null })
 
   const shown = useSide(look.mode)

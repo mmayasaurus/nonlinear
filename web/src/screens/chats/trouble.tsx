@@ -276,8 +276,8 @@ export function Trouble({ page, accounts, companyKeys, accountsHref, model, more
   const waiting = said.filter(({ by, state }) => by === 'owner' && state === 'waits').length
   if (waiting > 0) {
     return (
-      <Halt key="waits" returnTo={returnTo} no={noAgain} icon="pause" title="Not sent yet" actions={<>{again(waiting === 1 ? 'Send it now' : 'Send them now')}{other}</>}>
-        {waiting === 1 ? 'Your message is saved.' : 'Your messages are saved. They’ll go out in order.'}
+      <Halt key="waits" returnTo={returnTo} no={noAgain} icon="pause" title="Not sent yet" actions={<>{again(waiting === 1 ? 'Send now' : 'Send all now')}{other}</>}>
+        {waiting === 1 ? 'Your message is saved.' : 'Your messages are saved. Choose “Send all now” to send them in order.'}
       </Halt>
     )
   }

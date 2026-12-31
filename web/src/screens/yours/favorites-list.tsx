@@ -279,7 +279,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   const isTwice = taken.some((one) => one.trim().toLowerCase() === name.trim().toLowerCase())
   const sentName = useRef<string | null>(null)
   useNotSaved(() => (isSaving && name.trim() === sentName.current ? null : { words: name, why: off === undefined ? 'You left before the folder was created.' : `${off}.` }),
-    'In “New folder”, add the folder or clear its name.')
+    'Choose “Add folder” or clear the folder name.')
   const add = () => {
     const now = name.trim()
     // A key sends as little as the button does.

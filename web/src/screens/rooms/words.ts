@@ -193,7 +193,7 @@ export function hearingSaid({ room, named, everybody, holder, asHolder, both, ci
   // What is said on an issue goes to whoever has it, also if nobody is named.
   const toHolder = asHolder || (typeof room === 'object' && 'issue' in room && named.length === 0)
   const tells = [...named, ...(holder && toHolder && !named.some(({ id }) => id === holder.id) ? [holder] : [])]
-  const nobody = toHolder && !holder ? 'Whoever has this issue or claims it next gets your message. ' : ''
+  const nobody = toHolder && !holder ? 'The agent with the current or next claim gets your message. ' : ''
   if (tells.length === 0) {
     return `${whyLong}${nobody}${everybodyIn(room)} reads it the next time they look.${toHolder || tooLong ? '' : ' Type @ and an agent’s name to reach them at their next step.'}`
   }

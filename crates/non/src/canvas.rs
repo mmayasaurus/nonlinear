@@ -236,7 +236,7 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
         text.push_str(&line);
     }
     if omitted > 0 {
-        text.push_str(&format!("\nOmitted {omitted} entries. Use --json for all shapes and {} notes --canvas {} for notes.", show.non, view.canvas.id));
+        text.push_str(&format!("\nThis summary leaves out {omitted} of the shapes and notes. Use --json for all shapes. For notes, run {} notes --canvas {}.", show.non, view.canvas.id));
     }
     text
 }

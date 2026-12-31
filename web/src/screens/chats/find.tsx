@@ -146,7 +146,7 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
           )}
         </span>
         <Keys press={['⏎']} /> opens it
-        {hasTabs && <><Keys press={['⇧', '⏎']} /><Tick label="Open as a tab" isSelected={asTab} onChange={setAsTab} /></>}
+        {hasTabs && <><Keys press={['⇧', '⏎']} /><Tick label="Open in a tab" isSelected={asTab} onChange={setAsTab} /></>}
       </div>
     </div>
   )

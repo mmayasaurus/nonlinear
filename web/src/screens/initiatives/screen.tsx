@@ -207,7 +207,7 @@ function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<ty
     onClose={() => { trash(false) }} onGone={close} />
   return <Dialog title={from.id ? 'Edit initiative' : 'New initiative'} isOpen onClose={close}
     actions={<><Button onPress={close}>Cancel</Button><Button look="primary" off={off} isPending={isBusy} isDisabled={!name.trim()} onPress={conflict ? () => { setCompare(true) } : save}>{conflict ? 'Review changes…' : 'Save initiative'}</Button></>}>
-    {wanted !== parent && <p role="status">The parent you chose is no longer available. Check the parent before saving.</p>}
+    {wanted !== parent && <p role="status">The parent you chose is no longer available. Check “Parent initiative” before saving.</p>}
     {selected.length !== projects.length && <p role="status">Some projects you chose are no longer available. Only the projects shown here can be added.</p>}
     {conflict && <p role="status">This initiative changed while you were editing. Review both versions before saving.</p>}
     {conflict && <BothValues title="Review changes to this initiative" isOpen={compare} onClose={() => { setCompare(false) }}

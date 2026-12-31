@@ -30,7 +30,7 @@ test('“Start a chat” offers the model that was used last only if one can tal
   const accounts = (how: AccountView['signed_in']) => [account('Claude', 'claude', 'plan'), account('Codex', 'codex', how)]
   expect(first([a, b], accounts('plan'), {}, b)).toMatch(/Model B.*Model A/)
   expect(first([a, b], accounts('no'), {}, b)).not.toContain('Model B')
-  expect(first([], [account('Claude', 'claude', 'no')], {}, undefined, '/crew/accounts')).toMatch(/Sign in to an AI account.*Open AI accounts/)
+  expect(first([], [account('Claude', 'claude', 'no')], {}, undefined, '/crew/accounts')).toMatch(/sign in with a plan.*Open AI accounts/)
 })
 
 test('“Start a chat” says what costs money, and a free model hides no paid one', () => {

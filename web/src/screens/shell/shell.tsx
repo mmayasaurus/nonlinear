@@ -475,7 +475,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
       {always.some(({ key }) => key === 'command') && (
-        <Button look="quiet" size="small" onPress={() => { press('command') }}>Commands</Button>
+        <Button look="quiet" size="small" onPress={() => { press('command') }}>Command menu</Button>
       )}
       {always.some(({ key }) => key === 'shortcuts') && (
         <Button look="quiet" size="small" onPress={() => { press('shortcuts') }}>Shortcuts</Button>

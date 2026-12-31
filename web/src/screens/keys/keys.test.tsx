@@ -247,7 +247,7 @@ test('chat spend footer, reply bill, and trouble states handle limit, paused, wa
   const next = words(renderToStaticMarkup(
     <Trouble page={queued} accounts={[]} companyKeys={sampleCompanyKeys} model={undefined} saving={{}} returnTo={() => null} onOther={noop} does={does} />,
   ))
-  expect(next).toContain('Send it now')
+  expect(next).toContain('Send now')
   expect(next).not.toContain('Ask again')
 })
 

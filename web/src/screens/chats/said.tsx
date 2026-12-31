@@ -55,7 +55,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
     <li className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       <Answer text={words} isComing={state === 'coming'} />
-      {state !== 'coming' && words !== '' && <Copy text={words} label="Copy the answer" />}
+      {state !== 'coming' && words !== '' && <Copy text={words} label="Copy reply" />}
       {state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}
     </li>

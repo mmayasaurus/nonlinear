@@ -305,7 +305,7 @@ fn read(from: impl Read, non: &str) -> Result<String, String> {
     let all = all_of(from, place)?.ok_or_else(|| {
         format!(
             "There is more than {} on {place}, so nothing was done. Put a long text in a file, \
-             and attach that: {non} attach ABC-12 PATH",
+             then attach it with {non} attach ABC-12 PATH",
             nonlinear_wire::size_down(MAX_CALL as u64)
         )
     })?;

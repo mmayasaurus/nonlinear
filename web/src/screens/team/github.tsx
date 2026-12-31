@@ -82,7 +82,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
       <Settings
         label={`Repositories of ${team.name}`}
         place="team-github"
-        intro={gh !== 'off' && 'Nonlinear checks these repositories once a minute. An open pull request moves the issue to In review. A merge moves it to Done or Needs a check.'}
+        intro={gh !== 'off' && 'Nonlinear normally checks these repositories once a minute. An open pull request can move a linked issue to In review. Merging into the default branch can move it to Done or Needs a check.'}
         foot={`An issue is found by its ID, such as ${team.prefix}-21: in the name of the branch, in the title, or after “Fixes” in the text.`}
       >
         {gh === 'off' && <SettingsLine name="GitHub isn’t asked here" state="This copy of Nonlinear asks GitHub nothing." />}

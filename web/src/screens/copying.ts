@@ -7,11 +7,11 @@ export function issueCopies(ids: readonly string[]) {
   return [
     {
       id: `link of ${ids.join(' ')}`, words: many ? 'Copy links' : 'Copy link', icon: 'link' as const,
-      onDo: () => { copyLater(many ? 'issue links' : 'issue link', Promise.resolve(ids.map((issue) => addressOf('/issue/:issue', { issue })).join('\n'))) },
+      onDo: () => { copyLater(many ? 'issue links' : 'the issue link', Promise.resolve(ids.map((issue) => addressOf('/issue/:issue', { issue })).join('\n'))) },
     },
     {
-      id: `number of ${ids.join(' ')}`, words: many ? 'Copy numbers' : 'Copy number', icon: 'number' as const,
-      onDo: () => { copyLater(many ? 'issue numbers' : 'issue number', Promise.resolve(ids.join('\n'))) },
+      id: `number of ${ids.join(' ')}`, words: many ? 'Copy issue IDs' : 'Copy issue ID', icon: 'number' as const,
+      onDo: () => { copyLater(many ? 'issue IDs' : 'the issue ID', Promise.resolve(ids.join('\n'))) },
     },
   ]
 }

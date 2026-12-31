@@ -186,7 +186,7 @@ for (const isTurnedOff of [true, false]) {
       await fast.focus()
       await page.keyboard.press('Space')
       await expect(fast).not.toBeChecked()
-      await expect(page.getByRole('tooltip')).toHaveText('You can’t turn this on when starting a chat.')
+      await expect(page.getByRole('tooltip')).toHaveText('You can’t turn this back on while starting a chat.')
       await page.keyboard.press('Space')
       await expect(fast).not.toBeChecked()
     }
@@ -376,7 +376,7 @@ test('copying either message gives its original words, including Markdown', asyn
     })
   })
   await open(page, 'chats/code')
-  await press(page, 'Copy the answer')
+  await press(page, 'Copy reply')
   await expect(page.getByText('Copied')).toBeVisible()
   const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied)
   expect(copied).toContain('Three things, and then you are **done**:')
@@ -446,7 +446,7 @@ const presses: [string, string, string, boolean?][] = [
   ['stuck', 'Try again', 'continue'],
   ['missing', 'Try again', 'continue'],
   ['notes', 'Try again', 'continue', true],
-  ['unsent', 'Send it now', 'continue'],
+  ['unsent', 'Send now', 'continue'],
   ['failed', 'Ask again', 'ask again'],
   ['writes', 'Stop', 'stop'],
   ['line', 'Cancel', 'stop', true],
@@ -800,7 +800,7 @@ const troubles: [string, string, string, string[]][] = [
   ['stuck', 'Warm grays', 'Gemma 27B can’t go on yet', ['Try again', 'Its settings…', 'Go on with another model…']],
   ['missing', 'Without its program', 'Codex isn’t on this Mac', ['Try again', 'Go on with another model…']],
   ['failed', 'One that failed', 'Opus 5.6 couldn’t finish', ['Ask again', 'Go on with another model…']],
-  ['unsent', 'One that wasn’t sent', 'Not sent yet', ['Send it now', 'Go on with another model…']],
+  ['unsent', 'One that wasn’t sent', 'Not sent yet', ['Send now', 'Go on with another model…']],
   ['notes', 'Release notes', 'gpu-box doesn’t answer', ['Try again', 'Go on with another model…']],
   ['line', 'Error wording', 'Waits for gpu-box. Next up.', ['Cancel']],
 ]
@@ -1134,15 +1134,15 @@ test('with the pointer, a tab opens for the chosen result or the chosen new mode
   await page.setViewportSize(SMALL)
   await open(page, 'chats/second', { tabs: '1' })
   await button(page, 'All chats').click()
-  await page.getByText('Open as a tab', { exact: true }).click()
+  await page.getByText('Open in a tab', { exact: true }).click()
   await option(page, /^Names for wool colors/).click()
   expect(await did(page)).toEqual([['open as a tab', 2]])
   await button(page, 'All chats').click()
-  await expect(page.getByRole('checkbox', { name: 'Open as a tab' })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Open in a tab' })).not.toBeChecked()
   await page.keyboard.press('Escape')
   await button(page, 'New chat').click()
   await option(page, /^GPT-6.3-Astra/).click()
-  await button(page, 'Start as a tab').click()
+  await button(page, 'Start chat in a tab').click()
   expect(await did(page)).toEqual([['open as a tab', 2], ['new', { model: 5, tuning: null, isTab: true }]])
 })
 
@@ -1335,7 +1335,7 @@ test('while Nonlinear doesn’t answer, nothing is sent, and one can still read 
   await open(page, 'chats/second', { off: '1' })
   await button(page, 'Send').focus()
   await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
-  await expect(button(page, 'Copy the answer').first()).toBeEnabled()
+  await expect(button(page, 'Copy reply').first()).toBeEnabled()
   await press(page, 'More about A second opinion')
   await expect(page.getByRole('menuitem', { name: /Rename/ })).toHaveAttribute('aria-disabled', 'true')
 })
@@ -1348,7 +1348,7 @@ test('Tab gets from what was said to all that can be done in a chat', async ({ p
     await page.keyboard.press('Tab')
     seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
   }
-  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy the answer', 'Continue', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
+  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy reply', 'Continue', 'Ask again', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
 })
 
 const screens: [string, string, ((page: Page) => Promise<void>)?][] = [

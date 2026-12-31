@@ -36,7 +36,7 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
       {update
         ? <Said update={update} {...{ today, crew, onShowIssues }} />
-        : <p className="plan-quiet">No updates yet. {isPlanned ? 'Describe what you plan to do.' : 'Describe how the project is going.'} Nonlinear adds the numbers.</p>}
+        : <p className="plan-quiet">No updates yet. {isPlanned ? 'Describe what you plan to do.' : 'Describe how the project is going.'} Nonlinear adds the issue counts.</p>}
       {/* One button for both, so that it keeps the focus. */}
       <WhileHere returnTo={(section) => section}>
         <Button off={off} onPress={onWrite}>Write update…</Button>

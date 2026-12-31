@@ -102,7 +102,7 @@ describe('below the field', () => {
   test('whoever has the issue', () => {
     const room = { issue: 'TST-21' }
     expect(says({ room, asHolder: true, holder: other, named: [other] })).toBe('agent-b hears this at its next step. Everybody else reads it the next time they look.')
-    expect(says({ room, asHolder: true })).toBe('Whoever has this issue or claims it next gets your message. Everybody here reads it the next time they look.')
+    expect(says({ room, asHolder: true })).toBe('The agent with the current or next claim gets your message. Everybody here reads it the next time they look.')
   })
   test('two agents', () => {
     const room = { pair: [1, 2] as [number, number] }
