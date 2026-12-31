@@ -5,6 +5,7 @@ import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { LiveAppearance } from '../appearance/live.tsx'
 import { LiveBackups } from '../backups/live.tsx'
 import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
+import { LiveShortcut } from '../quick/shortcut.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
@@ -85,6 +86,7 @@ function General() {
         name={name.writing}
         nameRefused={name.refused}
         isNameSaving={name.isSaving}
+        quick={<LiveShortcut />}
         atLogin={login.on}
         onAtLogin={login.set}
         sendWith={sendWith}

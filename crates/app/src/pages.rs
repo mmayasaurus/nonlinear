@@ -12,6 +12,7 @@ use crate::notices::Page;
 /// What the label of a window with our page begins with. A number follows, because no two
 /// windows ever have the same one. Only of a page's first window the place is remembered.
 pub const PAGE: &str = "page-";
+pub const QUICK: &str = "quick-";
 pub const MORE: &str = "more-";
 /// The window on a copy of a backup that is looked into. The port of its server follows.
 pub const COPY: &str = "copy-";
@@ -24,9 +25,9 @@ pub fn is_ours(label: &str) -> bool {
     label.starts_with(PAGE) || label.starts_with(MORE)
 }
 
-/// Ask Practice to save its drafts when quitting or going back.
+/// Ask every window that can hold a draft before quitting or going back.
 pub fn can_edit(label: &str) -> bool {
-    is_ours(label) || label.starts_with(PRACTICE)
+    is_ours(label) || label.starts_with(PRACTICE) || label.starts_with(QUICK)
 }
 
 /// Every window that shows our page, including one looking into a backup.

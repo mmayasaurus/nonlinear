@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use nonlinear_core::GoingBack;
-use nonlinear_wire::{InboxKind, MacShows, Ms, NonLink, SignInTo, WorthNotice};
+use nonlinear_wire::{InboxKind, MacShows, Ms, NonLink, Quick, QuickReply, SignInTo, WorthNotice};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
@@ -142,6 +142,10 @@ pub trait Desk: Send + Sync {
     /// Opens another window of our own page. `address` begins with one `/`, and belongs
     /// right behind `http://127.0.0.1:<port>`.
     fn new_window(&self, address: &str) -> Result<(), String>;
+
+    fn quick(&self, _what: Quick) -> Result<QuickReply, String> {
+        Err("Open Quick Add from the Nonlinear app.".into())
+    }
 
     /// Opens Terminal with one of the fixed commands that sign in. `folder` is the account's
     /// own, if it has one, and its name is one that Nonlinear has made up. No word of a call
@@ -440,6 +444,7 @@ pub enum AskedOfMac {
     Badge {
         waiting: u32,
     },
+    Quick(Quick),
     NewWindow {
         address: String,
     },
@@ -708,6 +713,14 @@ impl Desk for StandIn {
 
     fn badge(&self, waiting: u32) {
         self.note(AskedOfMac::Badge { waiting });
+    }
+
+    fn quick(&self, what: Quick) -> Result<QuickReply, String> {
+        let reply = match what {
+            Quick::Shortcut | Quick::Try { .. } | Quick::Check { .. } => QuickReply::Unavailable,
+            _ => QuickReply::Done,
+        };
+        self.done(AskedOfMac::Quick(what)).map(|()| reply)
     }
 
     fn new_window(&self, address: &str) -> Result<(), String> {

@@ -27,14 +27,14 @@ use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject,
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication, NSControl,
-    NSEventModifierFlags, NSSecureTextField, NSTextField, NSView,
-    NSWindowDidExitFullScreenNotification,
+    NSEvent, NSEventModifierFlags, NSScreen, NSSecureTextField, NSTextField, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, CFString, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use objc2_foundation::{
     NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSFileManager, NSLocale,
-    NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString, NSURL,
+    NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString, NSURL, NSUserDefaults,
 };
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
@@ -590,3 +590,207 @@ pub fn ask_secret(words: &AskFor) -> Result<Secret, NotTyped> {
 #[cfg(test)]
 #[path = "mac_tests.rs"]
 mod mac_tests;
+
+/// On opening, center on the screen with the pointer. As the list grows stay on that screen,
+/// even if the pointer moves to another one.
+pub fn place_quick(window: &WebviewWindow, height: Option<u16>) -> tauri::Result<()> {
+    let Some(main) = MainThreadMarker::new() else {
+        return Ok(());
+    };
+    // SAFETY: Tauri's live window, used only on the main thread, until this call returns.
+    let native = unsafe { &*window.ns_window()?.cast::<NSWindow>() };
+    let screen = if height.is_none() {
+        use NSWindowCollectionBehavior as Behavior;
+        native.setCollectionBehavior(
+            Behavior::CanJoinAllSpaces
+                | Behavior::FullScreenAuxiliary
+                | Behavior::CanJoinAllApplications
+                | Behavior::Transient
+                | Behavior::IgnoresCycle,
+        );
+        let point = NSEvent::mouseLocation();
+        NSScreen::screens(main)
+            .iter()
+            .find(|screen| {
+                let frame = screen.frame();
+                (frame.min().x..frame.max().x).contains(&point.x)
+                    && (frame.min().y..frame.max().y).contains(&point.y)
+            })
+            .or_else(|| native.screen())
+    } else {
+        native.screen()
+    };
+    if let Some(screen) = screen {
+        let room = screen.visibleFrame();
+        let middle = room.mid();
+        let height = height.map_or(native.frame().size.height, f64::from);
+        let size = NSSize::new(
+            640_f64.min(room.size.width),
+            height.max(80.).min(room.size.height),
+        );
+        let start = NSPoint::new(
+            (middle.x - size.width / 2.).round(),
+            (middle.y - size.height / 2.).round(),
+        );
+        native.setFrame_display(NSRect::new(start, size), true);
+    }
+    // bring_into_sight activates the app only after this window is on the right screen.
+    Ok(())
+}
+
+// Register just this shortcut. A tap on the keyboard would ask for permission to listen to
+// everything. The Mac delivers our presses to the application's event target on the main thread.
+use std::ffi::c_void;
+use std::ptr::null_mut;
+
+#[repr(C)]
+struct HotKeyId {
+    signature: u32,
+    id: u32,
+}
+
+#[repr(C)]
+struct EventType {
+    class: u32,
+    kind: u32,
+}
+
+const OURS: u32 = u32::from_be_bytes(*b"NLQA");
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn GetApplicationEventTarget() -> *mut c_void;
+    fn InstallEventHandler(
+        target: *mut c_void,
+        handler: extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> i32,
+        count: usize,
+        list: *const EventType,
+        data: *mut c_void,
+        out: *mut *mut c_void,
+    ) -> i32;
+    fn GetEventParameter(
+        event: *mut c_void,
+        name: u32,
+        kind: u32,
+        actual: *mut u32,
+        size: usize,
+        used: *mut usize,
+        out: *mut c_void,
+    ) -> i32;
+    fn GetEventKind(event: *mut c_void) -> u32;
+    fn RegisterEventHotKey(
+        code: u32,
+        modifiers: u32,
+        id: HotKeyId,
+        target: *mut c_void,
+        options: u32,
+        out: *mut *mut c_void,
+    ) -> i32;
+    fn UnregisterEventHotKey(key: *mut c_void) -> i32;
+}
+
+extern "C" fn shortcut_event(_: *mut c_void, event: *mut c_void, _: *mut c_void) -> i32 {
+    const PASS: i32 = -9874;
+    let mut key = HotKeyId {
+        signature: 0,
+        id: 0,
+    };
+    // SAFETY: Carbon supplies this event for the duration of the callback. Read only its
+    // EventHotKeyID into a buffer of exactly that type.
+    let status = unsafe {
+        GetEventParameter(
+            event,
+            u32::from_be_bytes(*b"----"),
+            u32::from_be_bytes(*b"hkid"),
+            null_mut(),
+            size_of::<HotKeyId>(),
+            null_mut(),
+            (&raw mut key).cast(),
+        )
+    };
+    if status != 0 || key.signature != OURS {
+        return PASS;
+    }
+    // SAFETY: the same live event. 5 is a press and 6 a release.
+    let down = unsafe { GetEventKind(event) } == 5;
+    let _ = catch_unwind(AssertUnwindSafe(|| crate::hotkey::pressed(key.id, down)));
+    0
+}
+
+pub fn listen_for_shortcuts() -> bool {
+    let events = [5, 6].map(|kind| EventType {
+        class: u32::from_be_bytes(*b"keyb"),
+        kind,
+    });
+    // SAFETY: called once on the main thread. Carbon copies the event list and keeps the
+    // function, which lives as long as the application and needs no data pointer.
+    unsafe {
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            shortcut_event,
+            events.len(),
+            events.as_ptr(),
+            null_mut(),
+            null_mut(),
+        ) == 0
+    }
+}
+
+pub struct Shortcut(*mut c_void);
+
+impl Shortcut {
+    pub fn new(code: u32, modifiers: u32, id: u32) -> Result<Self, i32> {
+        let mut out = null_mut();
+        let key = HotKeyId {
+            signature: OURS,
+            id,
+        };
+        // SAFETY: only on the main thread, with a live target and room for one reference.
+        // kEventHotKeyExclusive makes the Mac refuse a shortcut already in use.
+        let status = unsafe {
+            RegisterEventHotKey(
+                code,
+                modifiers,
+                key,
+                GetApplicationEventTarget(),
+                1,
+                &mut out,
+            )
+        };
+        if status == 0 {
+            Ok(Self(out))
+        } else {
+            Err(status)
+        }
+    }
+}
+
+impl Drop for Shortcut {
+    fn drop(&mut self) {
+        // SAFETY: a successful registration, returned once, on the same main thread.
+        unsafe {
+            UnregisterEventHotKey(self.0);
+        }
+    }
+}
+
+const SHORTCUT: &str = "QuickAddShortcut";
+
+pub fn saved_shortcut() -> Option<String> {
+    NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str(SHORTCUT))
+        .map(|s| s.to_string())
+}
+
+pub fn save_shortcut(value: Option<&str>) {
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let name = NSString::from_str(SHORTCUT);
+    if let Some(value) = value {
+        // SAFETY: a string is a property list object.
+        unsafe {
+            defaults.setObject_forKey(Some(&NSString::from_str(value)), &name);
+        }
+    } else {
+        defaults.removeObjectForKey(&name);
+    }
+}

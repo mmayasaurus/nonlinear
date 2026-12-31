@@ -328,6 +328,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
         Op::Window(WindowOp::OpenFile { .. }) => ("open file", Shows),
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
+        Op::Window(WindowOp::Quick(what)) => {
+            use nonlinear_wire::Quick;
+            match what {
+                Quick::Try { .. } | Quick::Check { .. } | Quick::Cancel { .. } | Quick::Off => {
+                    ("quick add", Sets)
+                }
+                _ => ("quick add", Shows),
+            }
+        }
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
         Op::Window(WindowOp::CompanyKeys) => ("company keys", Shows),
@@ -391,9 +400,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
 pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     match (caller, needs) {
         (Caller::Window, _)
+        | (Caller::Quick, Needs::Looks | Needs::Shows)
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
+        (Caller::Quick, _) => Err(only_the_window()),
         (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
             "Only the owner can do this. Ask the owner if you need it.",
@@ -503,32 +514,70 @@ pub(crate) async fn answer(
     link: Option<&Link>,
     spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
+    // Check the actual operation before a stored answer or a Mac request can be reached.
+    let caller = if caller == Caller::Quick {
+        use nonlinear_wire::Quick;
+        let can = match &call.op {
+            Ok(
+                Op::Window(
+                    WindowOp::Basics
+                    | WindowOp::Rows(_)
+                    | WindowOp::Looks
+                    | WindowOp::Drafts
+                    | WindowOp::DraftsNamed { .. }
+                    | WindowOp::HasEvent(_)
+                    | WindowOp::ChangesSince { .. }
+                    | WindowOp::Alike { .. }
+                    | WindowOp::MadeBy { .. }
+                    | WindowOp::Quick(
+                        Quick::Hide | Quick::Fit { .. } | Quick::Open { .. } | Quick::Shortcut,
+                    ),
+                )
+                | Op::Owner(OwnerOp::FileIssue { .. }),
+            ) => true,
+            Ok(Op::Window(WindowOp::SetPref { key, .. })) => {
+                matches!(key.as_str(), "quick.open" | "new.last")
+            }
+            Ok(Op::Window(WindowOp::SetDraft { key, .. })) => key.starts_with("draft.new-"),
+            _ => false,
+        };
+        if !can {
+            return Err(Refusal::forbidden(
+                "Open the main Nonlinear window to do that.",
+            ));
+        }
+        Caller::Window
+    } else {
+        caller
+    };
     if app.is_practice()
         && matches!(
             &call.op,
-            Ok(Op::Window(WindowOp::FinishShapes { .. })
-                | Op::CanvasNew(_)
-                | Op::CanvasDraw(_)
-                | Op::CanvasUndo { .. }
-                | Op::CanvasScreen(_)
-                | Op::CanvasPicture(_)
-                | Op::Owner(
-                    OwnerOp::ChangePart(_)
-                        | OwnerOp::ScreenBack { .. }
-                        | OwnerOp::AskScreens(_)
-                        | OwnerOp::AskOpinions(_)
-                )
-                | Op::AddNote(_)
-                | Op::AnswerNote { .. }
-                | Op::Owner(
-                    OwnerOp::SettleNote { .. }
-                        | OwnerOp::PlaceNote { .. }
-                        | OwnerOp::NoteToIssue { .. }
-                        | OwnerOp::PickToIssue { .. }
-                )
-                | Op::Run(_)
-                | Op::Runs(_)
-                | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
+            Ok(
+                Op::Window(WindowOp::Quick(_) | WindowOp::FinishShapes { .. })
+                    | Op::CanvasNew(_)
+                    | Op::CanvasDraw(_)
+                    | Op::CanvasUndo { .. }
+                    | Op::CanvasScreen(_)
+                    | Op::CanvasPicture(_)
+                    | Op::Owner(
+                        OwnerOp::ChangePart(_)
+                            | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::AskScreens(_)
+                            | OwnerOp::AskOpinions(_)
+                    )
+                    | Op::AddNote(_)
+                    | Op::AnswerNote { .. }
+                    | Op::Owner(
+                        OwnerOp::SettleNote { .. }
+                            | OwnerOp::PlaceNote { .. }
+                            | OwnerOp::NoteToIssue { .. }
+                            | OwnerOp::PickToIssue { .. }
+                    )
+                    | Op::Run(_)
+                    | Op::Runs(_)
+                    | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. })
+            )
         )
     {
         return Err(crate::practice::everyday_only());
@@ -658,6 +707,7 @@ pub(crate) async fn answer(
         // Looking changes nothing, so it waits for nobody.
         Caller::Crew(crew) if call.needs != Needs::Looks => Some(app.turns.wait_for(crew).await),
         Caller::Crew(_)
+        | Caller::Quick
         | Caller::Window
         | Caller::Owner
         | Caller::ReadOnly
@@ -1073,9 +1123,11 @@ impl Asked<'_> {
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
             Caller::Crew(id) => Ok(id),
-            Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
-                Err(not_an_agent())
-            }
+            Caller::Quick
+            | Caller::Window
+            | Caller::Owner
+            | Caller::ReadOnly
+            | Caller::Companion(_) => Err(not_an_agent()),
         }
     }
 
@@ -1214,9 +1266,11 @@ impl Asked<'_> {
                 let crew = match self.caller {
                     Caller::Crew(id) => Some(id),
                     // They run on none.
-                    Caller::Window | Caller::Owner | Caller::ReadOnly | Caller::Companion(_) => {
-                        None
-                    }
+                    Caller::Quick
+                    | Caller::Window
+                    | Caller::Owner
+                    | Caller::ReadOnly
+                    | Caller::Companion(_) => None,
                 };
                 value(Ok(accounts::runs_on(store, places, crew)?))
             }

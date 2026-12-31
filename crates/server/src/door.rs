@@ -453,7 +453,7 @@ impl App {
         seen.caller = known;
         if let (Some(link), Some(caller)) = (link, known) {
             link.has_good_key();
-            if caller == Caller::Window {
+            if matches!(caller, Caller::Window | Caller::Quick) {
                 link.is_a_window();
             }
         }
@@ -499,6 +499,11 @@ impl App {
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
+                let caller = if caller == Caller::Quick {
+                    Caller::Window
+                } else {
+                    caller
+                };
                 blobs::fetch(self, caller, headers, sha, request.uri.query()).await
             }
             (Address::Folder(n), Some(_)) => {
@@ -552,7 +557,9 @@ impl App {
     ) -> Result<Bytes, Refusal> {
         // A draft carries the starting text, the previous draft and the new text.
         // JSON.stringify can use six bytes for one character, plus the key and envelope.
-        let max = if caller == Caller::Window && self.settings.max_call == MAX_CALL {
+        let max = if matches!(caller, Caller::Window | Caller::Quick)
+            && self.settings.max_call == MAX_CALL
+        {
             3 * 6 * nonlinear_wire::MAX_TEXT + 4096
         } else {
             self.settings.max_call
@@ -651,7 +658,8 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
         .catch_unwind()
         .await
         .unwrap_or_else(|_| Err(Refusal::crashed()));
-    let life = matches!(seen.caller, Some(Caller::Window)).then(|| app.live.life.clone());
+    let life =
+        matches!(seen.caller, Some(Caller::Window | Caller::Quick)).then(|| app.live.life.clone());
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,

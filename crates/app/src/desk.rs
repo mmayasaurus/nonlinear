@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use nonlinear_core::GoingBack;
 use nonlinear_server::{AskFor, Desk, MacNotice, NotTyped, Opened, Secret, Told};
 use nonlinear_wire::{
-    AiProgram, MacShows, NO_PROFILES, NonLink, SignInTo, before_the_folder, for_a_shell,
-    is_readable_line,
+    AiProgram, MacShows, NO_PROFILES, NonLink, Quick, QuickReply, SignInTo, before_the_folder,
+    for_a_shell, is_readable_line,
 };
 use tempfile::TempDir;
 
@@ -26,6 +26,7 @@ use crate::saved;
 pub trait Front: Send + Sync {
     /// `address` is one of our own page, from the first `/` on.
     fn new_window(&self, address: &str) -> Result<(), String>;
+    fn quick(&self, what: Quick) -> Result<QuickReply, String>;
     /// So many things wait for the owner.
     fn waiting(&self, waiting: u32);
     /// The owner is asked first, if there is a reason.
@@ -380,6 +381,10 @@ impl Desk for Mac {
 
     fn new_window(&self, address: &str) -> Result<(), String> {
         self.front.new_window(address)
+    }
+
+    fn quick(&self, what: Quick) -> Result<QuickReply, String> {
+        self.front.quick(what)
     }
 
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {

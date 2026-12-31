@@ -40,6 +40,8 @@ const CUTTING: Duration = Duration::from_secs(45);
 #[derive(Clone)]
 pub struct Window {
     pub key: String,
+    /// Only for the small window. It can't ask for any of the Mac's other tools.
+    pub quick_key: String,
     pub desk: Arc<dyn Desk>,
     pub copy: CopyKind,
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
@@ -54,6 +56,7 @@ impl Window {
     pub fn new(desk: Arc<dyn Desk>, copy: CopyKind) -> Result<Window, CoreError> {
         Ok(Window {
             key: new_key(STARTS)?,
+            quick_key: new_key(STARTS)?,
             desk,
             copy,
             server: Default::default(),
@@ -1002,6 +1005,27 @@ pub(crate) async fn answer(
             };
             ask(&app, window, turn, copy, |desk, copy| {
                 desk.show_in_finder(&copy).map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::Quick(what) => {
+            if app.is_only_looked_at() {
+                return Err(Refusal::invalid(
+                    "Backup previews use a single window. Open Quick Add from Nonlinear.",
+                ));
+            }
+            if let nonlinear_wire::Quick::Open { issue } = &what
+                && (issue.is_empty()
+                    || issue.len() > 64
+                    || !issue
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            {
+                return Err(Refusal::invalid("Choose an issue from the list."));
+            }
+            let turn = app.busy.soon_with("quick add").await?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.quick(what).map(|reply| json!(reply))
             })
             .await
         }

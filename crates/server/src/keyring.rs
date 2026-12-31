@@ -34,6 +34,7 @@ const KEY_LENGTH: usize = 43;
 pub(crate) struct KeyRing {
     /// Never in a file.
     window: Option<Vec<u8>>,
+    quick: Option<Vec<u8>>,
     /// Only a test copy has one.
     owner: Option<Vec<u8>>,
     /// A backup that is looked into has none.
@@ -62,7 +63,11 @@ impl KeyRing {
         log: &Log,
         window: Option<&Window>,
     ) -> Result<KeyRing, CoreError> {
-        if window.is_some_and(|window| !is_one_of_ours(&window.key, STARTS)) {
+        if window.is_some_and(|window| {
+            !is_one_of_ours(&window.key, STARTS)
+                || !is_one_of_ours(&window.quick_key, STARTS)
+                || window.quick_key == window.key
+        }) {
             return Err(CoreError::Internal(
                 "The window's key isn't one that Nonlinear has made, so it didn't start. This is \
                  a mistake in Nonlinear."
@@ -76,6 +81,7 @@ impl KeyRing {
         if matches!(copy, Some(CopyKind::Backup { .. })) {
             return Ok(KeyRing {
                 window: window_key,
+                quick: window.map(|w| key_hash(&w.quick_key)),
                 owner: None,
                 read: None,
                 crew: Mutex::default(),
@@ -96,6 +102,7 @@ impl KeyRing {
             write_private(store, READ, read.as_bytes()).map_err(|why| cant_start(READ, &why))?;
             let ring = KeyRing {
                 window: window_key,
+                quick: window.map(|w| key_hash(&w.quick_key)),
                 owner: None,
                 read: Some(key_hash(&read)),
                 crew: Mutex::default(),
@@ -127,6 +134,7 @@ impl KeyRing {
         save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
         Ok(KeyRing {
             window: window_key,
+            quick: window.map(|w| key_hash(&w.quick_key)),
             owner: owner.as_deref().map(key_hash),
             read: Some(key_hash(&read)),
             crew: Mutex::new(crew),
@@ -149,11 +157,15 @@ impl KeyRing {
         let hash = key_hash(key);
         let is = |there: &Option<Vec<u8>>| there.as_ref().is_some_and(|it| same_hash(&hash, it));
         let window = is(&self.window);
+        let quick = is(&self.quick);
         let owner = is(&self.owner);
         let read = is(&self.read);
         let crew = store.crew_for_key(key);
         if window {
             return Ok(Some(Caller::Window));
+        }
+        if quick {
+            return Ok(Some(Caller::Quick));
         }
         if owner {
             return Ok(Some(Caller::Owner));

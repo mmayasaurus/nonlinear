@@ -3781,6 +3781,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
 /// Whether a call of the window changes something: in Nonlinear, on the Mac, or in the
 /// settings of another program. A new one doesn't compile here until somebody has said so.
 fn sets_something(op: &WindowOp) -> bool {
+    use nonlinear_wire::Quick;
     match op {
         WindowOp::Chats(chat) => match chat {
             ChatOp::Models
@@ -3839,6 +3840,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PracticeStop
         | WindowOp::SignIn { .. }
         | WindowOp::LinkNon
+        | WindowOp::Quick(
+            Quick::Try { .. } | Quick::Check { .. } | Quick::Cancel { .. } | Quick::Off,
+        )
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
         | WindowOp::CountTokens { .. }
@@ -3907,6 +3911,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::OpenLink { .. }
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
+        | WindowOp::Quick(
+            Quick::Show | Quick::Hide | Quick::Open { .. } | Quick::Fit { .. } | Quick::Shortcut,
+        )
         | WindowOp::NewWindow { .. }
         | WindowOp::Running(_)
         | WindowOp::RunningCounts
@@ -4200,7 +4207,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         ) {
             // The copy has no backups of its own, and no folder from before.
             answer.refused(404);
-        } else if matches!(op, WindowOp::NewWindow { .. }) {
+        } else if matches!(op, WindowOp::NewWindow { .. } | WindowOp::Quick(_)) {
             // The Mac would show that address in the Nonlinear of every day.
             let why = answer.refused(400);
             assert!(

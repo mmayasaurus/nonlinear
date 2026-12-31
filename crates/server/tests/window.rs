@@ -1028,7 +1028,34 @@ fn a_link_that_isnt_http_is_not_opened() {
 
 #[test]
 fn a_new_window_shows_only_our_own_page() {
-    let s = open();
+    let mut quick = String::new();
+    let s = Open::with(|settings| quick = settings.window.as_ref().unwrap().quick_key.clone());
+    assert!(quick != s.key);
+    s.call(&quick, &json!({"window":"basics"})).ok();
+    s.call(
+        &quick,
+        &json!({"window":{"set_draft":{
+            "key":"draft.new-1.title", "there":null, "value":{"from":"", "text":"Keep this"}
+        }}}),
+    )
+    .ok();
+    let filed = s
+        .call(
+            &quick,
+            &json!({"owner":{"file_issue":{
+                "issue":{"title":"Keep this", "priority":2}
+            }}}),
+        )
+        .ok();
+    assert_eq!(filed["id"], "TST-1");
+    for op in [
+        json!("mac_shows"),
+        json!({"quick":"off"}),
+        json!({"set_pref":{"key":"new.open", "value":"1"}}),
+        json!({"new_window":{"address":"/"}}),
+    ] {
+        s.call(&quick, &json!({"window":op})).refused(403);
+    }
     for address in [
         "https://example.com",
         "//example.com",

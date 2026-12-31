@@ -1,6 +1,11 @@
 //! Everything that the app does outside of itself: other programs, dialogs, and what the Mac
 //! keeps for the owner. It is behind a trait, so that a test sees what would have been done.
 
+use objc2::{MainThreadMarker, rc::Retained};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationOptions, NSRunningApplication, NSWorkspace,
+};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use tauri::AppHandle;
@@ -9,9 +14,14 @@ use tauri_plugin_opener::{open_path, open_url, reveal_item_in_dir};
 use crate::quit::{Answer, Question};
 use crate::{bundle, login, mac};
 
-/// Each of these may take as long as it needs. Only `ask` is called on the main thread. An
+/// Each of these may take as long as it needs. Only `ask` and the focus calls run on the main thread. An
 /// error is what the Mac said.
 pub trait Outside: Send + Sync {
+    /// A trial must never activate another application.
+    fn remember_front(&self) {}
+    fn return_front(&self) {}
+    fn forget_front(&self) {}
+
     fn open_link(&self, url: &str) -> Result<(), String>;
     /// In the program that the Mac chooses.
     fn open_file(&self, path: &Path) -> Result<(), String>;
@@ -61,7 +71,38 @@ pub struct TheMac {
     pub app: AppHandle,
 }
 
+// Quick Add can come and go without another window of ours ever coming to the front.
+thread_local! {
+    static BEFORE_QUICK: RefCell<Option<Retained<NSRunningApplication>>> = const { RefCell::new(None) };
+}
+
 impl Outside for TheMac {
+    fn remember_front(&self) {
+        let before = (!NSRunningApplication::currentApplication().isActive())
+            .then(|| NSWorkspace::sharedWorkspace().frontmostApplication())
+            .flatten();
+        BEFORE_QUICK.set(before);
+    }
+
+    fn forget_front(&self) {
+        BEFORE_QUICK.set(None);
+    }
+
+    fn return_front(&self) {
+        if let Some(before) = BEFORE_QUICK.take()
+            && let Some(main) = MainThreadMarker::new()
+        {
+            let app = NSApplication::sharedApplication(main);
+            if app.isActive() {
+                app.yieldActivationToApplication(&before);
+                before.activateFromApplication_options(
+                    &NSRunningApplication::currentApplication(),
+                    NSApplicationActivationOptions::empty(),
+                );
+            }
+        }
+    }
+
     fn open_link(&self, url: &str) -> Result<(), String> {
         open_url(url, None::<&str>).map_err(|error| error.to_string())
     }
@@ -82,7 +123,7 @@ impl Outside for TheMac {
         relative: &str,
         app: Option<&str>,
     ) -> Result<(), String> {
-        use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+        use objc2_app_kit::NSWorkspaceOpenConfiguration;
         use objc2_foundation::{NSArray, NSError, NSString, NSURL};
         use std::os::unix::fs::MetadataExt;
         // Finder's usual helper resolves the name again. Give the Mac a reference to the

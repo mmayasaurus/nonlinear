@@ -48,7 +48,9 @@ pub fn is_same_chat(ours: Ours, one: &Url, other: &Url) -> bool {
 
 /// How big a window is at first that shows this address, and how small it can be.
 fn sizes_at(url: Option<&Url>) -> (LogicalSize<f64>, LogicalSize<f64>) {
-    if url.and_then(chat_of).is_some() {
+    if url.is_some_and(|url| url.path() == "/quick") {
+        (LogicalSize::new(640., 156.), LogicalSize::new(320., 80.))
+    } else if url.and_then(chat_of).is_some() {
         (CHAT, CHAT)
     } else {
         (USUAL, LEAST)
@@ -113,7 +115,9 @@ impl Shows {
     /// go there: the page, a link, a frame or the app itself.
     fn may_go(&self, url: &Url) -> bool {
         match self {
-            Shows::Page { ours, .. } => ours.holds(url),
+            Shows::Page {
+                ours, url: start, ..
+            } => ours.holds(url) && (start.path() == "/quick") == (url.path() == "/quick"),
             Shows::Problem { pressed, .. } => {
                 if let Some(way) = WayOut::of(url) {
                     pressed(way);
@@ -202,6 +206,13 @@ pub fn build(
         .disable_drag_drop_handler()
         // In the main frame only.
         .initialization_script(shows.script());
+    if label.starts_with(crate::pages::QUICK) {
+        window = window
+            .title("Quick Add")
+            .decorations(false)
+            .always_on_top(true)
+            .resizable(false);
+    }
     if mac::stands("script") {
         window = window.initialization_script_for_all_frames(NO_CALLS_ELSEWHERE);
     }
@@ -223,6 +234,9 @@ pub fn build(
 /// after it was hidden and brought back.
 pub fn mend_its_size(window: &WebviewWindow) -> tauri::Result<()> {
     // A page that didn't load has no address. Its window has to come into sight all the same.
+    if window.label().starts_with(crate::pages::QUICK) {
+        return Ok(());
+    }
     let (usual, least) = sizes_at(window.url().ok().as_ref());
     let size: LogicalSize<f64> = window.inner_size()?.to_logical(window.scale_factor()?);
     // Half a point can get lost on the way.

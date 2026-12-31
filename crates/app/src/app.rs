@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::{Clock, CoreError, GoingBack, Remains, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, Opened, quiet_crashes};
+use nonlinear_wire::{Quick, QuickReply};
 use serde_json::{Value, json};
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
@@ -30,7 +31,7 @@ use crate::notices::{Center, Later, Notices};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
-use crate::pages::{self, COPY, MORE, PAGE, Pages};
+use crate::pages::{self, COPY, MORE, PAGE, Pages, QUICK};
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
 use crate::reasons::{self, Place, When};
@@ -336,6 +337,16 @@ impl Nonlinear {
             held_up: Mutex::default(),
         });
         app.manage(Arc::clone(&me));
+        if cfg!(feature = "everyday") && me.is_everyday() {
+            let weak = Arc::downgrade(&me);
+            if let Err(why) = crate::hotkey::start(move || {
+                if let Some(me) = weak.upgrade() {
+                    mac::later(move || me.toggle_quick());
+                }
+            }) {
+                me.quick_problem(why);
+            }
+        }
         let looked = Arc::clone(&me);
         let _ = me.bar.set(Bar::new(app, me.is_everyday(), move || {
             looked.look_who_works()
@@ -858,11 +869,17 @@ impl Nonlinear {
 
     /// Our page at this address, if it is one of ours.
     fn page(&self, running: &Running, address: &str) -> Option<Shows> {
+        let url = running.ours.page(address)?;
+        let key = if url.path() == "/quick" {
+            &running.quick_key
+        } else {
+            &running.key
+        };
         Some(Shows::Page {
             ours: running.ours,
-            key: running.key.clone(),
+            key: key.clone(),
             region: self.region.clone(),
-            url: running.ours.page(address)?,
+            url,
         })
     }
 
@@ -876,6 +893,78 @@ impl Nonlinear {
         }
     }
 
+    fn quick_problem(self: &Arc<Self>, why: String) {
+        let me = Arc::clone(self);
+        thread::spawn(move || me.say("Quick Add", why));
+    }
+
+    fn toggle_quick(self: &Arc<Self>) {
+        let label = format!("{QUICK}{}", self.life().number);
+        let open = self
+            .app
+            .get_webview_window(&label)
+            .is_some_and(|window| window.is_visible().unwrap_or(false));
+        if let Err(why) = self.quick(if open { Quick::Hide } else { Quick::Show }) {
+            self.quick_problem(why);
+        }
+    }
+
+    /// A single window for this start. Hiding it goes through the same check for unsaved
+    /// words as the red button. A late answer from an earlier start can't hide this one.
+    fn quick(self: &Arc<Self>, what: Quick) -> Result<QuickReply, String> {
+        let label = {
+            let life = self.life();
+            if !matches!(life.now, Now::Running(_)) {
+                return Err("Nonlinear isn’t running yet. Try Quick Add again in a moment.".into());
+            }
+            format!("{QUICK}{}", life.number)
+        };
+        let failed =
+            |error| format!("Your Mac couldn’t show Quick Add. Try again. Details: {error}");
+        let there = self.app.get_webview_window(&label);
+        match what {
+            Quick::Show => {
+                self.outside.remember_front();
+                let window = if let Some(window) = there {
+                    window
+                        .eval("window.dispatchEvent(new Event('nonlinear:quick'))")
+                        .map_err(failed)?;
+                    window
+                } else {
+                    let shows = match &self.life().now {
+                        Now::Running(running) => self.page(running, "/quick"),
+                        _ => None,
+                    }
+                    .ok_or("Quick Add couldn’t open. Try again in a moment.")?;
+                    windows::build(&self.app, &label, shows, &self.log).map_err(failed)?
+                };
+                mac::place_quick(&window, None).map_err(failed)?;
+                self.bring_into_sight(&window).map_err(failed)?;
+            }
+            Quick::Fit { height } => {
+                if let Some(window) = there {
+                    mac::place_quick(&window, Some(height)).map_err(failed)?;
+                }
+            }
+            Quick::Hide | Quick::Open { .. } => {
+                if let Quick::Open { issue } = what {
+                    self.outside.forget_front();
+                    self.go(&format!("{AN_ISSUE}{issue}"), None);
+                }
+                if let Some(window) = there {
+                    window.close().map_err(|error| {
+                        format!("Quick Add couldn’t close. Try again. Details: {error}")
+                    })?;
+                }
+            }
+            _ if cfg!(feature = "everyday") && self.is_everyday() => {
+                return crate::hotkey::answer(what);
+            }
+            _ => return Ok(QuickReply::Unavailable),
+        }
+        Ok(QuickReply::Done)
+    }
+
     /// Another window of our page. A chat stands in one place only, so if there is a window with
     /// that chat already, it comes into sight. An issue or a list can be open several times.
     fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
@@ -884,6 +973,9 @@ impl Nonlinear {
             _ => None,
         };
         let shows = shows.ok_or("That page isn’t part of Nonlinear. No window opened.")?;
+        if matches!(&shows, Shows::Page { url, .. } if url.path() == "/quick") {
+            return self.quick(Quick::Show).map(|_| ());
+        }
         let there = self.app.webview_windows();
         if let Shows::Page { ours, url, .. } = &shows
             && let Some(window) = there.values().find(|one| {
@@ -1007,7 +1099,9 @@ impl Nonlinear {
     fn close_the_windows_of(self: &Arc<Self>, number: u64, silent: &[String]) {
         let first = format!("{PAGE}{number}");
         let all = self.app.webview_windows().into_iter();
-        let its = all.filter(|(label, _)| *label == first || label.starts_with(MORE));
+        let quick = format!("{QUICK}{number}");
+        let its =
+            all.filter(|(label, _)| *label == first || *label == quick || label.starts_with(MORE));
         let asked = its
             .map(|(label, window)| {
                 let me = Arc::clone(self);
@@ -1129,7 +1223,9 @@ impl Nonlinear {
             let life = self.life();
             let number = life.number;
             match life.now {
-                Now::Running(_) => label == format!("{PAGE}{number}"),
+                Now::Running(_) => {
+                    label == format!("{PAGE}{number}") || label == format!("{QUICK}{number}")
+                }
                 Now::Stopped(_) => label == format!("{PROBLEM}{number}"),
                 // No window belongs to the app now. But one of the server before can still be
                 // there, and have something in it that is nowhere else.
@@ -1250,7 +1346,13 @@ impl Nonlinear {
 
     /// The first window hides, and every other one is gone for good.
     fn let_go(self: &Arc<Self>, window: WebviewWindow, hides: bool) {
-        if hides {
+        if hides && window.label().starts_with(QUICK) {
+            let front = window.is_focused().unwrap_or(false);
+            self.hide(window);
+            if front {
+                self.outside.return_front();
+            }
+        } else if hides {
             let _ = self.app.save_window_state(place());
             self.hide(window);
         } else {
@@ -1315,6 +1417,7 @@ impl Nonlinear {
     fn chosen(self: &Arc<Self>, entry: Entry) {
         match entry {
             Entry::Open => self.show(),
+            Entry::QuickAdd => self.on_main(Self::toggle_quick),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
             Entry::BuiltInLook => self.go(BUILT_IN_LOOK, None),
@@ -1532,6 +1635,21 @@ struct Windows {
 impl Front for Windows {
     fn asks(&self, question: Question) -> Option<Answer> {
         Nonlinear::of(&self.app).ask(question)
+    }
+
+    fn quick(&self, what: Quick) -> Result<QuickReply, String> {
+        let (say, said) = mpsc::channel();
+        let number = self.number;
+        Nonlinear::of(&self.app).on_main(move |me| {
+            let current = me.life().number == number;
+            let _ = say.send(if current {
+                me.quick(what)
+            } else {
+                Err("Nonlinear restarted. Open Quick Add again.".into())
+            });
+        });
+        said.recv_timeout(A_WINDOW)
+            .unwrap_or_else(|_| Err("Quick Add didn’t answer in time. Try again.".into()))
     }
 
     fn new_window(&self, address: &str) -> Result<(), String> {

@@ -251,7 +251,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
               <strong>Unsaved changes</strong>
               <br />
               <Words>{refused}</Words> Your text stays here.
-              {copied?.worked === false && ' They couldn’t be copied. Select them, and press ⌘C.'}
+              {copied?.worked === false && ' Select the text and press ⌘C to copy it.'}
             </p>
             <Button onPress={copy} label={isCopied ? 'Copied' : 'Copy draft'}>{isCopied ? 'Copied' : 'Copy draft'}</Button>
             <Button look="primary" isPending={isCreating} onPress={() => { send(opens) }}>Try again</Button>
@@ -305,10 +305,20 @@ interface PicksProps {
 
 function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
   const { team } = draft
-  // The project says which team it is. With several teams each stands under its name.
-  const teams = basics.teams.filter(({ prefix }) => prefix === team || basics.projects.some((one) => one.team === prefix))
+  const { teams } = basics
   return (
     <>
+      {teams.length > 1 && (
+        <Picker
+          {...back}
+          off={off}
+          label="Team"
+          none="Choose a team"
+          choices={teams.map(({ prefix, name }) => ({ id: prefix, name }))}
+          value={team}
+          onChange={(prefix) => { onInto(intoTeam(draft, prefix, basics)) }}
+        />
+      )}
       <Picker
         {...back}
         off={off}

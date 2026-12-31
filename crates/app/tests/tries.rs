@@ -3821,6 +3821,7 @@ fn the_menus_do_what_they_say() {
         "Link non…",
         "Quit Nonlinear",
         "New issue",
+        "Quick Add",
         "Close window",
         "Undo",
         "Select all",
@@ -3874,6 +3875,45 @@ fn the_menus_do_what_they_say() {
         );
         app.press("OK");
     }
+}
+
+/// A second press must reach the same draft. Its page can't use the main window's rights.
+#[test]
+fn quick_add_keeps_its_draft_and_has_its_own_key() {
+    let mac = Mac::new();
+    mac.fill(|_| {});
+    let app = mac.start();
+    let page = app.page();
+    app.with(&page, "red");
+    until("the main window to hide", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    app.menu("File", "Quick Add");
+    let quick = app.window("quick-");
+    app.loaded(&quick);
+    assert_eq!(app.js(&quick, "location.pathname"), "/quick");
+    assert!(app.key(&quick) != app.key(&page));
+    assert_eq!(
+        app.call(&quick, &json!({"window": "mac_shows"}))["status"],
+        403
+    );
+    until("the title to have the keys", || {
+        (app.js(&quick, "document.activeElement.tagName") == "INPUT").then_some(())
+    });
+    app.js(
+        &quick,
+        "document.execCommand('insertText', false, 'Save this draft')",
+    );
+    app.menu("File", "Quick Add");
+    until("Quick Add to hide", || {
+        (app.windows()[&quick]["visible"] == false).then_some(())
+    });
+    app.menu("File", "Quick Add");
+    assert_eq!(app.window("quick-"), quick);
+    until("the same words", || {
+        (app.js(&quick, "document.activeElement.value") == "Save this draft").then_some(())
+    });
+    assert_eq!(app.windows()[&page]["visible"], false);
 }
 
 /// Nobody can answer anything while Nonlinear isn't running, and what the last server counted may be
