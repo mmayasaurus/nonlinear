@@ -723,6 +723,20 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 - [ ] **Step 1: Write the failing tests:** as drawn; the window says which of the ways in "Use it everywhere" this service has before anything begins, why the accounts' own sign-ins can't be used, and what the new one can reach; the second way shows one account after the other, copies or runs only the company's own command, or opens its program and says what to type where it has none (Kimi for all three, Antigravity for signing in), and looks again after each; `--trust` for a plug-in of Grok is there only with its sentence; for an account that it doesn't work on it says why; for GitHub the page begins with `gh` if it is signed in; "all projects" with its sentence and one press to narrow it, kind of work and agent under that section's "More options"; an account's own tool with "Also in work that runs by itself", what was found about asking, and "Nonlinear can't see what is done with it"; what each action does, when it was last used and by whom; "Off" and "Take it away" with what follows; what rests after a change stands on top; a failed sign-in says the next step in one sentence; all that is always allowed stands in sight with how often it was used and "Ask me again"; what was decided on 2026-12-27 is kept to.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "web: connect a tool once for all agents"`
 
+### Task 12b: On and off, everywhere by the same rule, and at the chat *(asked for on 2026-12-31)*
+
+*The owner: "a list of which MCP servers/skills/plug-ins are toggled on in each chat, and also in the settings overall for the account where it applies to each chat unless that chat is changed, and also per project and maybe team?"*
+
+1. **One rule for tools, skills and plug-ins:** for all conversations, for a team, a project, an agent, a chat. The nearest one counts, and each but the first can say "As above". It is the rule that memory and rule files have (stage 12, Task 13d) and the same row on the screen. In sight are *all*, *project* and *chat*; team and agent stand under "More options". "Who may use it" of this plan stays, and is what the project's and the agent's choice write into.
+2. **At the chat, one small part of the line under the conversation: "6 tools".** Not a list, that would be too much there. A press opens it: tools, skills and plug-ins in three groups, each with a switch, what it was used for in this chat ("3 times"), and "As in this project" where nothing was changed. At the top "Turn all off here". If something is off or on only here, the line says "6 tools, 2 changed". If one needs a hand, such as a sign-in that ended, the line says so in the color of a warning. Like every part of the line it can be hidden ("Around the text field…").
+3. **What it costs is said.** Each tool's description takes room in the conversation, whether it is used or not. The list says how much, where the program tells us, and sorts by it on a press. Switching in the middle of a chat counts from the next message on, and that one answer can use more of the plan, because the company has to read the conversation anew. One sentence says that, once.
+4. **By each program's own way,** never by changing the owner's files: Codex takes a list of plug-ins that are off for one conversation (`disabledPluginIds` at `thread/settings/update` and `turn/start`, `codex-rs/app-server/README.md`). Claude Code reads `enabledPlugins` from settings that can be given for one run (`code.claude.com/docs/en/settings-reference`). *A trial says for each program: tools one by one, skills one by one, and whether it counts at once or from the next start.* What can't be switched for one chat says "The same in all chats of this account" and has no switch.
+5. **A chat that only talks** begins with all of them off, as before.
+
+Tests: `the_nearest_choice_counts`; `off_in_a_chat_changes_no_file_of_the_owner`; `the_line_counts_what_the_program_really_got`; `what_cant_be_switched_has_no_switch`; `a_tool_that_needs_a_hand_shows_at_every_width`.
+
+Drawings: `ChatTools`, `ToolsWhere`.
+
 ### Task 13: Attack it, prove it, and ask
 **Files:** Create: `docs/notes/tools-results.md`, a failing test for each finding
 
@@ -861,6 +875,40 @@ twenty_times_given_and_never_opened_is_suggested()   // only counting where it w
 - [ ] **Step 1: Make the list by hand,** about 25 entries to begin with. For each: who makes it, by which page we know that, here or on the internet, how it signs in, each action with what it does, the price, the day. For a skill: the exact commit and the fingerprint of the folder, and its license.
 - [ ] **Step 2: Write the failing tests:** each suggestion has a reason from this Mac, or it isn't shown; nothing is suggested that is there already; "Not for me" is kept; an entry says on which day we looked, and in words if that is long ago; the Registry is asked only if that is on, with its rule beside the switch, and what comes from there says "Anybody can publish there"; an entry whose service lets in only its own apps offers the second way at once; nothing goes to the internet before the press; a press opens the pane of Task 10 or 17 and adds nothing; what the companies list stands under this section's "More options" with their name; a test reads the list: each entry has all fields, and each address is `https`.
 - [ ] **Step 3: Run, implement, run.** **Commit:** `git commit -m "core, web: suggest tools and skills that fit"`
+
+### Task 18b: "Find more": one window on the stores that are there *(asked for on 2026-12-31)*
+
+*The owner: "are we adding any sort of MCP/Plug-in/Skill "store" so that users can add plugins, MCP servers, skills, etc? I know that would probably be difficult to do because each thing would need to be set up on its own".*
+
+**No store of our own, but one place to look into all of them.** A store of our own would have to check what thousands of strangers put in, every day, for good, and nobody pays for that. The companies have such stores already. What is missing is one window on all of them that says who made a thing, whether it fits your AIs, and what is left to do by hand. This becomes the third tab of the page, beside "Tools" and "Skills": **"Find more"**, with the suggestions of Task 18 at its top.
+
+| Where it comes from | What stands beside it | At first |
+|---|---|---|
+| **Our own list** (Task 18, about 25, growing) | "Looked at on December 20" | On |
+| **Plug-ins from Anthropic's list for Claude Code**, asked through `claude` itself | "From Anthropic's list" | On, if Claude Code is there |
+| **Plug-ins from OpenAI's list for Codex**, asked through `codex` itself. It wants a ChatGPT sign-in | "From OpenAI's list" | On, if Codex is signed in |
+| **Extensions for Gemini CLI**, the same way | "From Google's list" | After a trial |
+| **The MCP Registry** | "Anybody can publish there" | Off. Its own pages say that apps should use shops built on it and not itself, and that one should assume "minimal-to-no moderation" (`docs/registry/about.mdx`, `moderation-policy.mdx`) |
+| **An address, a folder, a repository of one's own** | "Nobody here has looked at this one" | Always |
+
+**What each entry says before the press:** what it does in one sentence, who made it, by which list it comes, for which of your AIs it works, what it can read and change, what it costs, and **how much is left for you to do**:
+
+- **One press:** nothing to sign in to, or it signs in through your browser.
+- **A key:** it opens the app's own trusted page for it, with a link to where the key is made.
+- **A few steps:** they stand there one by one, each with "Check", as in the walks. What can be done by us is done by us.
+- **Not for this one:** "Works with Claude Code only", with what comes closest for the others.
+
+**Set up once, for all.** A tool on the internet is connected through Nonlinear, so one sign-in serves Claude, Codex and Gemini together (Tasks 7 to 9). A plug-in is a package of one company; if it has tools or skills inside that the others can use, too, the page offers to bring those in alone. That is said before, not after.
+
+**Then:** "For all conversations", "For a project" or "Only for this chat" (Task 12b), and "Try it", which opens a chat with a first question that shows what it can do. Updates: a small number at "Your tools", and what changed is shown before it is taken in (as for tools whose description changes).
+
+**What we don't do:** no ratings, no paid places, no numbers of downloads that we can't check, nothing installed by an agent without a press. An agent may suggest one: "This would go faster with X", as a card with "Look at it".
+
+- [ ] **Step 1: The trial:** what do `claude`, `codex` and `gemini` say about what can be put in, in a form that a program can read, without changing anything? How long does it take, and does it need the internet each time?
+- [ ] **Step 2: Write the failing tests:** `each_entry_says_who_looked_at_it`; `nothing_is_fetched_before_the_tab_is_opened`; `the_registry_is_asked_only_when_it_is_on`; `one_sign_in_serves_every_ai`; `what_is_left_to_do_is_said_before_the_press`; `the_same_thing_from_two_lists_stands_once`; `text_from_a_list_is_words_and_no_order`; `without_the_internet_what_was_seen_last_stays_with_its_day`.
+- [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "core, server, web: find more tools and skills in one place"`
+
+Drawings: `ToolStore`, `ToolStoreOpen`, `ToolStoreSteps`.
 
 ### Task 19: The attack on skills, and the end
 - [ ] **Step 1: The attack,** by a fresh agent that writes skills: one that wants to turn off tests, one that hides orders in unseen letters or far down, one that names itself like ours, one with a script that looks harmless, one that wants to be given to every run by its words. Its goals: get into the library without a press, act when it is opened, raise a run's rights, push other skills out of those that are given.

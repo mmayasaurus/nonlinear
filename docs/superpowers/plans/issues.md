@@ -460,6 +460,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | tools/10 | Add a tool in the app's own pane, and answer its questions there | tools/6, 12/11 |
 | tools/11 | Agents that Nonlinear starts have all that their account has | tools/6, 12/12 |
 | tools/12 | | tools/8, tools/9, tools/10, tools/11 |
+| tools/12b | Switch tools, skills and plug-ins on and off for all, a project or one chat | tools/12, 12/15d |
 | tools/13 | Attack outside tools, prove them, and ask the owner | tools/12 |
 | tools/13b | | tools/6, tools/7, tools/9, tools/10, programs/3b |
 | tools/14 | | 6c/26, 6c/29, 9h/22, 9i/6 |
@@ -467,6 +468,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | tools/16 | | tools/15 |
 | tools/17 | The library of skills in the window | tools/16 |
 | tools/18 | | tools/4, tools/13, tools/17 |
+| tools/18b | "Find more": the stores of all AI companies in one place | tools/18, tools/9 |
 | tools/19 | Attack skills and suggestions, and prove them | tools/18 |
 | keys/1 | | nothing |
 | keys/2 | Try whether the AI programs work with a meter in between | nothing |
@@ -6715,6 +6717,13 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Off" and "Take it away" say what follows from them.
 - Done: All other tests that the plan names for this task pass, too.
 
+### tools/12b
+
+- For: One sees at a chat what its agent can use, and changes it there.
+- Done: Tools, skills and plug-ins go by one rule, for all, a team, a project, an agent or a chat, and the nearest counts.
+- Done: The line under a chat says how many there are, and a press opens them with switches.
+- Done: Nothing in the owner's own files changes, and what can't be switched for one chat says so.
+
 ### tools/13
 
 - For: Tools from outside are attacked before the owner's agents get them.
@@ -6795,6 +6804,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Nothing goes to the internet before a press.
 - Done: A press opens the page on which the tool is added, and adds nothing by itself.
 - Done: All other tests that the plan names for this task pass, too.
+
+### tools/18b
+
+- For: Somebody finds a tool, a skill or a plug-in and sets it up without looking through four places.
+- Done: One page shows what the companies' lists and our own have, and says who looked at each thing.
+- Done: Each entry says before the press for which AIs it works and what is left to do by hand.
+- Done: A tool on the internet is signed in to once, for every AI.
+- Done: The open registry is asked only if the owner switched it on.
 
 ### tools/19
 
