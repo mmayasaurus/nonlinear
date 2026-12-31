@@ -2,6 +2,7 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { UndoAll as Preview } from '../../wire/UndoAll.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
+import type { Doing } from '../crew/words.ts'
 
 import type { Name } from '../../wire/Name.ts'
 import type { RoomId } from '../../wire/RoomId.ts'
@@ -111,6 +112,8 @@ export type OnShift =
 
 /** One of the crew as a room and "Who is there" show it. Everything beside `shift` is not in the plan. */
 export interface AgentNow {
+  /** The work strip and the list use the same status. Other questions may still be open. */
+  doing?: Doing & { questions: number }
   id: number
   name: string
   family: string

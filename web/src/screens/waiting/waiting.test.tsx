@@ -46,6 +46,7 @@ test('the_top_of_waiting_on_you_says_how_many_agents_it_holds', () => {
   expect(screen(1, false, 1, 1)).toContain('No new work while 1 item waits for you')
   expect(screen(1, false, 1, 1)).toContain('1 agent ')
   expect(screen(0, true, 1, 0)).toContain('1 agent ')
+  expect(screen(0, true, 1, 1)).toContain('1 agent is on hold.')
   expect(screen(7, false, 1, 0)).toContain('7 items')
   expect(screen(1, true, 0, 6, 'question')).not.toContain('No new work')
 })

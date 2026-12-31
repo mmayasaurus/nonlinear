@@ -191,14 +191,13 @@ export function hearingSaid({ room, named, everybody, holder, asHolder, both, ci
   if (circle && named.length === 0 && !everybody && !asHolder) return `${whyLong}Send a message to resume notifications between these agents.`
   if (everybody) return 'Everyone on shift gets this at their next step.'
   // What is said on an issue goes to whoever has it, also if nobody is named.
-  const isTold = typeof room === 'object' && 'issue' in room && named.length === 0 && holder !== undefined
-  const tells = [...named, ...(holder && (asHolder || isTold) && !named.some(({ id }) => id === holder.id) ? [holder] : [])]
+  const toHolder = asHolder || (typeof room === 'object' && 'issue' in room && named.length === 0)
+  const tells = [...named, ...(holder && toHolder && !named.some(({ id }) => id === holder.id) ? [holder] : [])]
+  const nobody = toHolder && !holder ? 'Whoever has this issue or claims it next gets your message. ' : ''
   if (tells.length === 0) {
-    if (tooLong) return `${whyLong}${everybodyIn(room)} reads it the next time they look.`
-    const nobody = asHolder ? 'This issue is unclaimed. The next agent to claim it gets this first. ' : ''
-    return `${nobody}${everybodyIn(room)} reads it the next time they look.${asHolder ? '' : ' Type @ and an agent’s name to reach them at their next step.'}`
+    return `${whyLong}${nobody}${everybodyIn(room)} reads it the next time they look.${toHolder || tooLong ? '' : ' Type @ and an agent’s name to reach them at their next step.'}`
   }
-  return `${whyLong}${hearSentences(tells, now, 'this')} Everybody else reads it the next time they look.`
+  return `${whyLong}${nobody}${hearSentences(tells, now, 'this')} Everybody else reads it the next time they look.`
 }
 
 /** One sentence for all who hear it at the same moment. */

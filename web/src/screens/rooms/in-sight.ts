@@ -70,6 +70,17 @@ function nearestByTime(lines: readonly Line[], next: number, target: Ms): number
   return target - lineAt(before) < lineAt(after) - target ? next - 1 : next
 }
 
+const number = (post: SaidView) => 'comment' in post.id ? post.id.comment : post.id.message
+
+/** The cursor follows message numbers, even when a clock change put the middle of a run
+    outside the drawn slice. Sort once for the whole page, not on every scroll. */
+export function unreadFrom(lines: readonly Line[], first: string): readonly SaidView[] {
+  const posts = lines.flatMap((line) => 'said' in line && !isOwn(line.said) ? [line.said] : [])
+    .sort((a, b) => number(a) - number(b))
+  const index = posts.findIndex((post) => saidKey(post.id) === first)
+  return index < 0 ? [] : posts.slice(index)
+}
+
 /** The newest message in `lines` that is actually displayed in the viewport and newer than
     `already`. Answers grouped above the viewport aren't marked seen until they come into sight. */
 export function seenUpTo(
@@ -77,11 +88,11 @@ export function seenUpTo(
   shown: readonly Entry[],
   already: { key: string; at: Ms } | null,
   isVisible: (key: string, foldedParent?: string) => boolean,
-  firstUnread?: string,
+  unread?: readonly SaidView[],
 ): SaidView | null {
   const lastLine = lines.findLast((line) => 'said' in line)
   if (!lastLine || !('said' in lastLine)) return null
-  if (already && saidKey(lastLine.said.id) === already.key) return null
+  if (!unread && already && saidKey(lastLine.said.id) === already.key) return null
 
   const after = already === null ? -1 : lines.findIndex((line) => 'said' in line && saidKey(line.said.id) === already.key)
   const rendered = new Map<string, string | undefined>()
@@ -94,14 +105,9 @@ export function seenUpTo(
 
   // A room cursor covers every earlier message. Don't skip an unseen page
   // or a reply that was grouped under a much older message.
-  if (firstUnread) {
-    const number = (post: SaidView) => 'comment' in post.id ? post.id.comment : post.id.message
-    const unread = lines.flatMap((line) => 'said' in line && !isOwn(line.said) ? [line.said] : [])
-      .sort((a, b) => number(a) - number(b))
-    const first = unread.findIndex((one) => saidKey(one.id) === firstUnread)
-    if (first < 0) return null
+  if (unread) {
     let seen = null
-    for (const post of unread.slice(first)) {
+    for (const post of unread) {
       const key = saidKey(post.id)
       if (already && number(post) <= Number(already.key.slice(1))) continue
       if (!rendered.has(key) || !isVisible(key, rendered.get(key))) break

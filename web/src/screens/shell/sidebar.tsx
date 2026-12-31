@@ -81,6 +81,8 @@ export interface SidebarProps {
   projectFold: SideFold
   /** Every issue that the window has, for the numbers beside a team. */
   rows: readonly IssueRow[]
+  /** Snoozed issues are still open, but don't wait for the owner. */
+  snoozed?: ReadonlyMap<string, unknown> | undefined
   /** The line of the screen that is shown, and its project if it is about one. */
   here: { line: Built; project?: number | undefined } | undefined
   /** How wide it is, in pixels. */
@@ -96,7 +98,7 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, projectFold, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, projectFold, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const [folded] = projectFold
@@ -119,7 +121,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
       <div className="side">
         <div className="side-head">
           <Logo />
-          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} />
+          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} snoozed={snoozed} />
           {entries('head').map((line) => (
             <Link
               key={line.address}
@@ -227,10 +229,10 @@ export function Count({ useCount, loud }: { useCount: () => number | undefined; 
   return <span className={loud ? 'side-count side-count-loud' : 'side-count'}>{count}</span>
 }
 
-type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' | 'rows'>
+type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' | 'rows' | 'snoozed'>
 
 /** The name of the team at the top, and the menu that leads to another one. */
-function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
+function TeamSwitch({ built, teams, team, onTeam, rows, snoozed }: TeamSwitchProps) {
   const here = teams.find(({ prefix }) => prefix === team)
   const settings = built.find(({ is }) => is === 'team-settings')
   const add = built.find(({ is }) => is === 'new-team')
@@ -239,7 +241,7 @@ function TeamSwitch({ built, teams, team, onTeam, rows }: TeamSwitchProps) {
   }
   const counts = (prefix: string) => {
     const open = rows.filter((row) => row.team === prefix && row.finished_at === null)
-    const waiting = open.filter(({ flags }) => flags.includes('waiting_on_you') || flags.includes('needs_your_check'))
+    const waiting = open.filter(({ id, flags }) => !snoozed?.has(id) && (flags.includes('waiting_on_you') || flags.includes('needs_your_check')))
     return { open: open.length, waiting: waiting.length }
   }
   return (

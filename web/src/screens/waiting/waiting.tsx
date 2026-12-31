@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -31,7 +31,7 @@ import type { FromStore } from '../panes/store.ts'
 import { asOneLine, folderOnItsWay, lastOf } from '../said/folders.ts'
 import { ASKED, FolderAsk, isAboutFolder, WhichFolder } from './folder.tsx'
 import { Lost } from './lost.tsx'
-import { CLOSED, countWaiting, finished, nextWaiting, noticeOf, onHold, proofKey, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { CLOSED, countWaiting, finished, nextWaiting, noticeOf, onHold, proofKey, saidNothing, sortWaiting, waitingOrder as order, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -58,6 +58,11 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   /** Whether `asks` and `checks` have everything there is, of all teams. Until then nothing says
       of a question or a check that it is over: it may only not be here yet. */
   knowsAll: boolean
+  /** What to show, also used for picture previews. Empty until the first whole list arrives. */
+  sorted?: ReturnType<typeof sortWaiting>
+  filter?: ReactNode
+  filtered?: boolean
+  isSnoozed?: (issue: string) => boolean
   crew: readonly CrewView[]
   teams: readonly TeamView[]
   about: (issue: string) => AboutIssue | undefined
@@ -89,7 +94,7 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
     "You were writing". */
 export function Waiting(props: WaitingProps) {
   const { asks, checks, summary, problem, crew, open, onOpen, useUnsaved } = props
-  const sorted = sortWaiting(asks, checks)
+  const sorted = props.sorted ?? sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
   const isOpen = useStaysOpen(open, all[0]?.key)
@@ -120,7 +125,7 @@ export function Waiting(props: WaitingProps) {
     const has = document.activeElement
     const isHere = has instanceof HTMLElement && (has.dataset['key'] === next || has === document.body || has.tagName === 'MAIN')
     const thing = isHere ? now.current.find(({ key }) => key === next) : undefined
-    const then = thing ? ` Next: ${lineOf(thing, crew).said}` : next === null ? ' No other items need your attention.' : ''
+    const then = thing ? ` Next: ${lineOf(thing, crew).said}` : next === null && !props.filtered ? ' No other items need your attention.' : ''
     setSaid(({ at }) => ({ text: `${words ?? ''}${then}`, at: at + 1 }))
     if (thing) onOpen(thing.key)
   }
@@ -162,9 +167,12 @@ export function Waiting(props: WaitingProps) {
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
   const empty = all.length === 0 && agrees
-  const sub = summary && (summary.waits_for_me === 0 || summary.waiting > 0 || (agrees && !empty))
-    ? <HowMany summary={summary} since={since} />
-    : undefined
+  const pending = sorted.notice.length + sorted.question.length + sorted.check.length
+  const sub = summary && props.filtered && agrees && summary.waiting > 0 && !onHold(summary)
+    ? `${String(pending)} of ${String(summary.waiting)} pending`
+    : summary && (onHold(summary) || summary.waiting > 0 || (agrees && !empty))
+      ? <HowMany summary={summary} since={since} />
+      : undefined
 
   const groups = order.flatMap((kind): PaneGroup[] => {
     const things = sorted[kind]
@@ -173,12 +181,15 @@ export function Waiting(props: WaitingProps) {
     return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
   })
   return (
-    <Screen title="Waiting on you" sub={sub} right={props.limit}>
+    <Screen title="Waiting on you" sub={sub} right={<>{props.filter}{props.limit}</>}>
       {lost}
       <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
       <Problem>{problem}</Problem>
       {all.length === 0 && !empty && !problem && !props.off && <div aria-busy="true" />}
-      {empty && (
+      {empty && props.filtered && (
+        <Quiet><Empty title="No matching items">Choose All items to see the full list.</Empty></Quiet>
+      )}
+      {empty && !props.filtered && (
         <Quiet>
           <Empty icon="check" color="done" title="Nothing needs your attention" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
             Questions from agents and requests for your review appear here. Your Mac also notifies you if you’ve enabled these alerts.
@@ -191,7 +202,8 @@ export function Waiting(props: WaitingProps) {
             setAgain(null)
             onOpen(key)
           }} />
-          {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} onTaken={onTaken} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
+          {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} onTaken={onTaken} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} />
+            : props.filtered ? <Quiet><Empty title="Choose an item from the list" /></Quiet> : <Gone />}
         </Panes>
       )}
     </Screen>
@@ -209,7 +221,6 @@ function isAnsweredAnew(ask: AskView, unsaved: readonly UnsavedOp[]): boolean {
   return ask.issue !== null && answer !== null && answer !== ask.answer
 }
 
-const order: readonly WaitingKind[] = ['notice', 'question', 'check', 'said', 'over']
 const titles: Record<WaitingKind, string> = {
   notice: 'From Nonlinear',
   question: 'To answer',
@@ -228,7 +239,9 @@ function HowMany({ summary, since }: { summary: WaitingOnYou; since: number | un
     const waits = count === 1 ? '1 item waits' : `${String(count)} items wait`
     const why = limit === 0
       ? `${count === 0 ? '' : `${waits} for you. `}New work is paused.`
-      : `No new work while ${waits} for you.`
+      : limit !== null && count < limit
+        ? 'New work is paused. Snoozed items count toward the limit.'
+        : `No new work while ${waits} for you.`
     return `${why} Work in progress continues. ${held}`
   }
   if (count === 0) return 'No pending items'
@@ -307,7 +320,7 @@ interface Ways {
   stayOrGoOn: ReturnTo
   /** It is over, and open for another answer. */
   isAgain: boolean
-  setAgain: (key: string | null) => void
+  setAgain: Dispatch<SetStateAction<string | null>>
 }
 
 function Shown(props: WaitingProps & { thing: WaitingThing } & Ways) {
@@ -349,13 +362,14 @@ interface AskingProps extends Pick<WaitingProps, 'crew' | 'about' | 'off' | 'use
   hideWho?: boolean
   returnTo?: ReturnTo
   onTaken?: Ways['onTaken']
+  onChanged?: () => void
 }
 
 const ANSWERED = 'Answer sent.'
 
 /** One question with its own sending, so that the server's no to it never stands at another
     one. Where it is used it has `key={askKey(ask)}`. */
-export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
+export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, onChanged, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
   const sending = useSend()
   const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
   // One of Nonlinear's own notices is about no issue: its drafts go under the question itself.
@@ -378,6 +392,7 @@ export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, cr
         sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => {
           then()
           if (was === null) onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
+          else onChanged?.()
         })
       }
     />
@@ -703,7 +718,10 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
           </Button>
         </div>
       )}
-      {isAgain && <Asking {...props} was={ask.answer} />}
+      {/* Giving the same answer succeeds without changing the timestamp or remounting the question. */}
+      {isAgain && <Asking {...props} was={ask.answer} onChanged={() => {
+        setAgain((current) => current === askKey(ask) ? null : current)
+      }} />}
     </Opened>
   )
 }
