@@ -46,6 +46,8 @@ pub(crate) struct Asked {
     last: Mutex<Option<(Instant, Accounts)>>,
     /// While removal holds the lock, the window can still read the last answer.
     going: Mutex<Option<(WhichAccount, Option<Accounts>)>>,
+    /// Looking at the link again on window focus mustn't start another login shell.
+    pub(crate) non_by_name: std::sync::OnceLock<bool>,
     /// The server ends, and no program may outlive it.
     pub(crate) stop: AtomicBool,
 }

@@ -339,6 +339,12 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     while client.sign_in(Some(name), Duration::ZERO).ok()? != SignedIn::Crew {
         name = others.next()?;
     }
+    // A name known only to the hook doesn't carry over to the next command.
+    let in_env = named.as_ref().is_some_and(|n| {
+        matches!(n.source, identity::Source::Variable(_)) && name_key(&n.name) == name_key(name)
+    });
+    let explicit = !in_env && (agent.is_some() || !names.is_empty());
+    let non = crate::words::non_for(explicit.then_some(name.as_str()));
     // Send even sixty tasks in one call. An older server can still take the
     // ordinary report, and the deadline above covers both.
     if let Some(tasks) = tasks
@@ -402,9 +408,9 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
                     {
                         current = name;
                     }
-                    Some(started(&current, &issues))
+                    Some(started(&non, &current, &issues))
                 }
-                Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
+                Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&non, &issues)),
                 // Only the owner's first delivery can ask for another turn.
                 Report::Stopping
                     if notice
@@ -418,7 +424,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
             };
             (text, notice)
         }
-        Err(error) => (Some(refused(error, report)?), None),
+        Err(error) => (Some(refused(error, report, &non)?), None),
     };
     let line = notice.as_ref().map(|notice| notice.line.clone());
     // One without words is about what the answer has said already.
@@ -603,14 +609,14 @@ fn is_on(switch: &OsStr) -> bool {
 
 /// What an agent has to know when it starts and can't go on shift: who is there, and
 /// what to do about it. Everything else it hears from `non` once it asks.
-fn refused(error: ClientError, report: Report) -> Option<String> {
+fn refused(error: ClientError, report: Report, non: &str) -> Option<String> {
     let on = Command::SignOn { take_over: false };
     let refused = matches!(&error, ClientError::Refused(body) if body.stand_down.is_some());
     if !refused || !matches!(report, Report::Started(_)) {
         return None;
     }
     let mut failed = failed(error, &on);
-    failed.hint = hint(&failed, &on);
+    failed.hint = hint(non, &failed, &on);
     Some(failed.text())
 }
 
