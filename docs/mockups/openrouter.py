@@ -55,10 +55,10 @@ def more_link(name, menu=False):
             f'style="white-space: nowrap; color: var(--acc); font-weight: 600">More on OpenRouter ↗</a>')
 
 
-def price_detail(model):
+def price_detail(model, inset=14):
     name, price = model[0], model[5]
     return (f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; line-height: 1.45; '
-            f'padding: 10px 14px; border-top: 1px solid var(--line); {SMALL}">'
+            f'padding: 10px {inset}px; border-top: 1px solid var(--line); {SMALL}">'
             f'<span style="flex: 1 0 290px">{formatModelPrice(price, pages=True)}</span>{more_link(name)}</div>')
 
 

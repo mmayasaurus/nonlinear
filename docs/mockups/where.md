@@ -207,7 +207,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `GitHubAdd` | Dialog searching and linking GitHub repositories | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubSignIn` | GitHub tab when `gh` is signed out | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubMissing` | GitHub tab when `gh` is not installed | built | `/team/:team/settings/github`, github.tsx | |
-| `Usage`, `UsageDark`, `UsageSmall`, `UsageSmallDown` | Usage and stats: AI plans and tokens | built | `/usage`, usage.tsx | |
+| `Usage`, `UsageDark`, `UsageSmall`, `UsageSmallDown` | Usage and stats, Tokens | begun | `/usage`, usage.tsx | Missing the unit switch, cost column, added periods and account comparisons. |
+| `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` | AI plans at API prices | not built | `/usage` | Daily costs and account totals for 30 days, separate from paid key charges. Small shows the usage section scrolled into view. |
+| `UsageAtPricesPlan` | Enter a monthly plan price | not built | `/usage` | Optional, asked once per account. |
+| `UsageAtPricesMonth` | Last month by model | not built | `/usage` | Known subtotal, missing Haiku price and a rate from OpenRouter. |
 | `UsageIssues` | Usage tokens by issue with day tooltip | built | `/usage`, tokens.tsx | |
 | `UsageTrouble` | Usage when account didn't answer or paid | built | `/usage`, plans.tsx | Missing inline per-account `Ask again` button on the `Didn't answer` row |
 | `UsageEmpty` | Usage before token counting is turned on | built | `/usage`, tokens.tsx | |
@@ -237,7 +240,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PreferencesEasyChanged` | Folded Preferences showing `2 changed` count | not built | | |
 | `CommandSetting` | Command menu finding a folded Preferences setting | not built | live.tsx | `⌘K` does not search individual settings or show their on/off state |
 | `SettingsGeneral`, `SettingsGeneralDark`, `SettingsGeneralSmall` | Full Preferences General in grouped left list | begun | `/preferences`, shell.tsx, settings-side.tsx, general.tsx | The grouped list is live. General still lacks the drawn cards. |
-| `SettingsNotices` | Standalone Notices page in Preferences left list | not built | | |
+| `SettingsNotices` | Preferences > Notices | not built | | Suggested changes from people start on, those from agents off. |
 | `SettingsAppearance` | Appearance, custom colors, saved looks, fonts and icons | built | `/preferences/look`, appearance/live.tsx, appearance.tsx | Colors, fonts and icons use tabs. The separate Text size and More options rows are missing. |
 | `SettingsSeeWhat`, `SettingsSeeWhatSmall` | Preferences: Who can see what honesty page | not built | | |
 | `CrewList`, `CrewListSmall` | Crew `Who is there` in left-list frame | replaced | Replaced by `CrewWays`, `CrewNearly`, `FolderWay` | |
@@ -304,7 +307,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `AgentOnKey` | Agent form running on an API key | not built | | |
 | `RunOnKey` | Agent run with spend and an unreported model price | begun | `/chats`, chat-spend.tsx | Built for talk chats (spend line + per-reply bill); missing agent issue-run header, tool-step costs, and sidebar dollar counts |
 | `RunStopped` | Stopped API-key run with spend and an unreported model price | begun | `/chats`, trouble.tsx | Talk chats show basic `Stopped here`; missing run spend breakdown card, right-hand spend summary, and `Go on on my plan` |
-| `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall` | Usage and stats: API keys dollar chart | not built | | |
+| `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall` | Usage and stats: API keys dollar chart | not built | | Paid with keys and At API prices stay separate for the selected period. |
 | `UsageDollarsTable` | Usage and stats: API keys table view | not built | | |
 | `SettingCareful`, `SettingCarefulDark` | Careful default setting before changing | not built | | |
 | `SettingCarefulChanged` | Careful setting after owner changed it | not built | | |
@@ -396,7 +399,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | not built | proof.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The differences table stays. Reviewers show rates and the average cost after ten reviews. |
 | `ReviewersAdd` | Add reviewer | not built | Team settings > Proof | Search accounts, models and agents. The highlighted model shows its price in pages and a link to OpenRouter. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
-| `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` | Review a passage in Inbox > Suggested | not built | | Accept, Edit or Decline here or on the page. |
+| `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` | Review a passage in Inbox > Suggested | not built | | One notice for two changes by Shetland. Accept, Edit or Decline each passage here or on the page. |
 | `PracticeFind` | Practice section in Preferences General | built | `/preferences`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
 | `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/preferences/practice`, practice.tsx | |
 | `PracticeKeyWrong` | Practice step 1 after Linear rejected key | built | `/preferences/practice`, practice.tsx | |
@@ -433,7 +436,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in this chat | not built | `/chats` | Only the owner can open the permissions panel. The remaining time stays visible. |
 | `ChatGoAheadAll` | Go ahead for all chats | not built | `/chats` | This chat still asks before risky actions. |
 | `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |
-| `TokenUse`, `TokenUseDark`, `TokenUseSmall` | Preferences, Token use | not built | Preferences | Thinking and answers supplies the Effort count. Each setting links to its other location. |
+| `TokenUse`, `TokenUseDark`, `TokenUseSmall` | Preferences, Token use | not built | Preferences | Switch between Tokens and At API prices or open Usage and stats. Thinking and answers supplies the Effort count. Each setting links to its other location. |
 | `TokenUseLess` | Use less | not built | Preferences | Compare five changes including one step less effort and up to five tools described at the start. |
 | `TokenUseCustom` | Token use for one project | not built | Preferences | Tokens per finished issue and Reset for the project’s tool setting. |
 | `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | “All chats” sets the default. Each AI, project, chat, team and agent can override it. |
@@ -530,7 +533,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PageSuggestMode` | Suggesting mode | not built | Docs | Draft a change and give a reason. |
 | `PageSuggestChanged` | The passage changed | not built | Docs | Compare the current and suggested texts before accepting. |
 | `PageSuggestBig` | Rewrite of more than half the page | not built | Docs | Compare sections side by side. |
-| `PageSuggestAgents` | Share… > Your agents | not built | Docs | The owner chooses who can decide suggestions on this page. Agents can never decide their own. |
+| `PageSuggestAgents` | Share… > Your agents | not built | Docs | The owner chooses who can decide suggestions on this page. Send to… stays in the scrolling window. Agents can never decide their own. |
 | `PageShare` | Sharing a page with agents and other people | `begun` | `/project/:project/pages`, article.tsx, share.tsx | Agents can be kept out, read only or edit. No `Can suggest` or sharing with people. |
 | `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives Merino read access and lets Shetland suggest changes. “Send to…” sends one of them a link with a message. |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |

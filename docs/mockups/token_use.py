@@ -1,5 +1,6 @@
 """Preferences > Token use, December 18, 2026. Set tokens31."""
 import chat_messages as chat
+from at_api_prices import units, price_tip
 import settings_list
 import usage
 from accounts import LINK, QUIET, footer, title
@@ -35,7 +36,7 @@ def preferences(p, small):
     return swap(side, "overflow: hidden; padding-bottom: 6px", "overflow: auto; padding-bottom: 6px")
 
 
-def breakdown(custom, small):
+def breakdown(p, custom, small):
     # The project has enough finished issues to show an average.
     total = 1_200_000 if custom else 2_400_000
     shares = (28, 20, 15, 13, 9, 6, 5, 4) if custom else (26, 22, 16, 14, 8, 6, 5, 3)
@@ -53,10 +54,13 @@ def breakdown(custom, small):
     # The other drawings number their tips by position in INFO.
     INFO["Tokens"] = "Pieces of text that an AI reads and writes. Your plan or key pays for them."
     try:
-        amount = f'<span style="display: inline-flex; align-items: center; gap: 3px; {B}">Tokens{info("Tokens")}{total:,}</span>'
+        amount = f'<span style="display: inline-flex; align-items: center; gap: 3px; {B}">{total:,}{info("Tokens")}</span>'
     finally:
         del INFO["Tokens"]
-    head = sec_h("Last 7 days", detail, amount, top_m=16, small=small)
+    switch = (f'<span style="display: inline-flex; align-items: center; gap: 5px">'
+              f'{units(p, small=small)}{price_tip()}'
+              f'<a href="Usage.dc.html" style="{LINK}; {SMALL}; margin-left: 4px">Usage and stats</a></span>')
+    head = sec_h("Last 7 days", detail, amount + switch, top_m=16, small=small)
     table = usage.table([("Source", "174px", 0), ("Tokens", "auto", 1), ("Share", "64px", 1)], rows, 23 if small else 25)
     return head + table, counts
 
@@ -127,7 +131,7 @@ def TokenUse(small=False, mode="Light", custom=False, less=False):
         choices = choices.replace('aria-expanded="false"', 'aria-expanded="true"', 1)
     top = (f'<div style="display: flex; align-items: center; gap: 12px">{scope}'
            f'<span style="flex: 1"></span>{choices}</div>')
-    numbers, counts = breakdown(custom, small)
+    numbers, counts = breakdown(p, custom, small)
     content = top + numbers + settings(p, counts, custom, small) + ("" if custom else suggestion(p))
     body = swap(column(content, small, wide=780, pad=18), '<div style="flex: 1; min-height: 0; overflow: hidden;',
                 '<div role="region" aria-label="Token use" tabindex="0" style="flex: 1; min-height: 0; overflow: auto;')

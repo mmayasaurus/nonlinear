@@ -32,10 +32,10 @@ def now(p, ic, c, said, right=""):
 def ticks(steps, most, left=0):
     """Hairlines with their numbers, from the bottom up."""
     return "".join(f'<span aria-hidden="true" style="position: absolute; left: {left}px; right: 0; bottom: {v / most * 100:.2f}%; border-top: 1px solid var(--line)"><span style="position: absolute; left: -{left}px; top: -9px; width: {left - 9}px; font-size: 13px; line-height: 18px; text-align: right; font-variant-numeric: tabular-nums; {MUT}">{t}</span></span>' for v, t in steps)
-def dates(left):
+def dates(left, label=day, last="Today"):
     """A date under every seventh day, and today."""
     at = lambda i, t: f'<span style="position: absolute; left: {(i + .5) / DAYS * 100:.2f}%; transform: translateX(-50%); white-space: nowrap">{t}</span>'
-    return f'<div aria-hidden="true" style="position: relative; height: 18px; margin: 6px 0 0 {left}px; font-size: 13px; line-height: 18px; {MUT}">{"".join(at(i, day(i)) for i in range(1, DAYS - 3, 7))}{at(DAYS - 1.6, "Today")}</div>'
+    return f'<div aria-hidden="true" style="position: relative; height: 18px; margin: 6px 0 0 {left}px; font-size: 13px; line-height: 18px; {MUT}">{"".join(at(i, label(i)) for i in range(1, DAYS - 3, 7))}{at(DAYS - 1.6, last)}</div>'
 def bar(v, most, color, tell, up=True, said="", on=False, last=False):
     """One day. Its whole slot can be pointed at, not only the bar."""
     r = "4px 4px 0 0" if up else "0 0 4px 4px"
@@ -124,8 +124,12 @@ def spent(p, small, by="By agent", tip=None, trouble=False, accounts=None):
     return f'<section aria-label="Tokens">{head("Tokens", "" if small else "Pieces of words that your agents on Claude and Codex read and wrote: 16.6 million in 30 days", span(p))}{both}{foot}</section>'
 def screen(p, tab, body, small, title, **more):
     return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small, **more)
-def Usage(small=False, trouble=False, by="By agent", tip=None, down=False):
+def Usage(small=False, trouble=False, by="By agent", tip=None, down=False, mode="Light"):
     """`down`: the small window, scrolled down to the tokens."""
+    if not trouble and by == "By agent" and tip is None:
+        from at_api_prices import UsageAtPrices
+        from routing import told
+        return told(lambda: UsageAtPrices(small, mode, prices=False, down=down))()
     p = Page()
     return screen(p, "plans", ("" if down else plans(p, small, trouble)) + spent(p, small, by, tip, trouble), small, "Usage and stats: AI plans")
 def UsageEmpty():
@@ -181,6 +185,6 @@ def UsageWork(small=False):
 # name: (title on the canvas, how it is drawn, small)
 U = [
  [("Usage", "Usage and stats: AI plans, one nearly used up", Usage, False), ("UsageIssues", "Usage and stats: tokens by issue, pointing at a day", lambda: Usage(by="By issue", tip=13), False), ("UsageTrouble", "Usage and stats: an account that didn’t answer, and a paid key", lambda: Usage(trouble=True), False), ("UsageEmpty", "Usage and stats: nothing is counted yet", UsageEmpty, False),
-  ("UsageDark", "Usage and stats: AI plans, dark", dark("Usage", "Usage and stats: AI plans, dark"), False), ("UsageSmall", "Usage and stats: AI plans, smallest window", lambda: Usage(True), True), ("UsageSmallDown", "Usage and stats: tokens, smallest window", lambda: Usage(True, down=True), True)],
+  ("UsageDark", "Usage and stats: AI plans, dark", lambda: Usage(mode="Dark"), False), ("UsageSmall", "Usage and stats: AI plans, smallest window", lambda: Usage(True), True), ("UsageSmallDown", "Usage and stats: tokens, smallest window", lambda: Usage(True, down=True), True)],
  [("UsageWork", "Usage and stats: work", UsageWork, False), ("UsageWorkDark", "Usage and stats: work, dark", dark("UsageWork", "Usage and stats: work, dark"), False), ("UsageWorkSmall", "Usage and stats: work, smallest window", lambda: UsageWork(True), True)],
 ]

@@ -608,6 +608,8 @@ A program that you build may ask a model itself. To try it, it needs a key. With
 
 ### Task 9: Web: keys, limits and dollars
 
+**Usage and stats > API keys.** `UsageDollars`, Dark, Small and `UsageDollarsTable` show "Paid" for real key use. Keep the counted and estimated parts visible. Use the same periods, address and preceding comparison as Stage 1b, Task 18b. Show "At API prices" and "Paid with keys" separately at the head for the selected dates. The former covers tokens included in plans. It never changes the bill, a key limit or the paid bars. Count each key chat’s own report once. Test `paid_with_keys_never_includes_the_plan_comparison`.
+
 For models on a key, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 **Chat implementation, 2026-12-30.** AI accounts shows API keys. The add dialog uses `Company.keys_url` for “Get a key” when a documented address is available. Keep the version shown when a dialog opens. A stale save is refused and the owner can reopen the dialog. Chat totals cover the messages shown until all older messages are loaded. See `web/tests/real-keys.spec.ts`. The wider work below remains.

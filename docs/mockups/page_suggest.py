@@ -10,6 +10,7 @@ from chats import SMALL
 from issue import act
 from keys import rad
 from kit import POP, Page, newest, sidebar
+from needs_you import HIDDEN
 from routing import B
 from screens import MUT
 
@@ -21,9 +22,9 @@ LINE = "display: flex; align-items: center; gap: 8px"
 
 
 def mark(text, add=True):
-    tag, color, sign = ("ins", "done", "+") if add else ("del", "stuck", "−")
+    tag, color, label = ("ins", "done", "added") if add else ("del", "stuck", "removed")
     return (f'<{tag} style="color: var(--{color}); text-decoration-thickness: 1.5px; text-underline-offset: 3px">'
-            f'<span aria-hidden="true">{sign}</span>{text}</{tag}>')
+            f'<span {HIDDEN}>{label} </span>{text}</{tag}>')
 
 
 def passage():

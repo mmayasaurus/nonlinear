@@ -271,10 +271,10 @@ def InboxSuggested(small=False, mode="Light"):
     from page_suggest import WHY, actions, passage, reply
     p = Page()
 
-    # Left list: three-way filter (What matters | The rest | Suggested 4)
+    # Left list: three-way filter (What matters | The rest | Suggested 3)
     flt = (
         f'<div style="padding: 0 8px 4px">'
-        f'{rad(p, "Which part", "Suggested 4", "What matters", "The rest", "Suggested 4", pad=6 if small else 10).replace("display: inline-flex", "display: grid; grid-template-columns: 1fr 0.85fr 1fr; width: 100%")}'
+        f'{rad(p, "Which part", "Suggested 3", "What matters", "The rest", "Suggested 3", pad=6 if small else 10).replace("display: inline-flex", "display: grid; grid-template-columns: 1fr 0.85fr 1fr; width: 100%")}'
         f'</div>'
     )
     flt_note = f'<p style="margin: 0; padding: 2px 12px 4px; {SMALL}; {MUT}">Nothing changes until you accept.</p>'
@@ -295,12 +295,11 @@ def InboxSuggested(small=False, mode="Light"):
         )
 
     items_left = "".join([
-        sug_item("Shetland", "Page", "How to ask for a handoff", "How claims work", "6 min", on=True),
+        sug_item("Shetland", "Page", "Shetland · 2 changes" if small else "Shetland suggested 2 changes", "How claims work", "6 min", on=True),
         sug_item("Merino", "Rule", "Run claim tests before a pull request", "Claims and status", "8 min"),
         sug_item("Merino", "Page", "Replace “ends” with “expires”", "How claims work", "14 min"),
-        sug_item("Shetland", "Page", "Clarify who reads the handoff", "How claims work", "38 min"),
     ])
-    sec_h = f'<h2 style="margin: 0; padding: 6px 12px 2px; {SMALL}; font-weight: 600; {MUT}">From your agents <span style="font-weight: 400">4</span></h2>'
+    sec_h = f'<h2 style="margin: 0; padding: 6px 12px 2px; {SMALL}; font-weight: 600; {MUT}">From your agents <span style="font-weight: 400">3</span></h2>'
     left = (
         f'<section aria-label="Suggested items" style="flex: 0 0 {300 if small else 404}px; box-sizing: border-box; '
         f'padding: {10 if small else 14}px 8px 0; border-right: 1px solid var(--line); overflow: hidden; '
@@ -312,8 +311,8 @@ def InboxSuggested(small=False, mode="Light"):
     right = (
         f'<article tabindex="0" aria-label="Page suggestion" style="flex: 1; min-width: 0; padding: {pad}; overflow: auto">'
         f'<div style="max-width: 660px"><div style="display: flex; align-items: center; gap: 12px">'
-        f'{p.av("Shetland", 36)}<div><strong style="font-size: 18px">Shetland suggested a change</strong>'
-        f'<div style="{SMALL}; {MUT}; margin-top: 4px">6 min ago · <a href="PageSuggest.dc.html" style="{LINK}">How claims work</a></div></div></div>'
+        f'{p.av("Shetland", 36)}<div><strong style="font-size: 18px">Shetland suggested 2 changes to <a href="PageSuggest.dc.html" style="{LINK}">How claims work</a></strong>'
+        f'<div style="{SMALL}; {MUT}; margin-top: 4px">6 min ago · 1 of 2 <button style="{LINK}; margin-left: 8px">Next</button></div></div></div>'
         f'<section style="margin-top: 16px; border: 1.5px solid var(--acc); border-radius: 10px; overflow: hidden">'
         f'<div style="padding: 14px 16px; font-size: 15px; line-height: 1.5">{passage()}'
         f'<p style="margin: 10px 0 0; {SMALL}; {MUT}">{WHY}</p></div>'

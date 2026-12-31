@@ -710,6 +710,12 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/18b
 
 - For: The owner sees how much of each AI plan is left before it runs out.
+- Done: Tokens and At API prices switch the total, daily bars, daily table and breakdown together. Both views show API prices by agent, program, account, model and issue.
+- Done: Each account shows tokens and their API cost above the bars. Ask once for an optional monthly price. Never guess. Compare whole months or the stated days at a prorated price.
+- Done: All seven periods, including custom dates, survive pinning and reopening. Each compares the preceding period of equal length.
+- Done: Each group uses rates for the day, including the cheaper Read again rate. Show dated company prices for Anthropic, OpenAI, Google, xAI, Moonshot, DeepSeek, Z.ai and Meta, or mark the OpenRouter fallback.
+- Done: No price known keeps the tokens and names the missing model at the sum. Readable Claude and Codex files and direct key reports count once. Other programs say Not counted and why.
+- Done: Paid, Included in your plan and At API prices stay distinct. The two totals never add together. The i explains that the comparison was not paid, with no savings claim.
 - Done: The page shows each allowance of Claude, Codex and Antigravity by itself: five hours, a week, one model alone, and paid credits.
 - Done: More than 100 percent used shows as used up, and a limit that is new to Nonlinear shows with the name it came with.
 - Done: A company that never tells what is left is named so, instead of a number.
@@ -3165,6 +3171,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/10
 
 - For: The owner asks a question about any list and gets a picture, and the issues behind it.
+- Done: The shared Usage and stats chart and daily table match in both units, with the same period comparison and separate key spend.
 - Done: Any list has "Insights" at its right, about exactly what the list shows.
 - Done: Only what makes sense together can be chosen.
 - Done: Counts are drawn as bars, times as dots and days as areas, without asking.
@@ -5147,6 +5154,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7b
 
 - For: The owner can see what used tokens on this Mac and decide what to change.
+- Done: Tokens and At API prices match Usage and stats for the same scope and days, including source shares, bars, per-issue and per-setting numbers. Unknown prices and paid charges stay separate. A link opens Usage and stats.
 - Done: Token use sits below By AI and explains tokens. The last seven days show bars, counts and shares in descending order, including Thinking and answers for Effort, with no double counting and "Not known" for missing reports.
 - Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
 - Done: All eight controls share their values with their original pages and show measured use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
@@ -5330,9 +5338,12 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/22b
 
 - For: Agents and people can propose changes without changing what the page says.
+- Done: The owner and following writers get one counted Inbox notice per page and author. Unanswered suggestions join it. The first decision clears that suggestion for everyone.
+- Done: Mac notices for Suggested changes start on for people and off for agents. They offer Open only. These choices never silence the Inbox.
+- Done: People receive answers in their Inbox. Agents get all answers together on their next turn. The same notices apply to issues, goals, decisions, rules and canvases.
 - Done: The owner and agents can suggest first, then people with sharing. Read, suggest and write apply per page. Suggesting includes notes and replies. Agent writes become proposals with a reason and confirmation. Writers can also suggest.
 - Done: The owner and writers can switch between Editing and Suggesting. People who can only suggest stay in Suggesting.
-- Done: Each passage gets a decision, with linked edits grouped. Text, headings, pictures and table cells have signed, colored and underlined or struck changes. Rewrites over half the page appear side by side by section.
+- Done: Each passage gets a decision, with linked edits grouped. Text, headings, pictures and table cells use underlines and strikethroughs with color and the screen reader labels “added” and “removed”, without visible plus or minus signs. Rewrites over half the page appear side by side by section.
 - Done: Cards show author, time, reason, replies and Accept, Edit and Decline. The header counts suggestions and offers Next, Accept all, Decline all and Hide suggestions.
 - Done: Only the owner, people who can write and agents explicitly allowed for this page can decide. Agents never decide their own. Suggestions follow moved text. Changed passages wait with both texts and a warning, even in bulk.
 - Done: Accepting records both names in a new version. Undo brings back the page and suggestion. Declines stay in Past suggestions. The author hears the decision and any reason.
@@ -6979,6 +6990,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### keys/9
 
 - For: The owner puts in a key, says how much it may cost, and sees each day what it did cost.
+- Done: UsageDollars shows Paid with keys separately from At API prices for the same saved period and comparison. Counted and estimated charges add up. A key chat counts once and plan comparisons never affect bills, bars or limits.
 - Done: Each company has a guide, and each step that can go wrong says what to do.
 - Done: Without a key there is one line about it on the page of the accounts, and nothing anywhere else.
 - Done: "Put the key in…" opens the app's own field, and the page has none.

@@ -12,6 +12,7 @@ The approved look, and the scripts that draw it.
 - `accounts_more.py`: several accounts: renaming and removing one, which account an agent gets and how much of each is used, moving agents to another one by hand, by a suggestion or by itself, tokens by account
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
+- `at_api_prices.py` (set `prices31`) shares the periods, totals and units with `usage.py`, `keys.py` and `token_use.py`.
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - `easy.py`: easy first on the page Preferences: what most people set is in sight, each section folds the rest under its own line, and the command menu finds what is folded
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
@@ -188,6 +189,9 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | GitHub: linked, choosing, not signed in, its program missing | `TeamGitHub`, `GitHubAdd`, `GitHubSignIn`, `GitHubMissing` |
 | **Usage and stats** | |
 | AI plans; tokens by issue; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| At API prices, by agent, with the cost of each account above the bars | `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` |
+| Optional monthly plan price and last month by model with a missing price | `UsageAtPricesPlan`, `UsageAtPricesMonth` |
+| Paid with keys, by day and by issue, with counted and estimated amounts | `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall`, `UsageDollarsTable` |
 | A Claude account is nearly used up, and who could move; the question before they do; what a move by itself leaves in the Inbox; tokens by account | `UsageFull`, `AccountMove`, `AccountMoved`, `UsageAccounts`, `UsageFullDark` |
 | Work | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` |
 | **The rest** | |
@@ -753,7 +757,7 @@ Find more takes the place of the suggestions and Registry search in `ToolsUpdate
 | Preview the changes from Balanced to Use less | `TokenUseLess` |
 | One project with a custom setting | `TokenUseCustom` |
 
-The bars come from Usage and stats. Effort uses the count for Thinking and answers. Use less lowers effort by one step. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset how many tools are described at the start.
+Token use shares its bars and the Tokens / At API prices switch with Usage and stats. The link opens that page. Effort uses the count for Thinking and answers. Use less lowers effort by one step. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset how many tools are described at the start.
 
 ### Set `suggest31` · Suggestions on a page
 
@@ -764,6 +768,8 @@ The bars come from Usage and stats. Effort uses the count for Thinking and answe
 | The passage has changed since the suggestion | `PageSuggestChanged` |
 | Compare a rewrite side by side, section by section | `PageSuggestBig` |
 | Share… > Your agents, who can decide suggestions on this page | `PageSuggestAgents` |
-| Review the same passage in Inbox > Suggested | `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` |
+| Review the first of two changes from Shetland in one Inbox notice | `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` |
+
+`SettingsNotices` shows Suggested changes under Preferences > Notices. “From people” starts on and “From agents” starts off. The Inbox always groups unanswered changes by page and author.
 
 Stage 9i, Task 22b covers suggestions. Stage 7 and Stage 9f cover sharing. The three Inbox drawings keep their places in `who_checks.py`.

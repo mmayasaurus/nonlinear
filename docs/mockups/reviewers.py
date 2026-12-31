@@ -101,7 +101,7 @@ def reviewer_picker(p):
              f'<div style="margin: 0 20px 7px">{openrouter.price_head()}</div>' +
              f'<ul tabindex="0" aria-label="Available reviewers" style="{UL}; margin: 0 20px 14px; max-height: 538px; '
              f'overflow: auto; border: 1px solid var(--line); border-radius: 9px">{choices}</ul>' +
-             openrouter.price_detail(openrouter.FEATURED) +
+             openrouter.price_detail(openrouter.FEATURED, inset=20) +
              footer("Adding a paid reviewer lets it use the key up to its limit.", "Cancel", ""))
     return veil(dialog("Add reviewer", 602, inner), 32)
 
@@ -191,7 +191,7 @@ def PageShareAgents(small=False, decisions=False):
             f'padding: 0 10px; background: var(--card); border: 1px solid var(--line); border-radius: 7px">'
             f'<button style="{PRIM}">Send link</button></div></section>')
     if decisions:
-        send = (f'<section style="border-top: 1px solid var(--line); padding-top: 12px">'
+        agents += (f'<section style="border-top: 1px solid var(--line); padding-top: 12px">'
                 f'<h3 style="font-size: 15px; margin: 0">Who can accept suggestions</h3>'
                 f'<p style="{SMALL}; {MUT}; margin: 6px 0">You and people who can write. Agents can’t accept their own suggestions.</p>'
                 + "".join(f'<div style="display: flex; align-items: center; gap: 8px; min-height: 34px">{p.av(name, 20)}'
@@ -200,10 +200,10 @@ def PageShareAgents(small=False, decisions=False):
     label = f"Share “{docs.TITLE}”"
     people = swap(share.other_people_off(), " Nothing leaves this Mac.", "")
     inner = (title(label, "" if small else "Page in Claims and status") +
-             f'<div role="region" aria-label="Sharing options" tabindex="0" style="overflow: auto; '
+             f'<div role="region" aria-label="Sharing options" tabindex="0" style="min-height: 0; overflow: auto; '
              f'padding: {10 if small else 14}px 20px; display: flex; flex-direction: column; gap: {9 if small else 15}px">'
              f'{agents}{send}{people}</div>' +
-             footer("What an agent reads goes to the company behind it.", "Close", ""))
+             footer("What an agent reads goes to the company behind it.", "Close", "").replace("display: flex", "flex: none; display: flex", 1))
     opened = [(p.ic("docs", 17), docs.TITLE, True), tabs.chat_tab(p, "Merino")]
     box = swap(dialog(label, 580, inner), "width: 580px", "width: 580px; max-height: 100%; display: flex; flex-direction: column")
     return chat.window(p, label, body, small, over=veil(box, 18 if small else 76),

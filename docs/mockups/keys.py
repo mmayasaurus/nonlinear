@@ -1075,9 +1075,6 @@ def d_day(i, long=False):
     d = DOLLAR_TODAY - datetime.timedelta(len(DAYS_DOLLARS) - 1 - i)
     return f"{d:%A, %B} {d.day}" if long else f"{d:%b} {d.day}"
 def d_cents(c): return f"${c / 100:,.2f}"
-def usage_keys_head():
-    return pagehead("Usage and stats", "keys", [("plans", "AI plans", "Usage.dc.html"), ("keys", "API keys", "UsageDollars.dc.html"), ("work", "Work", "UsageWork.dc.html")])
-
 def dollar_limits(p, small=False):
     """Top section of Usage and stats -> API keys: all-keys limit and each key's spend bar."""
     if small:
@@ -1143,16 +1140,14 @@ def dollar_day_table():
         f'<span style="font-weight: 600">Spent each day</span>'
         f'<a href="UsageDollars.dc.html" style="{LINK}">Show as a chart</a>'
         f'</div>'
-        f'<div tabindex="0" aria-label="Dollars spent each day" style="position: relative; height: 234px; padding-right: 12px; overflow: hidden">{tab}'
-        f'<span aria-hidden="true" style="position: absolute; right: 0; top: 26px; width: 5px; height: 62px; border-radius: 3px; background: var(--line)"></span>'
+        f'<div tabindex="0" aria-label="Dollars spent each day" style="height: 234px; padding-right: 12px; overflow: auto">{tab}'
         f'</div></div>'
     )
 
-def dollar_by_issue(p, small=False):
+def dollar_by_issue(p):
     """Breakdown table of dollars by issue, chats and tests, with counted and estimated told apart."""
-    shown = DOLLAR_ISSUES[:3] if small else DOLLAR_ISSUES
     rows = []
-    for n, title_, who, key_name, c, e in shown:
+    for n, title_, who, key_name, c, e in DOLLAR_ISSUES:
         if n is not None:
             href_ = issue_link(n)
             lead = f'<a {href_} style="display: flex; align-items: center; gap: 7px">{p.av(who, 18)}<span style="{MUT}; {SMALL}">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{title_}</span></a>'
@@ -1165,41 +1160,32 @@ def dollar_by_issue(p, small=False):
     return usg.table(heads, rows, 26)
 
 def UsageDollars(small=False, as_table=False, mode="Light"):
-    """Usage and stats -> API keys: limits right now, daily spend chart or table, and breakdown by issue, chats and tests."""
+    """Key charges stay apart from the comparison on the AI plans tab."""
+    from at_api_prices import comparison, heading, period
     p = Page()
     ways = rad(p, "Group dollars by", "By issue", "By key", "By issue", "By agent", "Tests", pad=8)
     left_viz = dollar_day_table() if as_table else dollar_chart(p, 114 if small else 210, small)
-    if small:
-        spent_sec = (
-            f'<section aria-label="Dollars spent">'
-            f'{usg.head("Dollars spent", "", usg.span(p))}'
-            f'<div style="display: flex; flex-direction: column; gap: 10px; margin-top: 8px">'
-            f'{left_viz}'
-            f'<div><div style="display: flex; justify-content: flex-end; margin-bottom: 5px">{ways}</div>{dollar_by_issue(p, True)}</div>'
-            f'</div></section>'
-        )
-        inner = dollar_limits(p, True) + spent_sec
-        screen_ = sidebar_spend(p, "usage", True) + main(usage_keys_head() + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 10px 18px 0; display: flex; flex-direction: column; gap: 12px">{inner}</div>') + thumb(72, 270)
-        return page("Usage and stats: API keys, small window", p, screen_, True, mode=mode)
     both = (
-        f'<div style="display: flex; gap: 28px; margin-top: 10px">'
-        f'<div style="flex: 1 1 0; min-width: 0">{left_viz}</div>'
-        f'<div style="flex: 0 0 624px; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{ways}</div>{dollar_by_issue(p)}</div>'
+        f'<div style="display: flex; {"flex-direction: column; gap: 10px" if small else "gap: 28px"}; margin-top: 10px">'
+        f'<div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{left_viz}</div>'
+        f'<div style="flex: {"none" if small else "0 0 624px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{ways}</div>{dollar_by_issue(p)}</div>'
         f'</div>'
     )
-    foot = (
-        f'<p style="margin: 10px 0 0; max-width: 78ch; {SMALL}; line-height: 1.5; {MUT}">'
-        f'A careful count from each company’s price list, not your bill. Your plans stand on the <a href="Usage.dc.html" style="{LINK}">AI plans</a> tab. Press any number to see the runs behind it.'
-        f'</p>'
-    )
-    spent_sec = (
-        f'<section aria-label="Dollars spent">'
-        f'{usg.head("Dollars spent", f"In 30 days: {d_cents(TOTAL_30_CENTS)} ({d_cents(COUNTED_CENTS)} counted, {d_cents(EST_CENTS)} estimated)", usg.span(p))}'
-        f'{both}{foot}</section>'
-    )
-    screen_ = sidebar_spend(p, "usage") + main(usage_keys_head() + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 16px 24px 0; display: flex; flex-direction: column; gap: 20px">{dollar_limits(p)}{spent_sec}</div>')
+    change = comparison(TOTAL_30_CENTS / 100, 100)
+    paid = (f'<section aria-label="Dollars spent">'
+            f'{usg.head("Paid", d_cents(TOTAL_30_CENTS), period(p, small=small))}'
+            f'<p style="margin: 6px 0 0; {MUT}">November 19 – December 18 · {change} · '
+            f'{d_cents(COUNTED_CENTS)} counted, {d_cents(EST_CENTS)} estimated</p>{both}'
+            f'<p style="margin: 10px 0 0; {SMALL}; line-height: 1.5; {MUT}">'
+            f'Check your bill for the final amount. See what’s included in your plan under '
+            f'<a href="Usage.dc.html" style="{LINK}">AI plans</a>. Press any number to see the runs behind it.</p></section>')
+    screen_ = sidebar_spend(p, "usage", small) + main(
+        heading("keys", small) +
+        f'<div role="region" aria-label="API key usage" tabindex="0" style="flex: 1; min-height: 0; overflow: auto; '
+        f'padding: {"10px 18px" if small else "16px 24px"}; display: flex; flex-direction: column; gap: {12 if small else 20}px">'
+        f'{dollar_limits(p, small)}{paid}</div>')
     label = "Usage and stats: API keys, as a table" if as_table else "Usage and stats: API keys"
-    return page(label, p, screen_, mode=mode)
+    return page(label, p, screen_, small, mode=mode)
 
 # ------------------------------------------------ Export rows for build.py (second half: keys2)
 KY2 = [
