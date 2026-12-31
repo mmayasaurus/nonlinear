@@ -219,6 +219,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
+  place_note: null
   change_part: ScreenSaved
   screen_back: ScreenSaved
   ask_screens: ScreensAsked
@@ -870,8 +871,15 @@ export function kindOf(op: Op): Kind {
 }
 
 /** Nothing else that a window loads may wait for this one. */
+/** Notes on code are looked for in their files, and git is asked. Those of a canvas aren't. */
+function readsCode(op: Op): boolean {
+  if (typeof op !== 'object') return false
+  if ('notes' in op) return typeof op.notes === 'object' && !('canvas' in op.notes)
+  return 'add_note' in op ? 'lines' in op.add_note.pin : callName(op) === 'place_note'
+}
+
 export function asksOthers(op: Op): boolean {
-  return callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
+  return readsCode(op) || callName(op) === 'ask_pause' || askOthers.has(chatName(op) ?? callName(op))
 }
 
 /** Its answer can take minutes, and the server is at work on it all that time. */

@@ -25,7 +25,7 @@ import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { asOneLine, lastOf } from '../said/folders.ts'
-import { Changes, type LineRange, type NotesHere, type QuotedLines, type Side } from './changes.tsx'
+import { Changes, OpenThread, readingIn, type LineRange, type NotesHere, type QuotedLines, type Side } from './changes.tsx'
 import { first, inOrder, isHidden, nameOf, newest, placeOf } from './files.ts'
 import { countOf } from './notes.tsx'
 import type { CodeNotes } from './use-notes.tsx'
@@ -87,7 +87,7 @@ export interface CodeTabProps {
   /** The button that hands the folder to another app. */
   openIn: ReactNode
   /** The notes on the code, for those pages that show them. `aside` takes the place of the list of files. */
-  notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { aside?: ReactNode } | undefined
+  notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { aside?: ReactNode; loose?: ReactNode } | undefined
   /** Draws the open file, below what stands at its top. */
   open: (file: CodeChange, details: Details) => ReactNode
 }
@@ -208,12 +208,14 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
               </div>
             ) : <div className="code-folder"><FolderPath>{folder.path}</FolderPath></div>}
             {look && <div className="code-branch"><strong><AsNamed>{look.branch ?? 'No branch'}</AsNamed></strong><small>{look.compared_with}</small></div>}
-            {notes && <Button size="snug" icon="comment" aria-expanded={notes.isListed} onPress={() => { notes.list(!notes.isListed) }}>{countOf(notes.count)}</Button>}
+            {notes && <Button size="snug" icon="comment" data-lists-notes="" aria-expanded={notes.isListed} onPress={() => { notes.list(!notes.isListed) }}>{countOf(notes.count)}</Button>}
             {openIn}
           </div>}
-          {notes?.waits && <WhileHere className="scode-mark-bar"><small>{notes.waits.says}</small><Button size="snug" onPress={notes.waits.does}>{notes.waits.act}</Button></WhileHere>}
+          {notes?.waits && <WhileHere className="scode-mark-bar" returnTo={readingIn}><small>{notes.waits.says}</small><Button size="snug" onPress={notes.waits.does}>{notes.waits.act}</Button></WhileHere>}
           {problem !== undefined && look && <p className="code-message" role={statusRole}>{problem} You’re seeing the files as of <When at={look.at} form="at" />.</p>}
           {problem !== undefined && !look && <Empty icon="folder" title="Can’t show this folder">{problem}</Empty>}
+          {/* A note can be read and answered wherever its file went. */}
+          {!current && (look || problem !== undefined) && notes?.loose}
           {problem === undefined && !look && <p className="code-message" role={statusRole}>Checking files…</p>}
           {look && (current ? <Fragment key={currentKey}>{open(current, {
             heading: (single || !isSmall) && <h2><AsNamed>{nameOf(current.path)}</AsNamed></h2>,
@@ -347,6 +349,7 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
     <section className="code-file" aria-label="File changes" tabIndex={-1} ref={section}>
       {!file || hidden ? head(null) : null}
       {problem !== undefined && <p className="code-message" role={statusRole}>{problem}</p>}
+      {notes && (restricted || hidden || (!file && problem !== undefined)) && <OpenThread notes={notes} />}
       {hidden ? (
         <Empty icon="key" title="This file may hold passwords" actions={<Button isPending={isShowing} onPress={() => { stay(); onShow() }}>Show file anyway</Button>}>
           It stays visible until you open another file or leave this tab. Agents may still be able to read it.

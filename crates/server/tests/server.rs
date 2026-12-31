@@ -1536,6 +1536,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
+            // Nobody has worked on the issue in a folder.
+            OwnerOp::PlaceNote { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.

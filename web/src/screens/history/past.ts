@@ -388,7 +388,7 @@ export function whyNotUndone(lines: readonly PastLine[]): string[] {
       if (imported) return fromImport
       if (undo_reason === 'came_along') return []
       if (undo_reason === 'removed') return gone
-      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle')) return why_not
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle' || what === 'note.place')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]
