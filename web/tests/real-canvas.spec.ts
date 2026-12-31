@@ -43,10 +43,22 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await page.keyboard.press('Meta+Enter')
   await expect.poll(async () => (await agent.call({ notes: { canvas } })).map(({ body }) => body)).toEqual(['Make it green.'])
 
+  // The note becomes one issue, and says which.
+  await page.getByRole('button', { name: 'Turn into issues…' }).click()
+  await page.getByRole('button', { name: 'Create 1 issue' }).click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect.poll(async () => (await agent.call({ notes: { canvas } }))[0]?.issue).toMatch(/^TST-/)
+
+  // Another name is there after a new start too.
+  await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+  await page.getByRole('textbox', { name: 'Name of this canvas' }).fill('Lock screen')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await agent.call({ canvas: { id: canvas, at: null } })).canvas.title).toBe('Lock screen')
+
   await page.reload()
   await expect(drawing(page)).toBeVisible()
   await page.getByRole('radio', { name: 'Things' }).click()
   await expect(page.getByRole('row')).toHaveCount(2)
   await page.goBack()
-  await expect(page.getByRole('link', { name: /First sketch/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Lock screen/ })).toBeVisible()
 })

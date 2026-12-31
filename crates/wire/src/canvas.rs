@@ -26,6 +26,27 @@ pub struct CanvasRow {
     pub of: CanvasOf,
     pub title: String,
     pub change: i64,
+    /// When something was last drawn. Until then, when it was made.
+    #[serde(default)]
+    pub at: crate::Ms,
+    /// Only in a list of canvases: who drew or wrote on it, the last one first.
+    #[serde(default)]
+    pub who: Vec<String>,
+    /// Only in a list too: how many things are on it.
+    #[serde(default)]
+    pub things: u32,
+    #[serde(default)]
+    pub picked: Option<CanvasPick>,
+}
+
+/// What the owner decided on. The name and the reason are those of that day.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CanvasPick {
+    pub thing: u32,
+    pub name: String,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

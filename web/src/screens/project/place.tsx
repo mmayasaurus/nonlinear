@@ -19,7 +19,8 @@ export function useNewIssueIn(project?: ProjectView) {
 }
 
 /** A page of a project below its head, which is the same on all of them. */
-export function ProjectPlace({ project, page, children }: { project: ProjectView; page: 'issues' | 'brain' | 'canvases'; children: ReactNode }) {
+/** `action`: what this page adds, at the head, in the place of "New issue". */
+export function ProjectPlace({ project, page, action, children }: { project: ProjectView; page: 'issues' | 'brain' | 'canvases'; action?: ReactNode; children: ReactNode }) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
@@ -43,6 +44,7 @@ export function ProjectPlace({ project, page, children }: { project: ProjectView
         setAsking(true)
       }}
       crew={here}
+      action={action}
       onNew={isBuilt('/new') ? onNew : undefined}
       off={off}
     >

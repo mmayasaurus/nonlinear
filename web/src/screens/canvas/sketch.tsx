@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from 'react'
+import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import { boxOf, typeOf, wordsOf } from './said.ts'
+
+// A small picture of a canvas, for the lists of canvases. Drawn from what the server has, so it is always
+// as new as the canvas. Excalidraw stays out of it: it is big, and only an open canvas needs it.
+
+type Point = readonly [number, number]
+interface Drawn {
+  thing: CanvasThing
+  x: number
+  y: number
+  w: number
+  h: number
+  points: readonly Point[]
+}
+
+const number = (one: unknown) => (typeof one === 'number' && Number.isFinite(one) ? one : 0)
+const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {}) as Record<string, unknown>
+/** What a hand draws can have thousands of points. In a small picture nobody misses most of them. */
+const MOST = 60
+
+function placeOf(thing: CanvasThing): Drawn {
+  const { x, y, width, height, points, fontSize } = bodyOf(thing)
+  const all = (Array.isArray(points) ? points : []) as Point[]
+  const each = Math.max(1, Math.ceil(all.length / MOST))
+  const some = all.filter((_, i) => i % each === 0 || i === all.length - 1).map(([px, py]) => [number(px), number(py)] as const)
+  const words = typeOf(thing) === 'text' ? wordsOf(thing).split('\n') : []
+  const size = number(fontSize) || 20
+  const [w, h] = [number(width) || Math.max(0, ...words.map((line) => line.length)) * size * 0.55, number(height) || words.length * size * 1.25]
+  if (some.length === 0) return { thing, x: number(x), y: number(y), w, h, points: [[0, 0], [w, h]] }
+  // An arrow can begin at its right end.
+  const [left, top] = [Math.min(...some.map(([px]) => px)), Math.min(...some.map(([, py]) => py))]
+  return { thing, x: number(x) + left, y: number(y) + top, w: Math.max(...some.map(([px]) => px)) - left, h: Math.max(...some.map(([, py]) => py)) - top, points: some.map(([px, py]) => [px - left, py - top]) }
+}
+
+/** The colors are those of whoever drew it. Black is what nobody chose, so it follows the theme. */
+// eslint-disable-next-line no-restricted-syntax -- Excalidraw's own black, which only means that nobody chose a color
+const usual: ReadonlySet<unknown> = new Set(['#1e1e1e', '#000000'])
+const inkOf = (color: unknown) => (typeof color !== 'string' || usual.has(color) ? 'var(--ink)' : color)
+const groundOf = (color: unknown) => (typeof color !== 'string' || color === 'transparent' ? 'none' : color)
+
+function One({ drawn: { thing, x, y, w, h, points }, inside, getPicture }: { drawn: Drawn; inside: string | undefined; getPicture: (sha: string) => Promise<Blob> }) {
+  const body = bodyOf(thing)
+  const type = typeOf(thing)
+  const stroke = inkOf(body['strokeColor'])
+  const size = number(body['fontSize']) || 20
+  const lines = type === 'text' ? wordsOf(thing).split('\n') : (inside ?? wordsOf(thing)).split('\n')
+  const shape = { stroke, fill: groundOf(body['backgroundColor']), strokeWidth: Math.max(1.5, number(body['strokeWidth'])) }
+  const middle = { x: x + w / 2, y: y + h / 2 }
+  if (type === 'image') return <Picture sha={String(body['fileId'])} {...{ x, y, w, h, getPicture }} />
+  if (type === 'text') return <text x={x} y={y + size} fill={stroke} fontSize={size}>{lines.map((line, i) => <tspan key={i} x={x} dy={i === 0 ? 0 : size * 1.25}>{line}</tspan>)}</text>
+  const path = points.map(([px, py]) => `${(x + px).toFixed(1)} ${(y + py).toFixed(1)}`).join('L')
+  const [end, before] = [points.at(-1), points.at(-2)]
+  const turn = end && before ? Math.atan2(end[1] - before[1], end[0] - before[0]) : 0
+  /** One side of the head of an arrow. */
+  const tip = (by: number) => (end ? `M${String(x + end[0])} ${String(y + end[1])}L${String(x + end[0] - 14 * Math.cos(turn + by))} ${String(y + end[1] - 14 * Math.sin(turn + by))}` : '')
+  return (
+    <>
+      {type === 'ellipse' ? <ellipse cx={middle.x} cy={middle.y} rx={w / 2} ry={h / 2} {...shape} />
+        : type === 'diamond' ? <path d={`M${String(middle.x)} ${String(y)}L${String(x + w)} ${String(middle.y)}L${String(middle.x)} ${String(y + h)}L${String(x)} ${String(middle.y)}z`} {...shape} />
+        : type === 'arrow' || type === 'line' || type === 'freedraw' ? <path d={`M${path}${type === 'arrow' ? tip(0.5) + tip(-0.5) : ''}`} {...shape} fill="none" />
+        : <rect x={x} y={y} width={w} height={h} rx={type === 'frame' ? 16 : 10} {...shape} />}
+      {type !== 'frame' && lines.join('').trim() !== '' && (
+        <text x={middle.x} y={middle.y + size * 0.35 - (lines.length - 1) * size * 0.62} fill={stroke} fontSize={size} textAnchor="middle">
+          {lines.map((line, i) => <tspan key={i} x={middle.x} dy={i === 0 ? 0 : size * 1.25}>{line}</tspan>)}
+        </text>
+      )}
+    </>
+  )
+}
+
+function Picture({ sha, x, y, w, h, getPicture }: { sha: string; x: number; y: number; w: number; h: number; getPicture: (sha: string) => Promise<Blob> }) {
+  const href = usePicture(sha, getPicture)
+  return href === undefined ? <rect x={x} y={y} width={w} height={h} fill="var(--sel)" /> : <image href={href} x={x} y={y} width={w} height={h} preserveAspectRatio="none" />
+}
+
+/** A picture that the server keeps, as an address for the page. Nothing until it is there. */
+export function usePicture(sha: string | null, getPicture: (sha: string) => Promise<Blob>): string | undefined {
+  const [its, setIts] = useState<{ sha: string; address: string }>()
+  const get = useRef(getPicture)
+  useEffect(() => { get.current = getPicture })
+  useEffect(() => {
+    if (sha === null) return
+    let address: string | undefined
+    let isOver = false
+    get.current(sha).then((blob) => {
+      if (isOver) return
+      address = URL.createObjectURL(blob)
+      setIts({ sha, address })
+    }, () => undefined) // Its place stays empty.
+    return () => {
+      isOver = true
+      if (address !== undefined) URL.revokeObjectURL(address)
+    }
+  }, [sha])
+  return its && its.sha === sha ? its.address : undefined
+}
+
+/** `picked`: the number of the design that was picked. The others are paler then. */
+export function Sketch({ things, picked, getPicture }: { things: readonly CanvasThing[]; picked?: number | undefined; getPicture: (sha: string) => Promise<Blob> }) {
+  const all = things.map(placeOf)
+  const boxes = new Set(all.map(({ thing }) => thing.id))
+  /** Words that stand in a box are drawn with it. */
+  const inside = new Map(things.flatMap((thing) => {
+    const box = boxOf(thing)
+    return box !== undefined && boxes.has(box) ? [[box, wordsOf(thing)] as const] : []
+  }))
+  const shown = all.filter(({ thing }) => {
+    const box = boxOf(thing)
+    return box === undefined || !boxes.has(box)
+  })
+  if (shown.length === 0) return null
+  const edge = 24
+  const [left, top] = [Math.min(...shown.map(({ x }) => x)) - edge, Math.min(...shown.map(({ y }) => y)) - edge]
+  const [right, bottom] = [Math.max(...shown.map(({ x, w }) => x + w)) + edge, Math.max(...shown.map(({ y, h }) => y + h)) + edge]
+  const best = shown.find(({ thing }) => thing.n === picked)
+  const isPale = ({ thing, x, y }: Drawn) => best !== undefined && thing.n !== picked && !(x >= best.x && y >= best.y && x <= best.x + best.w && y <= best.y + best.h)
+  return (
+    <svg className="canvas-sketch" viewBox={`${String(left)} ${String(top)} ${String(right - left)} ${String(bottom - top)}`} aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
+      {shown.map((drawn) => <g key={drawn.thing.id} opacity={isPale(drawn) ? 0.4 : undefined}><One drawn={drawn} inside={inside.get(drawn.thing.id)} getPicture={getPicture} /></g>)}
+    </svg>
+  )
+}

@@ -82,7 +82,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::SettleNote { .. } => a_drawing_in_two_places,
+            OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -106,7 +106,9 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
-            WindowOp::CanvasSince { .. } | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
+            WindowOp::CanvasSince { .. }
+            | WindowOp::WhoWaits { .. }
+            | WindowOp::FinishShapes { .. } => a_drawing_in_two_places,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -2295,6 +2297,38 @@ async fn a_drawing_in_two_places() {
     .await;
     let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
     assert_eq!(notes[0].replies[0].id, reply);
+    // One note becomes one issue.
+    let into = || {
+        Op::Owner(OwnerOp::NoteToIssue {
+            note,
+            issue: plain("Move the box"),
+            anyway: true,
+        })
+    };
+    let made: Filed = ask(&s, &window, into()).await;
+    refused(&s, &window, into()).await;
+    let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
+    assert_eq!(notes[0].issue, Some(made.id));
+    // The window sees who waits, and only as long as they do.
+    let who = async || -> Vec<String> {
+        ask(&s, &window, Op::Window(WindowOp::WhoWaits { canvas })).await
+    };
+    assert_eq!(who().await, [""; 0]);
+    let after = s.store.newest().unwrap().event;
+    let waits = ask::<CanvasNews>(
+        &s,
+        &a,
+        Op::Wait {
+            canvas: Some(canvas),
+            after: Some(after),
+            hold_ms: Some(1_000),
+        },
+    );
+    let looks = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        who().await
+    };
+    assert_eq!(tokio::join!(waits, looks).1, ["agent-a"]);
 }
 
 #[tokio::test]

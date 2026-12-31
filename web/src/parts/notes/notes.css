@@ -124,6 +124,16 @@
         font-size: 14px;
       }
     }
+    > header .note-far {
+      flex: none;
+      margin: 0;
+    }
+    > .note-filed {
+      flex: none;
+      margin: 0;
+      padding: 0 14px 10px 52px;
+      font-size: 13px;
+    }
     > .note-far {
       flex: none;
       margin: 0;

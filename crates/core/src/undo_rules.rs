@@ -346,7 +346,7 @@ pub(crate) fn way(kind: &str) -> Way {
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
         "attachment.add" | "board.renumber" | "claim.end" | "draft.set" | "label.create"
-        | "session.end" => Way::None,
+        | "note.issue" | "session.end" => Way::None,
         _ => Way::Never,
     }
 }

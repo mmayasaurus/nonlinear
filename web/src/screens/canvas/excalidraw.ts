@@ -192,13 +192,46 @@ export function draw(api: Api, shapes: readonly Record<string, unknown>[], selec
   })
 }
 
-/** Changes shapes as a hand would. What stands in a box moves with it. */
+/** An empty screen to draw on. Whatever is drawn on it belongs to it from then on. */
+export function addScreen(api: Api, name: string, { x, y, w, h }: Area): void {
+  const made = asShapes(convertToExcalidrawElements([{ type: 'rectangle', x, y, width: w, height: h, customData: { frame: name } }])).map(asFrame)
+  api.updateScene({
+    elements: [...api.getSceneElementsIncludingDeleted(), ...asElements(made)],
+    appState: { selectedElementIds: Object.fromEntries(made.map(({ id }) => [id, true as const])) },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
+/** Zooms around the middle of what is in sight. */
+export function zoomTo(api: Api, zoom: number, room: { w: number; h: number }): void {
+  const next = Math.min(30, Math.max(0.1, zoom))
+  const { scrollX, scrollY, zoom: now } = api.getAppState()
+  const off = (size: number) => size / 2 / next - size / 2 / now.value
+  api.updateScene({ appState: { zoom: { value: next as AppState['zoom']['value'] }, scrollX: scrollX + off(room.w), scrollY: scrollY + off(room.h) }, captureUpdate: CaptureUpdateAction.NEVER })
+}
+
+/** Changes shapes as a hand would. What stands in a box moves with it, and what is on a screen too. */
 export function change(api: Api, ids: readonly string[], to: (shape: Shape) => Partial<Shape>): void {
   const all = new Set(ids)
+  const shapes = asShapes(api.getSceneElementsIncludingDeleted())
+  const goesWith = (shape: Shape, by: 'containerId' | 'frameId') => typeof shape[by] === 'string' && all.has(shape[by])
+  for (const by of ['frameId', 'containerId'] as const) for (const shape of shapes) if (goesWith(shape, by)) all.add(shape.id)
+  api.updateScene({
+    elements: asElements(shapes.map((shape) => {
+      if (!all.has(shape.id) || shape.isDeleted) return shape
+      return { ...shape, ...to(shape), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+    })),
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
+/** Takes one away, with the words in it. What was drawn on a screen stays, as when Excalidraw deletes one. */
+export function takeAway(api: Api, id: string): void {
   api.updateScene({
     elements: asElements(asShapes(api.getSceneElementsIncludingDeleted()).map((shape) => {
-      if (!all.has(shape.id) && !(typeof shape['containerId'] === 'string' && all.has(shape['containerId']))) return shape
-      return { ...shape, ...to(shape), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+      const goes = shape.id === id || shape['containerId'] === id
+      if (shape.isDeleted || (!goes && shape['frameId'] !== id)) return shape
+      return { ...shape, ...(goes ? { isDeleted: true } : { frameId: null }), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
     })),
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   })
@@ -242,12 +275,14 @@ export async function pictureOf(api: Api, area: Area, margin: number, mark: (on:
 /** A copy beside it, with the words that stand in it. */
 export function copy(api: Api, id: string): void {
   const all = asShapes(api.getSceneElements())
-  const its = all.filter((shape) => shape.id === id || shape['containerId'] === id)
+  const parts = new Set([id, ...all.filter((shape) => shape['frameId'] === id).map((shape) => shape.id)])
+  const its = all.filter((shape) => parts.has(shape.id) || (typeof shape['containerId'] === 'string' && parts.has(shape['containerId'])))
   const names = new Map(its.map((shape) => [shape.id, crypto.randomUUID()]))
   const made = its.map((shape) => ({
     ...structuredClone(shape), id: names.get(shape.id), index: null, version: 1,
     x: Number(shape['x']) + 24, y: Number(shape['y']) + 24,
     ...(typeof shape['containerId'] === 'string' && { containerId: names.get(shape['containerId']) }),
+    ...(shape['frameId'] === id && { frameId: names.get(id) }),
     // An arrow leads to the first one, and not to its copy.
     boundElements: ((shape['boundElements'] as { id: string; type: string }[] | null) ?? []).flatMap((one) => (names.has(one.id) ? [{ ...one, id: names.get(one.id) }] : [])),
   }))

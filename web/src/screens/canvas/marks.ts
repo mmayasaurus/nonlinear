@@ -3,12 +3,16 @@ import type { CanvasMark } from '../../wire/CanvasMark.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import type { On } from '../../wire/On.ts'
-import { kindOf, nameOf } from './said.ts'
+import { insideOf, kindOf, nameOf, titled } from './said.ts'
 import type { Shape } from './sync.ts'
 
 // Where a note is: a spot, an area or a loop, and which things it lies on.
 
+/** A note about all of the canvas has no spot on it. */
+export const isWhole = (mark: CanvasMark): mark is 'whole' => mark === 'whole'
+
 export function areaOf(mark: CanvasMark): Area {
+  if (isWhole(mark)) return { x: 0, y: 0, w: 0, h: 0 }
   if ('point' in mark) return { ...mark.point, w: 0, h: 0 }
   if ('box' in mark) return mark.box
   const [xs, ys] = [mark.loop.map(([x]) => x), mark.loop.map(([, y]) => y)]
@@ -58,6 +62,7 @@ export function liesOn(mark: CanvasMark, shapes: readonly Shape[], things: Reado
     knows. Without any it stays where it was put. */
 export function markNow({ pin }: NoteView, shapes: ReadonlyMap<number, Shape>): CanvasMark {
   const { mark, on } = pin.canvas.spot
+  if (isWhole(mark)) return mark
   const places = on.map((one) => {
     const shape = shapes.get(one.thing)
     return shape && !shape.isDeleted ? { at: placeOf(shape), its: one.within } : null
@@ -75,6 +80,7 @@ export function markNow({ pin }: NoteView, shapes: ReadonlyMap<number, Shape>): 
 
 /** "on “Answers”", "on 3 things", "on an area". */
 export function whereIs(mark: CanvasMark, on: readonly On[], things: readonly CanvasThing[]): string {
+  if (isWhole(mark)) return 'on the whole canvas'
   const [first] = on
   if (first && on.length > 1) return `on ${String(on.length)} things`
   const thing = first && things.find(({ n }) => n === first.thing)
@@ -84,10 +90,39 @@ export function whereIs(mark: CanvasMark, on: readonly On[], things: readonly Ca
 
 /** As an SVG path. */
 export function pathOf(mark: CanvasMark): string {
-  if ('point' in mark) return ''
+  if (isWhole(mark) || 'point' in mark) return ''
   if ('box' in mark) {
     const { x, y, w, h } = mark.box
     return `M${String(x)} ${String(y)}h${String(w)}v${String(h)}h${String(-w)}z`
   }
   return `M${mark.loop.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}z`
+}
+
+/** One part that can be pointed at: a thing, with where it is and what it is called. */
+export interface PartAt {
+  id: string
+  area: Area
+  name: string
+}
+/** The smallest thing at a spot, so what is on a screen comes before the screen. */
+export function partAt({ x, y }: { x: number; y: number }, shapes: readonly Shape[], things: ReadonlyMap<string, CanvasThing>): PartAt | null {
+  const [on] = liesOn({ point: { x, y } }, shapes, things)
+  return on ? partOf([...things.values()].find(({ n }) => n === on.thing), shapes, things) : null
+}
+export function partOf(thing: CanvasThing | undefined, shapes: readonly Shape[], things: ReadonlyMap<string, CanvasThing>): PartAt | null {
+  const shape = thing && shapes.find(({ id }) => id === thing.id)
+  return shape && !shape.isDeleted ? { id: thing.id, area: placeOf(shape), name: titled(thing, insideOf([...things.values()]).get(thing.id)) } : null
+}
+
+/** A drag around something: a box if the hand went straight to the other corner, and a loop if it
+    went around and came back. */
+export function dragged(way: readonly (readonly [number, number])[]): CanvasMark | null {
+  const [first, last] = [way[0], way.at(-1)]
+  if (!first || !last) return null
+  const far = way.reduce((sum, [x, y], i) => {
+    const [px, py] = way[i - 1] ?? [x, y]
+    return sum + Math.hypot(x - px, y - py)
+  }, 0)
+  if (far > 1.8 * Math.hypot(last[0] - first[0], last[1] - first[1])) return { loop: way.map(([x, y]) => [x, y]) }
+  return { box: { x: Math.min(first[0], last[0]), y: Math.min(first[1], last[1]), w: Math.abs(last[0] - first[0]), h: Math.abs(last[1] - first[1]) } }
 }

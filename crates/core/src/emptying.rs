@@ -1105,11 +1105,11 @@ const BLANK: &[(TrashKind, &str)] = &[
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
-    (TrashKind::Note, "UPDATE notes SET pin='{}',picture=NULL,body='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Note, "UPDATE notes SET pin='{}',picture=NULL,made_issue=NULL,body='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM note_seen WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM canvas_files WHERE note_id IN (SELECT value FROM json_each(:these))"),
-    (TrashKind::Canvas, "UPDATE canvases SET title='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Canvas, "UPDATE canvases SET title='',picked=NULL,trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_changes WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(:these))"),

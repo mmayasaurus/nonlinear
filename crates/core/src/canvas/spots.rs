@@ -25,6 +25,7 @@ pub(crate) fn check(
         || spot.change > canvas.row.change
         || spot.on.len() > 8
         || matches!(&spot.mark,CanvasMark::Loop(points) if points.is_empty())
+        || (spot.mark == CanvasMark::Whole && !spot.on.is_empty())
     {
         return Err(CoreError::Invalid(
             "Choose a spot on up to eight shapes.".into(),
@@ -89,6 +90,7 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
             *x = a.x;
             *y = a.y;
         }
+        CanvasMark::Whole => (),
         CanvasMark::Box(rect) => *rect = a,
         CanvasMark::Loop(points) => {
             let range = |axis: fn(&(f64, f64)) -> f64| {

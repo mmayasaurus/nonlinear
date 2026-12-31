@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
-import { AllCanvases, CanvasesOfIssue } from '../screens/canvas/all.tsx'
+import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.tsx'
 import { Canvas } from '../screens/canvas/canvas.tsx'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
@@ -27,7 +27,7 @@ interface Tests {
 /** A canvas as big as the window: `gallery.html?only=canvas`. `has=empty` has nothing on it, `things=2000`
     has so many things, `off` is while the server is away, and `has=backup` can't be changed. `has=all` is
     the list of all canvases of a project, `has=none` that list with nothing in it, and `has=issue` what
-    the page of an issue shows of them. */
+    the page of an issue shows of them. With `has=waiting` an agent waits for notes. */
 export function CanvasPage() {
   const from = new URLSearchParams(window.location.search)
   useLook(asked())
@@ -42,16 +42,21 @@ export function CanvasPage() {
   )
 }
 
+const NOW = Date.now()
+const drawn = new CanvasServer('Answer from the lock screen', () => undefined)
+fill(drawn)
+const inIt = drawn.view().things
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41 },
-  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6 },
-  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0 },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' } },
+  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null },
+  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null },
 ]
 function Lists({ has }: { has: string }) {
+  const [shows, onShows] = useState<Shows>('all')
   const all = has === 'none' ? [] : rows
-  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() } }
-  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue {...common} canvases={all.slice(0, 2)} /></div>
-  return <AllCanvases {...common} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
+  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: () => inIt, getPicture: () => Promise.reject(new Error('There is no picture.')) }
+  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue {...common} canvases={all} /></div>
+  return <AllCanvases {...common} {...{ shows, onShows }} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
 }
 
 function begin(has: string | null, count: number) {
@@ -87,9 +92,10 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
   useEffect(() => {
     Object.assign(window, { canvased: { server, sync, setOff } satisfies Tests & { setOff: unknown } })
   }, [server, sync])
+  const title = store.useField({ canvas: 7 }, 'title', server.row.title)
   return (
     <Canvas
-      canvas={server.row}
+      canvas={{ ...server.row }}
       first={first}
       news={news?.view}
       notes={server.notes}
@@ -97,6 +103,16 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       parent={{ name: 'TST-14', href: '/issue/TST-14' }}
       people={people}
       askable={crew}
+      waiting={has === 'waiting' ? ['agent-a'] : []}
+      title={title}
+      issues={[{ id: 'TST-14', title: 'Answer a question from the lock screen' }, { id: 'TST-9', title: 'Drag a card between columns' }]}
+      issueHref={(id) => `/issue/${id}`}
+      onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
+      onIssue={({ note, title: called }) => {
+        if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
+        toast({ text: `“${called}” was created.` })
+        return Promise.resolve()
+      }}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? Promise.resolve(file) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}
@@ -105,7 +121,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}
-      onTrash={() => { toast({ text: 'The canvas is in the trash.' }) }}
+      onTrash={() => { toast({ text: 'The canvas moved to Trash.' }) }}
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}
       off={off}

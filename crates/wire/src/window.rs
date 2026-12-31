@@ -27,6 +27,11 @@ pub enum WindowOp {
         canvas: i64,
         since: i64,
     },
+    /// The names of the agents that wait for notes on this canvas right now. Ask again when
+    /// the notes change.
+    WhoWaits {
+        canvas: i64,
+    },
     FinishShapes {
         canvas: i64,
         seen: i64,

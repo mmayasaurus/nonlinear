@@ -1903,6 +1903,13 @@ fn every_column_with_a_text_is_thought_of() {
             "end_reason ended_by kind quiet_run quiet_program session_id",
         ),
         ("comments", "author kind"),
+        // A guard keeps the changes of a drawing as they are. They go as whole lines, with the canvas.
+        ("canvas_changes", "say things touched"),
+        ("canvas_files", "sha"),
+        ("canvases", "created_by"),
+        ("notes", "author for_who picture pin_kind state"),
+        ("note_replies", "author change_ref"),
+        ("note_seen", "who"),
         // A line of the inbox has no words: which of a few kinds it is, and the numbers of
         // the events that it is about, and who is told. It goes with its issue.
         ("inbox", "events kind whose"),
@@ -2012,6 +2019,14 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &id);
+    let drawing = json!({"canvas":canvas,"seen":0,"say":WORD,"steps":[{"add":{"type":"text","name":WORD,"text":WORD}}]});
+    b.store
+        .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
+        .unwrap();
+    b.store
+        .answer_note(&owner_ctx(), note, WORD, false, None)
+        .unwrap();
     // And a chat, with a file and an answer that failed.
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
@@ -2038,6 +2053,9 @@ fn every_column_with_a_text_is_thought_of() {
             | ("asks", "choices")
             | ("issues", "touches")
             | ("chats", "tuning" | "copies") => format!("'[\"{WORD}\"]'"),
+            ("canvases", "picked") => {
+                format!("'{{\"thing\":1,\"name\":\"{WORD}\",\"why\":\"{WORD}\"}}'")
+            }
             ("claims" | "sessions" | "work_places", _) => format!("'/work/{branch}'"),
             // No two statuses have the same name, and no two versions the same place.
             _ => format!("'{WORD}' || rowid"),

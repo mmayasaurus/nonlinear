@@ -719,6 +719,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::SettleNote { .. }
+                | OwnerOp::NoteToIssue { .. }
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
@@ -747,6 +748,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             },
             Op::Window(one) => match one {
                 WindowOp::CanvasSince { .. }
+                | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }
                 | WindowOp::AddLink { .. }
                 | WindowOp::Waiting

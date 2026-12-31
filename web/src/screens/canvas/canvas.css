@@ -63,6 +63,405 @@
     }
   }
 
+  /* The head: what a canvas is called, and who is at it. */
+  .canvas-screen .page-head h1 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    .button {
+      max-width: 100%;
+      height: 30px;
+      margin-left: -8px;
+      padding: 0 8px;
+      font: inherit;
+    }
+  }
+  .canvas-naming {
+    display: block;
+    width: min(320px, 40vw);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .canvas-here {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px 0 5px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .canvas-here-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--done);
+
+    &[data-draws] {
+      background: var(--prog);
+    }
+  }
+  .canvas-into-button {
+    display: flex;
+  }
+  @container screen (max-width: 860px) {
+    .canvas-here > :nth-child(2) {
+      display: none;
+    }
+  }
+
+  /* An empty one. */
+  .canvas-start {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    align-items: start;
+    padding: 24px 20px 92px;
+    overflow: auto;
+    container: canvas-start / inline-size;
+    pointer-events: none;
+    user-select: text;
+  }
+  .canvas-start-inside {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: min(800px, 100%);
+    margin: clamp(0px, 4vh, 60px) auto 0;
+
+    p {
+      margin: 0;
+    }
+    section,
+    .canvas-start-with {
+      pointer-events: auto;
+    }
+  }
+  .canvas-start-title {
+    font-family: var(--font-head);
+    font-size: 26px;
+    text-align: center;
+  }
+  .canvas-start-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+
+    > section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+      padding: 20px 22px 22px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+      --ko: var(--card);
+      box-shadow: 0 8px 26px color-mix(in srgb, var(--ink) 8%, transparent);
+    }
+    h2 {
+      font-size: 17px;
+    }
+    h2 + p,
+    .canvas-start-says {
+      color: var(--mut);
+      text-wrap: pretty;
+    }
+    .canvas-start-says {
+      font-size: 13px;
+    }
+    .button-tall {
+      justify-content: center;
+      margin-top: auto;
+    }
+  }
+  .canvas-start-doodle {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    min-height: 120px;
+    border-radius: 10px;
+    background: var(--well);
+
+    svg {
+      width: min(300px, 90%);
+    }
+  }
+  .canvas-start-who {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .canvas-start-with {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    color: var(--mut);
+  }
+  .canvas-start-drop {
+    color: var(--mut);
+    font-size: 13px;
+    text-align: center;
+  }
+  @container canvas-start (max-width: 560px) {
+    .canvas-start-cards {
+      grid-template-columns: 1fr;
+    }
+    .canvas-start-doodle {
+      display: none;
+    }
+  }
+
+  .canvas-zoom {
+    position: absolute;
+    right: 14px;
+    bottom: 20px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--well) 86%, transparent);
+
+    .button {
+      padding: 0 8px;
+    }
+  }
+  .canvas-size {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  /* The one that the list or the pointer is on. */
+  .canvas-ring {
+    position: absolute;
+    border: 2px solid var(--acc);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--acc) 9%, transparent);
+    box-shadow: 0 0 0 1.5px var(--card);
+
+    > span {
+      position: absolute;
+      top: -2px;
+      left: calc(100% + 4px);
+      max-width: 240px;
+      padding: 1px 7px 2px;
+      border-radius: 5px;
+      background: var(--acc);
+      color: var(--onacc);
+      font-size: 13px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+  }
+  .canvas-picked {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    translate: -13px -13px;
+    border-radius: 13px;
+    background: var(--done);
+    --ko: var(--done);
+    box-shadow: 0 0 0 2px var(--card);
+    color: var(--panel);
+  }
+
+  .canvas-before-now {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 9px 0 6px;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+
+    figure {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      margin: 0;
+    }
+    img {
+      max-width: 100%;
+      max-height: 90px;
+      border-radius: 6px;
+    }
+    figcaption {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .canvas-side-foot {
+    flex: none;
+    margin: 0;
+    padding: 11px 16px 13px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .canvas-side-body:has(> .canvas-talk) {
+    display: flex;
+    overflow: hidden;
+  }
+  .canvas-talk {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+
+    > .nothing {
+      flex: 1;
+      margin: 20px 16px;
+    }
+  }
+  .canvas-talk-said {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 14px;
+    overflow: auto;
+    list-style: none;
+    outline-offset: -2px;
+
+    > li {
+      display: flex;
+      gap: 9px;
+
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+    > li[data-own] {
+      margin-left: 32px;
+      padding: 8px 12px;
+      border-radius: 12px 12px 4px 12px;
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+    > .canvas-talk-drew {
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--well);
+      --ko: var(--well);
+      font-size: 13px;
+
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+  .canvas-talk-write {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 11px 14px;
+    border-top: 1px solid var(--line);
+
+    p {
+      margin: 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .canvas-talk-to,
+  .canvas-talk-send {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+  .canvas-talk-send {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+  .canvas-about {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding-left: 8px;
+    border-radius: 7px;
+    background: var(--soft);
+    --ko: var(--soft);
+    font-size: 13px;
+    font-weight: 600;
+
+    > span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .canvas-into {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 14px 0;
+
+      + li {
+        border-top: 1px solid var(--line);
+      }
+      > div:last-child {
+        flex: 1;
+        min-width: 0;
+      }
+      p {
+        margin: 5px 0 0;
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+  }
+  .canvas-into-spot {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 104px;
+    height: 78px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--well);
+    overflow: hidden;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
   .canvas-tools {
     position: absolute;
     bottom: 18px;
@@ -338,11 +737,41 @@
       outline: 2px solid var(--acc);
       outline-offset: -2px;
     }
+    &[data-moving] {
+      background: var(--soft);
+      --ko: var(--soft);
+    }
     > [role='gridcell'] {
       display: flex;
       align-items: center;
       gap: 8px;
       min-height: 36px;
+    }
+  }
+  .canvas-folds {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: 0 -6px 0 -4px;
+    border-radius: 5px;
+
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    [data-expanded] > * > & svg {
+      transform: rotate(90deg);
+    }
+  }
+  .canvas-moving {
+    margin: 0;
+
+    &:not(:empty) {
+      padding: 10px 16px;
+      background: var(--soft);
+      font-size: 13px;
     }
   }
   .canvas-thing-name {
@@ -438,6 +867,8 @@
   & .main-menu-trigger,
   & .layer-ui__wrapper__top-right,
   & .layer-ui__wrapper__footer-right,
+  /* Ours stands at the right. */
+  & .zoom-actions,
   & .HintViewer,
   & [data-testid='addToLibrary'],
   & [data-testid='hyperlink'],

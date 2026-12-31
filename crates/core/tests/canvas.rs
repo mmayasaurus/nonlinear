@@ -276,3 +276,49 @@ fn a_repeated_name_or_caption_cannot_move_a_pin_with_certainty() {
     assert_eq!(find_again(&old, &parts[..2]), (Some(1), Found::Guess));
     assert_eq!(find_again(&old, &parts[1..]), (None, Found::Lost));
 }
+
+#[test]
+fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
+    use nonlinear_wire::{Change, Edit, Field, What};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "test");
+    let s = &b.store;
+    let issue = b.issue("Sketch");
+    let of = CanvasOf::Issue(issue.clone());
+    let title = "Lock screen".into();
+    let id = s.add_canvas(
+        &owner_ctx(),
+        NewCanvas {
+            of: of.clone(),
+            title,
+        },
+    );
+    let id = id.unwrap();
+    let frame = json!([{"add":{"type":"frame","name":"Two buttons","x":0,"y":0}}]);
+    s.draw(&a.ctx(), drawing(id, 0, frame)).unwrap();
+    let pick = json!({"thing":1,"name":"Two buttons","why":"Easy to hit."});
+    let set = |ctx, from: &Value, to: &Value| {
+        let (field, from, to) = (Field::Picked, from.clone(), to.clone());
+        let changes = vec![Change { field, from, to }];
+        let what = What::Canvas(id);
+        s.edit(ctx, &[Edit { what, changes }])
+    };
+    let none = Value::Null;
+    let (agent, owner) = (a.ctx(), owner_ctx());
+    assert!(set(&agent, &none, &pick).is_err());
+    let gone = json!({"thing":9,"name":"Nothing","why":""});
+    assert!(set(&owner, &none, &gone).is_err());
+    let events = set(&owner, &none, &pick).unwrap();
+    let row = || s.canvases(Actor::Owner, of.clone()).unwrap().remove(0);
+    assert_eq!(row().picked.unwrap().thing, 1);
+    assert_eq!(row().who, ["agent-a", "owner"]);
+    let brief = s.brief(&a.ctx(), &issue, None).unwrap();
+    assert!(brief.contains("Two buttons") && brief.contains("Easy to hit."));
+    // It can go back even if the design was deleted since.
+    s.draw(&a.ctx(), drawing(id, 1, json!([{"remove":{"thing":"#1"}}])))
+        .unwrap();
+    let back = s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(row().picked, None);
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(row().picked.unwrap().why, "Easy to hit.");
+}

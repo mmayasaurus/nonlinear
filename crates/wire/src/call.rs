@@ -468,6 +468,13 @@ pub enum OwnerOp {
         note: i64,
         settled: bool,
     },
+    /// Files an issue made of a note. Answers what `FileIssue` does.
+    NoteToIssue {
+        note: i64,
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+    },
     /// Answers the team's number.
     AddTeam {
         prefix: String,

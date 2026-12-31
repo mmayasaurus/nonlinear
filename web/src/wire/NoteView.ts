@@ -5,4 +5,8 @@ import type { NoteSeen } from "./NoteSeen.ts";
 import type { NoteState } from "./NoteState.ts";
 import type { PinnedTo } from "./PinnedTo.ts";
 
-export type NoteView = { id: number, pin: PinnedTo, found: Found, state: NoteState, body: string, author: string, at: number, for_who: string | null, replies: Array<NoteReply>, seen_by: Array<NoteSeen>, picture: string | null, };
+export type NoteView = { id: number, pin: PinnedTo, found: Found, state: NoteState, body: string, author: string, at: number, for_who: string | null, replies: Array<NoteReply>, seen_by: Array<NoteSeen>, picture: string | null, 
+/**
+ * The issue that was made of it, unless that is in the trash.
+ */
+issue: string | null, };

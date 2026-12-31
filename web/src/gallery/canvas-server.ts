@@ -29,8 +29,13 @@ export class CanvasServer {
   readonly #hear: () => void
 
   constructor(title: string, hear: () => void) {
-    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0 }
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null }
     this.#hear = hear
+  }
+
+  pick(picked: CanvasRow['picked']) {
+    this.row.picked = picked
+    this.#hear()
   }
 
   view(since: number | null = null): CanvasView {
@@ -112,7 +117,7 @@ export class CanvasServer {
   async note(note: NewNote, author = 'owner'): Promise<number> {
     if (author === 'owner') await this.#turn()
     const id = (this.notes.at(-1)?.id ?? 0) + 1
-    this.notes = [...this.notes, { id, ...note, for_who: note.for_who ?? 'agent-a', found: 'sure', state: 'open', author, at: Date.now(), replies: [], seen_by: [] }]
+    this.notes = [...this.notes, { id, ...note, for_who: note.for_who ?? 'agent-a', found: 'sure', state: 'open', author, at: Date.now(), replies: [], seen_by: [], issue: null }]
     this.#hear()
     return id
   }
@@ -152,11 +157,17 @@ export function fill(server: CanvasServer) {
     { type: 'arrow', id: 'a1', x: 465, y: 165, width: 0, height: 60, start: 'answer', end: 'sure' },
     { type: 'arrow', id: 'a2', x: 465, y: 345, width: 0, height: 60, start: 'sure', end: 'saved' },
   ])
+  add('agent-a', 'Added a screen with two big buttons', [
+    { type: 'frame', id: 'screen', name: 'Two big buttons', x: 640, y: 60, width: 220, height: 440 },
+    text('clock', 700, 100, '2:47', { fontSize: 36 }),
+    { type: 'rectangle', id: 'keep', name: 'Keep them', x: 660, y: 240, width: 180, height: 70, label: 'Keep them' },
+    { type: 'rectangle', id: 'drop', name: 'Remove them', x: 660, y: 330, width: 180, height: 70, label: 'Remove them' },
+  ])
   const pin = (n: number, mark: NoteView['pin']['canvas']['spot']['mark'], within = { x: 0.5, y: 0.5, w: 0, h: 0 }): NewNote['pin'] => ({ canvas: { canvas: 7, spot: { change: 3, mark, on: [{ thing: n, within }] } } })
   const began = Date.now()
   server.notes = [
-    { id: 1, pin: pin(6, { box: { x: 372, y: 82, w: 186, h: 86 } }, { x: 0, y: 0, w: 1, h: 1 }), found: 'sure', state: 'did', body: 'Say who asked first. Then I know if it’s urgent.', author: 'owner', at: began - 9 * 60_000, for_who: 'agent-a', replies: [{ id: 1, author: 'agent-a', body: 'The first line names them now.', change_ref: '3', at: began - 60_000 }], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null },
-    { id: 2, pin: pin(4, { point: { x: 145, y: 360 } }), found: 'sure', state: 'open', body: 'Is this one easy to press by accident?', author: 'owner', at: began - 5 * 60_000, for_who: 'agent-a', replies: [], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null },
-    { id: 3, pin: pin(99, { point: { x: 300, y: 200 } }), found: 'lost', state: 'open', body: 'Keep this free.', author: 'owner', at: began - 50 * 60_000, for_who: 'agent-b', replies: [], seen_by: [], picture: null },
+    { id: 1, pin: pin(6, { box: { x: 372, y: 82, w: 186, h: 86 } }, { x: 0, y: 0, w: 1, h: 1 }), found: 'sure', state: 'did', body: 'Say who asked first. Then I know if it’s urgent.', author: 'owner', at: began - 9 * 60_000, for_who: 'agent-a', replies: [{ id: 1, author: 'agent-a', body: 'The first line names them now.', change_ref: '3', at: began - 60_000 }], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null, issue: null },
+    { id: 2, pin: pin(4, { point: { x: 145, y: 360 } }), found: 'sure', state: 'open', body: 'Is this one easy to press by accident?', author: 'owner', at: began - 5 * 60_000, for_who: 'agent-a', replies: [], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null, issue: null },
+    { id: 3, pin: pin(99, { point: { x: 300, y: 200 } }), found: 'lost', state: 'open', body: 'Keep this free.', author: 'owner', at: began - 50 * 60_000, for_who: 'agent-b', replies: [], seen_by: [], picture: null, issue: null },
   ]
 }

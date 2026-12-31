@@ -159,6 +159,7 @@ fn summary(item: &CanvasThing) -> Option<String> {
     let kind = match body["type"].as_str()? {
         "freedraw" => "drawing",
         "image" => "picture",
+        "frame" => "screen",
         kind => kind,
     };
     let mut description = format!("{kind} #{}", item.n);

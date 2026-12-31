@@ -1,17 +1,24 @@
-import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { useClock } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useFocusBack, useGoesAway } from '../../parts/hanging.ts'
+import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { NoteList, NoteSign, NoteThread, Face, type People } from '../../parts/notes/notes.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
+import type { Writing } from '../../store/hooks.tsx'
 import type { Area } from '../../wire/Area.ts'
+import type { CanvasChange } from '../../wire/CanvasChange.ts'
 import type { CanvasMark } from '../../wire/CanvasMark.ts'
+import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
@@ -22,10 +29,15 @@ import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { Changes } from './changes.tsx'
 import type { Api, ExcalidrawProps } from './excalidraw.ts'
-import { areaOf, liesOn, markNow, pathOf, placeOf, whereIs } from './marks.ts'
+import { IntoIssues, type Wanted } from './into-issues.tsx'
+import { areaOf, dragged, isWhole, liesOn, markNow, partAt, partOf, pathOf, placeOf, whereIs, type PartAt } from './marks.ts'
+import { boxOf, nameOf, insideOf, titled } from './said.ts'
+import { usePicture } from './sketch.tsx'
+import { askFor, Start, type Begins } from './start.tsx'
 import type { Shape, Sync } from './sync.ts'
+import { goesOnIn, Talk, type Askable } from './talk.tsx'
 import { Things } from './things.tsx'
-import { Tools, type Marking, type Tool } from './tools.tsx'
+import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
 import './canvas.css'
 
 export interface CanvasProps {
@@ -43,8 +55,16 @@ export interface CanvasProps {
   parent: { name: string; href: string } | undefined
   people: People
   /** The crew that can be asked, with what each of them does now: "On shift". */
-  askable: readonly { name: string; portrait: string | null; says: string }[]
-  /** The drafts of `canvas-7` are `note`, `note place` and `note for`, and those of `note-4` an `answer`. */
+  askable: readonly Askable[]
+  /** The agents that wait for notes right now. */
+  waiting: readonly string[]
+  /** The name of the canvas, to write in. */
+  title: Writing
+  /** What a new canvas can begin with. */
+  issues: readonly Begins[]
+  issueHref: (id: string) => string
+  /** The drafts of `canvas-7` are `note`, `note place` and `note for`, `talk`, `ask`, `talk for`, `pick why` and
+      `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
   useDrafts: (about: string) => Drafting
   getPicture: (sha: string) => Promise<Blob>
   /** Keeps all of a picture, and gives its hash back. */
@@ -55,6 +75,9 @@ export interface CanvasProps {
   onTrashNote: (note: number) => Promise<unknown>
   onTakeBack: (event: number) => void
   onTrash: () => void
+  onPick: (pick: CanvasPick | null) => Promise<unknown>
+  /** Files an issue. The picture of its note goes along. */
+  onIssue: (wanted: Wanted & { picture: string | null }) => Promise<unknown>
   /** Where agents changed the same things as somebody here a moment ago. */
   overtaken: { things: readonly Overtaken[]; event: number } | null
   onSeenOvertaken: () => void
@@ -65,13 +88,15 @@ export interface CanvasProps {
 }
 
 type Loaded = typeof import('./excalidraw.ts')
-type Side = 'notes' | 'changes' | 'things'
+type Side = 'talk' | 'notes' | 'changes' | 'things'
 /** What of the drawing's own state the page goes by. */
 interface View {
   x: number
   y: number
   zoom: number
   tool: string
+  /** What is selected, by its IDs. */
+  selected: string
 }
 /** What a picture may be, as files that every web view can show. */
 const pictures = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml'
@@ -89,13 +114,13 @@ const noNotes: readonly NoteView[] = []
 const none: ReadonlyMap<number, Shape> = new Map()
 
 export function Canvas(props: CanvasProps) {
-  const { canvas, first, news, notes = noNotes, onApplied, sync, people, useDrafts, getPicture, keepPicture, off, readOnly, overtaken } = props
+  const { canvas, first, news, notes = noNotes, onApplied, sync, people, useDrafts, getPicture, keepPicture, off, readOnly, overtaken, onPick } = props
   const drafting = useDrafts(`canvas-${String(canvas.id)}`)
   const [loaded, setLoaded] = useState<Loaded | 'failed' | null>(null)
   const [api, setApi] = useState<Api | null>(null)
   const [isThere, setThere] = useState(false)
   const [changes, setChanges] = useState(first.changes)
-  const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1, tool: 'selection' })
+  const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1, tool: 'selection', selected: '' })
   /** Goes up with each picture that Excalidraw draws of something new, so that the notes follow. */
   const [drawn, setDrawn] = useState(0)
   const [isMarking, setIsMarking] = useState(false)
@@ -103,6 +128,14 @@ export function Canvas(props: CanvasProps) {
   const [side, setSide] = useState<Side>('notes')
   const [hasSide, setHasSide] = useState(() => window.innerWidth >= 1100)
   const [openNote, setOpenNote] = useState<number | null>(null)
+  /** What the list of things or the pointer is on. */
+  const [pointed, setPointed] = useState<string | null>(null)
+  const [picking, setPicking] = useState<CanvasThing | null>(null)
+  const [isMaking, setIsMaking] = useState(false)
+  const [isNaming, setIsNaming] = useState(props.title.isWritten)
+  /** A selection that somebody took out of their message. */
+  const [leftOut, setLeftOut] = useState('')
+  const maker = useRef<HTMLSpanElement>(null)
   const [arrived, setArrived] = useState<{ things: readonly number[]; by: string; n: number } | null>(null)
   const { stateOf, send } = useSending()
   const isSending = (key: string) => stateOf(key).isSending
@@ -147,8 +180,9 @@ export function Canvas(props: CanvasProps) {
     let before = ''
     const look = () => {
       sync.changed()
-      const { scrollX, scrollY, zoom, activeTool } = api.getAppState()
-      setView((was) => (was.x === scrollX && was.y === scrollY && was.zoom === zoom.value && was.tool === activeTool.type ? was : { x: scrollX, y: scrollY, zoom: zoom.value, tool: activeTool.type }))
+      const { scrollX, scrollY, zoom, activeTool, selectedElementIds } = api.getAppState()
+      const selected = Object.keys(selectedElementIds).sort().join(' ')
+      setView((was) => (was.x === scrollX && was.y === scrollY && was.zoom === zoom.value && was.tool === activeTool.type && was.selected === selected ? was : { x: scrollX, y: scrollY, zoom: zoom.value, tool: activeTool.type, selected }))
       // Excalidraw counts each step of each shape.
       const all = api.getSceneElementsIncludingDeleted()
       const now = `${String(all.length)} ${String(all.reduce((sum, { version }) => sum + version, 0))}`
@@ -212,6 +246,7 @@ export function Canvas(props: CanvasProps) {
   const focusDrawing = () => { ground.current?.querySelector<HTMLElement>('.excalidraw-container, .excalidraw')?.focus() }
   const choose = (to: Tool) => {
     setIsMarking(to === 'note')
+    setPointed(null)
     if (to === 'note') return
     api?.setActiveTool({ type: to })
     focusDrawing()
@@ -253,14 +288,15 @@ export function Canvas(props: CanvasProps) {
   const who = drafting.drafts['note for']?.text ?? null
   const thingsById = useMemo(() => new Map(things.map((thing) => [thing.id, thing])), [things])
   const lies = place ? liesOn(place, [...byN.values()], thingsById) : []
-  const maker = things.find(({ n }) => n === lies[0]?.thing)?.by
+  const madeBy = things.find(({ n }) => n === lies[0]?.thing)?.by
   const recipient = props.askable.find(({ name }) => name === who)?.name
-  const asked = recipient ?? props.askable.find(({ name }) => name === maker)?.name ?? null
+  const asked = recipient ?? props.askable.find(({ name }) => name === madeBy)?.name ?? null
   const current = useRef(drafting)
   useLayoutEffect(() => { current.current = drafting }, [drafting])
   const sendingNote = isSending('note')
   const placeNote = useCallback((mark: CanvasMark) => {
     if (readOnly !== undefined || sendingNote) return
+    setPointed(null)
     setPaused(false)
     drafting.write('note place', JSON.stringify(mark), undefined, 'choice')
     setIsMarking(false)
@@ -287,17 +323,22 @@ export function Canvas(props: CanvasProps) {
       setSide('notes')
     })
   }
-  const pictureFor = async (mark: CanvasMark): Promise<string | null> => {
-    if (!its || !api) return null
+  /** `isPlain`: without the mark in it. */
+  const drawSpot = async (mark: CanvasMark, isPlain = false): Promise<Blob | null> => {
+    if (!its || !api || isWhole(mark)) return null
     const area = areaOf(mark)
     const wide: Area = 'point' in mark ? { x: area.x - 60, y: area.y - 60, w: 120, h: 120 } : area
-    const blob = await its.pictureOf(api, wide, MARGIN, (on) => {
+    return its.pictureOf(api, wide, MARGIN, (on) => {
+      if (isPlain) return
       on.lineWidth = 3
       on.strokeStyle = 'red'
       const path = new Path2D(pathOf(mark))
       if ('point' in mark) path.arc(area.x, area.y, 14, 0, 2 * Math.PI)
       on.stroke(path)
     })
+  }
+  const pictureFor = async (mark: CanvasMark): Promise<string | null> => {
+    const blob = await drawSpot(mark)
     return blob && keepPicture(blob, 'spot.png')
   }
   const shown = notes.map((note) => ({ note, mark: markNow(note, byN) }))
@@ -307,13 +348,68 @@ export function Canvas(props: CanvasProps) {
   const goToNote = (id: number) => {
     setOpenNote(id)
     const one = shown.find(({ note }) => note.id === id)
-    if (!one || !api) return
+    if (!one || !api || isWhole(one.mark)) return
     const { x, y } = spotOf(one.mark, view)
     const box = ground.current?.getBoundingClientRect()
     if (!box || (x > 40 && y > 40 && x < box.width - 40 && y < box.height - 40)) return
     const area = areaOf(one.mark)
     api.updateScene({ appState: { scrollX: box.width / 2 / view.zoom - area.x, scrollY: box.height / 2 / view.zoom - area.y } })
   }
+
+  // ---- Talking, and beginning ----
+
+  const lastTalk = notes.findLast(({ pin }) => isWhole(pin.canvas.spot.mark))
+  const talksTo = [drafting.drafts['talk for']?.text, lastTalk?.for_who, lastTalk?.author, props.waiting[0], props.askable[0]?.name]
+    .find((name) => props.askable.some((one) => one.name === name)) ?? null
+  /** What is selected and the server has: a message can be about that. */
+  const selected = useMemo(() => {
+    const ids = new Set(view.selected === leftOut ? [] : view.selected.split(' '))
+    return things.filter((thing) => ids.has(thing.id) && boxOf(thing) === undefined && byN.has(thing.n)).slice(0, 8)
+  }, [things, byN, view.selected, leftOut])
+  const [firstSelected] = selected
+  const about = !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, insideOf(things).get(firstSelected.id))
+  const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: NewNote['pin']['canvas']['spot']['on'] = []) => async () => {
+    const picture = await pictureFor(mark).catch(() => null) // As with a note: the words count.
+    await props.onNote({ pin: { canvas: { canvas: canvas.id, spot: { change: sync.seen(), mark, on } } }, body, for_who: who, picture })
+  }
+  const talk = (text: string) => {
+    if (talksTo === null || readOnly !== undefined) return
+    const goesOn = goesOnIn(notes, talksTo)
+    const areas = selected.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })
+    const [x, y] = [Math.min(...areas.map((area) => area.x)), Math.min(...areas.map((area) => area.y))]
+    const what = areas.length > 0
+      ? writeTo(talksTo, text.trim(), { box: { x, y, w: Math.max(...areas.map((area) => area.x + area.w)) - x, h: Math.max(...areas.map((area) => area.y + area.h)) - y } }, selected.map(({ n }) => ({ thing: n, within: { x: 0, y: 0, w: 1, h: 1 } })))
+      : goesOn ? async () => { await props.onAnswer(goesOn.id, text.trim()) }
+      : writeTo(talksTo, text.trim())
+    send('talk', what, () => { drafting.putAway('talk', text) })
+  }
+  const ask = (text: string, versions: number) => {
+    if (talksTo === null || readOnly !== undefined) return
+    send('talk', writeTo(talksTo, askFor(text, versions)), () => {
+      drafting.putAway('ask', text)
+      setSide('talk')
+    })
+  }
+  const addScreen = ({ name, w, h }: ScreenSize) => {
+    if (!its || !api || readOnly !== undefined) return
+    const all = [...byN.values()].map(placeOf)
+    const { x, y } = middle()
+    const at = all.length === 0
+      ? { x: x - w / 2, y: y - h / 2 }
+      : { x: Math.max(...all.map((area) => area.x + area.w)) + 80, y: Math.min(...all.map((area) => area.y)) }
+    // A name is there once on a canvas.
+    const names = new Set(things.map((thing) => thing.name.toLowerCase()))
+    const free = [name, ...Array.from({ length: things.length + 1 }, (_, i) => `${name} ${String(i + 2)}`)].find((one) => !names.has(one.toLowerCase())) ?? name
+    choose('selection')
+    its.addScreen(api, free, { ...at, w, h })
+    api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom: 1 })
+  }
+  const addIssue = ({ id, title }: Begins) => {
+    if (!its || !api || readOnly !== undefined) return
+    const { x, y } = middle()
+    its.draw(api, [{ type: 'rectangle', x: x - 160, y: y - 50, width: 320, height: 100, roundness: { type: 3 }, label: { text: `${id}\n${title}`, fontSize: 18 } }])
+  }
+  const room = () => { const box = ground.current?.getBoundingClientRect(); return { w: box?.width ?? 800, h: box?.height ?? 600 } }
 
   // ---- Keys ----
 
@@ -360,7 +456,7 @@ export function Canvas(props: CanvasProps) {
       requestAnimationFrame(() => { panel.current?.focus() })
       return
     }
-    const order: readonly Side[] = ['things', 'notes', 'changes']
+    const order: readonly Side[] = ['things', 'notes', 'talk', 'changes']
     const next = order[order.indexOf(side) + 1]
     if (next && !event.shiftKey) setSide(next)
     else {
@@ -370,8 +466,12 @@ export function Canvas(props: CanvasProps) {
   }
 
   const canDraw = readOnly === undefined
-  const isEmpty = isThere && byN.size === 0 && view.tool === 'selection' && !isMarking && canDraw
+  const isBare = isThere && byN.size === 0 && view.tool === 'selection' && !isMarking && canDraw
   const openCount = notes.filter(isOpenNote).length
+  const asksFor = isBare ? notes.findLast((note) => isOpenNote(note) && isWhole(note.pin.canvas.spot.mark)) : undefined
+  const pointedThing = pointed === null ? undefined : thingsById.get(pointed)
+  const part = pointedThing ? partOf(pointedThing, [...byN.values()], thingsById) : null
+  const pickedShape = canvas.picked ? byN.get(canvas.picked.thing) : undefined
   const unsaved = saving.unsaved
   const dots: CSSProperties = { backgroundPosition: `${String(view.x * view.zoom)}px ${String(view.y * view.zoom)}px`, backgroundSize: `${String(22 * view.zoom)}px ${String(22 * view.zoom)}px` }
 
@@ -392,7 +492,13 @@ export function Canvas(props: CanvasProps) {
     return true
   }
   const paste = useRef(pasteNow)
-  useLayoutEffect(() => { paste.current = pasteNow })
+  const clearNow = () => { send('pick', async () => { await onPick(null) }) }
+  /** The list below isn't made anew for it. */
+  const clearPick = useRef(clearNow)
+  useLayoutEffect(() => {
+    paste.current = pasteNow
+    clearPick.current = clearNow
+  })
 
   // Pins move on every drag frame. The list only needs the shapes at the time of a press.
   const list = useMemo(() => {
@@ -404,6 +510,19 @@ export function Canvas(props: CanvasProps) {
         notes={notes}
         people={people}
         off={readOnly}
+        offline={readOnly ?? off}
+        picked={canvas.picked}
+        onPoint={(id) => {
+          setPointed(id)
+          const shape = id === null ? undefined : shapeOf(id)
+          const box = ground.current?.getBoundingClientRect()
+          if (!shape || !box) return
+          const { scrollX, scrollY, zoom } = api.getAppState()
+          const { x, y, w, h } = placeOf(shape)
+          const [left, top] = [(x + scrollX) * zoom.value, (y + scrollY) * zoom.value]
+          if (left > box.width || top > box.height || left + w * zoom.value < 0 || top + h * zoom.value < 0) showArea([shape])
+        }}
+        onPick={(thing) => { if (thing) setPicking(thing); else clearPick.current() }}
         onShow={(id) => { showArea([shapeOf(id)]) }}
         onNote={(thing) => {
           const shape = shapeOf(thing.id)
@@ -413,7 +532,7 @@ export function Canvas(props: CanvasProps) {
         }}
         onName={(id, name) => { sync.name(id, name); setDrawn((n) => n + 1) }}
         onMove={(id, x, y) => { its.change(api, [id], (shape) => ({ x: Number(shape['x']) + x, y: Number(shape['y']) + y })) }}
-        onDelete={(id) => { its.change(api, [id], () => ({ isDeleted: true })) }}
+        onDelete={(id) => { its.takeAway(api, id) }}
         onCopy={(id) => { its.copy(api, id) }}
         onAdd={(type, words) => {
           const { x, y } = middle()
@@ -421,19 +540,22 @@ export function Canvas(props: CanvasProps) {
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, showArea, placeNote, sync, middle])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, placeNote, sync, middle])
 
   return (
     <div className="screen canvas-screen" onKeyDown={onPageKey}>
-      <PageHead title={canvas.title} {...(props.parent && { behind: props.parent })}>
-        {paused && canDraw && draftPlace && <Button size="small" onPress={() => { setPaused(false); setOpenNote(null) }}>Go on writing</Button>}
+      <PageHead title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
+        {paused && canDraw && draftPlace && <Button size="small" onPress={() => { setPaused(false); setOpenNote(null) }}>Resume note</Button>}
         <span className="canvas-saved" role="status" data-waits={unsaved > 0 || undefined}>
           {saving.refused !== null ? 'Not saved' : unsaved === 0 ? 'Saved' : off === undefined ? 'Saving…' : `${counted(unsaved, 'change')} not saved yet`}
         </span>
+        <WhoIsHere waiting={props.waiting} last={lastOther} people={people} />
+        <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
         <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
-          <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Put it in the trash</MenuItem>
+          <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
+          <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
         </Menu>
-        <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide) }} />
+        <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />
       </PageHead>
       <Problem>{props.drawingProblem}</Problem>
       <Problem>{props.notesProblem}</Problem>
@@ -462,17 +584,35 @@ export function Canvas(props: CanvasProps) {
           {loaded === 'failed' && (
             <div className="canvas-says"><Empty title="The canvas didn’t load" icon="shape" actions={<Button onPress={() => { window.location.reload() }}>Reload the window</Button>}>Your drawing is safe.</Empty></div>
           )}
-          {isEmpty && (
-            <div className="canvas-hint">
-              <strong>Draw the first thing</strong>
-              <p>Pick a tool below, or drop a picture here. Your agents can draw here too.</p>
+          {asksFor && (
+            <div className="canvas-hint" role="status">
+              <strong><Words>{`${asksFor.for_who ?? 'Your agent'} has your message`}</Words></strong>
+              <p>What it draws appears here. You can draw along at any time.</p>
             </div>
+          )}
+          {isBare && !asksFor && !place && (
+            <Start
+              {...{ drafting, people }}
+              askable={props.askable}
+              who={talksTo}
+              issues={props.issues}
+              onDraw={() => { choose('freedraw') }}
+              onAsk={ask}
+              onPicture={() => { chooser.current?.click() }}
+              onScreen={addScreen}
+              onIssue={addIssue}
+              isSending={isSending('talk')}
+              problem={problemOf('talk')}
+              off={off}
+            />
           )}
           <Marks
             shown={shown}
             view={view}
             place={place}
             openNote={openNote}
+            part={part}
+            picked={pickedShape ? placeOf(pickedShape) : null}
             arrived={arrived && { ...arrived, areas: arrived.things.flatMap((n) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] }) }}
             onArrivedEnd={() => { setArrived(null) }}
             onOpen={(id) => { setOpenNote(id === openNote ? null : id) }}
@@ -483,6 +623,8 @@ export function Canvas(props: CanvasProps) {
               at={at}
               view={view}
               onMark={placeNote}
+              partUnder={(spot) => partAt(spot, [...byN.values()], thingsById)}
+              onPart={(under) => { setPointed(under?.id ?? null) }}
               onStop={() => { choose('selection') }}
               onWheel={(event) => {
                 ground.current?.querySelector('canvas.interactive')?.dispatchEvent(new window.WheelEvent('wheel', event.nativeEvent))
@@ -529,7 +671,7 @@ export function Canvas(props: CanvasProps) {
             </Beside>
           )}
           {thread && !place && (
-            <Beside key={thread.note.id} spot={spotOf(thread.mark, view)} ground={ground}>
+            <Beside key={thread.note.id} spot={isWhole(thread.mark) ? AT_THE_EDGE : spotOf(thread.mark, view)} ground={ground}>
               <Thread
                 key={thread.note.id}
                 {...{ note: thread.note, people, useDrafts, send }}
@@ -539,15 +681,30 @@ export function Canvas(props: CanvasProps) {
                 onSettle={props.onSettle}
                 onTrash={props.onTrashNote}
                 onClose={() => { setOpenNote(null) }}
+                filed={thread.note.issue === null ? undefined : <>Issue <TextLink href={props.issueHref(thread.note.issue)}>{thread.note.issue}</TextLink></>}
                 changed={(ref) => {
                   const change = changes.find(({ n }) => String(n) === ref)
-                  return change && <Button look="text" size="small" onPress={() => { showArea(change.things.map((n) => byN.get(n))) }}>Show what changed</Button>
+                  return change && (
+                    <>
+                      {thread.note.picture !== null && thread.note.replies.findLast((reply) => reply.change_ref !== null)?.change_ref === ref && (
+                        <BeforeNow key={changes.length} sha={thread.note.picture} getPicture={getPicture} drawNow={() => drawSpot(thread.mark)} />
+                      )}
+                      <Button look="text" size="small" onPress={() => { showArea(change.things.map((n) => byN.get(n))) }}>Show what changed</Button>
+                    </>
+                  )
                 }}
                 off={readOnly ?? off}
               />
             </Beside>
           )}
-          <Tools tool={tool} onTool={choose} marking={marking} onMarking={setMarking} onPicture={() => { chooser.current?.click() }} off={readOnly} />
+          <Tools tool={tool} onTool={choose} marking={marking} onMarking={setMarking} onPicture={() => { chooser.current?.click() }} onScreen={addScreen} off={readOnly} />
+          {api && its && isThere && (
+            <Zoom
+              zoom={view.zoom}
+              onZoom={(zoom) => { its.zoomTo(api, zoom, room()) }}
+              onAll={() => { api.scrollToContent(undefined, { fitToContent: true, animate: false, maxZoom: 1 }) }}
+            />
+          )}
           <input // eslint-disable-line no-restricted-syntax -- never shown: the button of the tool bar opens it
             ref={chooser}
             type="file"
@@ -563,17 +720,31 @@ export function Canvas(props: CanvasProps) {
           />
         </div>
         {hasSide && (
-          <aside className="canvas-side" ref={panel} tabIndex={-1} aria-label={{ notes: 'Notes', changes: 'Changes', things: 'Things' }[side]}>
+          <aside className="canvas-side" ref={panel} tabIndex={-1} aria-label={{ talk: 'Talk', notes: 'Notes', changes: 'Changes', things: 'Things' }[side]}>
             <div className="canvas-side-head">
               <Segments
                 label="Beside the canvas"
-                choices={[{ id: 'things', name: 'Things' }, { id: 'notes', name: openCount === 0 ? 'Notes' : `Notes ${String(openCount)}` }, { id: 'changes', name: 'Changes' }]}
+                choices={[{ id: 'talk', name: 'Talk' }, { id: 'notes', name: openCount === 0 ? 'Notes' : `Notes ${String(openCount)}` }, { id: 'changes', name: 'Changes' }, { id: 'things', name: 'Things' }]}
                 value={side}
-                onChange={setSide}
+                onChange={(to) => { setSide(to); setPointed(null) }}
                 size="medium"
               />
             </div>
             <div className="canvas-side-body">
+              {side === 'talk' && (
+                <Talk
+                  {...{ notes, changes, people, drafting, about, whereOf }}
+                  askable={props.askable}
+                  who={talksTo}
+                  onAboutNothing={() => { setLeftOut(view.selected) }}
+                  onOpenNote={goToNote}
+                  onTakeBack={({ event }) => { props.onTakeBack(event) }}
+                  onSend={talk}
+                  isSending={isSending('talk')}
+                  problem={problemOf('talk')}
+                  off={readOnly ?? off}
+                />
+              )}
               {side === 'notes' && props.notes === undefined && !props.notesProblem && <p role="status">Loading notes…</p>}
               {side === 'notes' && props.notes !== undefined && (notes.length === 0
                 ? <Empty title="No notes yet" actions={canDraw && <Button icon="comment" onPress={() => { choose('note') }}>Write a note</Button>}>Point at something and say what you think. The agent who made it gets your note.</Empty>
@@ -581,9 +752,44 @@ export function Canvas(props: CanvasProps) {
               {side === 'changes' && <Changes changes={changes} people={people} off={readOnly ?? off} onTakeBack={({ event }) => { props.onTakeBack(event) }} onShow={(change) => { showArea(change.things.map((n) => byN.get(n))) }} />}
               {side === 'things' && list}
             </div>
+            {tips(side, isMarking) !== undefined && <p className="canvas-side-foot">{tips(side, isMarking)}</p>}
           </aside>
         )}
       </div>
+      {picking && (
+        <PickDialog
+          thing={nameOf(picking, insideOf(things).get(picking.id))}
+          before={canvas.picked?.name}
+          why={drafting.drafts['pick why']?.text ?? ''}
+          onWhy={(to) => { drafting.write('pick why', to) }}
+          isSending={isSending('pick')}
+          problem={problemOf('pick')}
+          off={readOnly ?? off}
+          onClose={() => { setPicking(null) }}
+          returnTo={() => panel.current}
+          onPick={() => {
+            const why = drafting.drafts['pick why']?.text ?? ''
+            const name = nameOf(picking, insideOf(things).get(picking.id)).replace(/^“|”$/g, '')
+            send('pick', async () => { await onPick({ thing: picking.n, name, why: why.trim() }) }, () => {
+              drafting.putAway('pick why', why)
+              setPicking(null)
+            })
+          }}
+        />
+      )}
+      {isMaking && (
+        <IntoIssues
+          {...{ canvas, notes, drafting, getPicture }}
+          picked={canvas.picked}
+          onMake={async (wanted) => {
+            const picture = wanted.note ? wanted.note.picture : pickedShape ? await drawSpot({ box: placeOf(pickedShape) }, true).then((blob) => blob && keepPicture(blob, 'design.png')).catch(() => null) : null
+            return props.onIssue({ ...wanted, picture })
+          }}
+          onClose={() => { setIsMaking(false) }}
+          returnTo={() => maker.current?.querySelector('button')}
+          off={readOnly ?? off}
+        />
+      )}
     </div>
   )
 
@@ -598,6 +804,117 @@ export function Canvas(props: CanvasProps) {
       toast({ text: 'A pasted picture wasn’t saved.', note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
     })
   }
+}
+
+/** What to know about a page of the side panel, below it. */
+function tips(side: Side, isMarking: boolean): string | undefined {
+  if (side === 'talk') return 'What you select goes along with your message. You can also dictate it.'
+  if (side === 'notes' && isMarking) return 'Click a spot, drag a box or a loop, or click one part of a screen. A note stays with its part when that moves.'
+  if (side === 'notes') return 'Only you can settle a note. An agent can say that it’s done.'
+  if (side === 'changes') return 'You can undo any change here. ⌘Z on the canvas undoes only what you drew.'
+  return undefined
+}
+
+/** The name of the canvas. A press on it lets somebody write another one in its place. */
+function CanvasTitle({ title, isOpen, onOpen, off }: { title: Writing; isOpen: boolean; onOpen: (isOpen: boolean) => void; off: string | undefined }) {
+  const [takesFocus, setTakesFocus] = useState(false)
+  const close = (byKey: boolean) => {
+    setTakesFocus(byKey)
+    onOpen(false)
+  }
+  if (off !== undefined) return <Words>{title.value}</Words>
+  if (!isOpen) return <Button look="plain" autoFocus={takesFocus} onPress={() => { onOpen(true) }}><Words>{title.value}</Words></Button>
+  return (
+    <span className="canvas-naming">
+      <Field
+        label="Name of this canvas"
+        hideLabel
+        look="medium"
+        autoFocus
+        value={title.value}
+        onChange={title.onChange}
+        onBlur={() => {
+          // A canvas without a name can't be found again.
+          if (title.value.trim() === '') title.reset()
+          else title.saveTyped()
+          close(false)
+        }}
+        onKeyDown={({ key }) => {
+          if (key !== 'Enter' && key !== 'Escape') return
+          if (key === 'Escape' || title.value.trim() === '') title.reset()
+          else title.saveShown()
+          close(true)
+        }}
+      />
+    </span>
+  )
+}
+
+/** For so long after an agent's last change it counts as drawing. */
+const STILL = 60_000
+/** Which agent is at the canvas: one that draws, or one that waits for notes and answers at once. */
+function WhoIsHere({ waiting, last, people }: { waiting: readonly string[]; last: CanvasChange | undefined; people: People }) {
+  const isDrawing = useClock((now) => last !== undefined && now - last.at < STILL)
+  const who = isDrawing ? last?.by : waiting[0]
+  if (who === undefined) return null
+  const others = waiting.filter((name) => name !== who).length
+  return (
+    <span className="canvas-here" role="status">
+      <Face who={who} people={people} size={22} />
+      <span><strong><Words>{who}</Words></strong> {isDrawing ? 'is drawing' : 'is waiting for notes'}{others > 0 && `, and ${String(others)} more`}</span>
+      <span className="canvas-here-dot" data-draws={isDrawing || undefined} aria-hidden="true" />
+    </span>
+  )
+}
+
+/** How a spot was when the note was written, and how it is now. */
+function BeforeNow({ sha, getPicture, drawNow }: { sha: string; getPicture: (sha: string) => Promise<Blob>; drawNow: () => Promise<Blob | null> }) {
+  const before = usePicture(sha, getPicture)
+  const now = usePicture('now', async () => {
+    const blob = await drawNow()
+    if (!blob) throw new Error('There is no picture.')
+    return blob
+  })
+  if (before === undefined || now === undefined) return null
+  return (
+    <div className="canvas-before-now">
+      <figure><img src={before} alt="" /><figcaption>Before</figcaption></figure>
+      <Icon name="chevron" size={16} color="mut" />
+      <figure><img src={now} alt="" /><figcaption>Now</figcaption></figure>
+    </div>
+  )
+}
+
+function PickDialog({ thing, before, why, onWhy, onPick, onClose, returnTo, isSending, problem, off }: {
+  thing: string
+  /** What is picked so far. */
+  before: string | undefined
+  why: string
+  onWhy: (to: string) => void
+  onPick: () => void
+  isSending: boolean
+  problem: string | undefined
+  off: string | undefined
+} & Pick<ComponentProps<typeof IntoIssues>, 'onClose' | 'returnTo'>) {
+  return (
+    <Dialog
+      title={`Pick ${thing}`}
+      sub={before === undefined ? 'Your agents see what you picked and why. The other designs stay on the canvas.' : `This replaces “${before}”. The other designs stay on the canvas.`}
+      isOpen
+      width={460}
+      onClose={onClose}
+      returnTo={returnTo}
+      actions={
+        <>
+          <Button onPress={onClose}>Cancel</Button>
+          <Button look="primary" isPending={isSending} off={off} onPress={onPick}>Pick design</Button>
+        </>
+      }
+    >
+      <Field label="Why? (optional)" lines={2} autoFocus value={why} onChange={onWhy} />
+      <Problem>{problem}</Problem>
+    </Dialog>
+  )
 }
 
 type Paste = NonNullable<ExcalidrawProps['onPaste']>
@@ -671,15 +988,21 @@ function spotOf(mark: CanvasMark, view: View) {
 
 /** The notes on the drawing. They are a layer of ours above it and no shapes, so they are in nobody's
     drawing, and VoiceOver can read them. */
-function Marks({ shown, view, place, openNote, arrived, onArrivedEnd, onOpen }: {
+function Marks({ shown: all, view, place, openNote, part, picked, arrived, onArrivedEnd, onOpen }: {
   shown: readonly { note: NoteView; mark: CanvasMark }[]
   view: View
   place: CanvasMark | null
   openNote: number | null
+  /** What the list or the pointer is on. */
+  part: PartAt | null
+  /** Where the design is that was picked. */
+  picked: Area | null
   arrived: { by: string; n: number; areas: readonly Area[] } | null
   onArrivedEnd: () => void
   onOpen: (id: number) => void
 }) {
+  // One about the whole canvas has no spot. It is in the list and in "Talk".
+  const shown = all.filter(({ mark }) => !isWhole(mark))
   const open = shown.filter(({ note }) => note.state !== 'settled' || note.id === openNote)
   const moved = `translate(${String(view.x * view.zoom)} ${String(view.y * view.zoom)}) scale(${String(view.zoom)})`
   return (
@@ -690,6 +1013,8 @@ function Marks({ shown, view, place, openNote, arrived, onArrivedEnd, onOpen }: 
           {place && <path d={pathOf(place)} data-now vectorEffect="non-scaling-stroke" />}
         </g>
       </svg>
+      {part && <Ring area={part.area} view={view} name={part.name} />}
+      {picked && <span className="canvas-picked" role="img" aria-label="Picked" style={{ left: onScreen(picked, view).x, top: onScreen(picked, view).y }}><Icon name="check" size={16} /></span>}
       {arrived?.areas.map((area, i) => {
         const { x, y } = onScreen(area, view)
         return (
@@ -702,7 +1027,7 @@ function Marks({ shown, view, place, openNote, arrived, onArrivedEnd, onOpen }: 
         const { x, y } = spotOf(mark, view)
         return (
           <span key={note.id} className="canvas-pin" style={{ left: x, top: y }}>
-            <NoteSign number={note.id} state={note.state} found={note.found} size={30} />
+            <NoteSign number={note.id} state={note.state} found={note.found} size={30} isPin />
             <IconButton icon="comment" label={`Note ${String(note.id)}: ${note.body}`} size={30} aria-expanded={note.id === openNote} onPress={() => { onOpen(note.id) }} />
           </span>
         )
@@ -712,15 +1037,28 @@ function Marks({ shown, view, place, openNote, arrived, onArrivedEnd, onOpen }: 
   )
 }
 
+/** A frame around one thing, with its name beside it, so that it hides nothing. */
+function Ring({ area, view, name }: { area: Area; view: View; name: string }) {
+  const { x, y } = onScreen(area, view)
+  return (
+    <span className="canvas-ring" style={{ left: x - 4, top: y - 4, width: area.w * view.zoom + 8, height: area.h * view.zoom + 8 }}>
+      <span><Words>{name}</Words></span>
+    </span>
+  )
+}
+
 /** So far the pointer has to go before a press is an area. */
 const FAR = 6
 
 /** Takes the pointer while somebody says what a note is on. */
-function Marker({ marking, at, view, onMark, onStop, onWheel }: {
+function Marker({ marking, at, view, onMark, partUnder, onPart, onStop, onWheel }: {
   marking: Marking
   at: (event: PointerEvent) => { x: number; y: number }
   view: View
   onMark: (mark: CanvasMark) => void
+  /** For a part of a screen: what is under the pointer. */
+  partUnder: (spot: { x: number; y: number }) => PartAt | null
+  onPart: (part: PartAt | null) => void
   onStop: () => void
   onWheel: (event: WheelEvent) => void
 }) {
@@ -728,13 +1066,10 @@ function Marker({ marking, at, view, onMark, onStop, onWheel }: {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { ref.current?.focus() }, [])
   const markOf = (all: typeof way): CanvasMark | null => {
-    const [first, last] = [all[0], all.at(-1)]
-    if (!first || !last) return null
-    const loop: CanvasMark = { loop: all.map(([x, y]) => [x, y]) }
-    const { w, h } = areaOf(loop)
-    if (Math.max(w, h) * view.zoom < FAR) return { point: { x: first[0], y: first[1] } }
-    if (marking === 'loop') return loop
-    return { box: { x: Math.min(first[0], last[0]), y: Math.min(first[1], last[1]), w: Math.abs(last[0] - first[0]), h: Math.abs(last[1] - first[1]) } }
+    const [first] = all
+    if (!first || marking === 'part') return null
+    const { w, h } = areaOf({ loop: all.map(([x, y]) => [x, y]) })
+    return Math.max(w, h) * view.zoom < FAR ? { point: { x: first[0], y: first[1] } } : dragged(all)
   }
   const now = markOf(way)
   return (
@@ -743,7 +1078,7 @@ function Marker({ marking, at, view, onMark, onStop, onWheel }: {
       className="canvas-marker"
       tabIndex={-1}
       role="application"
-      aria-label="Click a spot, or drag around what you mean. Esc stops."
+      aria-label={marking === 'part' ? 'Click the part you mean. Press Esc to stop.' : 'Click a spot, or drag around what you mean. Press Esc to stop.'}
       data-takes-press
       onWheel={onWheel}
       onKeyDown={(event) => {
@@ -758,13 +1093,17 @@ function Marker({ marking, at, view, onMark, onStop, onWheel }: {
         setWay([[x, y]])
       }}
       onPointerMove={(event) => {
-        if (way.length === 0) return
         const { x, y } = at(event)
+        if (marking === 'part') onPart(partUnder({ x, y }))
+        if (way.length === 0) return
         setWay((was) => [...was, [x, y]])
       }}
       onPointerCancel={() => { setWay([]) }}
-      onPointerUp={() => {
+      onPointerLeave={() => { if (marking === 'part') onPart(null) }}
+      onPointerUp={(event) => {
         setWay([])
+        const part = marking === 'part' && way.length > 0 ? partUnder(at(event)) : null
+        if (part) onMark({ box: part.area })
         if (now) onMark(now)
       }}
     >
@@ -774,6 +1113,9 @@ function Marker({ marking, at, view, onMark, onStop, onWheel }: {
     </div>
   )
 }
+
+/** Further to the right than any window, so it opens at the edge: for a note without a spot. */
+const AT_THE_EDGE = { x: 100_000, y: 42 }
 
 /** A small window beside a spot, always inside of the ground. */
 function Beside({ spot, ground, children }: { spot: { x: number; y: number }; ground: { current: HTMLDivElement | null }; children: ReactNode }) {
@@ -866,7 +1208,7 @@ function NewNoteForm({ where, text, onWrite, asked, askable, people, onAsk, onAd
 }
 
 /** One note with its answers. Each has drafts of its own, so an answer never stands at another note. */
-function Thread({ note, where, people, useDrafts, send, state, onAnswer, onSettle, onTrash, onClose, changed, off }: {
+function Thread({ note, where, people, useDrafts, send, state, onAnswer, onSettle, onTrash, onClose, filed, changed, off }: {
   note: NoteView
   where: string
   people: People
@@ -877,6 +1219,7 @@ function Thread({ note, where, people, useDrafts, send, state, onAnswer, onSettl
   onSettle: CanvasProps['onSettle']
   onTrash: CanvasProps['onTrashNote']
   onClose: () => void
+  filed: ReactNode
   changed: (ref: string) => ReactNode
   off: string | undefined
 }) {
@@ -886,7 +1229,7 @@ function Thread({ note, where, people, useDrafts, send, state, onAnswer, onSettl
   const key = `note ${String(id)}`
   return (
     <NoteThread
-      {...{ note, where, people, answer, onClose, changed, off }}
+      {...{ note, where, people, answer, onClose, filed, changed, off }}
       onWrite={(text) => { write('answer', text) }}
       onAnswer={() => { send(key, async () => { await onAnswer(id, answer.trim()) }, () => { putAway('answer', answer) }) }}
       onSettle={(settled) => { send(key, async () => { await onSettle(id, settled) }, () => { if (settled) onClose() }) }}

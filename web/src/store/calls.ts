@@ -170,6 +170,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   trash: number[]
   put_back: CameBack
   empty_trash: Emptied
+  note_to_issue: Filed
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
@@ -208,6 +209,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
   canvas_since: CanvasView
   finish_shapes: null
+  who_waits: string[]
   rows: RowsPage
   basics: Basics
   waiting_on_you: WaitingOnYou
@@ -400,6 +402,7 @@ const ownerKinds = {
   empty_trash: 'changes',
   join_labels: 'changes',
   file_issue: 'changes',
+  note_to_issue: 'changes',
   call_owner: 'changes',
   set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',
@@ -436,6 +439,7 @@ const windowKinds = {
   },
   canvas_since: 'looks',
   finish_shapes: 'once',
+  who_waits: 'looks',
   rows: 'looks',
   basics: 'looks',
   waiting_on_you: 'looks',

@@ -5,10 +5,10 @@ import { counted } from '../said/said.ts'
 // What a thing on a canvas is called, and what a change of the owner's is called in the list of changes.
 
 const kinds: Record<string, string> = {
-  rectangle: 'box', ellipse: 'circle', diamond: 'diamond', text: 'text', line: 'line', arrow: 'arrow', frame: 'frame', freedraw: 'drawing', image: 'picture',
+  rectangle: 'box', ellipse: 'circle', diamond: 'diamond', text: 'text', line: 'line', arrow: 'arrow', frame: 'screen', freedraw: 'drawing', image: 'picture',
 }
 const drew: Record<string, string> = {
-  rectangle: 'Drew a box', ellipse: 'Drew a circle', diamond: 'Drew a diamond', text: 'Added text', line: 'Drew a line', arrow: 'Drew an arrow', frame: 'Added a frame', freedraw: 'Drew by hand', image: 'Added a picture',
+  rectangle: 'Drew a box', ellipse: 'Drew a circle', diamond: 'Drew a diamond', text: 'Added text', line: 'Drew a line', arrow: 'Drew an arrow', frame: 'Added a screen', freedraw: 'Drew by hand', image: 'Added a picture',
 }
 
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {})
@@ -34,6 +34,50 @@ export function nameOf(thing: CanvasThing, inside = ''): string {
   if (thing.name.trim() !== '') return cut(thing.name)
   const words = wordsOf(thing) || inside
   return words === '' ? `${kindOf(thing).charAt(0).toUpperCase()}${kindOf(thing).slice(1)} ${String(thing.n)}` : `“${cut(words)}”`
+}
+
+/** The words of each box, by the box: they are a thing of their own, or were written with it. */
+export function insideOf(things: readonly CanvasThing[]): Map<string, string> {
+  const inside = new Map<string, string>()
+  for (const thing of things) {
+    const box = boxOf(thing)
+    if (box !== undefined) inside.set(box, wordsOf(thing))
+  }
+  return inside
+}
+/** The box that these words stand in. */
+export function boxOf(thing: CanvasThing): string | undefined {
+  const { containerId } = bodyOf(thing)
+  if (typeof containerId === 'string') return containerId
+  return thing.id.endsWith(':label') ? thing.id.slice(0, -':label'.length) : undefined
+}
+/** What it is and what it is called: "Box “yes”", or only "Drawing 4". */
+export function titled(thing: CanvasThing, inside?: string): string {
+  const [name, kind] = [nameOf(thing, inside), kindOf(thing)]
+  const isNamed = thing.name.trim() !== '' || name.startsWith('“')
+  return isNamed && kind !== 'text' ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${name}` : name
+}
+
+const number = (one: unknown) => (typeof one === 'number' ? one : 0)
+/** Which screen each thing is a part of. Excalidraw notes that for what is drawn by hand. What an
+    agent drew is a part of a screen if all of it lies on that. */
+export function screensOf(things: readonly CanvasThing[]): Map<string, string> {
+  const placeIn = (thing: CanvasThing) => {
+    const { x, y, width, height } = bodyOf(thing)
+    return { x: number(x), y: number(y), w: number(width), h: number(height) }
+  }
+  const screens = things.filter((thing) => typeOf(thing) === 'frame').map((thing) => ({ id: thing.id, at: placeIn(thing) }))
+  const found = new Map<string, string>()
+  if (screens.length === 0) return found
+  for (const thing of things) {
+    if (typeOf(thing) === 'frame') continue
+    const { frameId } = bodyOf(thing)
+    const its = placeIn(thing)
+    const on = screens.find(({ id }) => id === frameId)
+      ?? screens.find(({ at }) => its.x >= at.x && its.y >= at.y && its.x + its.w <= at.x + at.w && its.y + its.h <= at.y + at.h)
+    if (on) found.set(thing.id, on.id)
+  }
+  return found
 }
 
 /** One sentence for one save. */

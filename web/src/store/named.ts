@@ -57,6 +57,7 @@ const fields: Record<Field, string> = {
   text: 'text',
   checked_by: 'last check',
   check_again_on: 'day of the next check',
+  picked: 'picked design',
   body: 'text',
 }
 export const nameOfField = (field: Field): string => fields[field]
@@ -75,6 +76,7 @@ function nameOfThing(what: What, { teams, projects, labels, crew }: Named, calle
   if ('status' in what) return nameOfStatus(what.status, teams) ?? 'a status'
   if ('label' in what) return labels.find(({ id }) => id === what.label)?.name ?? 'a label'
   if ('crew' in what) return crew.find(({ id }) => id === what.crew)?.name ?? 'a crew member'
+  if ('canvas' in what) return `Canvas ${String(what.canvas)}`
   return 'fact' in what ? 'a line of the shared brain' : 'a comment'
 }
 
@@ -114,6 +116,7 @@ const calls: Record<string, (id: string) => string> = {
   add_note: () => 'A new note',
   answer_note: () => 'A reply to a note',
   settle_note: () => 'A note’s status',
+  note_to_issue: () => 'A new issue',
   learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
   add_team_like: () => 'A new team',

@@ -1,20 +1,25 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import type { People } from '../../parts/notes/notes.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { NotesOf } from '../../wire/NotesOf.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
+import type { NewIssue } from '../../wire/NewIssue.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useSaidHere } from '../panes/said-here.ts'
-import { useGo } from '../shell/router.tsx'
+import { useNotedEdit, useNotedField } from '../shell/noted.ts'
+import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { AllCanvases, CanvasesOfIssue } from './all.tsx'
+import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
 import { Canvas } from './canvas.tsx'
+import { LooksFiled, type Wanted } from './into-issues.tsx'
 import { Sync } from './sync.ts'
 
 // Canvases, with what the store has. Excalidraw isn't in here: canvas.tsx loads it once one is open.
@@ -105,6 +110,11 @@ function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typ
   return kept
 }
 
+/** What a new issue doesn't say. */
+const plain: Omit<NewIssue, 'team' | 'title' | 'description' | 'project' | 'files'> = {
+  kind: null, area: null, priority: 0, parent: null, labels: [], done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null,
+}
+
 export function CanvasScreen({ words }: ScreenProps) {
   const data = useWhichData()
   const id = Number(words['canvas'])
@@ -157,12 +167,32 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const parent = issue !== undefined
     ? { name: issue, href: addressOf('/issue/:issue', { issue }) }
     : project && { name: project.name, href: addressOf('/project/:project/:page?', { project: project.id, page: 'canvases' }) }
+  const { answer: waiting } = useAnswer({ window: { who_waits: { canvas: id } } }, { parts: ['notes', 'names'] })
+  const rows = useRows(team === undefined ? undefined : { team })
+  const ofIssue = rows.find((row) => row.id === issue)
+  const inProject = project?.id ?? ofIssue?.project ?? null
+  const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)].slice(0, 200).map(({ id: name, title }) => ({ id: name, title }))
+  const title = useNotedField({ canvas: id }, 'title', canvas.title)
+  const edit = useNotedEdit()
+  const onIssue = ({ note, title: called, description, anyway, picture }: Wanted & { picture: string | null }) => {
+    const made: NewIssue = { ...plain, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
+    const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
+    const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell) : say({ owner: { file_issue: { issue: made, anyway } } }, tell)
+    undoing.sent(answer)
+    return answer.catch((why: unknown) => {
+      const alike = why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: { id: string }[] }).issues : []
+      throw alike.length === 0 ? why : new LooksFiled(`This looks like ${alike.slice(0, 3).map(({ id: one }) => one).join(', ')}. To create a separate issue, press Create again.`)
+    })
+  }
   const askable = crew
     .filter(({ teams }) => teams.length === 0 || (team !== undefined && teams.includes(team)))
-    .map(({ name, portrait, on_shift: isHere }) => ({ name, portrait, says: isHere ? 'On shift. Reads it at its next step.' : 'Not on shift. Reads it when it starts again.' }))
+    .map(({ name, portrait, on_shift: isHere }) => ({ name, portrait, says: waiting?.includes(name) ? 'Waiting for notes. Answers within seconds.' : isHere ? 'On shift. Reads it at its next step.' : 'Not on shift. Reads it when it starts again.' }))
   return (
     <Canvas
-      {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem }}
+      {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
+      waiting={waiting ?? none}
+      issueHref={(name) => addressOf('/issue/:issue', { issue: name })}
+      onPick={(to) => edit([{ what: { canvas: id }, changes: [{ field: 'picked', from: canvas.picked, to }] }])}
       first={first}
       onApplied={setThrough}
       sync={kept.sync}
@@ -174,7 +204,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
       onTrashNote={(note) => {
         const answer = say({ owner: { trash: [{ kind: 'note', id: String(note) }] } }, (events) => {
-          if (events) undoing.changed(`Note ${String(note)} is in the trash.`, events, [])
+          if (events) undoing.changed(`Note ${String(note)} moved to Trash.`, events, [])
         })
         undoing.sent(answer)
         return answer
@@ -182,12 +212,12 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onTakeBack={(event) => { undoing.undo(event, 0, undefined, data) }}
       onTrash={() => {
         const answer = say({ owner: { trash: [{ kind: 'canvas', id: String(id) }] } }, (events) => {
-          if (events) undoing.changed(`“${canvas.title}” is in the trash.`, events, [])
+          if (events) undoing.changed(`“${canvas.title}” moved to Trash.`, events, [])
           // Whoever has gone somewhere else by then stays there.
           if (window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
         })
         undoing.sent(answer)
-        answer.catch((why: unknown) => { toast({ text: 'The canvas isn’t in the trash.', note: why instanceof Error ? why.message : String(why), wrong: true, stays: true }) })
+        answer.catch((why: unknown) => { toast({ text: 'The canvas wasn’t moved to Trash.', note: why instanceof Error ? why.message : String(why), wrong: true, stays: true }) })
       }}
       onSeenOvertaken={kept.hasSeen}
       off={standing.is === 'here' ? undefined : notNow}
@@ -196,6 +226,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   )
 }
 
+const none: readonly string[] = []
 const hrefOf = (id: number) => addressOf('/canvas/:canvas', { canvas: String(id) })
 function useOpenNotes(of: NotesOf): ReadonlyMap<number, number> {
   const { answer } = useAnswer({ notes: of }, { parts: notesBy })
@@ -212,10 +243,26 @@ function useAdd(of: CanvasOf) {
   return async (title: string) => { go.to(hrefOf(await say({ canvas_new: { of, title } }))) }
 }
 
+/** What the small pictures and the faces of a list need. */
+function useCards() {
+  const store = useStore()
+  const { owner_name: owner, crew } = useBasics()
+  const people: People = { owner: owner ?? 'You', crew }
+  return { people, useThings, getPicture: async (sha: string) => (await store.fetchFile(sha)).blob }
+}
+const useThings = (id: number) => useAnswer({ canvas: { id, at: null } }, { parts: drawingBy }).answer?.things
+
+/** "New canvas" at the head of the project, while its canvases are open. */
+export function NewProjectCanvas({ project }: { project: ProjectView }) {
+  const off = useNotNow()
+  return <NewCanvas onAdd={useAdd({ project: project.id })} off={off} button={(open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>} />
+}
+
 /** The page "Canvases" of a project. */
 export function ProjectCanvases({ project }: { project: ProjectView }) {
   const { answer, problem } = useAnswer({ canvas_list: { project: project.id } }, { parts: drawingBy, anyIssue: true })
   const rows = useRows()
+  const [shows, onShows] = useChoice('show', 'all', ['all', 'notes', 'picked'])
   const issues = new Map(rows.flatMap((row) => (row.project === project.id ? [[row.id, row.title] as const] : [])))
   return (
     <AllCanvases
@@ -226,6 +273,7 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
       onAdd={useAdd({ project: project.id })}
       off={useNotNow()}
       titleOf={(id) => issues.get(id)}
+      {...{ shows, onShows, ...useCards() }}
     />
   )
 }
@@ -233,5 +281,5 @@ export function ProjectCanvases({ project }: { project: ProjectView }) {
 /** What the page of an issue shows of its canvases. */
 export function IssueCanvases({ issue }: { issue: string }) {
   const { answer, problem } = useAnswer({ canvas_list: { issue } }, { parts: drawingBy, issues: [issue] })
-  return <CanvasesOfIssue canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} />
+  return <CanvasesOfIssue canvases={answer} problem={problem} openNotes={useOpenNotes({ issue })} href={hrefOf} onAdd={useAdd({ issue })} off={useNotNow()} {...useCards()} />
 }

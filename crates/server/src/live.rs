@@ -42,6 +42,7 @@ pub(crate) struct Live {
     pub(crate) life: String,
     /// Told when the regular jobs have something to do that shouldn't wait for their next round.
     pub(crate) jobs_wanted: Notify,
+    pub(crate) waits: crate::waits::Waits,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -62,6 +63,7 @@ impl Live {
             links: Arc::default(),
             life: hex(&random_bytes()?[..8]),
             jobs_wanted: Notify::new(),
+            waits: crate::waits::Waits::default(),
         })
     }
 

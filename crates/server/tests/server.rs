@@ -529,6 +529,11 @@ fn owner_ops() -> Vec<OwnerOp> {
             note: 1,
             settled: true,
         },
+        OwnerOp::NoteToIssue {
+            note: 1,
+            issue: serde_json::from_value(json!({"title": "Made of a note"})).unwrap(),
+            anyway: false,
+        },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
             name: "Another".into(),
@@ -3373,6 +3378,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::CanvasSince { .. }
+            | WindowOp::WhoWaits { .. }
             | WindowOp::FinishShapes { .. }
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
@@ -3521,6 +3527,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::InSettings { .. }
         | WindowOp::AtLogin { on: None }
         | WindowOp::ReadList { .. }
+        | WindowOp::WhoWaits { .. }
         | WindowOp::Lately => false,
     }
 }
@@ -3739,6 +3746,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::LinearKey => 403,
             WindowOp::NonLink => 400,
             WindowOp::CanvasSince { .. }
+            | WindowOp::WhoWaits { .. }
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(

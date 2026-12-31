@@ -79,6 +79,36 @@ fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<canvas::Canvas
     canvas::get(conn, actor, canvas)
 }
 
+/// The issue that was made of a note, unless that is in the trash by now.
+fn issue_of(conn: &Connection, note: i64) -> Result<Option<String>, CoreError> {
+    let made: Option<i64> = conn
+        .prepare_cached(
+            "SELECT i.id FROM notes n JOIN issues i ON i.id=n.made_issue
+             WHERE n.id=?1 AND i.trashed_at IS NULL",
+        )?
+        .query_row([note], |r| r.get(0))
+        .optional()?;
+    made.map(|id| crate::issues::issue_name(conn, id))
+        .transpose()
+}
+
+pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
+    let place = place_of(tx.conn, tx.ctx.actor, note)?;
+    if let Some(there) = issue_of(tx.conn, note)? {
+        return Err(CoreError::Invalid(format!(
+            "Note {note} is already issue {there}. Add to that one instead."
+        )));
+    }
+    tx.conn
+        .execute("UPDATE notes SET made_issue=?1 WHERE id=?2", [issue, note])?;
+    tx.event(
+        "note.issue",
+        Some(issue),
+        Value::Null,
+        json!({"note":note,"canvas":place.row.id}),
+    )
+}
+
 impl Store {
     pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError> {
         let hashes: Vec<_> = new.picture.as_deref().into_iter().collect();
@@ -165,6 +195,7 @@ impl Store {
                     picture: r.get(7)?,
                     replies: vec![],
                     seen_by: vec![],
+                    issue: issue_of(conn, id)?,
                 };
                 let mut stmt = conn.prepare_cached("SELECT id,author,body,change_ref,at FROM note_replies WHERE note_id=?1 AND trashed_at IS NULL ORDER BY id")?;
                 let mut replies = stmt.query([id])?;

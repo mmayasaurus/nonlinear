@@ -25,6 +25,8 @@ export interface ProjectScreenProps {
   /** Who works in it now. Who leads it comes first. */
   crew: readonly CrewView[]
   onNew?: (() => void) | undefined
+  /** Another button in the place of "New issue", on a page that adds something else. */
+  action?: ReactNode
   /** Something else on the screen is what to press first. */
   isQuiet?: boolean
   off?: string | undefined
@@ -33,7 +35,7 @@ export interface ProjectScreenProps {
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, planHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
+  const { project, tab, issuesHref, planHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, action, isQuiet = false, off, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
@@ -71,7 +73,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
-          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>}
+          {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>)}
         </PageHead>
         {children}
       </div>

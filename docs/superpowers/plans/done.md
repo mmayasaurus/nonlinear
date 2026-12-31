@@ -112,12 +112,14 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
 | 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. |
-| 8/3 | begun | #0 | Free and shape notes, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
-| 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. Picking, making issues, search, briefs and inbox entries remain open. |
-| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place. Frames, pointing, pictures and trying screens remain open. |
+| 8/3 | begun | #0 | Free and shape notes, notes about the whole canvas, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
+| 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. The owner can pick a design, with a reason, and turn notes into issues. The brief of an issue names both. Search and inbox entries remain open, and so does "instead of" for a pick. |
+| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place, and the window sees who waits. Frames, pointing, pictures and trying screens remain open. |
 | 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
-| 8/7 | begun | #0 | The canvas, Things, Changes and project and issue lists use live data. Focused tests cover typing during updates, refused saves and bound text. Browser checks in `web/tests/canvas.spec.ts` are pending. Renaming a canvas, sharing it and pictures of canvases in the list are missing. |
-| 8/9 | begun | #0 | Notes on a spot, an area or a loop have threads. Cancel keeps the draft. Focus and draft recovery still need browser checks. "Yes, here", "Put it elsewhere" and who is listening right now need calls that the core doesn't have, and parts of a screen need 8/8. |
+| 8/7 | begun | #0 | The canvas, Talk, Notes, Changes and Things, an empty canvas with ways to begin, renaming, and the cards of a project and an issue use live data. The browser checks in `web/tests/canvas.spec.ts` and `real-canvas.spec.ts` have to be run, and nobody has looked at the new parts in a window yet. Sharing a canvas is missing. |
+| 8/9 | begun | #0 | Notes on a spot, an area, a loop or one part have threads with "Not yet", Before and Now. Agents that wait for notes show at the head. Cancel keeps the draft. "Yes, here" and "Put it elsewhere" need calls that the core doesn't have, and parts of an HTML screen need 8/8. |
+| 8/10 | begun | #0 | Picking a design and "Turn into issues" work. Two states side by side, "As it was" and "Bring this back" are missing. |
+| 8/13 | begun | #0 | "Talk" sends notes and replies, about what is selected or the whole canvas. A chat that streams its answer beside the canvas, and the agent's work, are missing. |
 
 ## Planning, and the rest of stage 9
 

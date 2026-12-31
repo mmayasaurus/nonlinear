@@ -4,4 +4,4 @@
  * What is edited: an issue by its ID, a team by its prefix, anything else by its
  * number.
  */
-export type What = { "issue": string } | { "project": number } | { "team": string } | { "status": number } | { "label": number } | { "crew": number } | { "fact": number } | { "comment": number };
+export type What = { "issue": string } | { "project": number } | { "team": string } | { "status": number } | { "label": number } | { "crew": number } | { "fact": number } | { "comment": number } | { "canvas": number };

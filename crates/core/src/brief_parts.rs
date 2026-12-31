@@ -24,6 +24,8 @@ const NEARBY: usize = 10;
 const FILES_NAMED: i64 = 10;
 /// How many of its pull requests are. Strangers can open many that name it.
 const PULLS_NAMED: usize = 5;
+/// How many of its canvases are.
+const CANVASES_NAMED: i64 = 5;
 /// How many handoffs are never left out.
 const HANDOFFS_WHOLE: usize = 2;
 /// How many accounts of how it was resolved a checker reads.
@@ -238,6 +240,7 @@ impl About<'_> {
         }
         lines.extend(self.files()?);
         lines.extend(self.pulls());
+        lines.extend(self.canvases()?);
         let comments = view.comments.len();
         if comments > 0 {
             let s = if comments == 1 { "" } else { "s" };
@@ -309,6 +312,38 @@ impl About<'_> {
             ));
         }
         lines
+    }
+
+    /// What the owner decided on a canvas, and how many notes are still open there. The notes
+    /// themselves are one command away, because this part is never shortened.
+    fn canvases(&self) -> Result<Vec<String>, CoreError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, title, picked, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
+                 AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled')
+             FROM canvases WHERE issue_id = ?1 AND trashed_at IS NULL ORDER BY id DESC LIMIT ?2",
+        )?;
+        let mut rows = statement.query(params![self.issue.id, CANVASES_NAMED])?;
+        let mut lines = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (id, open): (i64, i64) = (row.get(0)?, row.get(3)?);
+            let notes =
+                nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
+            let label = format!("Canvas {id}, {notes}. To read it: non canvas {id}. Its title");
+            lines.push(field(&label, &row.get::<_, String>(1)?, false));
+            let Some(picked) = row.get::<_, Option<String>>(2)? else {
+                continue;
+            };
+            let pick: nonlinear_wire::CanvasPick = serde_json::from_str(&picked)?;
+            let label = format!(
+                "The owner picked #{} on canvas {id}. Build it like that",
+                pick.thing
+            );
+            lines.push(field(&label, &pick.name, false));
+            if !pick.why.is_empty() {
+                lines.push(field("Why", &pick.why, false));
+            }
+        }
+        Ok(lines)
     }
 
     /// Who added a version of a file, if it wasn't whoever proved with it: a

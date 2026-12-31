@@ -54,4 +54,212 @@
     color: var(--mut);
     font-size: 13px;
   }
+  .canvas-all-head .segments {
+    flex: none;
+  }
+  .canvas-all > .nothing {
+    margin-top: 24px;
+  }
+
+  .canvas-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+    gap: 18px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .canvas-card {
+    /* The whole card leads to the canvas, by the link in it. */
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    --ko: var(--card);
+    overflow: hidden;
+
+    &:hover {
+      border-color: var(--mut);
+    }
+    > div {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 12px 15px 13px;
+    }
+    p {
+      margin: 0;
+    }
+  }
+  .canvas-card-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+
+    > a {
+      flex: 1;
+      min-width: 0;
+      color: var(--ink);
+      font-weight: 700;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+      }
+    }
+  }
+  .canvas-card-from,
+  .canvas-card-says {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .canvas-card-says {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    > span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    > time {
+      flex: none;
+    }
+  }
+  .canvas-card-new {
+    display: grid;
+    min-height: 276px;
+
+    > span,
+    button {
+      display: flex;
+    }
+    button {
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      border: 1.5px dashed var(--mut);
+      border-radius: 12px;
+      background: none;
+      color: var(--mut);
+      font-size: 13px;
+
+      &[data-hovered] {
+        background: var(--well);
+        --ko: var(--well);
+      }
+      &[data-focus-visible],
+      &[data-press-held] {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+      strong {
+        color: var(--ink);
+        font-size: 15px;
+      }
+    }
+  }
+
+  .canvas-preview {
+    flex: none;
+    display: grid;
+    place-items: center;
+    height: 208px;
+    border-bottom: 1px solid var(--line);
+    background: radial-gradient(circle, var(--line) 1px, transparent 1.2px) 8px 8px / 16px 16px var(--well);
+    --ko: var(--well);
+    color: var(--mut);
+    font-size: 13px;
+    overflow: hidden;
+  }
+  .canvas-sketch {
+    width: calc(100% - 24px);
+    height: 184px;
+    font-family: var(--font-app);
+  }
+  .canvas-faces {
+    flex: none;
+    display: flex;
+    gap: 3px;
+  }
+  .canvas-dot {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50% 50% 50% 2px;
+    background: var(--stuck);
+  }
+
+  .canvas-best {
+    display: flex;
+    margin-top: 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    --ko: var(--card);
+    overflow: hidden;
+
+    .canvas-preview {
+      flex: 0 1 45%;
+      height: auto;
+      min-height: 200px;
+      border-right: 1px solid var(--line);
+      border-bottom: 0;
+    }
+    > div {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-width: 0;
+      padding: 16px 18px;
+    }
+    h3 {
+      margin: 0;
+      font-size: 15px;
+
+      a {
+        color: var(--ink);
+        font-weight: 700;
+      }
+    }
+    p:not(.canvas-best-foot) {
+      margin: 0;
+    }
+  }
+  .canvas-best-line {
+    display: flex;
+    gap: 8px;
+    line-height: 1.4;
+
+    > :first-child {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 17px;
+      height: 1.4em;
+    }
+    > :last-child {
+      min-width: 0;
+    }
+  }
+  .canvas-best-why {
+    display: block;
+    color: var(--mut);
+  }
+  .canvas-best-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: auto 0 0;
+  }
 }

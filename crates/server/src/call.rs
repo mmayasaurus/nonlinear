@@ -24,6 +24,7 @@ use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
+use crate::waits::Waits;
 use crate::{accounts, hooks, jobs, still_runs, window};
 
 /// What the log calls a call that can't be read.
@@ -81,8 +82,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AddNote(_) => ("add note", Works),
         Op::AnswerNote { .. } => ("answer note", Works),
         Op::Owner(OwnerOp::SettleNote { .. }) => ("settle note", Owner),
+        Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
+        Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
@@ -395,7 +398,7 @@ pub(crate) async fn answer(
                 | Op::CanvasUndo { .. }
                 | Op::AddNote(_)
                 | Op::AnswerNote { .. }
-                | Op::Owner(OwnerOp::SettleNote { .. })
+                | Op::Owner(OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. })
                 | Op::Run(_)
                 | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
         )
@@ -452,13 +455,17 @@ pub(crate) async fn answer(
     };
     // A wait must hold neither a place in the store nor a turn for the agent.
     if let Ok(Op::Wait {
+        canvas,
         after: Some(at),
         hold_ms: Some(ms),
-        ..
     }) = &call.op
         && *ms > 0
     {
         let limit = Duration::from_millis(u64::from((*ms).min(10_000)));
+        let _waits = match caller {
+            Caller::Crew(crew) => Some(Waits::begin(&app.live, crew, *canvas)),
+            _ => None,
+        };
         // A timeout asks the same question once more, including any pending note.
         let _ = timeout(limit, app.live.after(*at)).await;
     }
@@ -1279,6 +1286,18 @@ impl Asked<'_> {
                     }
                 }
                 value(store.file(ctx, issue, anyway, &blocked_by))
+            }
+            OwnerOp::NoteToIssue {
+                note,
+                issue,
+                anyway,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in &issue.files {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.note_to_issue(ctx, note, issue, anyway))
             }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::CallOwner { name, from } => {

@@ -100,6 +100,18 @@ impl Thing {
                 comment.issue = comment.column(conn, "issue_id")?.as_i64();
                 Ok(comment)
             }
+            What::Canvas(id) => {
+                // What is above it can be in the trash, and an issue there takes it along.
+                let sql = "SELECT c.title, t.id, coalesce(c.trashed_at, i.trashed_at,
+                               p.trashed_at, t.trashed_at) IS NOT NULL
+                           FROM canvases c LEFT JOIN issues i ON i.id = issue_id
+                           LEFT JOIN projects p ON p.id = c.project_id
+                           JOIN teams t ON t.id = coalesce(i.team_id, p.team_id) WHERE c.id = ?1";
+                let named = |title: &str| format!("the canvas \"{title}\"");
+                let mut canvas = Thing::by_number(conn, Kind::Canvas, *id, sql, named)?;
+                canvas.issue = canvas.column(conn, "issue_id")?.as_i64();
+                Ok(canvas)
+            }
         }
     }
 
@@ -167,6 +179,10 @@ impl Thing {
         match self.kind {
             Kind::Issue => Said::of_issue(self.id),
             Kind::Comment => Said::of(name, self.id).on_issue(self.issue.unwrap_or_default()),
+            Kind::Canvas => match self.issue {
+                Some(issue) => Said::of(name, self.id).on_issue(issue),
+                None => Said::of(name, self.id),
+            },
             _ => Said::of(name, self.id),
         }
     }

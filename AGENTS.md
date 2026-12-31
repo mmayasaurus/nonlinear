@@ -1332,7 +1332,11 @@ When you build a screen:
   agent's change after a drag is lost. Give Excalidraw only props that stay the same: with a new one at
   each draw it never stops drawing. `web/scripts/canvas-parts.ts` takes the addresses of others out of it
   and stops the build if a new version has them elsewhere. `docs/notes/stage-8-trial.md` says what was
-  tried. Notes on a spot are in `web/src/parts/notes/`, for other places too.
+  tried. Notes on a spot are in `web/src/parts/notes/`, for other places too. The lists of canvases draw
+  their small pictures with `sketch.tsx`, never with Excalidraw. "Talk" and "Ask an agent" have no messages
+  of their own: they send notes about the whole canvas. A screen that somebody draws is a `frame`, and
+  deleting one leaves what was drawn on it. The name and the picked design are fields of an edit on
+  `{ canvas: id }`.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

@@ -262,6 +262,7 @@ fn way_back(b: &Bench, event: &Event) -> Option<Edit> {
         .or(number("crew").map(What::Crew))
         .or(number("brain").map(What::Fact))
         .or(number("comment").map(What::Comment))
+        .or(number("canvas").map(What::Canvas))
         .or(number("team").map(|id| What::Team(prefix_of(b, id))))
         .unwrap_or_else(|| What::Issue(id_of(b, event.issue.unwrap())));
     let changes = fields.iter().map(|(name, now)| Change {

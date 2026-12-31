@@ -2,6 +2,7 @@
 //! transaction, since an issue can move while an agent is drawing.
 mod draw;
 mod find_again;
+mod pick;
 pub(crate) mod spots;
 mod undo;
 
@@ -14,6 +15,7 @@ use crate::issues::{clean_title, find_issue, issue_name};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
+pub(crate) use pick::{now, set, tidied};
 pub(crate) use undo::undo_event;
 
 pub(crate) fn allowed(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
@@ -42,12 +44,30 @@ pub(crate) struct Canvas {
 
 pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, CoreError> {
     let sql = format!(
-        "SELECT c.title,c.change_no,t.id,c.issue_id,coalesce(c.project_id,i.project_id) {PARENT} AND c.id=?1"
+        "SELECT c.title,c.change_no,t.id,c.issue_id,coalesce(c.project_id,i.project_id),
+            c.created_at,c.picked {PARENT} AND c.id=?1"
     );
-    let (title, change, team, issue, project): (String, i64, i64, Option<i64>, Option<i64>) = conn
+    type Row = (
+        String,
+        i64,
+        i64,
+        Option<i64>,
+        Option<i64>,
+        i64,
+        Option<String>,
+    );
+    let (title, change, team, issue, project, made, picked): Row = conn
         .prepare_cached(&sql)?
         .query_row([id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
         })
         .optional()?
         .ok_or_else(missing)?;
@@ -64,11 +84,45 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
             of,
             title,
             change,
+            at: made,
+            who: Vec::new(),
+            things: 0,
+            picked: picked.map(|pick| serde_json::from_str(&pick)).transpose()?,
         },
         team,
         issue,
         project,
     })
+}
+
+/// What a list shows besides: when it was last drawn on, by whom, and how much is on it. Each change of an
+/// open canvas asks for the canvas itself, and needs none of this.
+fn with_people(conn: &Connection, mut row: CanvasRow) -> Result<CanvasRow, CoreError> {
+    let at: Option<i64> = conn
+        .prepare_cached(
+            "SELECT e.at FROM canvas_changes c JOIN events e ON e.id=c.event
+             WHERE c.canvas_id=?1 ORDER BY c.n DESC LIMIT 1",
+        )?
+        .query_row([row.id], |r| r.get(0))
+        .optional()?;
+    row.at = at.unwrap_or(row.at);
+    row.things = conn
+        .prepare_cached("SELECT count(*) FROM canvas_things WHERE canvas_id=?1 AND NOT gone")?
+        .query_row([row.id], |r| r.get(0))?;
+    let mut statement = conn.prepare_cached(
+        "SELECT who FROM (
+             SELECT e.actor AS who, e.at AS at FROM canvas_changes c JOIN events e ON e.id=c.event
+                 WHERE c.canvas_id=?1
+             UNION ALL SELECT created_by, created_at FROM canvases WHERE id=?1
+             UNION ALL SELECT author, at FROM notes
+                 WHERE pin_kind='canvas' AND pin_ref=?1 AND trashed_at IS NULL)
+         GROUP BY who ORDER BY max(at) DESC, who",
+    )?;
+    let mut rows = statement.query([row.id])?;
+    while let Some(r) = rows.next()? {
+        row.who.push(shown(conn, r.get(0)?)?);
+    }
+    Ok(row)
 }
 
 impl Store {
@@ -124,7 +178,7 @@ impl Store {
             let mut list = Vec::new();
             while let Some(r) = rows.next()? {
                 if allowed(conn, actor, r.get(1)?)? {
-                    list.push(get(conn, actor, r.get(0)?)?.row)
+                    list.push(with_people(conn, get(conn, actor, r.get(0)?)?.row)?)
                 }
             }
             Ok(list)
@@ -137,6 +191,20 @@ impl Store {
 
     pub fn canvas_since(&self, id: i64, since: i64) -> Result<CanvasView, CoreError> {
         self.read(|conn| view(conn, get(conn, Actor::Owner, id)?.row, None, Some(since)))
+    }
+
+    /// The names of those among the crew who may see this canvas.
+    pub fn who_of_these_sees(&self, id: i64, crew: &[i64]) -> Result<Vec<String>, CoreError> {
+        self.read(|conn| {
+            let team = get(conn, Actor::Owner, id)?.team;
+            let mut names = Vec::new();
+            for &one in crew {
+                if allowed(conn, Actor::Crew(one), team)? {
+                    names.push(shown(conn, Actor::Crew(one).author()?)?);
+                }
+            }
+            Ok(names)
+        })
     }
 
     // The window's expansion is a disposable rendering cache. It never replaces the

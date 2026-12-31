@@ -246,7 +246,7 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | 'canvases' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
   if ('window' in op && typeof op.window === 'object') {
@@ -264,6 +264,7 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
   const things = changesOf(op).map(({ what }) => what)
   if (things.some((what) => 'fact' in what)) return 'brain'
+  if (things.some((what) => 'canvas' in what)) return 'canvases'
   return things.some((what) => !('issue' in what)) ? 'basics' : undefined
 }
 

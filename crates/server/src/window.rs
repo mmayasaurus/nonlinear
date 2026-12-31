@@ -78,6 +78,7 @@ pub(crate) async fn answer(
         && !matches!(
             &op,
             WindowOp::CanvasSince { .. }
+                | WindowOp::WhoWaits { .. }
                 | WindowOp::Rows(_)
                 | WindowOp::WaitingOnYou
                 | WindowOp::Basics
@@ -217,6 +218,13 @@ pub(crate) async fn answer(
         }
         WindowOp::CanvasSince { canvas, since } => {
             at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
+        }
+        WindowOp::WhoWaits { canvas } => {
+            let crew = app.live.waits.at(canvas);
+            at_the_store(app, move |app| {
+                value(app.store.who_of_these_sees(canvas, &crew))
+            })
+            .await
         }
         WindowOp::FinishShapes {
             canvas,

@@ -398,6 +398,19 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     );
     change_each(b, &What::Comment(comment), vec![body], says);
 
+    let (canvas, _) = super::bin::annotated(b, &waits);
+    let drawing = json!({"canvas":canvas,"seen":0,"steps":[{"add":{"type":"frame","name":"Two buttons","x":0,"y":0}}]});
+    let draw = |step: &Value| serde_json::from_value(step.clone()).unwrap();
+    b.store.draw(&owner(), draw(&drawing)).unwrap();
+    let pick = |why| json!({"thing": 1, "name": "Two buttons", "why": why});
+    #[rustfmt::skip]
+    let named = vec![
+        (Field::Title, json!("Sketch"), json!("The lock"), "canvas.title", "Sketch", "The lock"),
+        (Field::Picked, null(), pick(""), "canvas.pick", "", "Two buttons"),
+        (Field::Picked, pick(""), pick("Easy."), "canvas.pick", "Two buttons", "Two buttons: Easy."),
+    ];
+    change_each(b, &What::Canvas(canvas), named, says);
+
     // What the agents call the owner.
     let call = || drop(b.store.call_owner(&owner(), Some("Skipper"), None).unwrap());
     says(&call, &[("owner", "owner.name", "", "Skipper")]);
@@ -671,7 +684,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         &[
             // First what stays loses its ties to what goes.
             ("owner", "issue.parent", "BIN-1", ""),
-            ("owner", "issue.unrelate", "BIN-1 blocks TST-23", ""),
+            ("owner", "issue.unrelate", "BIN-1 blocks TST-24", ""),
             (
                 "owner",
                 "issue.label",

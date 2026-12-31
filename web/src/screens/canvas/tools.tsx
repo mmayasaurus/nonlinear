@@ -1,15 +1,26 @@
 import { useRef } from 'react'
 import type { IconName } from '../../icons/icons.ts'
-import { IconButton } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
-import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { useBelowToasts } from '../../parts/toast.tsx'
 
 // What somebody draws with. Excalidraw's own bar is hidden: it has windows of its makers in it.
 
 export type Tool = 'selection' | 'freedraw' | 'rectangle' | 'ellipse' | 'diamond' | 'arrow' | 'line' | 'text' | 'eraser' | 'note'
-export type Marking = 'spot' | 'area' | 'loop'
+/** `part`: one thing that is there already, such as a button that is drawn on a screen. */
+export type Marking = 'spot' | 'area' | 'part'
+
+export interface ScreenSize {
+  name: string
+  w: number
+  h: number
+}
+/** How big an empty screen is. */
+export const sizes: readonly ScreenSize[] = [{ name: 'Phone', w: 390, h: 844 }, { name: 'Tablet', w: 820, h: 1180 }, { name: 'Desktop', w: 1440, h: 900 }]
+export const ScreenSizes = ({ onScreen }: { onScreen: (size: ScreenSize) => void }) =>
+  sizes.map((size) => <MenuItem key={size.name} right={<span className="canvas-size">{`${String(size.w)} × ${String(size.h)}`}</span>} onAction={() => { onScreen(size) }}>{size.name}</MenuItem>)
 
 const shapes: readonly { id: Tool; name: string; key: string }[] = [
   { id: 'rectangle', name: 'Box', key: 'R' }, { id: 'ellipse', name: 'Circle', key: 'O' }, { id: 'diamond', name: 'Diamond', key: 'D' },
@@ -17,12 +28,13 @@ const shapes: readonly { id: Tool; name: string; key: string }[] = [
 ]
 const isShape = (tool: Tool) => shapes.some(({ id }) => id === tool)
 
-export function Tools({ tool, onTool, marking, onMarking, onPicture, off }: {
+export function Tools({ tool, onTool, marking, onMarking, onPicture, onScreen, off }: {
   tool: Tool
   onTool: (tool: Tool) => void
   marking: Marking
   onMarking: (marking: Marking) => void
   onPicture: () => void
+  onScreen: (size: ScreenSize) => void
   /** Why nothing can be drawn here, in a backup that is only looked into. */
   off: string | undefined
 }) {
@@ -39,7 +51,7 @@ export function Tools({ tool, onTool, marking, onMarking, onPicture, off }: {
         <div className="canvas-marking">
           <Segments
             label="What the note is on"
-            choices={[{ id: 'spot', name: 'A spot' }, { id: 'area', name: 'An area' }, { id: 'loop', name: 'A loop' }]}
+            choices={[{ id: 'spot', name: 'A spot' }, { id: 'area', name: 'An area' }, { id: 'part', name: 'A part of a screen' }]}
             value={marking}
             onChange={onMarking}
             size="medium"
@@ -49,16 +61,34 @@ export function Tools({ tool, onTool, marking, onMarking, onPicture, off }: {
       <div className="canvas-bar" role="toolbar" aria-label="Drawing tools">
         {one('selection', 'point', 'Select (V)')}
         {one('freedraw', 'write', 'Draw by hand (P)')}
-        <span className="canvas-tool" data-on={isShape(tool) || undefined}>
+        <span className="canvas-tool" data-on={isShape(tool) || tool === 'eraser' || undefined}>
           <Menu label="Shapes" side="top" width={190} button={<IconButton icon="shape" label="Shapes" size={34} iconSize={19} off={off} />}>
             {shapes.map(({ id, name, key }) => <MenuItem key={id} right={<Keys press={[key]} />} onAction={() => { onTool(id) }}>{name}</MenuItem>)}
+            <MenuRule />
+            <MenuItem icon="brush" right={<Keys press={['E']} />} onAction={() => { onTool('eraser') }}>Eraser</MenuItem>
           </Menu>
         </span>
         {one('text', 'text', 'Text (T)')}
-        <span className="canvas-tool"><IconButton icon="mock" label="Add a picture" size={34} iconSize={19} off={off} onPress={onPicture} /></span>
-        {one('eraser', 'brush', 'Erase (E)')}
+        <span className="canvas-tool"><IconButton icon="proof" label="Add a picture" size={34} iconSize={19} off={off} onPress={onPicture} /></span>
+        <span className="canvas-tool">
+          <Menu label="Add an empty screen" side="top" width={210} button={<IconButton icon="mock" label="Add a screen" size={34} iconSize={19} off={off} />}>
+            <ScreenSizes onScreen={onScreen} />
+          </Menu>
+        </span>
         {one('note', 'comment', 'Write a note (N)')}
       </div>
+    </div>
+  )
+}
+
+/** How big the drawing is, at the bottom right. */
+export function Zoom({ zoom, onZoom, onAll }: { zoom: number; onZoom: (zoom: number) => void; onAll: () => void }) {
+  const percent = String(Math.round(zoom * 100))
+  return (
+    <div className="canvas-zoom" role="group" aria-label="Zoom">
+      <Button look="quiet" size="small" again label="Zoom out" onPress={() => { onZoom(zoom / 1.25) }}>−</Button>
+      <Button look="quiet" size="small" again label={`Show everything. Zoom is ${percent}%`} onPress={onAll}>{`${percent}%`}</Button>
+      <Button look="quiet" size="small" again label="Zoom in" onPress={() => { onZoom(zoom * 1.25) }}>+</Button>
     </div>
   )
 }

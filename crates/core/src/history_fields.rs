@@ -70,6 +70,11 @@ pub(crate) fn field_words(
             )?,
             None => None,
         },
+        Field::Picked => match (value["name"].as_str(), value["why"].as_str()) {
+            (Some(name), Some("") | None) => Some(name.to_owned()),
+            (Some(name), Some(why)) => Some(format!("{name}: {why}")),
+            _ => None,
+        },
         Field::Touches | Field::Repos => list(value),
         // What came on after, and what came off before.
         Field::Owners => people(conn, &value["add"])?,

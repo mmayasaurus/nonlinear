@@ -22,9 +22,14 @@ pub struct Spot {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum CanvasMark {
-    Point { x: f64, y: f64 },
+    Point {
+        x: f64,
+        y: f64,
+    },
     Box(Area),
     Loop(Vec<(f64, f64)>),
+    /// About the canvas as a whole, and no spot on it.
+    Whole,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -101,6 +106,9 @@ pub struct NoteView {
     pub replies: Vec<NoteReply>,
     pub seen_by: Vec<NoteSeen>,
     pub picture: Option<String>,
+    /// The issue that was made of it, unless that is in the trash.
+    #[serde(default)]
+    pub issue: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

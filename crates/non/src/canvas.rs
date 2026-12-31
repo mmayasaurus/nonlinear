@@ -15,12 +15,23 @@ fn parent(id: &str) -> CanvasOf {
 }
 
 fn row(c: &CanvasRow) -> String {
-    format!(
+    let mut text = format!(
         "Canvas {} at change {}\n{}",
         c.id,
         c.change,
         quoted("", &c.title)
-    )
+    );
+    if let Some(pick) = &c.picked {
+        text.push_str(&format!(
+            "\nThe owner picked #{}\n{}",
+            pick.thing,
+            quoted("", &pick.name)
+        ));
+        if !pick.why.is_empty() {
+            text.push_str(&format!("\n{}", quoted("Why: ", &pick.why)));
+        }
+    }
+    text
 }
 
 fn thread(note: &NoteView) -> String {
@@ -37,11 +48,15 @@ fn thread(note: &NoteView) -> String {
     if note.found == Found::Lost {
         text.push_str(" (shape removed)");
     }
+    if spot.mark == CanvasMark::Whole {
+        text.push_str(" about the whole canvas");
+    }
     if spot.on.is_empty() {
         let at = match &spot.mark {
             CanvasMark::Point { x, y } => Some((*x, *y)),
             CanvasMark::Box(area) => Some((area.x, area.y)),
             CanvasMark::Loop(points) => points.first().copied(),
+            CanvasMark::Whole => None,
         };
         if let Some((x, y)) = at {
             text.push_str(&format!(" at {x},{y}"));

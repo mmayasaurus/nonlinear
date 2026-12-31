@@ -29,6 +29,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             canvas: 0,
             since: 0,
         },
+        WindowOp::WhoWaits { canvas: 0 },
         WindowOp::FinishShapes {
             canvas: 0,
             seen: 0,

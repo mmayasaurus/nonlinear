@@ -526,6 +526,7 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
         Kind::Crew => What::Crew(number("crew")),
         Kind::Fact => What::Fact(number("brain")),
         Kind::Comment => What::Comment(number("comment")),
+        Kind::Canvas => What::Canvas(number("canvas")),
     };
     let none = Map::new();
     let fields = event.after["fields"].as_object().unwrap_or(&none);

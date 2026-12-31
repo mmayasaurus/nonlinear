@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use jiff::civil::Date;
+use nonlinear_wire::CanvasPick;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -188,6 +189,10 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         | Field::Account => (none || value.is_string(), "a text, or null for none"),
         Field::Status if is_from => (status_seen(value).is_some(), "the number of a status"),
         Field::Status => (status(value).is_some(), "the number of a status"),
+        Field::Picked => (
+            none || object::<CanvasPick>(value).is_some(),
+            "written as {\"thing\": 3, \"name\": \"...\", \"why\": \"\"}, or null for none",
+        ),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),
             "a number from 0 to 4: 1 is urgent, 4 is low and 0 is none",
