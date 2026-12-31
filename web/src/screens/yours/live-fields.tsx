@@ -6,7 +6,7 @@ import type { OwnField } from '../../wire/OwnField.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { useWithFinished } from '../issues/finished.ts'
 import { showThere } from '../issues/kept-view.ts'
-import { usualView, type OwnBy } from '../issues/view.ts'
+import { usualView, type Condition, type OwnBy } from '../issues/view.ts'
 import { useGo } from '../shell/router.tsx'
 import { IssuesBehind, type Behind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
@@ -60,6 +60,11 @@ export function useFieldEditor(team: TeamView, fields: readonly Pick<OwnField, '
   return { dialog, onAdd, open, sending, save, undoing, off }
 }
 
+export function openTeamTable(go: ReturnType<typeof useGo>, team: TeamView, condition: Condition) {
+  showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', groupBy: 'nothing', finished: 'all', snoozed: 'show', filter: [condition] })
+  go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
+}
+
 export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
   const { fields, problem, loading } = useFields(team.prefix)
   const rows = useWithFinished(useRows(), true, () => true)
@@ -84,9 +89,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             setBehind({ title: `Issues with ${field.name}`, issues: filled(id).map((row) => row.id), isOpen: true })
             return
           }
-          const by = `own ${String(id)}` as OwnBy
-          showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', finished: 'all', snoozed: 'show', filter: [{ by, is: false, any: [null] }] })
-          go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
+          openTeamTable(go, team, { by: `own ${String(id)}` as OwnBy, is: false, any: [null] })
         }}
         onAdd={onAdd}
         onName={(id, name, from) => {

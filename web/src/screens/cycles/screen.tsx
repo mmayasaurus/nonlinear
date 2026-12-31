@@ -53,14 +53,15 @@ function Calendar({ team }: { team: TeamView }) {
   const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, parts: ['teams', 'trash'] })
   const path = addressOf('/team/:team/cycles', { team: prefix })
   const cycleHref = (id: number) => `${path}?cycle=${String(id)}`
-  const { all, current, upcoming, past, cycle, ids, left, done, moved, movedOn } = useMemo(() => {
+  const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn } = useMemo(() => {
     const all = answer ?? []
     const current = all.find((one) => one.state === 'running')
-    const upcoming = all.find((one) => one.state === 'next')
+    const planned = all.filter((one) => one.state === 'next')
+    const upcoming = planned[0]
     const past = all.filter((one) => one.state === 'over').reverse()
     const cycle = (choice === 'finished' ? past[0] : all.find((one) => one.id === requested)) ?? current ?? upcoming ?? past[0]
     return {
-      all, current, upcoming, past, cycle,
+      all, current, upcoming, planned, past, cycle,
       ids: new Set(cycle && [...cycle.left, ...cycle.done, ...cycle.canceled]),
       left: new Set(cycle?.left), done: new Set(cycle?.done), moved: new Set(cycle?.moved),
       movedOn: new Map(cycle?.moves),
@@ -166,7 +167,10 @@ function Calendar({ team }: { team: TeamView }) {
         came={{ ...cycle, in_the_break: [] }} usual={usual} carry={team.cycles?.carry}
         next={next && { cycle: next, planned: next.total }}
         {...chooser} />
-      if (cycle.state === 'next') return <CycleNext {...common} chooser={chooser} cycle={show(cycle)} planned={cycle.total} issues={{
+      if (cycle.state === 'next') return <CycleNext {...common} nextHref={cycleHref(cycle.id)}
+        plannedCycles={planned.map((one) => ({ id: one.id, name: `Cycle ${String(one.number)}`, note: range(one.starts_on, one.ends_on, today) }))}
+        onSelect={(id) => { go.to(cycleHref(id)) }}
+        chooser={chooser} cycle={show(cycle)} planned={cycle.total} issues={{
         ...issues, movedOn, onNew: newIssue, empty: <Empty title="No issues planned yet" icon="cycle"
           actions={<Button look="primary" icon="plus" off={off} onPress={newIssue}>New issue</Button>}>
           Choose this cycle on an issue to add it here.

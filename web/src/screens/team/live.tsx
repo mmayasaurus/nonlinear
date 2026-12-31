@@ -33,7 +33,9 @@ import { TeamNew } from './new.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
 import '../panes/panes.css'
-import { LiveFields } from '../yours/live-fields.tsx'
+import { useWithFinished } from '../issues/finished.ts'
+import { IssuesBehind } from '../usage/behind.tsx'
+import { LiveFields, openTeamTable } from '../yours/live-fields.tsx'
 import './settings.css'
 
 // The settings of a team, and adding one, with what the store has.
@@ -169,7 +171,8 @@ function StatusesPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const off = useNotNow()
   const counts = useCounts(team.prefix).answer
-  return <Statuses {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
+  const go = useGo()
+  return <Statuses onIssues={({ id }) => { openTeamTable(go, team, { by: 'status', is: true, any: [id] }) }} {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
 }
 
 function LabelsPage({ team }: { team: TeamView }) {
@@ -177,6 +180,9 @@ function LabelsPage({ team }: { team: TeamView }) {
   const off = useNotNow()
   const basics = useBasics()
   const counts = useCounts(team.prefix).answer
+  const go = useGo()
+  const [shared, setShared] = useState<LabelView | null>(null)
+  const rows = useWithFinished(useRows(), !!shared, () => true)
   const labels = useMemo(() => basics.labels.filter((one) => one.team === null || one.team === team.prefix), [basics.labels, team.prefix])
   /** By number: its name and its group can be others while the question is open. */
   const [asking, setAsking] = useState<{ what: 'join' | 'trash'; label: number } | null>(null)
@@ -202,9 +208,16 @@ function LabelsPage({ team }: { team: TeamView }) {
       <Labels
         {...{ team, labels, counts, off, useSend, useUnsaved, useDrafts, edit }}
         useField={useNotedField}
+        onIssues={(one) => {
+          if (one.team === null) setShared(one)
+          else openTeamTable(go, team, { by: 'label', is: true, any: [one.id] })
+        }}
         onJoin={(one) => { ask('join', one) }}
         onTrash={(one) => { ask('trash', one) }}
       />
+      {shared && <IssuesBehind
+        behind={{ title: `Issues with ${shared.name}`, issues: rows.filter((row) => row.labels.includes(shared.id)).map((row) => row.id), isOpen: true }}
+        issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setShared(null) }} />}
       {label && asking?.what === 'trash' && <PuttingInTrash what={{ kind: 'label', id: String(label.id) }} name={label.name} onClose={close} returnTo={returnTo} />}
       {label && asking?.what === 'join' && (
         <Joining

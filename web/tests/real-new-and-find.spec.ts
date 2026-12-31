@@ -687,6 +687,19 @@ test.describe('Search', () => {
     await agent.call({ comment: { id: 'TST-4', body: 'They gave a lot of wool' } })
   }
 
+  test('a search result opens the matching fact in Shared brain', async ({ nonlinear, openWindow }) => {
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const learn = (text: string) => nonlinear.call({ learn: { project, kind: 'learned', text, source: null } })
+    const id = await learn('Use cold water.')
+    await learn('Allow time to dry.')
+    const page = await openWindow({ path: '/search?words=cold' })
+    await hits(page).filter({ hasText: 'cold' }).click()
+    const found = page.locator('.brain-lines > [data-match]')
+    await expect(found).toHaveAttribute('data-key', String(id))
+    await expect(found).toBeFocused()
+    await expect(found).toBeInViewport()
+  })
+
   test('hits come from the core, the words stand in the address, and it leads back to the same line', async ({ nonlinear, openWindow }) => {
     await words(nonlinear)
     // The reload breaks what is on its way.

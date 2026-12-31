@@ -33,6 +33,7 @@ export interface BrainProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** `agreement` of it is "How to work here". */
   project: ProjectView
   lines: readonly BrainLine[]
+  found?: string
   /** The numbers of all lines that there are, of every project. For new words whose line isn't
       among `lines`: only by this it is known that it has gone. Nothing as long as nobody knows. */
   everywhere?: ReadonlySet<number> | undefined
@@ -66,6 +67,15 @@ function Inside(props: BrainProps) {
   const [rules, decisions, learned] = (['rule', 'decision', 'learned'] as const).map((kind) => linesOf(lines, kind))
   // If the project goes while somebody writes here, the page has the focus, and the keys rest.
   const box = useGoesAway<HTMLDivElement>()
+  useLayoutEffect(() => {
+    if (!props.found) return
+    const frame = requestAnimationFrame(() => {
+      const line = box.current?.querySelector<HTMLElement>('.brain-lines > [data-match]')
+      line?.scrollIntoView({ block: 'center' })
+      line?.focus({ preventScroll: true })
+    })
+    return () => { cancelAnimationFrame(frame) }
+  }, [box, props.found])
   return (
     <div ref={box} className="brain-around">
       <Scroller label="Shared brain" className="brain" place="brain">
@@ -94,8 +104,15 @@ function Inside(props: BrainProps) {
             <Lines {...props} lines={decisions ?? []} nothing="No decisions yet. Your answers to agents are saved here." />
           </section>
           <section>
-            <div className="brain-head"><h2>What agents have learned</h2></div>
-            <p className="brain-sub">One agent’s notes are available to all.</p>
+            <Adding
+              {...props}
+              there={learned ?? []}
+              kind="learned"
+              head={<h2>What agents have learned</h2>}
+              words="Add a fact"
+              does="Agents can find this fact when they work on a related issue."
+              sub="Everyone on this project can use these facts."
+            />
             <Lines {...props} lines={learned ?? []} nothing="No notes yet." />
           </section>
         </div>
@@ -268,7 +285,7 @@ function Agreement({ project, off, useField }: All) {
 interface AddingProps extends All {
   /** Those that there are already. */
   there: readonly BrainLine[]
-  kind: 'rule' | 'decision'
+  kind: BrainLine['kind']
   head: ReactNode
   sub?: string
   words: string
@@ -379,7 +396,7 @@ const kinds: Record<BrainLine['kind'], string> = { rule: 'This rule', decision: 
 /** Who checked a line, as an edit names it: a name, `owner`, or nobody. */
 const checkedBy = (line: BrainLine) => (line.checked_at === null ? null : (line.checked_by ?? 'owner'))
 
-function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
+function Line({ project, line, found, crew, today, off, hrefOf, useField, edit, onTrash }: All & { line: BrainLine }) {
   const what = { fact: line.id }
   const scope = line.project !== null || line.team === undefined ? undefined : line.team === null ? 'the whole workspace' : `the whole ${line.team} team`
   const writing = useField(what, 'text', line.text, textIn(project.id))
@@ -427,7 +444,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
     )
   }
   return (
-    <li data-key={line.id} tabIndex={-1}>
+    <li data-key={line.id} data-match={found === String(line.id) || undefined} tabIndex={-1}>
       {line.kind === 'learned' && line.author !== null && (
         <Portrait name={line.author} face={crew.find(({ name }) => name === line.author)?.portrait} size={28} silent />
       )}

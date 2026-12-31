@@ -52,3 +52,26 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   await expect(read).toBeVisible()
   await expect(added).toBeFocused()
 })
+
+test('a project can wait for a project on another team', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
+  const add = (team: string, name: string, starts_on: string, due_on: string) => nonlinear.call({ owner: { add_project: {
+    team, name, goal: '', color: null, state: 'planned', priority: 0, lead: null, starts_on, due_on,
+  } } })
+  const here = await add('TST', 'First project', '2027-01-10', '2027-01-20')
+  const there = await add('TST2', 'Second project', '2027-01-01', '2027-01-12')
+  const after = await add('TST', 'Third project', '2027-01-21', '2027-01-28')
+  await nonlinear.call({ edit: [{ what: { project: after }, changes: [{ field: 'waits_for', from: { add: [], remove: [] }, to: { add: [here], remove: [] } }] }] })
+  const page = await openWindow({ path: `/project/${String(here)}` })
+  await page.getByRole('button', { name: /Depends on$/ }).press('Enter')
+  const choice = page.getByRole('option', { name: /Second project/ })
+  await expect(choice).toContainText('TST2')
+  await choice.click()
+  await expect.poll(async () => (await nonlinear.call({ project_plan: { project: String(here) } })).planned.waits_for).toEqual([there])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Delay together by 2 days' }).press('Enter')
+  await expect.poll(async () => {
+    const { projects } = await nonlinear.call({ window: 'basics' })
+    return [here, there, after].map((id) => projects.find((one) => one.id === id)?.starts_on)
+  }).toEqual(['2027-01-12', '2027-01-01', '2027-01-23'])
+})

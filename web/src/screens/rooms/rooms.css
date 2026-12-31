@@ -111,6 +111,7 @@
     content: '✓';
     color: var(--acc);
   }
+  .brain-lines > [data-match],
   [data-message][data-match] {
     border-radius: 8px;
     outline: 2px solid var(--acc);

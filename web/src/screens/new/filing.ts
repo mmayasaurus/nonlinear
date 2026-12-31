@@ -330,11 +330,11 @@ export class NewIssues {
 
   /** The next one is open: an empty one, or one with this title and optional description.
       `after`: another of its kind. */
-  readonly begin = (title = '', after?: Begins, description = '') => {
+  readonly begin = (title = '', after?: Begins, description = '', page?: number) => {
     const id = this.#newId()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent, ...(after.cycle && { cycle: after.cycle }) } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
-      this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
+      this.change({ ...this.draft(id), ...(page !== undefined && { feedback: { page, words: title } }), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
     }
   }
 
@@ -882,7 +882,8 @@ export class NewIssues {
     const { id, texts } = sent
     this.#mayBeFiled.delete(id)
     this.#notes.drop(id)
-    const { team, project, owners } = draftIn(id, texts, this.#last())
+    const { team, project, owners, feedback } = draftIn(id, texts, this.#last())
+    if (feedback) this.#store.putAway(`page-${String(feedback.page)}`, 'wrong', feedback.words)
     // All of it goes, or all of it stays: half a draft would say something that nobody wrote.
     const isAsSent = isSameText(this.#textsOf(id), texts)
     if (isAsSent) this.#putAll(id)

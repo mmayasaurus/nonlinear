@@ -109,6 +109,27 @@ test('what is written is kept from the first letter, and another window begins w
   expect(later.its.draft(id).template).toBeUndefined()
 })
 
+test('filing feedback keeps its project and puts away just the words that became an issue', async () => {
+  const server = one()
+  server.byHand.add('file_issue')
+  const { its, store } = await open(server)
+  for (const edit of [false, true]) {
+    const words = 'Check the date\non the page'
+    store.write('page-4', 'wrong', words)
+    its.begin(words, { team: 'TST', project: 7, priority: 0, parent: null }, '', 4)
+    const draft = its.draft(its.now().open)
+    expect(draft.project).toBe(7)
+    its.change({ ...draft, title: 'Check the date' })
+    its.create(false)
+    const held = await waiting(server)
+    expect(store.drafts('page-4').drafts['wrong']?.text).toBe(words)
+    if (edit) store.write('page-4', 'wrong', 'Another note')
+    held.answer()
+    await until('the end', () => its.now().creating === undefined)
+    expect(store.drafts('page-4').drafts['wrong']?.text).toBe(edit ? 'Another note' : undefined)
+  }
+})
+
 test('it is filed once however often somebody presses, and then the draft goes', async () => {
   const server = one()
   server.byHand.add('file_issue')

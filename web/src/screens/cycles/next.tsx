@@ -5,6 +5,7 @@ import { DayRange } from '../../parts/day-pick.tsx'
 import { later } from '../../parts/days.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { Opens } from '../../parts/numbers.tsx'
 import { Issues } from '../issues/issues.tsx'
 import { SMALL } from '../planning/pieces.tsx'
@@ -20,7 +21,9 @@ export type CycleDays = Pick<Cycle, 'starts_on' | 'ends_on'>
 
 export interface CycleNextProps extends CycleHrefs {
   chooser?: CycleChooser
-  /** The one that comes next. */
+  plannedCycles?: readonly PickerChoice<number>[]
+  onSelect?: (id: number) => void
+  /** The planned cycle being shown. */
   cycle: Cycle
   planned?: number
   /** The one that runs, and how many of its issues are still open. */
@@ -42,16 +45,20 @@ export interface CycleNextProps extends CycleHrefs {
 
 /** The two weeks that come next: what is planned, how much that is, and their days. */
 export function CycleNext(props: CycleNextProps) {
+  const next = !props.plannedCycles?.length || props.plannedCycles[0]?.id === props.cycle.id
   return (
-    <CycleFrame chooser={props.chooser} page="next" tabs={cycleTabs(props, props.running?.cycle ?? null, props.cycle)}>
-      <Inside key={props.cycle.id} {...props} />
+    <CycleFrame chooser={props.chooser} page="next" tabs={cycleTabs(props, props.running?.cycle ?? null, props.cycle, !next)}>
+      <Inside key={props.cycle.id} {...props} next={next} running={next ? props.running : null} />
     </CycleFrame>
   )
 }
 
 const same = (a: CycleDays, b: CycleDays) => a.starts_on === b.starts_on && a.ends_on === b.ends_on
 
-function Inside({ carry, cycle, planned: count, running, usual, issues, today, onShow, onDays, onBegin, off }: CycleNextProps) {
+function Inside({ next, plannedCycles, onSelect, carry, cycle, planned: count, running, usual, issues, today, onShow, onDays, onBegin, off }: CycleNextProps & { next: boolean }) {
+  const heading = plannedCycles && plannedCycles.length > 1 && onSelect
+    ? <Picker label="Planned cycle" none="" look="plain" caret choices={plannedCycles} value={cycle.id} onChange={onSelect} />
+    : <Words>{nameOf(cycle)}</Words>
   const planned = count ?? issues.rows.filter((row) => row.status_kind !== 'canceled' && row.status_kind !== 'duplicate').length
   const { before, strong } = howUsual(planned, usual)
   const days = useGoesOn<CycleDays>({ starts_on: cycle.starts_on, ends_on: cycle.ends_on }, same)
@@ -80,16 +87,16 @@ function Inside({ carry, cycle, planned: count, running, usual, issues, today, o
               {short ? <>
                 <section aria-label="Planned work">
                   <div className="cycle-short-head">
-                    <h2><Words>{nameOf(cycle)}</Words></h2>
+                    <h2>{heading}</h2>
                     <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
                   </div>
                   <p><strong>{strong}.</strong> {before} {running && running.open > 0 && <span className="plan-quiet">{number(running.open)} open in cycle {running.cycle.number}.</span>}</p>
                 </section>
-                <section aria-label="Cycle dates" className="cycle-days">{pick}{begin}</section>
+                {next && <section aria-label="Cycle dates" className="cycle-days">{pick}{begin}</section>}
               </> : <>
                 <section aria-label="Planned work">
                   <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
-                  <h2><Words>{nameOf(cycle)}</Words></h2>
+                  <h2>{heading}</h2>
                   <p className="cycle-says cycle-large"><strong>{strong}.</strong> {before}</p>
                   {usual !== null && <Usual planned={planned} usual={usual} />}
                   {running && (
@@ -102,14 +109,14 @@ function Inside({ carry, cycle, planned: count, running, usual, issues, today, o
                     </p>
                   )}
                 </section>
-                <section aria-label="Cycle dates" className="cycle-part">
+                {next && <section aria-label="Cycle dates" className="cycle-part">
                   <h3>Cycle dates</h3>
                   {pick}
-                </section>
-                <section aria-label="Start now" className="cycle-part">
+                </section>}
+                {next && <section aria-label="Start now" className="cycle-part">
                   {begin}
                   {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. {carry === false ? 'Open issues will stay in that cycle.' : 'Open issues will move here, except those in Backlog or Triage.'}</p>}
-                </section>
+                </section>}
               </>}
             </div>
           }

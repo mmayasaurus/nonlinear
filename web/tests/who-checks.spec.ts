@@ -102,16 +102,19 @@ test('the page says what the setting is, which lines have another choice, and wh
           - strong: Docs
           - text: "Type of work · Every project This type is at “Checks”. Applies only if any requirement isn’t marked as met."
           - 'button "Any other agent Who checks: Docs"': Any other agent
+          - 'button "Same as issues Who checks pull requests: Docs"': Same as issues
           - 'button "Remove: Docs"': Remove
         - listitem:
           - strong: Bugs in Claims and status
           - text: Type of work in a project · The nearest “Done” then only means that an agent said so.
           - 'button "No review Who checks: Bugs in Claims and status"': No review
+          - 'button "Only me Who checks pull requests: Bugs in Claims and status"': Only me
           - 'button "Remove: Bugs in Claims and status"': Remove
         - listitem:
           - strong: Phone app
           - text: Project · Every type of work
           - 'button "Only me Who checks: Phone app"': Only me
+          - 'button "Same as issues Who checks pull requests: Phone app"': Same as issues
           - 'button "Remove: Phone app"': Remove
   `)
   // A separate reviewer survives an issue change, until explicitly set back to the same.
@@ -150,6 +153,8 @@ test('a line gets another choice, or goes, and the next line has the focus then'
   // What the line says for pull requests stays with it.
   await pick(page, 'Who checks: Bugs in Claims and status', 'Only me')
   await expect(sent(page).last()).toHaveText(edit({ ...line(1, 'bug', 'nobody'), pulls: 'owner' }, { ...line(1, 'bug', 'owner'), pulls: 'owner' }))
+  await pick(page, 'Who checks pull requests: Bugs in Claims and status', 'Same as issues')
+  await expect(sent(page).last()).toHaveText(edit({ ...line(1, 'bug', 'owner'), pulls: 'owner' }, line(1, 'bug', 'owner')))
   // Taken away: what it expects to find is the line as the page shows it now.
   await button(page, 'Remove: Docs').focus()
   await page.keyboard.press('Enter')

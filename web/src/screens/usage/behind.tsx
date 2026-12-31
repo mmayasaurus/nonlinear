@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { Button } from '../../parts/button.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Leads } from '../../parts/link.tsx'
@@ -32,6 +34,7 @@ export function IssuesBehind({ behind, issueHref, onClose }: IssuesBehindProps) 
 }
 
 function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => string }) {
+  const [more, showMore] = useState(false)
   const these = ids.slice(0, MOST)
   const { answer, problem } = useAnswer({ window: { rows: { these } } }, { issues: these })
   if (!answer) return <p className="behind-says" role="status">{problem ?? 'Fetching them…'}</p>
@@ -53,8 +56,10 @@ function Rows({ ids, issueHref }: { ids: string[]; issueHref: (id: string) => st
           return <li key={id}>{href === '' ? <span className="behind-issue">{line}</span> : <Leads href={href} className="behind-issue">{line}</Leads>}</li>
         })}
       </ul>
-      {ids.length > MOST && <p className="behind-says">These are the first {MOST.toLocaleString('en-US')} of {ids.length.toLocaleString('en-US')}.</p>}
       {gone > 0 && <p className="behind-says">{many(gone, 'issue')} {gone === 1 ? 'isn’t' : 'aren’t'} here any more.</p>}
+      {ids.length > MOST && (more
+        ? <Rows ids={ids.slice(MOST)} issueHref={issueHref} />
+        : <Button onPress={() => { showMore(true) }}>Show {Math.min(MOST, ids.length - MOST).toLocaleString('en-US')} more</Button>)}
     </>
   )
 }

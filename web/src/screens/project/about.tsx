@@ -44,16 +44,17 @@ interface Range {
 }
 const sameDays = (a: Range, b: Range) => a.starts_on === b.starts_on && a.due_on === b.due_on
 
-export type AboutProps = Pick<OverviewProps, 'planned' | 'others' | 'crew' | 'today' | 'projectHref' | 'onState' | 'onLead' | 'onDays' | 'onWaitsFor' | 'off'>
+export type AboutProps = Pick<OverviewProps, 'planned' | 'others' | 'projects' | 'crew' | 'today' | 'projectHref' | 'onState' | 'onLead' | 'onDays' | 'onWaitsFor' | 'off'>
 
 /** What is set for a project, and what it waits for. */
-export function About({ planned: { project, due_by, waits_for }, others, crew, today, projectHref, onState, onLead, onDays, onWaitsFor, off }: AboutProps) {
+export function About({ planned: { project, due_by, waits_for }, others, projects = others.map((one) => one.project), crew, today, projectHref, onState, onLead, onDays, onWaitsFor, off }: AboutProps) {
   const state = useChoice(project.state)
   const lead = useChoice(project.lead)
   /** They belong together: a beginning after the end takes the end away, and both go in one change. */
   const days = useChoice<Range>({ starts_on: project.starts_on, due_on: project.due_on }, sameDays)
   /** One that is over holds nobody back. What is set for it stays as it is, and isn't shown. */
-  const over = new Set(others.filter(isOver).map((one) => one.project.id))
+  const over = new Set(projects.filter((one) => isOver({ project: one })).map((one) => one.id))
+  const choices = projects.filter((one) => one.id !== project.id && !over.has(one.id))
   const waits = useChoice<readonly number[]>(waits_for.filter((id) => !over.has(id)), sameList)
   const dependencies = others.filter((one) => waits.now.includes(one.project.id))
   const waiting = others.filter((one) => one.waits_for.includes(project.id) && !isOver(one))
@@ -97,12 +98,10 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
       {/* A day that was picked here is just that day, until the server says more. */}
       <Fact name="End date">{day('End date', 'to', days.now.due_on === null || days.now.due_on !== project.due_on ? plain(days.now.due_on) : dueWords(days.now.due_on, due_by, today))}</Fact>
       <Fact name="Depends on">
-        <Picker several label="Depends on" look="plain" none="None" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
-          choices={others.filter((one) => !over.has(one.project.id)).map((one) => {
-            const isCircle = one.waits_for.includes(project.id)
-            // One of another team is only here because one of the two waits for the other.
-            const note = isCircle ? 'Blocks' : one.project.team === project.team ? undefined : one.project.team
-            return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(note !== undefined && { note }), ...(isCircle && { isDisabled: true }) }
+        <Picker several label="Depends on" look="plain" none="None" side={side} off={off} search={choices.length > 8 ? 'Find a project' : undefined}
+          choices={choices.map(({ id, name, color, team }) => {
+            const isCircle = waiting.some((one) => one.project.id === id)
+            return { id, name, icon: <ProjectMark color={color} />, note: isCircle ? `${team} · Blocks` : team, isDisabled: isCircle }
           })}
           value={waits.now} says={dependencies.length ? 'Edit…' : undefined}
           onOpenChange={waits.onOpenChange}
