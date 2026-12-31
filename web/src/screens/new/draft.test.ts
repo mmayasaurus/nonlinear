@@ -13,6 +13,8 @@ const label = (id: number, of: string | null, group: string | null = null): Labe
 const teams = [team(1, 'TST', [status(10, 'backlog'), status(11, 'todo')]), team(2, 'WEB', [status(20, 'todo'), status(21, 'backlog')])]
 const labels = [label(1, null), label(2, 'TST'), label(3, 'TST', 'Size')]
 const crew = [{ name: 'agent-a', teams: ['TST'], teams_in_trash: [] }, { name: 'agent-b', teams: [], teams_in_trash: [] }, { name: 'agent-c', teams: ['WEB'], teams_in_trash: [] }]
+/** The project of the draft below, with one milestone. */
+const shop = (milestone: number) => [{ id: 7, milestones: [{ id: milestone, name: 'First' }] }]
 const full: IssueDraft = {
   id: 'a', team: 'TST', title: ' Say who has it ', description: 'More\n\nwords', project: 7, parent: 'TST-1', status: 10, priority: 2,
   doneMeans: [{ id: '1', text: ' It is said ' }, { id: '2', text: '  ' }],
@@ -40,11 +42,13 @@ test('a draft is empty only if nobody wrote or attached anything', () => {
 })
 
 test('the server gets the words without the spaces around them, and labels by their names', () => {
-  expect(toNewIssue({ ...full, kind: 'bug', area: 'core', labels: [1, 3] }, labels)).toEqual({
+  expect(toNewIssue({ ...full, kind: 'bug', area: 'core', labels: [1, 3], milestone: 5 }, labels, shop(5))).toEqual({
     team: 'TST', title: 'Say who has it', description: 'More\n\nwords', kind: 'bug', area: 'core', priority: 2, project: 7,
     parent: 'TST-1', labels: ['label 1', 'Size › label 3'], done_means: ['It is said'], touches: [], outside: false,
-    status: full.status, owners: full.owners, starts_on: full.startsOn, due_on: full.dueOn, files: full.files,
+    status: full.status, owners: full.owners, starts_on: full.startsOn, due_on: full.dueOn, files: full.files, milestone: 5,
   })
+  // It went to Trash since, and the form doesn’t show it any more.
+  expect(toNewIssue({ ...full, milestone: 5 }, labels, shop(6))).not.toHaveProperty('milestone')
 })
 
 test('switching templates replaces only untouched defaults and keeps the author’s work', () => {
@@ -57,14 +61,14 @@ test('switching templates replaces only untouched defaults and keeps the author�
   const edited = { ...first.after, description: 'Steps I wrote' }
   const next = withTemplate(edited, { ...one, id: 2, shape: { ...one.shape, kind: 'Fix', done_means: ['Second check'] } }, known, first)
   expect(next.after).toMatchObject({ title: full.title, description: edited.description, kind: 'Fix', files: full.files, owners: full.owners })
-  expect(toNewIssue(next.after, labels).done_means).toEqual(['It is said', 'Second check'])
+  expect(toNewIssue(next.after, labels, []).done_means).toEqual(['It is said', 'Second check'])
 })
 
 test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {
   const sizes = [...labels, label(4, 'TST', 'Size')].map((one) => ({ ...one, pick_one: one.group === 'Size' }))
   for (const [first, last] of [[3, 4], [4, 3]] as const) {
     const draft = { ...full, labels: [first, 1, last] }
-    expect(toNewIssue(draft, sizes).labels).toEqual(['label 1', `Size › label ${String(last)}`])
+    expect(toNewIssue(draft, sizes, []).labels).toEqual(['label 1', `Size › label ${String(last)}`])
   }
 })
 

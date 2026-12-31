@@ -10,7 +10,7 @@ gallery: [planning?show=ProjectPlan, planning?show=ProjectStepAdd, planning?show
 checked: 2026-12-31 f4cf7823a
 tried: not yet
 ---
-A project opens here. You see what it’s for, its milestones with the progress of each, the latest update, and who leads it. Press the description to change it; it’s saved when you leave the field.
+A project opens here. You see what it’s for, its milestones with the progress of each, the latest update, and who leads it. Press `button:Edit` under the description to change it; it’s saved when you leave the field.
 
 ## Good to know
 

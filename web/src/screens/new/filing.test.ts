@@ -1118,7 +1118,7 @@ async function pasted() {
   /** As the page does it: with the ticks of the draft, and `anyway` if it showed likely copies. */
   const press = (at: Window, how: { ticks?: boolean[]; anew?: boolean } = {}) => {
     const draft = at.its.draft(id)
-    const { issues, under } = toCreateMany(lines, how.ticks ?? resolveTicks(lines, draft.listTicks), draft, [])
+    const { issues, under } = toCreateMany(lines, how.ticks ?? resolveTicks(lines, draft.listTicks), draft, [], [])
     const isShown = at !== first && [...server.rows.values()].some(({ title }) => issues.some((issue) => issue.title === title))
     at.its.createMany(issues, under, isShown || how.anew === true, how.anew)
   }
@@ -1320,7 +1320,7 @@ test('a stale paste conversion never overwrites newer words, and a second window
   await until('list draft synced', () => there.its.draft(id).list === 'title')
 
   server.byHand.add('create_many')
-  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], here.its.draft(id), [])
+  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], here.its.draft(id), [], [])
   here.its.createMany(issues, under, false)
   const held = await waiting(server)
 

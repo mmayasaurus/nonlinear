@@ -12,6 +12,7 @@ import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import type { Facts, PlannedProject, ProjectUpdate, UpdateDraft } from '../planning/made-of.ts'
 import { HealthWord, SaidBy, type OnShowIssues } from '../planning/pieces.tsx'
@@ -118,8 +119,10 @@ export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, i
   const { id, health, text, drafted_by, at, done_since: { length: more } } = draft
   const [isGoing, setGoing] = useState(false)
   const [refused, setRefused] = useState<string>()
+  // Somebody can write it anew while it is read here. Then the same button would publish what nobody has read.
+  const { begins, isStill } = useRestsForNewWords(String(id))
   const publish = () => {
-    if (health === null || isGoing) return
+    if (health === null || isGoing || !isStill()) return
     setGoing(true)
     setRefused(undefined)
     onPublish({ draft: id, health, text }).then(() => { setGoing(false) }, (why: unknown) => {
@@ -144,7 +147,7 @@ export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, i
       </p>
       <Counts facts={since} days={lastDay === null ? 'since the project began' : `since ${dayInWords(dayAt(lastDay.at), today, 'plain')}`} onShowIssues={onShowIssues} />
       <div className="update-ways">
-        {!isBegun && <Button look="primary" off={off} isPending={isGoing} isDisabled={health === null} onPress={publish}>Publish</Button>}
+        {!isBegun && <Button look="primary" off={off} isPending={isGoing} isDisabled={health === null} onPressStart={begins} onPress={publish}>Publish</Button>}
         <Button off={off} onPress={onWrite}>{isBegun ? 'Continue editing' : 'Edit draft…'}</Button>
         {roomHref !== undefined && <Button look="quiet" icon="rooms" href={roomHref}>Say something</Button>}
       </div>
@@ -156,15 +159,23 @@ export function DraftWaits({ ref, draft, since, lastDay, planned, today, crew, i
 /** Inside a sentence the owner is "you". */
 const inside = (name: string) => (name === OWNER ? 'you' : name)
 
+interface InShortProps {
+  update: ProjectUpdate | null
+  /** One that waits to be published. Then that is what the page shows, and not the last one. */
+  draft: UpdateDraft | undefined
+  whole: RefObject<HTMLElement | null>
+}
+
 /** In a small window: one line above the milestones. All of it stands further down. */
-export function UpdateInShort({ update, whole }: { update: ProjectUpdate; whole: RefObject<HTMLElement | null> }) {
+export function UpdateInShort({ update, draft, whole }: InShortProps) {
   // In a wider window it goes, and all of it stands beside the milestones.
   const box = useGoesAway<HTMLElement>(() => whole.current)
   return (
-    <section ref={box} aria-label="Latest update, in short" className="update-short">
-      <HealthWord health={update.health} size={15} />
-      <SaidBy said={{ health: update.health, by: update.published_by, at: update.at }} />
-      <Button onPress={() => { whole.current?.focus() }}>Read the update</Button>
+    <section ref={box} aria-label={draft ? 'Draft of an update, in short' : 'Latest update, in short'} className="update-short">
+      {draft
+        ? <><span className="step-now">Draft</span><span className="plan-quiet">Waiting to publish</span></>
+        : update && <><HealthWord health={update.health} size={15} /><SaidBy said={{ health: update.health, by: update.published_by, at: update.at }} /></>}
+      <Button onPress={() => { whole.current?.focus() }}>{draft ? 'Read the draft' : 'Read the update'}</Button>
     </section>
   )
 }

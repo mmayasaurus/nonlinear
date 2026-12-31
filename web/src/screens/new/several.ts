@@ -122,8 +122,9 @@ export function toCreateMany(
   ticks: readonly boolean[],
   draft: IssueDraft,
   labels: readonly LabelView[],
+  projects: Parameters<typeof toNewIssue>[2],
 ): { issues: NewIssue[]; under: (number | null)[] } {
-  const base = toNewIssue(draft, labels)
+  const base = toNewIssue(draft, labels, projects)
   const indexMap = new Map<number, number>()
   const issues: NewIssue[] = []
   const under: (number | null)[] = []

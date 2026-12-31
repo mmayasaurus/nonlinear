@@ -187,6 +187,11 @@ pub enum WindowOp {
         day: String,
         which: crate::CourseWhich,
     },
+    /// Answers an `UpdatesPage`: the updates of a project that came out before this one.
+    ProjectUpdates {
+        project: i64,
+        before: i64,
+    },
     /// Up to 500 issues that name this one, with tied issues first.
     NamedIn {
         id: String,

@@ -852,6 +852,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::WaitingOnYou
                 | WindowOp::ProjectCourse { .. }
                 | WindowOp::ProjectDay { .. }
+                | WindowOp::ProjectUpdates { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }

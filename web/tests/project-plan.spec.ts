@@ -196,7 +196,7 @@ test('somebody who is at a day stays at it when another day comes', async ({ pag
   await expect(page.locator('.graph-name')).toHaveText(['41 in all', '2 begun', '24 done'])
   await expect(says(page)).toContainText('Sunday, December 6')
   await expect(graph(page)).toBeFocused()
-  await expect(page.locator('.course-says')).toHaveText('It’s too early to estimate a finish date. That takes 3 whole weeks, and there are 2 so far. From tomorrow on you read it here.')
+  await expect(page.locator('.course-says')).toHaveText('It’s too early to estimate a finish date. That takes 3 whole weeks, and there are 2 so far. From Monday on you read it here.')
 })
 
 test('the table has the same numbers as the graph, and each of them opens its issues', async ({ page }) => {
@@ -232,6 +232,18 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await expect(page.locator('.graph-key')).toHaveText('Unknown before November 8: how many had begun.')
 })
 
+/** Goes to a button in the list of milestones as the keys do: into the list, down to its line, and along it. The list is
+    one stop for Tab. A focus that comes from anywhere else goes to the line where it was last. */
+async function walkTo(page: Page, name: string) {
+  const rows = steps(page).getByRole('row')
+  const at = await rows.evaluateAll((all, name) => all.findIndex((row) => [...row.querySelectorAll('button')].some((one) => one.getAttribute('aria-label') === name)), name)
+  await rows.first().focus()
+  for (let i = 0; i < at; i += 1) await page.keyboard.press('ArrowDown')
+  await expect(rows.nth(at)).toBeFocused()
+  for (let i = 0; i < 6 && !(await button(page, name).evaluate((it) => it === document.activeElement)); i += 1) await page.keyboard.press('ArrowRight')
+  await expect(button(page, name)).toBeFocused()
+}
+
 test('a milestone says until when it is and how far it has come, and the present one is named', async ({ page }) => {
   await open(page, 'ProjectPlan')
   await expect(steps(page).getByRole('row')).toHaveText([
@@ -242,8 +254,10 @@ test('a milestone says until when it is and how far it has come, and the present
   ])
   await expect(steps(page)).toContainText('1 of 4 finished')
   await expect(steps(page).getByRole('img', { name: 'Current milestone' })).toHaveCount(1)
-  await enter(page, '9 of 16 done in Everything out of the other tracker: show the issues')
-  await enter(page, '6 begun in Everything out of the other tracker: show the issues')
+  for (const number of ['9 of 16 done', '6 begun']) {
+    await walkTo(page, `${number} in Everything out of the other tracker: show the issues`)
+    await page.keyboard.press('Enter')
+  }
   expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now'])
 })
 
@@ -278,6 +292,40 @@ test('a milestone is added, changed and moved right there, and a month means its
   expect((await called(page)).at(-1)).toMatch(/^onMoveMilestone 1 /)
 })
 
+test('a milestone that changes in another window while it is written here says so, and keeps both words', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const edit = async () => {
+    await enter(page, /^More about/)
+    await page.getByRole('menuitem', { name: /edit/i }).click()
+  }
+  const name = page.getByRole('textbox', { name: 'Name' })
+  const planned = await shown(page)
+  const they = (words: string) => others(page, { planned: { ...planned, steps: planned.steps.slice(0, 1).map((one) => ({ ...one, name: words })) } })
+  await they('One agent')
+  await edit()
+  await name.fill('Mine')
+  await they('Theirs')
+  await expect(steps(page).getByRole('alert')).toHaveText('This milestone changed in another window. It now says: the name “Theirs”')
+  // Enter is for the words as they stood. Only the button replaces what is there now.
+  await name.press('Enter')
+  expect(await called(page)).toEqual([])
+  await enter(page, 'Use the saved version')
+  await expect(name).toHaveValue('Theirs')
+  await expect(name).toBeFocused()
+  await name.fill('Mine')
+  await they('Theirs again')
+  await expect(steps(page).getByRole('alert')).toBeVisible()
+  await page.waitForTimeout(500)
+  await enter(page, 'Replace it with mine')
+  await expect.poll(() => called(page)).toEqual(['onSaveMilestone 1 Mine  2026-12-04 day'])
+
+  // Its form goes with it. The words stay, to be read and copied.
+  await edit()
+  await name.fill('Written in vain')
+  await others(page, { planned: { ...planned, steps: [] } })
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Written in vain')
+})
+
 test('what the project is for is written where it stands, and saved when its field is left', async ({ page }) => {
   await open(page, 'ProjectBare')
   await enter(page, 'Describe what this project is for')
@@ -305,7 +353,7 @@ test('a draft stands where the latest update does, and is published there', asyn
 test('a milestone that goes away gives the focus to the next one, and one that moves keeps it', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const number = '3 of 9 done in Undo and checks that hold: show the issues'
-  await button(page, number).focus()
+  await walkTo(page, number)
   const planned = await shown(page)
   await others(page, { planned: { ...planned, steps: [...planned.steps].reverse() } })
   await expect(steps(page).getByRole('row').first()).toContainText('The board without a mouse')
@@ -317,7 +365,7 @@ test('a milestone that goes away gives the focus to the next one, and one that m
 
 test('a number that somebody else brings to nothing leaves the focus where it stood', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  await button(page, '6 begun in Everything out of the other tracker: show the issues').focus()
+  await walkTo(page, '6 begun in Everything out of the other tracker: show the issues')
   const planned = await shown(page)
   const none = planned.steps.map((step) => (step.id === 2 ? { ...step, begun: 0 } : step))
   await others(page, { planned: { ...planned, steps: none } })
@@ -679,12 +727,19 @@ test('in the smallest window the latest update is one line, and leads to all of 
   const whole = page.getByRole('region', { name: 'Latest update', exact: true })
   await expect(whole).toBeFocused()
   await expect(whole.getByText('Written by agent-e, published by you')).toBeInViewport()
+
+  // While a draft waits, the line is about that one, and leads there.
+  await open(page, 'ProjectStepAdd')
+  await expect(short).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Draft of an update, in short' })).toHaveText('DraftWaiting to publishRead the draft')
+  await enter(page, 'Read the draft')
+  await expect(page.getByRole('region', { name: 'An update that waits to be published' })).toBeFocused()
 })
 
 test.describe('with a finger', () => {
   test.use({ hasTouch: true })
 
-  test('two quick taps on the graph open its issues once, while VoiceOver, Enter and a later tap still open them', async ({ page }) => {
+  test('two quick taps on the graph open its issues once, while VoiceOver, Enter and a later tap still open them', { tag: '@clock' }, async ({ page }) => {
     await open(page, 'ProjectPlan')
     const plot = graph(page)
     // In the page itself: from here two taps can come too far apart on a Mac that is busy.

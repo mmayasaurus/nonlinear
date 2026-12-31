@@ -280,7 +280,7 @@ impl About<'_> {
             lines.push(field("Milestone", &words, false));
         }
         if let Some(of) = view.project {
-            let (waits, outside) = crate::milestones::held_back_by(self.conn, of)?;
+            let (waits, outside) = crate::milestones::held_back_by(self.conn, self.ctx.actor, of)?;
             if !waits.is_empty() {
                 lines.push(field(
                     "Its project waits for these projects. You can work on it all the same",

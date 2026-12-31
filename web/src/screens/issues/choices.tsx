@@ -84,7 +84,11 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
     case 'priority': return priorities.map((level) => one(level, priorityName(level), <PriorityMark level={level} silent />))
     case 'label': return [...labelChoices(known), none('No label')]
     case 'project': return [...projectChoices(known), none('No project')]
-    case 'milestone': return [...known.projects.flatMap(({ milestones = [] }) => milestones.map(({ id, name }) => one(id, name, 'goal'))), none('No milestone')]
+    case 'milestone': {
+      const its = known.projects.filter(({ milestones = [] }) => milestones.length > 0)
+      // Two projects can each have a "Beta".
+      return [...its.flatMap((project) => (project.milestones ?? []).map(({ id, name }) => one(id, name, 'goal', its.length > 1 ? project.name : null))), none('No milestone')]
+    }
     case 'due':
       return [
         one('overdue', 'Overdue', 'calendar'), one('today', 'Today', 'calendar'), one('week', 'In the next 7 days', 'calendar'),

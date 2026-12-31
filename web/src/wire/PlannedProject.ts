@@ -22,4 +22,8 @@ said: HealthSaid | null,
 /**
  * The numbers of the projects that this one waits for. Not those in the trash.
  */
-waits_for: Array<number>, };
+waits_for: Array<number>, 
+/**
+ * So many more that whoever asks may not see. Always zero for the owner.
+ */
+waits_for_unseen: number, };

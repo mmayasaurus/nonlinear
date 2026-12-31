@@ -514,7 +514,7 @@ function Writing({
       addButton.current?.focus()
       return
     }
-    const { issues, under } = toCreateMany(lines, ticks, draft, basics.labels)
+    const { issues, under } = toCreateMany(lines, ticks, draft, basics.labels, basics.projects)
     if (issues.length === 0) return
     onCreateMany?.(draft, { issues, under, anyway: anew || hasShownDuplicates(lines, ticks), anew })
   }

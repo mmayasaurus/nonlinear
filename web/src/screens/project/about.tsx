@@ -100,7 +100,9 @@ export function About({ planned: { project, due_by, waits_for }, others, crew, t
         <Picker several label="Depends on" look="plain" none="No other project" side={side} off={off} search={others.length > 8 ? 'Find a project' : undefined}
           choices={others.filter((one) => !over.has(one.project.id)).map((one) => {
             const isCircle = one.waits_for.includes(project.id)
-            return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(isCircle && { isDisabled: true, note: 'Blocks' }) }
+            // One of another team is only here because one of the two waits for the other.
+            const note = isCircle ? 'Blocks' : one.project.team === project.team ? undefined : one.project.team
+            return { id: one.project.id, name: one.project.name, icon: <ProjectMark color={one.project.color} />, ...(note !== undefined && { note }), ...(isCircle && { isDisabled: true }) }
           })}
           value={waits.now}
           onOpenChange={waits.onOpenChange}

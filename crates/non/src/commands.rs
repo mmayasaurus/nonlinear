@@ -975,6 +975,7 @@ impl Ready {
                 use nonlinear_wire::ProjectHealth;
                 let op = Op::DraftUpdate {
                     project: project.clone(),
+                    over: None,
                     health: match health {
                         args::Health::OnTrack => ProjectHealth::OnTrack,
                         args::Health::AtRisk => ProjectHealth::AtRisk,

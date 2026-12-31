@@ -33,9 +33,22 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   // An agent’s draft comes up by itself, and is published where it stands.
   await page.getByRole('link', { name: 'Plan' }).click()
   const agent = await nonlinear.asAgent('agent-a')
-  await agent.call({ draft_update: { project: 'Wool', health: 'at_risk', text: 'The dye is late.' } })
+  await agent.call({ draft_update: { project: 'Wool', over: null, health: 'at_risk', text: 'The dye is late.' } })
   const draft = page.getByRole('region', { name: 'An update that waits to be published' })
   await expect(draft).toContainText('The dye is late.')
   await draft.getByRole('button', { name: 'Publish' }).click()
   await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toContainText('At risk')
+
+  // Read again, a number of it opens its issues above it. Esc closes only those, and the number has the focus again.
+  await page.getByRole('radio', { name: 'Updates' }).click()
+  await page.getByRole('button', { name: /^Read the update of / }).click()
+  const read = page.getByRole('dialog', { name: /^Update of / })
+  const added = read.getByRole('button', { name: /^2 added, / })
+  await added.click()
+  const issues = page.getByRole('dialog', { name: /^Added, / })
+  await expect(issues.getByText('Knit the socks')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(issues).toHaveCount(0)
+  await expect(read).toBeVisible()
+  await expect(added).toBeFocused()
 })

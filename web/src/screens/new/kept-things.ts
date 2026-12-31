@@ -249,7 +249,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       title: milestone === undefined ? `An update of ${called}` : `${milestone.startsWith('new') ? 'A new milestone' : 'A milestone'} of ${called}`,
       words: milestone === undefined ? textOf('update') : all([`${milestone}name`, `${milestone}note`]),
       at: { screen: '/project/:project/:page?', parts: { project: what.project }, ...(milestone === undefined && { choices: { way: 'updates' } }) },
-      ...(!its && { isGone: true }),
+      ...((!its || (milestone?.startsWith('milestone ') === true && !its.milestones?.some(({ id }) => milestone === `milestone ${String(id)} `))) && { isGone: true }),
     }
     const at: Said['at'] =
       name === 'agreement' || name === 'new rule' || name === 'new decision'

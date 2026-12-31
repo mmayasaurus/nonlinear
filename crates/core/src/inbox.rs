@@ -888,7 +888,13 @@ impl Store {
                 statement.query(params![1, after, limit, serde_json::to_string(&checks)?])?;
             let mut notices = Vec::new();
             while let Some(row) = rows.next()? {
-                let (line, title, outside) = line(conn, row)?;
+                let (line, mut title, mut outside) = line(conn, row)?;
+                // An update is of a project and of no issue, so the project says what it is about.
+                if let (InboxKind::UpdateDrafted, Some(project)) = (line.kind, line.project) {
+                    let sql = "SELECT name FROM projects WHERE id = ?1";
+                    title = Some(conn.query_row(sql, [project], |r| r.get(0))?);
+                    outside |= crate::imported::from_outside(conn, "project", project)?;
+                }
                 notices.push(WorthNotice {
                     line: line.id,
                     at: line.at,

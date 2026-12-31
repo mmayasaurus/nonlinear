@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::bin::{put_back, trash};
+use common::bin::{empty, put_back, trash};
 use common::edits::{
     add, agent_in, all_there_is, change, change_it, invalid, kinds, left, new_project,
     nothing_changes, project, row, set, status, take_back,
@@ -272,6 +272,14 @@ fn an_issue_is_in_a_milestone_of_its_own_project_only() {
         (row(&b, &id).milestone, plan().milestones[0].all),
         (None, 0)
     );
+    // While it is there, it can be in a milestone of that project. The way back keeps the one that doesn't show.
+    let theirs = milestone(&b, other, "Theirs", None);
+    set(Field::Milestone, json!(null), json!(null)).unwrap();
+    let put = set(Field::Milestone, json!(null), json!(theirs.id)).unwrap();
+    let back = b.store.undo(&owner_ctx(), put[0], None).unwrap();
+    let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(row(&b, &id).milestone, Some(theirs.id));
+    b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
     b.store.undo(&owner_ctx(), moved[0], None).unwrap();
     assert_eq!(row(&b, &id).milestone, Some(first.id));
 
@@ -354,17 +362,35 @@ fn an_agent_drafts_an_update_and_the_owner_publishes_it() {
         (vec![one.clone()], 2)
     );
 
-    let refused = b
-        .store
-        .draft_update(&elsewhere.ctx(), "Shop", ProjectHealth::OnTrack, "Fine.");
+    let refused = b.store.draft_update(
+        &elsewhere.ctx(),
+        "Shop",
+        None,
+        ProjectHealth::OnTrack,
+        "Fine.",
+    );
     assert!(
         matches!(refused, Err(CoreError::NotFound(_))),
         "{refused:?}"
     );
-    let draft = b
-        .store
-        .draft_update(&a.ctx(), "Shop", ProjectHealth::AtRisk, "The import stops.")
-        .unwrap();
+    let stops = |text| {
+        b.store
+            .draft_update(&a.ctx(), "Shop", None, ProjectHealth::AtRisk, text)
+            .unwrap()
+    };
+    let (read, draft) = (stops("The import runs."), stops("The import stops."));
+    // The owner never publishes a draft that they haven't seen, nor saves over one.
+    for over in [None, Some(read)] {
+        let fine = ProjectHealth::OnTrack;
+        let publish = b
+            .store
+            .publish_update(&owner_ctx(), shop, over, fine, "Fine.");
+        assert!(invalid(publish).starts_with("The draft changed"));
+        let save = b
+            .store
+            .draft_update(&owner_ctx(), "Shop", over, fine, "Fine.");
+        assert!(invalid(save).starts_with("The draft changed"));
+    }
     let refused =
         b.store
             .publish_update(&a.ctx(), shop, Some(draft), ProjectHealth::OnTrack, "Fine.");
@@ -377,11 +403,11 @@ fn an_agent_drafts_an_update_and_the_owner_publishes_it() {
         (line.kind, line.project),
         (InboxKind::UpdateDrafted, Some(shop))
     );
-    // The owner never publishes over a draft that they haven't seen.
-    invalid(
-        b.store
-            .publish_update(&owner_ctx(), shop, None, ProjectHealth::OnTrack, "Fine."),
-    );
+    // The notice on the Mac has no issue to name, so it names the project.
+    let on = "mac_notices.update_drafted";
+    b.store.set_pref(&owner_ctx(), on, json!(true)).unwrap();
+    let notices = b.store.worth_a_notice(0, 9).unwrap();
+    assert_eq!(notices[0].title.as_deref(), Some("Shop"));
     b.store
         .publish_update(
             &owner_ctx(),
@@ -392,16 +418,106 @@ fn an_agent_drafts_an_update_and_the_owner_publishes_it() {
         )
         .unwrap();
 
-    // The next count begins right after this one, and this one stays as it was read.
+    // The next count begins right after this one, and this one stays as it was read. What goes from one status
+    // for done to another was done before.
     done(&two);
+    let shipped = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Shipped", "done")
+        .unwrap();
+    let from = json!(row(&b, &one).status);
+    change_it(
+        &b,
+        What::Issue(one.clone()),
+        Field::Status,
+        from,
+        json!(shipped),
+    )
+    .unwrap();
     let there = plan();
     assert_eq!((&there.draft, there.since.done), (&None, vec![two]));
-    let out = &there.updates[0];
+    let out = &there.updates.updates[0];
     assert_eq!((&*out.drafted_by, &*out.published_by), ("agent-a", "owner"));
     assert_eq!((&out.facts.done, out.facts.added.len()), (&vec![one], 2));
     assert_eq!(there.planned.said.unwrap().health, ProjectHealth::AtRisk);
     let line = &b.store.projects(&a.ctx()).unwrap()[0];
     assert_eq!(line.health, Some(ProjectHealth::AtRisk));
+}
+
+/// A project can be shared, and wait for one that isn't. What an agent may not see is only counted.
+#[test]
+fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "SEC", "Secret").unwrap();
+    let new = |team: &str, name: &str| {
+        let new = NewProject {
+            team: team.into(),
+            ..new_project(name)
+        };
+        b.store.add_project(&owner_ctx(), new).unwrap()
+    };
+    let (shared, theirs) = (new("SEC", "Shared"), new("SEC", "Sealed"));
+    let sql = "INSERT INTO project_teams(project_id, team_id) SELECT 1, id FROM teams WHERE prefix = 'TST'";
+    seed(&b, "seed", sql);
+    milestone(&b, theirs, "Sealed step", None);
+    let filed = |team: &str| {
+        create(
+            &b,
+            NewIssue {
+                team: Some(team.into()),
+                project: Some(shared),
+                ..new_issue("One")
+            },
+        )
+    };
+    let (hidden, ours) = (filed("SEC"), filed("TST"));
+    let waits = json!({"add": [theirs]});
+    change_it(
+        &b,
+        What::Project(shared),
+        Field::WaitsFor,
+        json!(null),
+        waits,
+    )
+    .unwrap();
+    let a = agent_in(&b, "agent-a", &["TST"]);
+    let plan = || b.store.project_plan(&a.ctx(), "Shared");
+    let seen = plan().unwrap();
+    assert_eq!(
+        (&seen.since.added, seen.since.unseen),
+        (&vec![ours.clone()], 1)
+    );
+    assert_eq!(seen.planned.waits_for_unseen, 1);
+    let brief = b.store.brief(&a.ctx(), &ours, None).unwrap();
+    assert!(brief.contains("1 that you can't see"), "{brief}");
+    for text in [json!(seen).to_string(), brief] {
+        assert!(!text.contains("SEC") && !text.contains("Sealed"), "{text}");
+    }
+    // The owner sees one of another team too, and can take it off.
+    let far = new("TST", "Far");
+    let waits = json!({"add": [far]});
+    change_it(
+        &b,
+        What::Project(shared),
+        Field::WaitsFor,
+        json!(null),
+        waits,
+    )
+    .unwrap();
+    let all = b.store.project_plan(&owner_ctx(), "Shared").unwrap();
+    let others: Vec<i64> = all.others.iter().map(|one| one.project.id).collect();
+    assert_eq!(
+        (others, all.since.added),
+        (vec![theirs, far], vec![hidden, ours])
+    );
+
+    // What lies in the trash counts nowhere, and gives nobody a way in.
+    trash(&b, TrashKind::Team, "TST");
+    assert!(matches!(plan(), Err(CoreError::NotFound(_))));
+    let all = b.store.project_plan(&owner_ctx(), "Shared").unwrap();
+    assert_eq!((all.planned.all, all.since.added.len()), (1, 1));
+    let today = b.store.project_course(shared).unwrap().points;
+    assert_eq!(today.last().unwrap().all, 1);
 }
 
 /// Nobody would see that a line of the graph is wrong: nothing else shows how it was.
@@ -437,11 +553,32 @@ fn an_earlier_day_is_as_it_was_then() {
     let course = b.store.project_course(shop).unwrap();
     let (first, last) = (&course.points[0], course.points.last().unwrap());
     assert_eq!((first.all, first.begun, first.done), (2, Some(0), 0));
-    assert_eq!((last.all, last.done, &last.came), (1, 0, &vec![three]));
+    assert_eq!(
+        (last.all, last.done, &last.came),
+        (1, 0, &vec![three.clone()])
+    );
     let went: Vec<&String> = course.points.iter().flat_map(|point| &point.went).collect();
     assert_eq!(went, [&one]);
     // It was only planned all the time, so none of its weeks counts for how fast it goes.
     assert!(course.points[1..].iter().all(|point| point.rested));
     let open = b.store.project_day(shop, &first.day, CourseWhich::Open);
-    assert_eq!(open.unwrap(), [one, two]);
+    assert_eq!(open.unwrap(), [one.clone(), two]);
+
+    // One that was finished again counts once, in the week of the last time. One removed for good leaves its number.
+    put_back(&b, TrashKind::Issue, &one);
+    for kind in ["todo", "done"] {
+        b.pass(8 * DAY);
+        let from = json!(row(&b, &one).status);
+        set(&one, Field::Status, from, json!(status(&b, "TST", kind)));
+    }
+    trash(&b, TrashKind::Issue, &three);
+    empty(&b, &[(TrashKind::Issue, &three)]);
+    let course = b.store.project_course(shop).unwrap();
+    let went: Vec<_> = course.points.iter().map(|point| point.went.len()).collect();
+    assert_eq!((went.iter().sum::<usize>(), went.last()), (1, Some(&1)));
+    assert_eq!(course.emptied, 1);
+    // The clock is put back to before all of that. It still stands as it does now.
+    b.clock.set(1_600_000_000_000);
+    let course = b.store.project_course(shop).unwrap();
+    assert_eq!((course.points[0].all, course.points[0].done), (1, 1));
 }

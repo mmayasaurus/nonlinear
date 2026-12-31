@@ -285,6 +285,9 @@ pub enum Op {
     /// Writes the draft of an update for a project. The owner publishes it.
     DraftUpdate {
         project: String,
+        /// The draft that the owner began with, if there was one. An agent doesn't say it.
+        #[serde(default)]
+        over: Option<i64>,
         health: crate::ProjectHealth,
         text: String,
     },

@@ -1,6 +1,8 @@
 //! Which issues an agent may change: one that it works on, or one that it filed, as long as
 //! nobody else has it and it is still to do. The owner may change all of them.
 
+use std::collections::{HashMap, HashSet};
+
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 
@@ -9,7 +11,7 @@ use crate::claims::{
 };
 use crate::issues::{Found, find_issue, issue_name, known_issue};
 use crate::teams::finishes;
-use crate::{Actor, CoreError, StandDownCode, Tx};
+use crate::{Actor, CoreError, ProjectView, StandDownCode, Tx};
 
 pub(crate) fn can_see_team(conn: &Connection, actor: Actor, team: i64) -> Result<bool, CoreError> {
     match actor {
@@ -56,6 +58,73 @@ pub(crate) fn visible_issue_id(
         Some(team) if can_see_team(conn, actor, team)? => issue_name(conn, id).map(Some),
         _ => Ok(None),
     }
+}
+
+/// The IDs of many issues at once, each under its number. Without those that an agent may not see. The owner
+/// gets all of them, also of those in the trash: an old update still says what was counted.
+pub(crate) fn visible_names(
+    conn: &Connection,
+    actor: Actor,
+    issues: &[i64],
+) -> Result<HashMap<i64, String>, CoreError> {
+    let teams = visible_teams(conn, actor)?;
+    let mut query = conn.prepare_cached(
+        "SELECT i.id, t.prefix, i.number, i.trashed_at IS NULL FROM json_each(?1) these
+         JOIN issues i ON i.id = these.value JOIN teams t ON t.id = i.team_id",
+    )?;
+    let mut rows = query.query([json!(issues).to_string()])?;
+    let mut names = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let (prefix, number, is_there): (String, i64, bool) = (r.get(1)?, r.get(2)?, r.get(3)?);
+        if teams
+            .as_ref()
+            .is_none_or(|teams| is_there && teams.contains(&prefix))
+        {
+            names.insert(r.get(0)?, format!("{prefix}-{number}"));
+        }
+    }
+    Ok(names)
+}
+
+/// The prefixes of the teams that an agent may see, without those in the trash. Nothing for whoever sees all.
+fn visible_teams(conn: &Connection, actor: Actor) -> Result<Option<HashSet<String>>, CoreError> {
+    let Actor::Crew(crew) = actor else {
+        return Ok(None);
+    };
+    let mut query = conn.prepare_cached(
+        "SELECT prefix FROM teams WHERE trashed_at IS NULL
+           -- As `may_work_in` says it.
+           AND (NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
+                OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = teams.id))",
+    )?;
+    let teams = query
+        .query_map([crew], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(Some(teams))
+}
+
+/// The projects that somebody may see. For an agent each stands under a team of its own, and no other team is named.
+pub(crate) fn visible_projects(
+    conn: &Connection,
+    actor: Actor,
+) -> Result<Vec<ProjectView>, CoreError> {
+    let mut projects = crate::rows::projects(conn)?;
+    let Some(teams) = visible_teams(conn, actor)? else {
+        return Ok(projects);
+    };
+    projects.retain_mut(|project| {
+        let mut partners = project.partner_teams.take().unwrap_or_default();
+        partners.retain(|team| teams.contains(team));
+        if !teams.contains(&project.team) {
+            if partners.is_empty() {
+                return false;
+            }
+            project.team = partners.remove(0);
+        }
+        project.partner_teams = (!partners.is_empty()).then_some(partners);
+        true
+    });
+    Ok(projects)
 }
 
 /// Looks up an issue for whoever wants to do something with it. If the owner put it in the

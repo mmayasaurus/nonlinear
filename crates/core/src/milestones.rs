@@ -4,6 +4,7 @@ use nonlinear_wire::{DueBy, Milestone, MilestoneForm, SavedMilestone, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::access::visible_projects;
 use crate::edit::Purpose;
 use crate::edit_forms::{Diff, is_day, object};
 use crate::edit_rules::Rule;
@@ -51,20 +52,21 @@ fn due_by(word: String) -> DueBy {
     serde_json::from_value(json!(word)).unwrap_or_default()
 }
 
-/// The milestones of a project in their order, or those of all projects.
-pub(crate) fn list(conn: &Connection, project: Option<i64>) -> Result<Vec<Milestone>, CoreError> {
+/// The milestones of some projects, those of each in their order.
+pub(crate) fn list(conn: &Connection, projects: &[i64]) -> Result<Vec<Milestone>, CoreError> {
     let mut query = conn.prepare_cached(
         "SELECT m.id, m.project_id, m.name, m.note, m.due_on, m.due_by,
              count(s.id), count(iif(s.kind IN ('progress','review','needs_check'), 1, NULL)),
              count(iif(s.kind = 'done', 1, NULL)), max(iif(s.kind = 'done', i.finished_at, NULL))
          FROM milestones m
          LEFT JOIN issues i ON i.milestone_id = m.id AND i.project_id = m.project_id AND i.trashed_at IS NULL
+             AND i.team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL)
          LEFT JOIN statuses s ON s.id = i.status_id AND s.kind NOT IN ('canceled','duplicate')
-         WHERE m.trashed_at IS NULL AND (?1 IS NULL OR m.project_id = ?1)
+         WHERE m.trashed_at IS NULL AND m.project_id IN (SELECT value FROM json_each(?1))
          GROUP BY m.id ORDER BY m.project_id, m.position, m.id",
     )?;
     let zone = jiff::tz::TimeZone::system();
-    let mut rows = query.query([project])?;
+    let mut rows = query.query([json!(projects).to_string()])?;
     let mut all = Vec::new();
     while let Some(r) = rows.next()? {
         let (issues, done): (u32, u32) = (r.get(6)?, r.get(8)?);
@@ -111,7 +113,7 @@ fn save(
 ) -> Result<i64, CoreError> {
     // Refused if the project is in the trash.
     Thing::find(tx.conn, &What::Project(to.project))?;
-    let mut all: Vec<MilestoneForm> = list(tx.conn, Some(to.project))?.iter().map(form).collect();
+    let mut all: Vec<MilestoneForm> = list(tx.conn, &[to.project])?.iter().map(form).collect();
     let old = all.iter().position(|one| one.id == to.id);
     if (to.id == 0) != from.is_none() || old.map(|i| &all[i]) != from {
         return Err(stale());
@@ -192,7 +194,7 @@ pub(crate) fn can_restore(conn: &Connection, id: i64) -> Result<(), CoreError> {
         [id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    if list(conn, Some(project))?
+    if list(conn, &[project])?
         .iter()
         .any(|one| name_key(&one.name) == name_key(&name))
     {
@@ -207,7 +209,7 @@ pub(crate) fn can_restore(conn: &Connection, id: i64) -> Result<(), CoreError> {
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let from: MilestoneForm = serde_json::from_value(event.after["value"].clone())?;
     if event.before.is_null() {
-        let now = list(tx.conn, Some(from.project))?;
+        let now = list(tx.conn, &[from.project])?;
         if !now.iter().any(|one| form(one) == from) {
             return Err(stale());
         }
@@ -217,7 +219,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     }
     // The one that it stood before can be gone by now. Then it stands last.
     let before = event.before["before"].as_i64();
-    let there = list(tx.conn, Some(from.project))?;
+    let there = list(tx.conn, &[from.project])?;
     let before = before.filter(|id| there.iter().any(|one| one.id == *id));
     save(
         tx,
@@ -257,12 +259,13 @@ pub(crate) fn fits_issue(
 
 // ---- Which project waits for which ----
 
-/// The projects that this one waits for, without those in the trash. The others that are over hold
-/// nobody back, but stay on the list.
+/// The projects that this one waits for, without those in the trash or of a team there. The others that are over
+/// hold nobody back, but stay on the list.
 pub(crate) fn waits_for(conn: &Connection, project: i64) -> Result<Vec<i64>, CoreError> {
     let mut query = conn.prepare_cached(
         "SELECT first_id FROM project_links JOIN projects p ON p.id = first_id
-         WHERE then_id = ?1 AND p.trashed_at IS NULL ORDER BY first_id",
+         JOIN teams t ON t.id = p.team_id
+         WHERE then_id = ?1 AND p.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY first_id",
     )?;
     let all = query
         .query_map([project], |r| r.get(0))?
@@ -272,32 +275,48 @@ pub(crate) fn waits_for(conn: &Connection, project: i64) -> Result<Vec<i64>, Cor
 
 /// Whether the project of an issue `i` waits for another one that isn't over, as a condition.
 pub(crate) const HELD_BACK: &str = "EXISTS(SELECT 1 FROM project_links l JOIN projects first ON first.id = l.first_id
-    WHERE l.then_id = i.project_id AND first.trashed_at IS NULL AND first.state NOT IN ('completed', 'canceled'))";
+    JOIN teams ft ON ft.id = first.team_id
+    WHERE l.then_id = i.project_id AND first.trashed_at IS NULL AND ft.trashed_at IS NULL AND first.state NOT IN ('completed', 'canceled'))";
 
 /// The milestone that comes first in the project of an issue `i` and isn't finished: the present one.
 pub(crate) const PRESENT: &str = "(SELECT m.id FROM milestones m WHERE m.project_id = i.project_id AND m.trashed_at IS NULL
     AND (EXISTS(SELECT 1 FROM issues o JOIN statuses os ON os.id = o.status_id WHERE o.milestone_id = m.id
-             AND o.project_id = m.project_id AND o.trashed_at IS NULL AND os.kind NOT IN ('done', 'canceled', 'duplicate'))
+             AND o.project_id = m.project_id AND o.trashed_at IS NULL
+             AND o.team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL) AND os.kind NOT IN ('done', 'canceled', 'duplicate'))
          OR NOT EXISTS(SELECT 1 FROM issues o JOIN statuses os ON os.id = o.status_id WHERE o.milestone_id = m.id
-             AND o.project_id = m.project_id AND o.trashed_at IS NULL AND os.kind = 'done'))
+             AND o.project_id = m.project_id AND o.trashed_at IS NULL
+             AND o.team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL) AND os.kind = 'done'))
     ORDER BY m.position, m.id LIMIT 1)";
 
-/// The names of the projects that hold this one back now.
-/// And whether any of those names came from outside.
+/// The names of the projects that hold this one back now. Those that an agent may not see are only counted.
+/// And whether any of the names came from outside.
 pub(crate) fn held_back_by(
     conn: &Connection,
+    actor: Actor,
     project: i64,
 ) -> Result<(Vec<String>, bool), CoreError> {
-    let mut query = conn.prepare_cached(
-        "SELECT p.name, EXISTS(SELECT 1 FROM imported_ids WHERE kind = 'project' AND ours = p.id) FROM project_links JOIN projects p ON p.id = first_id
-         WHERE then_id = ?1 AND p.trashed_at IS NULL AND p.state NOT IN ('completed', 'canceled')
-         ORDER BY p.id",
-    )?;
-    let mut rows = query.query([project])?;
+    let mut first = Vec::new();
+    for id in waits_for(conn, project)? {
+        let sql = "SELECT state IN ('completed', 'canceled') FROM projects WHERE id = ?1";
+        if !conn.query_row(sql, [id], |r| r.get(0))? {
+            first.push(id);
+        }
+    }
     let (mut names, mut outside) = (Vec::new(), false);
-    while let Some(row) = rows.next()? {
-        names.push(row.get(0)?);
-        outside |= row.get::<_, bool>(1)?;
+    if first.is_empty() {
+        return Ok((names, outside));
+    }
+    for one in visible_projects(conn, actor)? {
+        if first.contains(&one.id) {
+            outside |= crate::imported::from_outside(conn, "project", one.id)?;
+            names.push(one.name);
+        }
+    }
+    if names.len() < first.len() {
+        names.push(nonlinear_wire::not_seen(
+            first.len() - names.len(),
+            !names.is_empty(),
+        ));
     }
     Ok((names, outside))
 }

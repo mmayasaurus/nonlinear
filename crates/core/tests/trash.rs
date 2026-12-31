@@ -2287,11 +2287,16 @@ fn every_column_with_a_text_is_thought_of() {
         .unwrap();
     let fine = nonlinear_wire::ProjectHealth::OnTrack;
     let shop = project.to_string();
-    let draft = b.store.draft_update(&a.ctx(), &shop, fine, WORD).unwrap();
+    let draft = b
+        .store
+        .draft_update(&a.ctx(), &shop, None, fine, WORD)
+        .unwrap();
     b.store
         .publish_update(&owner_ctx(), project, Some(draft), fine, WORD)
         .unwrap();
-    b.store.draft_update(&a.ctx(), &shop, fine, WORD).unwrap();
+    b.store
+        .draft_update(&a.ctx(), &shop, None, fine, WORD)
+        .unwrap();
     // The team also owns a page with a link, several versions and a disputed paragraph.
     let page = b
         .store

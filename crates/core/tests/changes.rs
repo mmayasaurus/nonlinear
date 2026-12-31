@@ -2153,15 +2153,17 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     record(&|| trash(b, TrashKind::Milestone, form.id));
     record(&|| put_back(b, TrashKind::Milestone, form.id));
     let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    let draft = std::cell::Cell::new(0);
     record(&|| {
-        b.store
-            .draft_update(&agent, &shop.to_string(), fine, "The door opens.")
-            .unwrap();
+        let shop = shop.to_string();
+        let new = b
+            .store
+            .draft_update(&agent, &shop, None, fine, "The door opens.");
+        draft.set(new.unwrap());
     });
-    let draft = newest("updates");
     record(&|| {
         b.store
-            .publish_update(&owner(), shop, Some(draft), fine, "The door opens.")
+            .publish_update(&owner(), shop, Some(draft.get()), fine, "The door opens.")
             .unwrap();
     });
     let mut visible = all_kinds();

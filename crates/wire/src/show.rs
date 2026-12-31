@@ -58,6 +58,14 @@ pub fn counted(count: usize, what: &str) -> String {
     format!("{count} {what}{s}")
 }
 
+/// What stands where something is missing that an agent may not see. `more`: something else stands before it.
+pub fn not_seen(count: usize, more: bool) -> String {
+    format!(
+        "{count} {}that you can't see",
+        if more { "more " } else { "" }
+    )
+}
+
 /// A size as the Finder counts it, to one decimal at most.
 pub fn size(bytes: u64) -> String {
     in_units(bytes, false)
@@ -279,7 +287,10 @@ impl Show {
                 lines.push(format!("{label}: {day}"));
             }
         }
-        let waits: Vec<String> = one.waits_for.iter().filter_map(named).collect();
+        let mut waits: Vec<String> = one.waits_for.iter().filter_map(named).collect();
+        if one.waits_for_unseen > 0 {
+            waits.push(not_seen(one.waits_for_unseen as usize, !waits.is_empty()));
+        }
         if !waits.is_empty() {
             let outside = plan
                 .others
@@ -308,7 +319,7 @@ impl Show {
             }
             blocks.push(field(&label, &text, false));
         }
-        blocks.push(match plan.updates.first() {
+        blocks.push(match plan.updates.updates.first() {
             Some(update) => format!(
                 "Latest update: {}, by {}, {}\n{}",
                 update.health.called(),
@@ -319,7 +330,7 @@ impl Show {
             None => "No updates yet.".into(),
         });
         let facts = &plan.since;
-        let since = if plan.updates.is_empty() {
+        let since = if plan.updates.updates.is_empty() {
             "the project began"
         } else {
             "that update"
@@ -336,6 +347,10 @@ impl Show {
             if !issues.is_empty() {
                 counts.push(format!("{what}: {} ({})", issues.len(), some_of(issues)));
             }
+        }
+        if facts.unseen > 0 {
+            let more = not_seen(facts.unseen as usize, !counts.is_empty());
+            counts.push(format!("Issues: {more}"));
         }
         blocks.push(if counts.is_empty() {
             format!("Nothing was counted since {since}.")

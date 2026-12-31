@@ -4,7 +4,11 @@ import type { ProjectHealth } from "./ProjectHealth.ts";
 /**
  * One that waits for the owner.
  */
-export type UpdateDraft = { id: number, health: ProjectHealth, text: string, drafted_by: string, at: number, 
+export type UpdateDraft = { 
+/**
+ * The number of these words. It is another one each time somebody writes them anew.
+ */
+id: number, health: ProjectHealth, text: string, drafted_by: string, at: number, 
 /**
  * The issues that were done since it was written.
  */

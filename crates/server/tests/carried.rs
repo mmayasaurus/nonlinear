@@ -192,7 +192,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ListRoom { .. } => a_room_reaches_the_window_and_only_its_recipient,
             WindowOp::Looks => how_the_window_looks,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
-            WindowOp::ProjectCourse { .. } | WindowOp::ProjectDay { .. } => what_is_added_to_a_team,
+            WindowOp::ProjectCourse { .. }
+            | WindowOp::ProjectDay { .. }
+            | WindowOp::ProjectUpdates { .. } => what_is_added_to_a_team,
             WindowOp::Running(_)
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
@@ -2092,6 +2094,7 @@ async fn what_is_added_to_a_team() {
     let saved: SavedMilestone = owner(&s, save).await;
     let draft = Op::DraftUpdate {
         project: "The project".into(),
+        over: None,
         health: ProjectHealth::AtRisk,
         text: "It begins late.".into(),
     };
@@ -2108,7 +2111,18 @@ async fn what_is_added_to_a_team() {
     };
     let plan: ProjectPlan = ask(&s, &s.owner(), plan).await;
     assert_eq!(plan.planned.milestones[0].id, saved.id);
-    assert_eq!(plan.updates[0].text, "It begins.");
+    let out = &plan.updates.updates[0];
+    assert_eq!(out.text, "It begins.");
+    let before = |before| {
+        Op::Window(WindowOp::ProjectUpdates {
+            project: number,
+            before,
+        })
+    };
+    let older: nonlinear_wire::UpdatesPage = ask(&s, &window, before(out.id)).await;
+    assert_eq!((older.updates.len(), older.more), (0, false));
+    let older: nonlinear_wire::UpdatesPage = ask(&s, &window, before(out.id + 1)).await;
+    assert_eq!(older.updates, plan.updates.updates);
     let course = Op::Window(WindowOp::ProjectCourse { project: number });
     let course: ProjectCourse = ask(&s, &window, course).await;
     assert_eq!((course.points.len(), course.emptied), (0, 0));

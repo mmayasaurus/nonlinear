@@ -155,6 +155,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             day: "2026-12-31".into(),
             which: nonlinear_wire::CourseWhich::All,
         },
+        WindowOp::ProjectUpdates {
+            project: 1,
+            before: 9,
+        },
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,

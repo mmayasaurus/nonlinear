@@ -7,4 +7,8 @@ export type UpdateFacts = { from: number, to: number, done: Array<string>, added
 /**
  * This and the next say how it was at the end, and not what happened on the way.
  */
-stuck: Array<string>, waits_for_owner: Array<string>, };
+stuck: Array<string>, waits_for_owner: Array<string>, 
+/**
+ * So many issues were counted, too, that whoever asks may not see. Always zero for the owner.
+ */
+unseen: number, };
