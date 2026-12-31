@@ -130,7 +130,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
     ]
     // A map leaves finished issues out, and a timeline and a calendar those without a date.
     const layout = view.layout === 'board' || view.layout === 'table' ? view.layout : 'list'
-    showThere(about, { ...view, filter, layout, finished: 'all', snoozed: 'show' })
+    showThere(about, { ...view, filter, layout, finished: 'all', snoozed: 'show' }, store.whichData())
     go.to(addressOf(PAGE, { project: project.id, page: 'issues' }))
   }
   const change = (changes: Change[]) => edit([{ what, changes }])

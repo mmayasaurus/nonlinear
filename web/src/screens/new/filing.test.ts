@@ -114,12 +114,12 @@ test('filing feedback keeps its project and puts away just the words that became
   server.byHand.add('file_issue')
   const { its, store } = await open(server)
   for (const edit of [false, true]) {
-    const words = 'Check the date\non the page'
+    const title = edit ? '📆'.repeat(500) : 'Check the date'
+    const words = title + (edit ? ' later\non the page' : '\non the page')
     store.write('page-4', 'wrong', words)
     its.begin(words, { team: 'TST', project: 7, priority: 0, parent: null }, '', 4)
     const draft = its.draft(its.now().open)
-    expect(draft.project).toBe(7)
-    its.change({ ...draft, title: 'Check the date' })
+    expect(draft).toMatchObject({ project: 7, title, description: edit ? 'later\non the page' : 'on the page', feedback: { page: 4, words } })
     its.create(false)
     const held = await waiting(server)
     expect(store.drafts('page-4').drafts['wrong']?.text).toBe(words)

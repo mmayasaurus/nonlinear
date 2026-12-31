@@ -98,6 +98,16 @@ function Inside(props: OverviewProps) {
   const [isNarrow, watch] = useNarrow(SMALL)
   const whole = useRef<HTMLElement>(null)
   const list = useRef<HTMLElement>(null)
+  // Every warning moves the same dates. Wait for one change before offering another.
+  const [shifting, setShifting] = useState(false)
+  const shift: OverviewProps['onShift'] = async (...args) => {
+    setShifting(true)
+    try {
+      await onShift(...args)
+    } finally {
+      setShifting(false)
+    }
+  }
   const early = overlaps(planned, others)
   const following = others.filter((one) => one.waits_for.includes(project.id) && one.project.state === 'planned' && one.project.starts_on !== null).map((one) => one.project)
   const waits = waitsFor(planned, others).map((one) => one.project.name)
@@ -106,7 +116,7 @@ function Inside(props: OverviewProps) {
       <PlanWays way="overview" ways={ways} onWay={onWay} />
       <div ref={watch} className="overview" data-alone={ways.every((way) => way === 'overview') || undefined}>
         <div className="overview-main">
-          {early.map((one) => <WaitsNote key={one.other.project.id} {...{ planned, today, onShift, onWaitsFor, off, following }} overlap={one} returnTo={() => list.current} />)}
+          {early.map((one) => <WaitsNote key={one.other.project.id} onShift={shift} {...{ planned, today, shifting, onWaitsFor, off, following }} overlap={one} returnTo={() => list.current} />)}
           <Goal goal={project.goal} outside={planned.outside === true} writing={props.goal} isSaving={props.isGoalSaving} off={off} />
           {early.map((one) => <OnTheTimeline key={one.other.project.id} {...{ planned, today, timelineHref }} overlap={one} returnTo={() => list.current} />)}
           {isNarrow && (props.waiting ?? update) && <UpdateInShort update={update} draft={props.waiting?.draft} whole={whole} />}

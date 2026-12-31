@@ -334,7 +334,16 @@ export class NewIssues {
     const id = this.#newId()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent, ...(after.cycle && { cycle: after.cycle }) } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
-      this.change({ ...this.draft(id), ...(page !== undefined && { feedback: { page, words: title } }), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
+      const draft = this.draft(id)
+      if (page !== undefined) {
+        draft.feedback = { page, words: title }
+        // The core counts Unicode characters. Keep the rest of the note in the description.
+        const words = title.trimStart()
+        const first = /^[^\r\n\v\f\u0085\u2028\u2029]{0,500}/u.exec(words)?.[0] ?? ''
+        title = oneLine(first).replaceAll('\t', ' ').trimEnd()
+        description = words.slice(first.length).trimStart()
+      }
+      this.change({ ...draft, ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
     }
   }
 

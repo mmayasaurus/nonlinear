@@ -89,6 +89,7 @@ test('a line reads in a few words', () => {
   const names = new Map([[3, 'Website']])
   expect(lineInWords(line(null, null, 'owner'))).toBe('Only me')
   expect(lineInWords(line(null, 'docs', 'nobody'), names)).toBe('docs: No review')
+  expect(lineInWords({ ...line(null, 'docs', 'any_other'), pulls: 'owner' }, names)).toBe('docs: Any other agent, pull requests: Only me')
   expect(lineInWords(line(3, null, 'any_other'), names)).toBe('Website: Any other agent')
   expect(lineInWords(line(3, 'docs', 'other_kind'), names)).toBe('docs in Website: Different model if available')
   expect(lineInWords({ project: 3, type: null, issues: null, pulls: null }, names)).toBe('Website: no line')

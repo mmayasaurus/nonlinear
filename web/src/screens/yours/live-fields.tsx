@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { useWithFinished } from '../issues/finished.ts'
@@ -60,12 +60,13 @@ export function useFieldEditor(team: TeamView, fields: readonly Pick<OwnField, '
   return { dialog, onAdd, open, sending, save, undoing, off }
 }
 
-export function openTeamTable(go: ReturnType<typeof useGo>, team: TeamView, condition: Condition) {
-  showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', groupBy: 'nothing', finished: 'all', snoozed: 'show', filter: [condition] })
+export function openTeamTable(go: ReturnType<typeof useGo>, team: TeamView, condition: Condition, data: number) {
+  showThere(`team-${String(team.id)}`, { ...usualView, layout: 'table', groupBy: 'nothing', finished: 'all', snoozed: 'show', filter: [condition] }, data)
   go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
 }
 
 export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
+  const store = useStore()
   const { fields, problem, loading } = useFields(team.prefix)
   const rows = useWithFinished(useRows(), true, () => true)
   const go = useGo()
@@ -89,7 +90,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
             setBehind({ title: `Issues with ${field.name}`, issues: filled(id).map((row) => row.id), isOpen: true })
             return
           }
-          openTeamTable(go, team, { by: `own ${String(id)}` as OwnBy, is: false, any: [null] })
+          openTeamTable(go, team, { by: `own ${String(id)}` as OwnBy, is: false, any: [null] }, store.whichData())
         }}
         onAdd={onAdd}
         onName={(id, name, from) => {

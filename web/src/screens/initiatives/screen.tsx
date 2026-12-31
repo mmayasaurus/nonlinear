@@ -14,7 +14,7 @@ import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
-import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useRows, useSend, useUnsaved } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useRows, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Initiative } from '../../wire/Initiative.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Roadmap as Data } from '../../wire/Roadmap.ts'
@@ -44,6 +44,7 @@ const projectHref = (project: number) => addressOf('/project/:project/:page?', {
 const empty: Initiative = { id: 0, parent: null, name: '', goal: '', projects: [] }
 
 export function LiveRoadmap() {
+  const store = useStore()
   const { answer, problem } = useAnswer('roadmap', { anyIssue: true, parts: ['projects', 'teams', 'names', 'trash'] })
   const { projects: known, teams } = useBasics()
   const today = useClock(dayAt)
@@ -79,7 +80,7 @@ export function LiveRoadmap() {
       onShow={(of) => {
         const its = 'project' in of && visible.find(({ id }) => id === of.project)
         // All that the number counts, those that were finished long ago too.
-        if (its) showThere(`project-${String(its.id)}`, { ...usualView, filter: statusesBehind('all', its, teams), finished: 'all', snoozed: 'show' })
+        if (its) showThere(`project-${String(its.id)}`, { ...usualView, filter: statusesBehind('all', its, teams), finished: 'all', snoozed: 'show' }, store.whichData())
         if ('project' in of) go.to(addressOf('/project/:project/:page?', { project: of.project, page: 'issues' }))
         if ('initiative' in of) setShow(of.initiative)
       }} /> : <Screen title="Roadmap" right={<>{projectsLink}<Button off={off} icon="plus" onPress={() => { open(0) }}>New initiative</Button></>} sub={roadmapCounts(goals, projects)}>

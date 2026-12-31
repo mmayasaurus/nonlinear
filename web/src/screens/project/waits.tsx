@@ -19,6 +19,7 @@ interface WaitsNoteProps {
   planned: PlannedProject
   overlap: Overlap
   today: string
+  shifting?: boolean
   following?: readonly PlannedProject['project'][]
   onShift: OverviewProps['onShift']
   onWaitsFor: (project: number, on: boolean) => Promise<unknown>
@@ -28,12 +29,12 @@ interface WaitsNoteProps {
 }
 
 /** It would begin before the one that it waits for ends. Both ways out stand beside it. */
-export function WaitsNote({ planned: { project }, overlap: { other, starts, ends, days }, today, following = [], onShift, onWaitsFor, returnTo, off }: WaitsNoteProps) {
+export function WaitsNote({ planned: { project }, overlap: { other, starts, ends, days }, today, shifting = false, following = [], onShift, onWaitsFor, returnTo, off }: WaitsNoteProps) {
   const [going, setGoing] = useState<'move' | 'free' | 'all' | null>(null)
   const sentIt = useSentIt(going !== null)
   const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
   const send = (how: 'move' | 'free' | 'all', by: () => Promise<unknown>) => () => {
-    if (going !== null) return
+    if (going !== null || (shifting && how !== 'free')) return
     setGoing(how)
     sentIt.sent()
     const over = () => { setGoing(null) }
@@ -46,18 +47,18 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
   }
   const long = `${number(days)} ${days === 1 ? 'day' : 'days'}`
   return (
-    <section ref={box} role="status" aria-label="Overlapping project dates" className="waits-note">
+    <section ref={box} role="status" aria-label={`Overlapping project dates with ${other.project.name}`} className="waits-note">
       <Icon name="blocked" size={21} color="prog" />
       <div>
         <h2>This project starts {long} before <Words>{other.project.name}</Words> ends</h2>
         <p><Words>{project.name}</Words> waits for <Words>{other.project.name}</Words>. It starts on {dayInWords(starts, today, 'plain')}, but the other project ends {whenIn(ends, other.due_by, today)}.</p>
         <div className="waits-note-ways">
-          <Button off={off} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
+          <Button off={off} isDisabled={shifting && going !== 'move'} isPending={going === 'move'} onPress={send('move', () => onShift(days))}>Delay by {long}</Button>
           <Button off={off} isPending={going === 'free'} onPress={send('free', () => onWaitsFor(other.project.id, false))}>Remove dependency</Button>
           {following.length === 0 && <span className="plan-quiet">No other dates move.</span>}
         </div>
         {following.length > 0 && <div className="waits-note-ways">
-          <Button key={following.map(({ id }) => id).join(',')} off={off} isPending={going === 'all'} onPress={send('all', () => onShift(days, following))}>Delay together by {long}</Button>
+          <Button data-key={following.map(({ id }) => id).join(',')} off={off} isDisabled={shifting && going !== 'all'} isPending={going === 'all'} onPress={send('all', () => onShift(days, following))}>Delay together by {long}</Button>
           <span className="plan-quiet">Moves this project and <Words>{listed(following.map(({ name, team }) => `${name} (${team})`))}</Words>.</span>
         </div>}
       </div>
@@ -92,9 +93,9 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, t
   const months = monthsIn(first, last)
   const about = `${other.project.name} ends on ${dayInWords(ends, today, 'plain')}. ${project.name} starts on ${dayInWords(starts, today, 'plain')}${together > 0 ? `: ${long}` : ''}.`
   return (
-    <section ref={useGoesAway<HTMLElement>(returnTo)} aria-label="On the timeline">
+    <section ref={useGoesAway<HTMLElement>(returnTo)} aria-label={`On the timeline with ${other.project.name}`}>
       <div className="course-head">
-        <h2>On the timeline</h2>
+        <h2 aria-label={`On the timeline with ${other.project.name}`}>On the timeline</h2>
         {timelineHref !== undefined && <TextLink href={timelineHref} look="words">Open the timeline</TextLink>}
       </div>
       <div className="waits-time" role="img" aria-label={about}>

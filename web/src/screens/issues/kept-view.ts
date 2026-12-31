@@ -62,6 +62,14 @@ const isAnything = (value: JsonValue): value is JsonValue => value !== null
 /** The views of this window, by their place. `data`: as `whichData()` has it. A restored backup has views of its own. */
 const mine = { data: 0, views: new Map<string, unknown>() }
 
+function viewsFor(data: number) {
+  if (mine.data !== data) {
+    mine.views.clear()
+    mine.data = data
+  }
+  return mine.views
+}
+
 export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
   const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
   const notNow = useNotNow()
@@ -71,9 +79,9 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
   const begin = (): { data: number | undefined; value: T } => {
     if (snapshot !== undefined) return { data, value: read(snapshot) }
     if (!isLoaded) return { data: undefined, value: read(kept) }
-    if (mine.data !== data) Object.assign(mine, { data, views: new Map() })
-    if (!mine.views.has(key)) mine.views.set(key, read(kept))
-    return { data, value: mine.views.get(key) as T }
+    const views = viewsFor(data)
+    if (!views.has(key)) views.set(key, read(kept))
+    return { data, value: views.get(key) as T }
   }
   const [had, setHad] = useState(begin)
   const now = had.data !== data && isLoaded ? begin() : had
@@ -90,8 +98,8 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
 
 /** For a link that leads to some of the issues of a place: this window shows them there from now on. What was
     kept for the next window stays as it is, until somebody changes the view themselves. */
-export function showThere(place: string, view: View) {
-  mine.views.set(`view.${place}`, view)
+export function showThere(place: string, view: View, data: number) {
+  viewsFor(data).set(`view.${place}`, view)
 }
 
 /** `place` is a name that stays, such as `team-3`. */

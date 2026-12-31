@@ -67,15 +67,16 @@ function Inside(props: BrainProps) {
   const [rules, decisions, learned] = (['rule', 'decision', 'learned'] as const).map((kind) => linesOf(lines, kind))
   // If the project goes while somebody writes here, the page has the focus, and the keys rest.
   const box = useGoesAway<HTMLDivElement>()
+  const hasMatch = props.found !== undefined && lines.some(({ id }) => String(id) === props.found)
   useLayoutEffect(() => {
-    if (!props.found) return
+    if (!hasMatch) return
     const frame = requestAnimationFrame(() => {
       const line = box.current?.querySelector<HTMLElement>('.brain-lines > [data-match]')
       line?.scrollIntoView({ block: 'center' })
       line?.focus({ preventScroll: true })
     })
     return () => { cancelAnimationFrame(frame) }
-  }, [box, props.found])
+  }, [box, props.found, hasMatch])
   return (
     <div ref={box} className="brain-around">
       <Scroller label="Shared brain" className="brain" place="brain">

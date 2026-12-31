@@ -56,8 +56,8 @@ export function About({ planned: { project, due_by, waits_for }, others, project
   const over = new Set(projects.filter((one) => isOver({ project: one })).map((one) => one.id))
   const choices = projects.filter((one) => one.id !== project.id && !over.has(one.id))
   const waits = useChoice<readonly number[]>(waits_for.filter((id) => !over.has(id)), sameList)
-  const dependencies = others.filter((one) => waits.now.includes(one.project.id))
-  const waiting = others.filter((one) => one.waits_for.includes(project.id) && !isOver(one))
+  const dependencies = projects.filter(({ id }) => waits.now.includes(id))
+  const waiting = others.filter((one) => one.waits_for.includes(project.id) && !isOver(one)).map((one) => one.project)
   /** Its choices open beside the column, so that its lines stay in sight. */
   const side = 'left top'
   const day = (label: string, which: 'from' | 'to', words: string) => (
@@ -100,7 +100,7 @@ export function About({ planned: { project, due_by, waits_for }, others, project
       <Fact name="Depends on">
         <Picker several label="Depends on" look="plain" none="None" side={side} off={off} search={choices.length > 8 ? 'Find a project' : undefined}
           choices={choices.map(({ id, name, color, team }) => {
-            const isCircle = waiting.some((one) => one.project.id === id)
+            const isCircle = waiting.some((one) => one.id === id)
             return { id, name, icon: <ProjectMark color={color} />, note: isCircle ? `${team} · Blocks` : team, isDisabled: isCircle }
           })}
           value={waits.now} says={dependencies.length ? 'Edit…' : undefined}
@@ -119,12 +119,12 @@ export function About({ planned: { project, due_by, waits_for }, others, project
   )
 }
 
-function ProjectLinks({ others, projectHref }: Pick<AboutProps, 'others' | 'projectHref'>) {
+function ProjectLinks({ others, projectHref }: { others: NonNullable<AboutProps['projects']>; projectHref: AboutProps['projectHref'] }) {
   const list = useNextLine()
   if (others.length === 0) return null
   return (
     <ul ref={list}>
-      {others.map(({ project: { id, name, color } }) => (
+      {others.map(({ id, name, color }) => (
         <li key={id} data-key={id}><Leads href={projectHref(id)} className="project-facts-other"><ProjectMark color={color} /><Title lines={1}>{name}</Title></Leads></li>
       ))}
     </ul>

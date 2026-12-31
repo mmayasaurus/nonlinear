@@ -81,10 +81,12 @@ export function useFinished(isWanted: boolean): Finished {
     finished first. */
 export function useWithFinished(rows: readonly IssueRow[], isWanted: boolean, isHere: (row: IssueRow) => boolean): readonly IssueRow[] {
   const finished = useFinished(isWanted)
-  return useMemo(() => {
-    if (finished.rows.length === 0) return rows
-    const known = new Set(rows.map(({ id }) => id))
-    const older = finished.rows.filter((row) => !known.has(row.id) && isHere(row))
-    return older.length === 0 ? rows : [...rows, ...older]
-  }, [rows, finished, isHere])
+  return useMemo(() => withFinished(rows, finished, isHere), [rows, finished, isHere])
+}
+
+export function withFinished(rows: readonly IssueRow[], finished: Finished, isHere: (row: IssueRow) => boolean) {
+  if (finished.rows.length === 0) return rows
+  const known = new Set(rows.map(({ id }) => id))
+  const older = finished.rows.filter((row) => !known.has(row.id) && isHere(row))
+  return older.length === 0 ? rows : [...rows, ...older]
 }
