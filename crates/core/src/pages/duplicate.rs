@@ -83,6 +83,12 @@ fn copy(tx: &Tx, page: i64, parent: Option<i64>) -> Result<i64, CoreError> {
     )?;
     let id = c.last_insert_rowid();
     save(tx, id, None, &text, "written", 0)?;
+    // A link leads where the original's leads, also if that page has another name by now.
+    c.execute(
+        "UPDATE page_links SET to_page=coalesce((SELECT o.to_page FROM page_links o
+           WHERE o.page_id=?1 AND o.name=page_links.name), to_page) WHERE page_id=?2",
+        params![page, id],
+    )?;
     // The files that the original has, and no other one that its text only names.
     c.execute("DELETE FROM page_files WHERE page_id=?1", [id])?;
     c.execute(
