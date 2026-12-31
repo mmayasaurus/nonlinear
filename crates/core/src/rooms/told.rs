@@ -153,7 +153,9 @@ pub(super) fn address(tx: &Tx, place: &Place, id: SaidId, say: &Say) -> Result<(
                 ));
             }
             Name::Holder if place.issue().is_none() => {
-                return Err(CoreError::Invalid("Use holder in an issue room.".into()));
+                return Err(CoreError::Invalid(
+                    "Use holder only in an issue room.".into(),
+                ));
             }
             Name::Holder | Name::Owner => recipients.push((name, None)),
             Name::Crew(c) => {

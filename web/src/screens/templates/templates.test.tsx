@@ -129,7 +129,7 @@ function runTrash(switchTo: number | null) {
 test('a refusal to trash a template shows a toast when another template is open by then', async () => {
   const { refuse } = runTrash(2)
   await refuse()
-  expect(toasts).toEqual([{ text: '“Found on the way” isn’t in the trash.', note: 'Refused.', wrong: true, stays: true }])
+  expect(toasts).toEqual([{ text: '“Found on the way” wasn’t moved to Trash.', note: 'Refused.', wrong: true, stays: true }])
 })
 
 test('a refusal to trash a template shows no duplicate toast while that template is still open', async () => {

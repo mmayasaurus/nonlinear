@@ -191,7 +191,7 @@ test('1 takes it, the next one is open at once with the focus on its line, and t
   await expect(line(page, 'TST-53')).toHaveCount(0)
   await expect(line(page, 'TST-52')).toBeFocused()
   await expect(page.getByText('6 issues need your approval before agents can start.')).toBeVisible()
-  await expect(heard(page)).toHaveText('TST-53 goes to To do. TST-52 is open now.')
+  await expect(heard(page)).toHaveText('Moved TST-53 to To do. TST-52 is open now.')
   await expect(sent(page)).toHaveText([taken('TST-53')])
   await meanwhile(page, 'answers')
   await answered(page)
@@ -304,7 +304,7 @@ test('after a no it waits in its place again, says why, and what was written is 
   await title(page, second)
   await expect(line(page, 'TST-52')).toBeFocused()
   await expect(page.locator('.pane-item').first()).toContainText('TST-53')
-  await expect(page.locator('.toast')).toContainText('TST-53 waits for your answer again.')
+  await expect(page.locator('.toast')).toContainText('TST-53 needs your answer again.')
   await expect(page.locator('.toast')).toContainText('Nonlinear isn’t running.')
   await expect(lost(page)).toHaveCount(0)
   await pause(page)
@@ -332,7 +332,7 @@ test('words that the server refused are still to be read when their issue goes',
   await answered(page)
   await meanwhile(page, 'open-gone')
   await page.clock.runFor(100)
-  await expect(lost(page)).toContainText('why you decline TST-53, which isn’t in Triage any more')
+  await expect(lost(page)).toContainText('why you decline TST-53, which is no longer in Triage')
   await expect(lost(page)).toContainText('We want that')
 })
 
@@ -368,7 +368,7 @@ test('one that came back after a no goes by somebody else’s doing: the focus i
   await meanwhile(page, 'open-gone')
   await pause(page)
   await expect(line(page, 'TST-51')).toBeFocused()
-  await expect(heard(page)).toHaveText('TST-53 isn’t in Triage any more.')
+  await expect(heard(page)).toHaveText('TST-53 is no longer in Triage.')
 })
 
 test('the focus goes along when an issue goes to the other list, and is never nowhere when a list goes', async ({ page }) => {
@@ -444,7 +444,7 @@ test('if somebody else answers the open one, no other opens, the keys answer not
   await pause(page)
   expect(await hasFocus(page)).toBe(true)
   await expect(sent(page)).toHaveCount(0)
-  await expect(lost(page)).toContainText('why you decline TST-52, which isn’t in Triage any more')
+  await expect(lost(page)).toContainText('why you decline TST-52, which is no longer in Triage')
   await expect(lost(page)).toContainText('We want that')
 })
 
@@ -587,7 +587,7 @@ test('what an agent fills in while it is asked for shows there, and a choice of 
   await answered(page)
   // The server compares, so nothing is written over. And without that yes there is no answer.
   await expect(sent(page)).toHaveText([given([{ field: 'priority', from: 0, to: 4 }])])
-  await expect(page.locator('.toast')).toContainText('TST-53 waits for your answer again.')
+  await expect(page.locator('.toast')).toContainText('TST-53 needs your answer again.')
   await expect(page.locator('.toast')).toContainText('Somebody changed the priority of TST-53 meanwhile.')
   await expect(line(page, 'TST-53')).toBeVisible()
   await line(page, 'TST-53').click()
@@ -791,7 +791,7 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
   await answered(page)
   await expect(sent(page)).toHaveText([settle('label-4', true, noLabels), settle('said-7', true, 0)])
   await expect(ideas(page).getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByRole('listitem', { name: 'Label Database' })).toContainText('Nothing was changed. The label is in the trash.')
+  await expect(page.getByRole('listitem', { name: 'Label Database' })).toContainText('Nothing was changed. The label is in Trash.')
 })
 
 test('a suggestion that comes back after it was taken can be taken again', async ({ page }) => {
@@ -847,7 +847,7 @@ test('an answer to one that is folded away goes on with what waits', async ({ pa
 })
 
 test('a no to an answer that somebody else was quicker with says that it isn’t here any more', async ({ page }) => {
-  for (const [does, words] of [['open-gone', 'It isn’t in Triage any more.'], ['open-away', 'It is put away.']] as const) {
+  for (const [does, words] of [['open-gone', 'It is no longer in Triage.'], ['open-away', 'It’s deferred.']] as const) {
     await openStill(page)
     await pause(page)
     await meanwhile(page, 'holds')
@@ -857,7 +857,7 @@ test('a no to an answer that somebody else was quicker with says that it isn’t
     await meanwhile(page, 'fails')
     await meanwhile(page, 'answers')
     await answered(page)
-    await expect(page.locator('.toast')).toContainText(`Your answer to TST-53 didn’t count. ${words}`)
+    await expect(page.locator('.toast')).toContainText(`Couldn’t save your answer for TST-53. ${words}`)
   }
 })
 
@@ -958,7 +958,7 @@ test('a day of one’s own is picked in the calendar, which gives the focus back
   await expect(line(page, 'TST-52')).toBeFocused()
 })
 
-test('one is put away until a day, and asking back puts it away until somebody writes', async ({ page }) => {
+test('one is put away until a day, and asking back puts it away until the next update', async ({ page }) => {
   await openStill(page)
   await pause(page)
   const away = button(page, /^Deferred \d/)
@@ -990,7 +990,7 @@ test('one is put away until a day, and asking back puts it away until somebody w
   const list = page.getByRole('listbox', { name: 'Deferred' })
   await expect(list.getByRole('option')).toHaveCount(4)
   await expect(line(page, 'TST-53')).toContainText('Comes back tomorrow')
-  await expect(line(page, 'TST-52')).toContainText('Until somebody writes')
+  await expect(line(page, 'TST-52')).toContainText('Until the next update')
   // It can be answered as any other, and the next one of that list comes then.
   await line(page, 'TST-53').click()
   await title(page, first)
@@ -1067,7 +1067,7 @@ test('the last one is answered: the focus is on the page, and nothing is left be
   await answered(page)
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(heard(page)).toHaveText('TST-1000 goes to To do. Nothing else waits.')
+  await expect(heard(page)).toHaveText('Moved TST-1000 to To do. Nothing else waits.')
 })
 
 test('several teams with Triage have a part each, with the head of a group, and one answer leads into the next part', async ({ page }) => {
@@ -1194,7 +1194,7 @@ test('what was chosen for an issue that somebody else answers stays in sight', a
   await meanwhile(page, 'open-gone')
   await answered(page)
   await expect(lost(page)).toContainText('Priority: Low')
-  await expect(lost(page)).toContainText('what you chose for TST-53, which isn’t in Triage any more')
+  await expect(lost(page)).toContainText('what you chose for TST-53, which is no longer in Triage')
 })
 
 test('a no to a suggestion is said also after another issue was opened', async ({ page }) => {
@@ -1237,8 +1237,8 @@ test('putting away never writes over somebody who did it meanwhile', async ({ pa
   await page.clock.runFor(100)
   await page.getByRole('menuitem', { name: /^Tomorrow/ }).press('Enter')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('Your answer to TST-53 didn’t count. It is put away.')
-  await expect(page.locator('.toast')).toContainText('Somebody put TST-53 away meanwhile.')
+  await expect(page.locator('.toast')).toContainText('Couldn’t save your answer for TST-53. It’s deferred.')
+  await expect(page.locator('.toast')).toContainText('TST-53 was deferred while you were reviewing it.')
 })
 
 test('asking back never puts away over somebody who did it meanwhile, and the question stays', async ({ page }) => {
@@ -1251,7 +1251,7 @@ test('asking back never puts away over somebody who did it meanwhile, and the qu
   await page.clock.runFor(100)
   await page.keyboard.press('Meta+Enter')
   await answered(page)
-  await expect(page.locator('.toast')).toContainText('Somebody put TST-53 away meanwhile.')
+  await expect(page.locator('.toast')).toContainText('TST-53 was deferred while you were reviewing it.')
   await line(page, 'TST-53').click()
   await pause(page)
   await button(page, 'Resume question…').press('Enter')

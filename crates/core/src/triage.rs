@@ -253,11 +253,11 @@ fn decide(tx: &Tx, issue: &Found, answer: &TriageAnswer) -> Result<(), CoreError
                             TriageNeed::Type if !kind => "a type",
                             TriageNeed::Project if !project => "a project",
                             TriageNeed::Priority if !priority => "a priority",
-                            TriageNeed::DoneMeans if !means => "a line under “Done means”",
+                            TriageNeed::DoneMeans if !means => "a requirement under “Done means”",
                             _ => continue,
                         };
                         return Err(CoreError::Invalid(format!(
-                            "Add {missing} to {} before taking it to To do.",
+                            "Add {missing} to {} before moving it to To do.",
                             issue.name
                         )));
                     }
@@ -354,7 +354,7 @@ pub(crate) fn snoozed(
 fn check_away(tx: &Tx, issue: i64, from: Option<&Snoozed>) -> Result<(), CoreError> {
     if snoozed(tx.conn, issue, tx.now)?.as_ref() != from {
         return Err(CoreError::Invalid(
-            "The snooze changed. Check the issue and try again.".into(),
+            "The snooze settings changed. Review the issue and try again.".into(),
         ));
     }
     Ok(())

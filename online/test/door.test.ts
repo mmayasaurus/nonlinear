@@ -422,7 +422,7 @@ describe("door: auth, 404 shape, CORS, about, headers and hygiene", () => {
     for (const kind of ["log", "room"]) {
       const refused = await put(kind, {});
       expect(refused.status, kind).toBe(400);
-      expect(await refused.json(), kind).toEqual({ why: "This carrier has only boxes." });
+      expect(await refused.json(), kind).toEqual({ why: "This carrier supports boxes only." });
     }
 
     // What a home may say to a carrier with logs and rooms does no harm to a box.

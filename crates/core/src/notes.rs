@@ -32,7 +32,7 @@ fn recipient(
         if let Some(id) = person.crew
             && !claims::may_work_in(conn, id, place.team)?
         {
-            return Err(CoreError::Invalid("Choose someone on this team.".into()));
+            return Err(CoreError::Invalid("Choose a member of this team.".into()));
         }
         return Ok(Some(
             person.crew.map_or(Actor::Owner, Actor::Crew).author()?,
@@ -108,7 +108,7 @@ impl Store {
             let id = tx.conn.last_insert_rowid();
             if let (Some(sha), Some(check)) = (&new.picture, checked) {
                 if ctx.actor != Actor::Owner {
-                    return Err(CoreError::Forbidden("Only the window can attach a picture to a note.".into()));
+                    return Err(CoreError::Forbidden("Open the canvas in Nonlinear to attach a picture to a note.".into()));
                 }
                 self.keep_canvas_file(tx, *canvas, id, sha, check)?;
             }

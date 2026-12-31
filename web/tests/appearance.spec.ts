@@ -195,7 +195,7 @@ test('the saved looks: put on, another name, the trash, and back', async ({ page
   await openYours(page, 'look', { look: 'rainy' })
   await button(page, 'Rainy Sunday, your look').click()
   const list = page.getByRole('dialog', { name: 'Your saved looks' })
-  await expect(list.getByRole('listitem')).toHaveText([/Rainy SundayYour own colors/, /Paper and inkLiterata for docs, compact rows/, /Night shiftYarn icons/])
+  await expect(list.getByRole('listitem')).toHaveText([/Rainy SundayCustom colors/, /Paper and inkLiterata for docs, compact rows/, /Night shiftYarn icons/])
   await expectNoBarriers(page, '.pop')
 
   await button(page, 'More about Night shift').click()
@@ -1166,6 +1166,7 @@ test('in a small window the name of a look stays when the list around it closes'
   await name.fill('Violet')
   await page.keyboard.press('Escape')
   await expect(name).toHaveCount(0)
+  await expect(button(page, 'Save this look…')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.mouse.move(5, 5)

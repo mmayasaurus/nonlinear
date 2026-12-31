@@ -349,9 +349,9 @@ pub(crate) fn why_hidden(conn: &Connection, issue: i64, name: &str) -> Result<St
     let sql = "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1";
     let removed: bool = conn.query_row(sql, [issue], |r| r.get(0))?;
     let what = if removed {
-        "was removed for good"
+        "was permanently removed"
     } else {
-        "is in the trash"
+        "is in Trash"
     };
     Ok(format!("{name} {what}."))
 }
@@ -543,8 +543,7 @@ impl<'a> Given<'a> {
         // Before any of them is read.
         if new.files.len() > FILES {
             return Err(CoreError::Invalid(format!(
-                "A new issue can come with {FILES} files at most. Attach the others once it is \
-                 filed."
+                "Attach up to {FILES} files when creating an issue. Attach the rest afterward."
             )));
         }
         Ok(Given {
@@ -685,7 +684,7 @@ fn destinations(
         };
         if parent.is_some_and(|p| p.team != team) {
             return Err(CoreError::NotFound(
-                "The parent belongs to another team than this issue.".into(),
+                "The parent issue belongs to a different team.".into(),
             ));
         }
         let place = Destination {
@@ -1052,7 +1051,7 @@ pub(crate) fn outside_area(
         CoreError::Invalid(format!(
             "This issue holds text from outside, so it can only be in an area the team \
              already uses. The area \"{written}\" isn't on any of the team's issues, \
-             leaving out those from outside or in the trash."
+             excluding issues from outside or in Trash."
         ))
     })
 }

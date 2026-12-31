@@ -171,7 +171,7 @@ impl Runs {
         // Held until the new one is on the list: two at once must not both find room.
         let mut all = self.all();
         if self.is_over.load(Ordering::SeqCst) {
-            return Err("Nonlinear is just ending. Open it again, then start the model.".into());
+            return Err("Nonlinear is quitting. Reopen it, then start the model.".into());
         }
         if let Some(run) = all.get(&model.id) {
             if run.is_up() {
@@ -277,10 +277,7 @@ fn folder_for_a_socket() -> Result<TempDir, String> {
         .prefix(FOLDER)
         .permissions(Permissions::from_mode(0o700))
         .tempdir()
-        .map_err(|_| {
-            "Nonlinear couldn't make a folder in the Mac's temporary folder. Look whether the \
-             disk is full."
-        })?;
+        .map_err(|_| "Nonlinear couldn't create a temporary folder. Check available disk space.")?;
     let long = folder.path().join(SOCKET_NAME).as_os_str().len();
     if long > SOCKET {
         return Err(format!(
@@ -353,8 +350,8 @@ impl Keeper {
             }
             Err(_) => {
                 return Is::failed(
-                    "Nonlinear couldn't note this start in its data folder. Look whether the disk is \
-                     full, then try again.",
+                    "Nonlinear couldn't record this start in its data folder. Check available disk \
+                     space and try again.",
                 );
             }
         };
@@ -466,7 +463,9 @@ impl Keeper {
 
     fn why_it_ended(&self, was_ready: bool, heard: &mut Lines) -> Is {
         if was_ready {
-            return Is::failed("It stopped by itself. The next message starts it again.");
+            return Is::failed(
+                "The model stopped automatically. Your next message will restart it.",
+            );
         }
         let until = Instant::now() + LAST_WORDS;
         while heard.hear() && Instant::now() < until {
@@ -575,7 +574,7 @@ fn is_free(at: SocketAddr) -> Result<(), String> {
     }
     match TcpStream::connect_timeout(&at, PATIENCE) {
         Ok(_) => Err(format!(
-            "Another program uses port {port} already. Set another port for this model, or none."
+            "Another program is using port {port}. Choose another port for this model or leave it blank."
         )),
         Err(_) => Ok(()),
     }

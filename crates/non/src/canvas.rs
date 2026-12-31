@@ -155,7 +155,7 @@ impl Ready {
     ) -> Result<Done, Failed> {
         match what {
             None => {
-                let id = id.ok_or_else(|| Failed::new("Give a canvas number."))?;
+                let id = id.ok_or_else(|| Failed::new("Enter a canvas number."))?;
                 let notes = self.before(command, Op::Notes(NotesOf::Canvas(id)))?;
                 self.look(command, Op::Canvas { id, at: None }, |_, view| {
                     sketch(view, notes)
@@ -166,7 +166,7 @@ impl Ready {
                 Op::CanvasList(of.as_deref().map_or(CanvasOf::All, parent)),
                 |_, rows: Vec<CanvasRow>| {
                     if rows.is_empty() {
-                        "No canvases here.".into()
+                        "No canvases found.".into()
                     } else {
                         rows.iter().map(row).collect::<Vec<_>>().join("\n")
                     }
@@ -225,7 +225,7 @@ impl Ready {
             Op::Notes(canvas.map_or(NotesOf::All, NotesOf::Canvas)),
             |_, notes: Vec<NoteView>| {
                 if notes.is_empty() {
-                    "No notes here.".into()
+                    "No notes found.".into()
                 } else {
                     notes.iter().map(thread).collect::<Vec<_>>().join("\n")
                 }

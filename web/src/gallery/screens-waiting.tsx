@@ -103,7 +103,7 @@ const asks: AskView[] = [
     issue: 'TST-6', crew: 'agent-a', asked_at: now - 30 * MIN, answered_at: now - 20 * MIN, reported_by: 'agent-a',
     question: 'OK to remove 3 finished worktrees?', answer: 'Yes, remove them.', reason: 'All of it is merged, and they take 4 GB.',
   }),
-  ask(2, { question: 'The last backup didn’t work. Free up some space on the disk.', asked_at: now - 5 * HOUR, answered_at: now - 4 * HOUR, answer: 'This works again.' }),
+  ask(2, { question: "The last backup didn't work. Free up disk space. Check that you can write to the \"backups\" folder in Nonlinear's data folder and change its contents.", asked_at: now - 5 * HOUR, answered_at: now - 4 * HOUR, answer: 'This works again.' }),
   ask(34, {
     issue: 'TST-34', crew: 'agent-d', asked_at: now - 7 * HOUR, answered_at: now - 6 * HOUR,
     question: 'May two labels become one of ours?', answer: 'Yes, if the name is the same.',
@@ -792,7 +792,7 @@ function TeamNewNow() {
   const { store, off } = useMade((op) => {
     const likeOp = inner(op, 'add_team_like') as { prefix?: string; name?: string; like?: string } | undefined
     if (likeOp?.name !== undefined) {
-      if (state === 'refused') return 'A team with that prefix is in the trash.'
+      if (state === 'refused') return 'A team with that prefix is in Trash.'
       const label = `${likeOp.name} (${likeOp.prefix ?? ''})`
       lastLike.current = likeOp.like
       setMade((all) => [...all, label])
@@ -800,7 +800,7 @@ function TeamNewNow() {
     }
     const addOp = inner(op, 'add_team') as { prefix?: string; name?: string } | undefined
     if (addOp?.name !== undefined) {
-      if (state === 'refused') return 'A team with that prefix is in the trash.'
+      if (state === 'refused') return 'A team with that prefix is in Trash.'
       const label = `${addOp.name} (${addOp.prefix ?? ''})`
       lastLike.current = undefined
       setMade((all) => [...all, label])
@@ -884,7 +884,7 @@ function useRefusedSend() {
   const made = use(Made)
   if (!made) throw new Error('Needs Made context')
   const base = made.store.useSend()
-  return base.refused === undefined ? { ...base, refused: 'A team with that prefix is in the trash.' } : base
+  return base.refused === undefined ? { ...base, refused: 'A team with that prefix is in Trash.' } : base
 }
 function SwitchNow() {
   const [team, setTeam] = useState('TST')
@@ -936,7 +936,7 @@ function ProofNow() {
       if (field !== 'who_checks' || !seen || !wanted) return 'This page of the gallery only knows the two settings for proof.'
       // As the server does it: what somebody saw has to be what is there.
       if (JSON.stringify(lineNow(team.who_checks, wanted)) !== JSON.stringify(seen)) {
-        return 'The team TST has another setting for who checks by now, so nothing was saved. Look at what is there now, then decide.'
+        return 'The team TST now has a different setting for who checks. Nothing was saved. Review the current value before deciding.'
       }
       setTeam((before) => ({ ...before, who_checks: withLine(before.who_checks, wanted, projectNames) }))
     }

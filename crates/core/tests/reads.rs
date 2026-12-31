@@ -640,7 +640,7 @@ fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
     b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
     assert_eq!(
         b.store.spent(&id).unwrap_err().to_string(),
-        format!("{id} is in the trash.")
+        format!("{id} is in Trash.")
     );
     let unknown = b.store.spent("TST-99").unwrap_err();
     assert!(matches!(unknown, CoreError::NotFound(_)), "{unknown:?}");
@@ -746,7 +746,7 @@ fn an_issue_as_text_is_the_whole_issue_as_the_owner_reads_it() {
     let issue = b.store.view_issue(&id).unwrap();
     assert_eq!(text, Show::to_paste_at(b.store.now()).view(&issue));
     // Nobody is "you" here, and what somebody wrote stands apart from what Nonlinear says.
-    let head = format!("{id}: In progress. \"agent-a\" has it, since ");
+    let head = format!("{id}: In progress. \"agent-a\" has held the claim since ");
     assert!(text.starts_with(&head), "{text}");
     for part in [
         "\n> A title\n",
@@ -854,7 +854,7 @@ fn an_issue_as_text_marks_outside_text_and_leaves_out_the_trash() {
     b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
     assert_eq!(
         b.store.as_text(&id).unwrap_err().to_string(),
-        format!("{id} is in the trash.")
+        format!("{id} is in Trash.")
     );
     let unknown = b.store.as_text("TST-99").unwrap_err();
     assert!(matches!(unknown, CoreError::NotFound(_)), "{unknown:?}");
@@ -1743,7 +1743,7 @@ fn a_closed_notice_says_that_it_was_only_closed() {
     b.store.answer(&owner_ctx(), notice, "Closed.").unwrap();
     let lines = lines_after(&b, at);
     assert_eq!(lines.len(), 1, "{lines:?}");
-    let closed = "This only closed a notice, so there is nothing to take back.";
+    let closed = "Closing a notice can't be undone.";
     assert_eq!(
         (lines[0].why_not.as_deref(), lines[0].can_undo),
         (Some(closed), false)
@@ -1761,7 +1761,7 @@ fn a_closed_notice_says_that_it_was_only_closed() {
     b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
     let lines = lines_after(&b, at);
     assert!(lines.len() > 1, "{lines:?}");
-    let went_on = "An answer can't be taken back, because an agent went on from there. Leave a \
+    let went_on = "An answer can't be undone, because an agent has already acted on it. Leave a \
                    comment if something else is right.";
     for line in &lines {
         assert_eq!(line.why_not.as_deref(), Some(went_on), "{line:?}");
@@ -1798,7 +1798,7 @@ fn checking_a_line_again_moves_the_day() {
     b.pass(DAY);
     let at = newest_event(&b);
     let second = checks(&again);
-    assert_eq!(second.len(), 1, "one step, and it can be taken back");
+    assert_eq!(second.len(), 1, "one step, and it can be undone");
     assert_eq!(day(), Some(first + DAY));
     assert_eq!(fact(&b, id).checked_by.as_deref(), Some("owner"));
     let told = b.store.changes_since(at).unwrap();

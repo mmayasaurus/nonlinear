@@ -65,9 +65,9 @@ impl Ready {
         let done = self.change(command, op, |_, events: Vec<i64>| {
             let id = &issue.id;
             if events.is_empty() {
-                format!("{id} is like that already, so nothing was changed.")
+                format!("{id} already has those values. Nothing changed.")
             } else {
-                format!("{id} is changed. To see it: non view {id}")
+                format!("Updated {id}. View it with non view {id}")
             }
         });
         done.map_err(|mut failed| {
@@ -100,8 +100,7 @@ pub(crate) fn was_read(description_file: Option<&Path>) -> Result<(), Failed> {
         return Ok(());
     }
     Err(Failed::new(
-        "The file with the description wasn't read, so nothing was done. Give its text with \
-         --desc.",
+        "Couldn't read the description file. Nothing changed. Pass the text with --desc.",
     ))
 }
 
@@ -165,9 +164,9 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
         || !for_the_owner(owners).is_empty();
     if !says_something {
         let why = if seen.is_some() {
-            "--seen goes with --title, --desc or --description-file, and none of them is there."
+            "Use --seen with --title, --desc or --description-file."
         } else {
-            "That doesn't say what to change."
+            "Specify what to change."
         };
         return Err(Failed::new(format!(
             "{why} Nothing was done. What can be changed, with an example: non edit --help"
@@ -196,7 +195,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     for (name, on, off, same) in pairs {
         let is_off = |one: &&String| off.iter().any(|other| same(other, one));
         if let Some(both) = on.iter().find(is_off) {
-            let below = format!(" with this:\n{}", quoted("", both));
+            let below = format!(" for this value:\n{}", quoted("", both));
             return Err(twice(&format!("--{name}"), &format!("--no-{name}"), &below));
         }
     }
@@ -217,7 +216,7 @@ fn same_path(one: &str, other: &str) -> bool {
 
 fn twice(one: &str, other: &str, below: &str) -> Failed {
     Failed::new(format!(
-        "{one} and {other} can't both be so. Nothing was done. Say one of them{below}"
+        "{one} and {other} conflict. Nothing was done. Choose one{below}"
     ))
 }
 
@@ -365,18 +364,16 @@ fn to_leave_it_empty(failed: &Failed) -> Option<String> {
         (Field::Estimate, "estimate"),
         (Field::Project, "project"),
     ];
-    let is_about = |field: Field| {
-        let begins = format!("The {} has to be ", field.called());
-        failed.message.starts_with(&begins)
-    };
-    let (_, name) = fields.into_iter().find(|(field, _)| is_about(*field))?;
+    let (_, name) = fields
+        .into_iter()
+        .find(|(field, _)| failed.detail["invalid_field"] == json!(field))?;
     Some(format!("To leave it empty: --clear {name}"))
 }
 
 fn not_said_what_was_read(id: &str) -> Failed {
     Failed::new(format!(
-        "Others can change the title and the description of {id} too, so say which ones you read. \
-         Nothing was done. Read them, and give their number after --seen: non view {id}"
+        "Others can change the title or description of {id}. Nothing changed. Run non view {id}, \
+         read both and pass their number with --seen."
     ))
 }
 
@@ -398,9 +395,9 @@ fn other_texts(issue: &IssueView, show: &Show) -> Failed {
     };
     Failed {
         message: format!(
-            "{id} has another title or description than the ones you read, so nothing was done. \
-             What is there now has the number {seen}.\nThe title:\n{}\n{description_now}\nPut what \
-             you want to say into these, and change them with: --seen {seen}",
+            "The title or description of {id} changed since you read it. Your edits weren't \
+             applied. The current number is {seen}.\nThe title:\n{}\n{description_now}\nApply your \
+             edits to the current text and retry with --seen {seen}",
             quoted_from(title, *outside)
         ),
         detail: json!({ "what": id, "title": title, "description": description, "seen": seen,

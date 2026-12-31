@@ -77,8 +77,7 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
     };
     let lost = |_| {
         CoreError::Internal(
-            "The server didn't answer, so it isn't known whether that was done. Look before you \
-             ask again."
+            "The server didn't respond. Check whether the request succeeded before retrying."
                 .into(),
         )
     };

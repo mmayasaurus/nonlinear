@@ -423,15 +423,15 @@ fn the_history_shows_no_undo_beside_a_filing() {
     for line in of_the_owner {
         assert_eq!(
             line.why_not.as_deref(),
-            Some("To remove this issue, put it in the trash."),
+            Some("To remove this issue, move it to Trash."),
             "{line:?}"
         );
     }
     assert!(of_the_agent.iter().all(|line| line.why_not.is_some()));
 }
 
-const HAPPENED: &str = "Something has happened to TST-1 since. Put it into the trash instead: \
-                        there you see first what goes along.";
+const HAPPENED: &str = "Something has changed on TST-1 since then. Move it to Trash instead. \
+                        You’ll see what else will move before you confirm.";
 
 /// What the owner has just filed can be taken back by the event that the filing answered, for
 /// "TST-1 is filed. Undo". One more brings all of it again.
@@ -449,11 +449,11 @@ fn what_the_owner_has_just_filed_goes_back_as_a_whole_and_comes_again() {
     let with_it = undo(&b, lines[1].event).unwrap_err().to_string();
     assert_eq!(
         with_it,
-        "This only came with another change. Take that one back, and this goes with it."
+        "This was part of another change. Undo that change to undo both."
     );
     let before = common::asked::all(&b);
     let undone = undo(&b, filed.events[0]).unwrap();
-    assert_eq!(undone.message, "TST-1 is in the trash.");
+    assert_eq!(undone.message, "TST-1 is in Trash.");
     // It shows nowhere, and the trash has it with all that is on it.
     assert!(b.store.view_issue(&id).is_err());
     let [binned] = &trashed(&b)[..] else {
@@ -563,7 +563,7 @@ fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
         .trash(&owner_ctx(), TrashKind::Issue, &filed.id)
         .unwrap();
     let there = invalid(undo(&b, filed.events[0]));
-    assert_eq!(there, "TST-1 is in the trash already.");
+    assert_eq!(there, "TST-1 is already in Trash.");
 }
 
 /// What an agent filed isn't the owner's to take back like this. The trash is for that.
@@ -587,7 +587,7 @@ fn what_an_agent_filed_cant_be_taken_back() {
     );
     assert_eq!(
         invalid(undo(&b, made[0].id)),
-        "Something new can't be taken back. Put it in the trash instead."
+        "You can't undo creating an item. Move it to Trash instead."
     );
     assert_eq!(view(&b, &filed.id).attachments.len(), 1);
     assert!(trashed(&b).is_empty());
@@ -645,7 +645,7 @@ fn a_new_issue_comes_with_fifty_files_at_most() {
     };
     assert_eq!(
         invalid(b.store.create_issue(&owner_ctx(), too_many, false)),
-        "A new issue can come with 50 files at most. Attach the others once it is filed."
+        "Attach up to 50 files when creating an issue. Attach the rest afterward."
     );
     assert_eq!((counts(&b), waiting(&b).len()), (before, 1));
     let enough = NewIssue {
@@ -685,7 +685,7 @@ fn what_a_new_issue_waits_for_comes_and_goes_with_it() {
     assert_eq!(blocks(&first), ["TST-2"]);
     // That it waits from the start isn't something that has happened to it since.
     let undone = undo(&b, filed.events[0]).unwrap();
-    assert_eq!(undone.message, "TST-2 is in the trash.");
+    assert_eq!(undone.message, "TST-2 is in Trash.");
     assert_eq!(blocks(&first), [""; 0]);
     undo(&b, undone.events[0]).unwrap();
     assert_eq!(view(&b, &filed.id).blocked_by, [first.as_str()]);
@@ -746,6 +746,6 @@ fn history_stops_offering_undo_after_a_restored_filing_changes() {
     assert!(!history[0].can_undo, "{:?}", history[0]);
     assert_eq!(
         history[0].why_not.as_deref(),
-        Some("To remove this issue, put it in the trash.")
+        Some("To remove this issue, move it to Trash.")
     );
 }

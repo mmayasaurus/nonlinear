@@ -426,7 +426,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
             settled.again = replaced.back_again(tx)?;
             claims::catch_up(tx)?;
             let note = format!(
-                "Nonlinear went back to a backup from {}, in which this claim was still open. \
+                "Nonlinear restored a backup from {}, in which this claim was still open. \
                  What was done on the issue after that backup isn't here any more. Look at \
                  what is there before you go on.",
                 from_when(*to, tx.now)
@@ -446,7 +446,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                 .map_or_else(|| "an unknown time".into(), |at| from_when(at, tx.now));
             let note = format!(
                 "Nonlinear's database was put back from a backup, in which this claim was still \
-                 open. The last thing in it is from {when}. What was done on the issue after \
+                 open. The latest change was {when}. What was done on the issue after \
                  that isn't here any more. Look at what is there before you go on."
             );
             // `ByHand` already runs inside `after_going_back`'s `Store::write` transaction,
@@ -554,7 +554,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                 ""
             };
             let text = format!(
-                "{} The last thing in it is from {when}. What was done after that isn't here. \
+                "{} The latest change was {when}. What was done after that isn't here. \
                  Every claim and every session that was open in it was ended, with a note on \
                  each issue that somebody had, and each agent gets a new key by itself. Whoever \
                  was retired after that is in the crew again, and what was removed from the \
@@ -572,8 +572,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                 None,
                 Value::Null,
                 Value::String(format!(
-                    "Nonlinear's database was put back from a backup. The last thing in it is \
-                     from {when}."
+                    "Nonlinear's database was put back from a backup. The latest change was {when}."
                 )),
             )?;
             // This IS the first start after the restore, with no `.going-back` note carrying
@@ -727,10 +726,10 @@ impl Replaced {
         // above all, and the others follow.
         let until_then = self.history.filter(|last| sound(*last)).unwrap_or_default();
         let words = if self.has_all_numbers() {
-            "Nonlinear went back to this backup. New issues, comments and lines in the history \
+            "Nonlinear restored this backup. New issues, comments and lines in the history \
              get numbers above those that were given out until then."
         } else {
-            "Nonlinear went back to this backup. It couldn't read all the numbers that were \
+            "Nonlinear restored this backup. It couldn't read all the numbers that were \
              given out until then, so some of them can come again."
         };
         tx.conn.execute(
@@ -830,7 +829,7 @@ pub(crate) fn words_about(crew: &[String], more: u32, removed: bool, numbers: bo
         );
     }
     if removed {
-        words += " What you removed from the trash for good after the backup is there again.";
+        words += " Items you permanently removed from Trash after this backup have been restored.";
     }
     if numbers {
         words += " Nonlinear couldn't read all the numbers that were given out after the backup. \

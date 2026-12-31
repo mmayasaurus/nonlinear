@@ -542,11 +542,11 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
 /// Why nobody has an issue any more, from how its claim ended, if the agent gave no words.
 fn let_go(reason: &str) -> String {
     match reason {
-        "quiet" => "Nothing was heard from its agent for too long.",
-        "unclaimed" => "Its agent let it go.",
+        "quiet" => "The claim expired after a period of inactivity.",
+        "unclaimed" => "The agent released the claim.",
         "signed off" => "Its agent signed off.",
         "taken over" | "lapsed" => "Its agent started a new session.",
-        _ => "Its claim was ended.",
+        _ => "The claim ended.",
     }
     .into()
 }

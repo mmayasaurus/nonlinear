@@ -265,7 +265,7 @@ const screens: Record<string, () => ReactElement> = {
   BackupsTrouble: () => (
     <Kept
       snapshots={snapshots.slice(1)}
-      failed="Free up some space on the disk, and check that you’re allowed to change the folder “backups” in Nonlinear’s data folder and what is in it."
+      failed={'Free up disk space. Check that you can write to the "backups" folder in Nonlinear\'s data folder and change its contents.'}
       second={{ kind: 'disk', name: 'Old photos', lastCopy: now - 2 * DAY, state: 'away' }}
     />
   ),
@@ -785,7 +785,7 @@ function Past({ all = false, loading = false, agents = false, of }: { all?: bool
           server(() => {
             setUndoing((those) => those.filter((one) => one !== line.event))
             if (asked.has('refuses')) {
-              setError('TST-14 is in the trash by now. Put it back first.')
+              setError('TST-14 is in Trash. Restore it first.')
               return
             }
             // As the core does it: taking something back is a change of its own, and comes on top.
@@ -793,7 +793,7 @@ function Past({ all = false, loading = false, agents = false, of }: { all?: bool
               { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
               ...now.map((one) => (one.event === line.event || (one.step !== null && one.step === line.step) ? { ...one, can_undo: false, undone: true, undone_by: 'owner' } : one)),
             ])
-            toast({ text: 'That is as it was before.', action: { name: 'Undo', icon: 'undo', onPress: () => undefined } })
+            toast({ text: 'Change undone.', action: { name: 'Undo', icon: 'undo', onPress: () => undefined } })
           })
         }}
         undoing={undoing}
@@ -860,7 +860,7 @@ function Changed({ since }: { since: ChangedSince[] }) {
             server(() => {
               setIsGoing(false)
               if (asked.has('refuses')) {
-                setRefused('TST-14 is in the trash by now. Put it back first.')
+                setRefused('TST-14 is in Trash. Restore it first.')
                 return
               }
               close()

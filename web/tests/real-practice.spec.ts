@@ -117,7 +117,7 @@ test('fill, check, open, compare and throw away a practice copy', async ({ openW
   await page.getByRole('button', { name: /Checking/ }).click()
   await page.getByRole('option', { name: 'Needs a check' }).click()
   await button('Create practice copy').click()
-  await expect(page.getByText('Everything arrived.')).toBeVisible()
+  await expect(page.getByText('All items were copied.')).toBeVisible()
   await button('Save report…').press('Enter')
   await expect(button('Save report…')).toBeEnabled()
   await expect(button('Save report…')).toBeFocused()
@@ -126,7 +126,7 @@ test('fill, check, open, compare and throw away a practice copy', async ({ openW
   await button('Discard practice copy…').click()
   note(since + 1)
   await button('Discard copy').click()
-  await expect(page.getByRole('alert')).toContainText('The practice copy has changed.')
+  await expect(page.getByRole('alert')).toContainText('The practice copy changed.')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(thrown).toEqual([since])
 

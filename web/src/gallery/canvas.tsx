@@ -105,7 +105,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}
-      onTrash={() => { toast({ text: 'The canvas is in the trash.' }) }}
+      onTrash={() => { toast({ text: 'The canvas was moved to Trash.' }) }}
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}
       off={off}

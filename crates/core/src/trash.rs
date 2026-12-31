@@ -144,9 +144,7 @@ pub(crate) fn may_use_it(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner uses the trash. Leave a comment if something should go there or come \
-         back."
-            .into(),
+        "Only the owner can use Trash. Leave a comment to request removal or restoration.".into(),
     ))
 }
 
@@ -338,7 +336,7 @@ impl Binned {
             TrashKind::Issue | TrashKind::Team => begin(&self.name),
             kind => format!("{} number {}", begin(word(kind)), self.id),
         };
-        CoreError::NotFound(format!("{what} was removed for good."))
+        CoreError::NotFound(format!("{what} was permanently removed."))
     }
 
     /// What it is on or in, however far up, if that is in the trash.
@@ -377,18 +375,18 @@ impl Binned {
             (Place::Outside, _) => match self.lies_in(conn)? {
                 None => Ok(self),
                 Some(above) => Err(CoreError::Invalid(format!(
-                    "{} is in the trash, and {} went there with it.",
+                    "{} is in Trash, and {} went there with it.",
                     begin(&above.name),
                     self.name
                 ))),
             },
             (Place::Nowhere, _) => Err(self.removed()),
             (Place::Inside, TrashKind::Crew) => Err(CoreError::Invalid(format!(
-                "{} is retired already.",
+                "{} is already retired.",
                 begin(&self.name)
             ))),
             (Place::Inside, _) => Err(CoreError::Invalid(format!(
-                "{} is in the trash already.",
+                "{} is already in Trash.",
                 begin(&self.name)
             ))),
         }
@@ -404,7 +402,7 @@ impl Binned {
                 begin(&self.name)
             ))),
             (Place::Outside, _) => Err(CoreError::Invalid(format!(
-                "{} isn't in the trash, so nothing changed.",
+                "{} isn't in Trash, so nothing changed.",
                 begin(&self.name)
             ))),
         }
@@ -520,7 +518,7 @@ fn held_words(what: &[String], held: &[HeldIssue]) -> String {
         _ => "Wait until they are done, or end their claims first.",
     };
     format!(
-        "{} can't go to the trash now: {all}. {instead} Nothing was changed.",
+        "{} can't be moved to Trash right now: {all}. {instead} Nothing was changed.",
         begin(&what.join(", "))
     )
 }
@@ -685,13 +683,13 @@ pub(crate) fn take_out(
     if let Some(project) = went_with {
         let project = Binned::numbered(conn, TrashKind::Project, project)?;
         return Err(CoreError::Invalid(format!(
-            "{name} went to the trash with {}. Put that back, and all of it comes back.",
+            "{name} moved to Trash with {}. Restore that item to restore everything that went with it.",
             project.name
         )));
     }
     if let Some(above) = one.lies_in(conn)? {
         return Err(CoreError::Invalid(format!(
-            "{} is in the trash, so {} can't come back alone. Put that back first.",
+            "{} is in Trash. Restore it before restoring {}.",
             begin(&above.name),
             one.name
         )));
@@ -858,7 +856,7 @@ pub(crate) fn turn_around(
         _ => " again",
     };
     Ok((
-        format!("{name} is in the trash{again}.{went}"),
+        format!("{name} is in Trash{again}.{went}"),
         Vec::from_iter(more),
     ))
 }
@@ -874,8 +872,8 @@ fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Resul
         return Ok(());
     }
     Err(CoreError::Invalid(format!(
-        "Something has happened to {} since. Put it into the trash instead: there you see first \
-         what goes along.",
+        "Something has changed on {} since then. Move it to Trash instead. You’ll see what else \
+         will move before you confirm.",
         one.name
     )))
 }

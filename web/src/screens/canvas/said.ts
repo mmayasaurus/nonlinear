@@ -30,10 +30,12 @@ export const typeOf = (thing: CanvasThing): string => {
 export const kindOf = (thing: CanvasThing): string => kinds[typeOf(thing)] ?? 'shape'
 
 /** Its name, else what it says, else what it is. `inside`: the words of a box that are a thing of their own. */
-export function nameOf(thing: CanvasThing, inside = ''): string {
-  if (thing.name.trim() !== '') return cut(thing.name)
+export function nameOf(thing: CanvasThing, inside = ''): { name: string; isNamed: boolean } {
+  if (thing.name.trim() !== '') return { name: cut(thing.name), isNamed: true }
   const words = wordsOf(thing) || inside
-  return words === '' ? `${kindOf(thing).charAt(0).toUpperCase()}${kindOf(thing).slice(1)} ${String(thing.n)}` : `“${cut(words)}”`
+  if (words !== '') return { name: `“${cut(words)}”`, isNamed: true }
+  const kind = kindOf(thing)
+  return { name: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${String(thing.n)}`, isNamed: false }
 }
 
 /** One sentence for one save. */

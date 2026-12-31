@@ -431,7 +431,7 @@ export function Canvas(props: CanvasProps) {
           {saving.refused !== null ? 'Not saved' : unsaved === 0 ? 'Saved' : off === undefined ? 'Saving…' : `${counted(unsaved, 'change')} not saved yet`}
         </span>
         <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
-          <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Put it in the trash</MenuItem>
+          <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
         </Menu>
         <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide) }} />
       </PageHead>

@@ -105,7 +105,7 @@ pub(crate) fn may_change(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner can change how the window looks and works.".into(),
+        "Only the owner can change Appearance settings.".into(),
     ))
 }
 
@@ -136,7 +136,7 @@ fn check(look: &Look) -> Result<(), CoreError> {
     for color in colors.flat_map(|sides| sides.light.values().chain(sides.dark.values())) {
         if !is_a_color(color) {
             return refuse(format!(
-                "\"{}\" isn't a color. Use the form #2e4a86.",
+                "\"{}\" isn’t a valid color. Use six hex digits, like #2e4a86.",
                 crate::given_back(color)
             ));
         }
@@ -178,10 +178,10 @@ fn set(tx: &Tx, to: Option<&Look>) -> Result<(), CoreError> {
     )
 }
 
-/// What a line of the history says of a look: "Black Sheep, dark, with your own colors".
+/// What a line of the history says of a look: "Black Sheep, dark, with custom colors".
 pub(crate) fn words(side: &Value) -> Option<String> {
     let Ok(Some(look)) = serde_json::from_value::<Option<Look>>(side["worn"].clone()) else {
-        return side.get("worn").map(|_| "Nonlinear’s own look".into());
+        return side.get("worn").map(|_| "Built-in look".into());
     };
     let theme: Vec<String> = look.theme.split('-').map(crate::things::begin).collect();
     let mode = match look.mode {
@@ -192,16 +192,16 @@ pub(crate) fn words(side: &Value) -> Option<String> {
     let mut words = vec![theme.join(" "), mode.into()];
     let own = look.own.get(&look.theme);
     if own.is_some_and(|sides| !sides.light.is_empty() || !sides.dark.is_empty()) {
-        words.push("your own colors".into());
+        words.push("custom colors".into());
     }
     if !look.fonts.is_empty() {
-        words.push("your own choice of fonts".into());
+        words.push("custom fonts".into());
     }
     if look.icons != "pencil" {
         words.push(format!("{} icons", look.icons));
     }
     if look.rows == nonlinear_wire::RowHeight::Compact {
-        words.push("tight rows".into());
+        words.push("compact rows".into());
     }
     Some(words.join(", "))
 }
@@ -233,7 +233,7 @@ pub(crate) fn worn_again(
         })
     };
     set(tx, was.as_ref())?;
-    Ok(("Your window looks as it did before.".into(), since))
+    Ok(("Restored your previous look.".into(), since))
 }
 
 /// When something was changed last between these two events.
@@ -254,7 +254,7 @@ fn not_taken(conn: &Connection, name: &str, but: Option<i64>) -> Result<(), Core
     while let Some(row) = names.next()? {
         if name_key(&row.get::<_, String>(0)?) == name_key(name) {
             return Err(CoreError::Invalid(format!(
-                "You already have a look called \"{name}\". Choose another name."
+                "A look named \"{name}\" already exists. Choose another name."
             )));
         }
     }
@@ -317,5 +317,5 @@ pub(crate) fn named_again(
         not_taken(tx.conn, &was, Some(id))?;
     }
     rename(tx, kind, id, &was)?;
-    Ok((format!("The {word} is called \"{was}\" again."), since))
+    Ok((format!("Restored the {word} name \"{was}\"."), since))
 }

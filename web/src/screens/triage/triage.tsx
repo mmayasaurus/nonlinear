@@ -66,7 +66,7 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
   /** `from`: how it was put away when the owner chose the day, and nothing if it wasn't. If that is
       something else by then, the server says no: somebody else has put it away meanwhile. */
   onPutAway: (issue: string, until: string | null, from: InTriage['away']) => Promise<unknown>
-  /** A comment with the question. Until somebody writes, the issue is put away without a day.
+  /** A comment with the question. Until the next update, the issue is put away without a day.
       `from`: as with `onPutAway`. */
   onAskBack: (issue: string, question: string, from: InTriage['away']) => Promise<unknown>
   /** Takes a suggestion, or turns it down. It says what the owner saw in that field. */
@@ -112,7 +112,7 @@ export function Triage(props: TriageProps) {
   if (was !== shown) {
     setWas(shown)
     // Nobody here did that, so whoever can't see it is told.
-    if (was !== undefined && shown === undefined && was.id !== own) setSaid(`${was.id} isn’t in Triage any more.`)
+    if (was !== undefined && shown === undefined && was.id !== own) setSaid(`${was.id} is no longer in Triage.`)
     // What becomes of it from now on is no longer the answer that was given here.
     if (shown !== undefined && shown.id === own) setOwn(null)
     if (was?.id === shown?.id && was?.away === null && shown?.away) {
@@ -316,10 +316,10 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
 
 /** What VoiceOver hears about an answer. */
 function whatHappened(id: string, answer: TriageAnswer, today: string): string {
-  if ('take' in answer) return `${id} goes to ${answer.take.to}.`
-  if ('decline' in answer) return `${id} is declined.`
+  if ('take' in answer) return `Moved ${id} to ${answer.take.to}.`
+  if ('decline' in answer) return `Declined ${id}.`
   if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
-  if ('ask_back' in answer) return `You asked about ${id}. It is put away${forHowLong(null, today)}`
+  if ('ask_back' in answer) return `You asked about ${id}. It’s deferred${forHowLong(null, today)}`
   return `Deferred ${id}${forHowLong(answer.put_away.until, today)}`
 }
 
@@ -328,8 +328,8 @@ const forHowLong = (until: string | null, today: string) => (until === null ? ` 
 
 /** After a no, what became of the issue. Mostly somebody else has answered it meanwhile. */
 function whatNow(now: InTriage | undefined, id: string): string {
-  if (!now) return `Your answer to ${id} didn’t count. It isn’t in Triage any more.`
-  return now.away ? `Your answer to ${id} didn’t count. It is put away.` : `${id} waits for your answer again.`
+  if (!now) return `Couldn’t save your answer for ${id}. It is no longer in Triage.`
+  return now.away ? `Couldn’t save your answer for ${id}. It’s deferred.` : `${id} needs your answer again.`
 }
 
 /** Around what is open: it goes with its issue, also while the focus is in it. */
@@ -354,7 +354,7 @@ function Lost({ waiting, sent, teams, known, useAllDrafts, write }: TriageProps)
         gone={(key) => {
           const [about, name] = of(key)
           if (isGone(sent[about]) || waiting.some(({ id }) => id === about)) return null
-          return `${places[name] ?? ''} ${about}, which isn’t in Triage any more`
+          return `${places[name] ?? ''} ${about}, which is no longer in Triage`
         }}
         write={(key, text) => {
           const [about, name] = of(key)

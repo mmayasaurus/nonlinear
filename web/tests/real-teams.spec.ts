@@ -640,7 +640,7 @@ test.describe('the shared brain', () => {
     await expect(line).toBeVisible()
     await undo(page)
     const no = message(page, 'Couldn’t undo this change.')
-    await expect(no).toContainText('A new line of the shared brain was added last. You can’t undo creating it. Put it in the trash instead.')
+    await expect(no).toContainText('A new line of the shared brain was added last. You can’t undo creating it. Move it to Trash instead.')
     expect(await priorityOf(nonlinear, issue)).toBe(2)
     expect(await linesNow(nonlinear, id)).toHaveLength(1)
 
@@ -703,7 +703,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
     await page.getByRole('link', { name, exact: true }).click()
   }
   const things: [string, string, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
-    ['a comment', 'A comment on TST-1 was added last. You can’t undo creating it. Put it in the trash instead.', async (page, nonlinear, issue) => {
+    ['a comment', 'A comment on TST-1 was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear, issue) => {
       await line(page, issue).focus()
       await page.keyboard.press('Enter')
       await field(page, 'Comment').fill('The vat is warm.')
@@ -711,7 +711,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).comments.length).toBe(1)
       await toList(page)
     }],
-    ['two files', 'A file for TST-1 was added last. You can’t undo creating it. Put it in the trash instead.', async (page, nonlinear, issue) => {
+    ['two files', 'A file for TST-1 was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear, issue) => {
       await line(page, issue).focus()
       await page.keyboard.press('Enter')
       const both = ['warp.txt', 'weft.txt'].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) }))
@@ -719,7 +719,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).attachments.length).toBe(2)
       await toList(page)
     }],
-    ['a label', 'A new label was added last. You can’t undo creating it. Put it in the trash instead.', async (page, nonlinear) => {
+    ['a label', 'A new label was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
       await inSettings(page, 'Labels')
       await button(page, 'Add a label').first().click()
       await page.locator('.dialog-frame').getByRole('textbox').first().fill('Wool')
@@ -736,7 +736,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.map(({ name }) => name)).toContain('Drying')
       await toList(page)
     }],
-    ['a team', 'A new team was added last. You can’t undo creating it. Put it in the trash instead.', async (page, nonlinear) => {
+    ['a team', 'A new team was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
       await button(page, 'Test, go to another team').click()
       await away(page)
       await inMenu(page, 'Add a team').click()
@@ -745,7 +745,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).teams.length).toBe(2)
       await expect(page).toHaveURL(/\/team\/(?!TST)[A-Z]+\/issues/)
     }],
-    ['a project', 'A new project was added last. You can’t undo creating it. Put it in the trash instead.', async (page, nonlinear) => {
+    ['a project', 'A new project was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
       await page.getByRole('link', { name: 'Add a project' }).click()
       await field(page, 'Name').fill('Garden')
       await page.keyboard.press('Enter')
@@ -1109,6 +1109,7 @@ async function drag(page: Page, line: Locator, below: Locator) {
   await page.mouse.down()
   await page.mouse.move(to.x + 100, to.y + to.height / 2, { steps: 5 })
   await page.mouse.move(to.x + 200, to.y + to.height - 3, { steps: 5 })
+  await expect.poll(() => below.evaluate((row) => row.nextElementSibling?.hasAttribute('data-drop-target'))).toBe(true)
   await page.mouse.up()
 }
 
@@ -1424,7 +1425,7 @@ test.describe('teams', () => {
     await button(page, /^Add: Something else/).click()
     const dialog = page.getByRole('dialog', { name: ELSE })
     await pickIn(page, 'Project', 'Website')
-    await expect(dialog.getByRole('status')).toHaveText('Now: Another kind of model (set for all of Test).')
+    await expect(dialog.getByRole('status')).toHaveText('Now: Different model if available (set for all of Test).')
     await pickIn(page, 'Who checks an agent’s work', 'Only me')
     await dialog.getByRole('button', { name: 'Add exception' }).click()
     await expect.poll(lines).toEqual([own, { project, type: null, issues: 'owner', pulls: null }])

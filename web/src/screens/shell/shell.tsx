@@ -631,7 +631,7 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
       id={at.issue}
       onGone={onGone}
       now={isUnder ? undefined : (id) => addressOf(screen.address, { ...parts, issue: id }) + choices}
-      gone={(says) => <GoneIssue id={at.issue ?? ''} says={says} home={home} />}
+      gone={(says, current) => <GoneIssue id={at.issue ?? ''} current={current} says={says} home={home} />}
     >
       {drawn}
     </ForAnIssue>
@@ -654,7 +654,7 @@ interface ForAnIssueProps {
   /** The address of the same screen for another ID. Without it the window goes nowhere now. */
   now: ((id: string) => string) | undefined
   /** What stands there if there is no such issue, by what the server says of it. */
-  gone: (says: string) => ReactNode
+  gone: (says: string, current: string) => ReactNode
   onGone: (id: string | undefined) => void
   children: ReactNode
 }
@@ -663,13 +663,13 @@ interface ForAnIssueProps {
     one leads there, while the screen goes on. One that is in the trash, or never was, has no
     screen. */
 function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
-  const { issue, isGone, problem = '' } = useIssue(id)
+  const { issue, isGone, goneIssue, problem = '' } = useIssue(id)
   const called = useCalledNow(id)
   useEffect(() => {
     // One can come back from the trash.
     onGone(isGone ? id : undefined)
   }, [isGone, id, onGone])
-  if (isGone) return gone(problem)
+  if (isGone) return gone(problem, goneIssue ?? called)
   return (
     <>
       {children}

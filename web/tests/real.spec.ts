@@ -70,6 +70,13 @@ test.describe('the list and the board', () => {
     await page.keyboard.press('Enter')
     await has(nonlinear, first).toBe({ due_on: tomorrow })
 
+    // A search without a hit says so, and the days come back with the end of the search.
+    await page.keyboard.press('Meta+f')
+    await page.getByRole('searchbox', { name: 'Search in this view' }).fill('felt')
+    await expect(page.getByText('No issue here has “felt” in it')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(card).toBeVisible()
     await page.keyboard.press('Control+Meta+5')
     const line = page.locator(`.timeline-line[data-key="${first}"]`)
     await expect(line).toContainText('Card the fleece')
@@ -763,7 +770,7 @@ test.describe('the page of an issue', () => {
     await page.mouse.move(3, 3)
     await page.getByRole('menuitem', { name: 'Move to Trash' }).click()
     await expect(heading(page, 'All issues')).toBeVisible()
-    await expect(second.getByRole('heading', { name: 'WEB-1 is in the trash' })).toBeVisible()
+    await expect(second.getByRole('heading', { name: 'WEB-1 is in Trash' })).toBeVisible()
     await page.locator('.toast', { hasText: 'to Trash' }).getByRole('button', { name: 'Undo' }).click()
     await expect(heading(second, 'Dye the wool')).toBeVisible()
   })
@@ -821,7 +828,7 @@ test.describe('the page of an issue', () => {
     await button(page, 'Restore').click()
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await undo(page)
-    await expect(page.getByRole('heading', { name: `${id} is in the trash` })).toBeVisible()
+    await expect(page.getByRole('heading', { name: `${id} is in Trash` })).toBeVisible()
     // The button has come up under the pointer again.
     await page.mouse.move(3, 3)
     await button(page, 'Restore').click()

@@ -14,44 +14,28 @@ use crate::commands::changes;
 /// What every tool can be given beside its own: the folder that the agent works in.
 pub(crate) const FOLDER: &str = "folder";
 
+const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
+
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
 const NONE: [(&str, &str); 12] = [
     (
         "attach",
-        "It would open files with the rights of this program, and not with yours",
+        "Opening files here would use the MCP server’s permissions",
     ),
     (
         "save",
-        "It would write files with the rights of this program, and not with yours",
+        "Saving files here would use the MCP server’s permissions",
     ),
-    (
-        "triage",
-        "Use non triage for the review queue or list to find issues by status",
-    ),
-    (
-        "triage ask",
-        "Only the reviewer chosen for a team can do this. Use non triage ask",
-    ),
-    (
-        "triage decline",
-        "Only the reviewer chosen for a team can do this. Use non triage decline",
-    ),
-    (
-        "triage duplicate",
-        "Only the reviewer chosen for a team can do this. Use non triage duplicate",
-    ),
-    (
-        "triage snooze",
-        "Only the reviewer chosen for a team can do this. Use non triage snooze",
-    ),
-    (
-        "triage take",
-        "Only the reviewer chosen for a team can do this. Use non triage take",
-    ),
-    ("run", "It is for whoever starts agent programs"),
-    ("hooks show", "It is for whoever sets up an agent program"),
-    ("hook", "Agent programs run it by themselves"),
-    ("mcp", "It is what offers these tools"),
+    ("triage", "Review Triage in the terminal"),
+    ("triage ask", REVIEWER),
+    ("triage decline", REVIEWER),
+    ("triage duplicate", REVIEWER),
+    ("triage snooze", REVIEWER),
+    ("triage take", REVIEWER),
+    ("run", "Use this command to start an agent program"),
+    ("hooks show", "Use this command to set up an agent program"),
+    ("hook", "Agent programs run this command automatically"),
+    ("mcp", "This command starts the MCP server"),
 ];
 
 /// What a command takes and its tool doesn't.
@@ -153,9 +137,9 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
     match command {
         Some((command, why)) => {
             let start = shown(&start(agent), &[]);
-            format!("There is no tool for that. {why}. As a command it is: {start} {command}")
+            format!("No matching tool. {why}. Command: {start} {command}")
         }
-        None => "There is no tool by that name. Look at the list of tools again.".into(),
+        None => "Unknown tool. Check the tool list.".into(),
     }
 }
 
@@ -181,14 +165,10 @@ fn tool_name(command: &str) -> String {
 impl Tool {
     fn of(command: &clap::Command, path: &[String]) -> Tool {
         let name = path.join(" ");
-        let about = command.get_about().map(ToString::to_string);
-        let mut says = about.unwrap_or_default();
-        if command.has_subcommands()
-            && let Some((own, _)) = says.split_once(',')
-        {
-            // The rest is about those below it, which are tools of their own.
-            says = own.into();
-        }
+        let says = command
+            .get_about()
+            .map(|about| about.to_string())
+            .unwrap_or_default();
         let own = command.get_arguments().filter(|arg| {
             let action = arg.get_action();
             let input = (name.as_str(), arg.get_id().as_str());
@@ -215,11 +195,11 @@ impl Tool {
         let mut inputs = Map::new();
         for input in self.shown() {
             let mut schema = input.kind.schema();
-            // IDs and team prefixes have the same meaning on every tool.
+            // Numeric IDs identify canvases or notes. Text IDs always identify issues.
             if !input.says.is_empty()
                 && !matches!(
-                    (input.name.as_str(), input.says.as_str()),
-                    ("id", "The issue") | ("team", "Team prefix" | "Team prefix, such as ABC")
+                    (input.name.as_str(), input.kind),
+                    ("id" | "team", Kind::Text)
                 )
             {
                 schema["description"] = json!(input.says);
@@ -386,12 +366,7 @@ impl Input {
                 Some(option) => option.replace('-', "_"),
                 None => arg.get_id().to_string(),
             },
-            // A list needs no word about how to type one.
-            says: says
-                .split(". Repeat it for each")
-                .next()
-                .unwrap_or_default()
-                .into(),
+            says,
             kind,
             needed: arg.is_required_set(),
             hidden: arg.is_hide_set(),

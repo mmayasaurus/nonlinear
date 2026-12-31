@@ -373,7 +373,7 @@ fn a_choice_keeps_its_explanation_and_the_help_shows_one() {
                 \"Which sound?\" --choice \"Bell\n  It is heard two rooms away.\" --choice Drum\n";
     assert!(help.contains(says), "{help}");
     assert!(
-        help.contains("Repeat it for each. Lines after its first explain it"),
+        help.contains("Repeat --choice for each answer. Use extra lines to explain it."),
         "{help}"
     );
 }

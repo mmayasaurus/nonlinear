@@ -73,7 +73,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
   }, [notes])
   const called = (thing: CanvasThing) => nameOf(thing, inside.get(thing.id))
   const typed = find.trim().toLowerCase()
-  const found = all.filter((thing) => typed === '' || `${called(thing)} ${kindOf(thing)} #${String(thing.n)}`.toLowerCase().includes(typed))
+  const found = all.filter((thing) => typed === '' || `${called(thing).name} ${kindOf(thing)} #${String(thing.n)}`.toLowerCase().includes(typed))
   // By what it says: the list is made anew at each draw.
   const keys = JSON.stringify(found.map(({ id }) => id))
   const [lines, setLines] = useState({ keys, shown: [{ id: 'things', keys: found.map(({ id }) => id) }] })
@@ -145,8 +145,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
       >
         {({ thing }) => {
           const its = notesOn.get(thing.n) ?? []
-          const says = called(thing)
-          const isNamed = thing.name !== '' || says.startsWith('“')
+          const { name: says, isNamed } = called(thing)
           const text = [says, isNamed && kindOf(thing), `by ${thing.by === 'owner' ? 'you' : thing.by}`, its.length > 0 && `${String(its.length)} open ${its.length === 1 ? 'note' : 'notes'}`].filter(Boolean).join(', ')
           return (
             <GridListItem id={thing.id} textValue={text} className="canvas-thing" data-key={thing.id}>
@@ -170,7 +169,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
         </dl>
       </section>
       {now && open.what === 'menu' && (
-        <Menu label={called(now)} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
+        <Menu label={called(now).name} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
           <MenuItem icon="comment" off={off} right={<Keys press={['N']} />} onAction={() => { onNote(now) }}>Write a note</MenuItem>
           <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="docs" off={off} onAction={() => { onCopy(now.id) }}>Make a copy</MenuItem>
@@ -179,7 +178,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
         </Menu>
       )}
       {now && open.what === 'name' && (
-        <Popup label={`Name ${called(now)}`} anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
+        <Popup label={`Name ${called(now).name}`} anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
           <div className="canvas-ask">
             <Field label="Name" look="medium" autoFocus value={name} onChange={setName} hint="Agents can call it by this name." onKeyDown={({ key }) => { if (key === 'Enter') sayName() }} />
             <Button look="primary" off={off} onPress={sayName}>Save</Button>

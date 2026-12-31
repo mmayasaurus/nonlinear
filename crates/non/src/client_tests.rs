@@ -348,7 +348,7 @@ fn a_lost_reply_is_still_lost_when_the_key_lookup_fails_after_a_401() {
             "keys.json"
         };
         assert!(
-            failed.message.contains(reason) && failed.message.contains("isn't known"),
+            failed.message.contains(reason) && failed.message.contains("outcome is unknown"),
             "{}",
             failed.message
         );

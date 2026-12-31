@@ -89,7 +89,7 @@ async function doneButFails(page: Page, name: string, times = 1) {
     asked.push(route.request().postDataJSON() as Call)
     if (asked.length > times) return route.fallback()
     await route.fetch()
-    await route.fulfill({ ...refusal('Nonlinear ran into a fault.'), status: 500 })
+    await route.fulfill({ ...refusal('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.'), status: 500 })
   })
   return asked
 }
@@ -1850,7 +1850,7 @@ test.describe('the trash', () => {
     await ask(page).getByRole('textbox').fill('remove')
     await ask(page).getByRole('button', { name: 'Remove 1 thing for good' }).press('Enter')
     const no = ask(page).getByRole('alert')
-    await expect(no).toContainText('Nonlinear ran into a fault.')
+    await expect(no).toContainText('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     // It was done: the thing is gone from the list.
     await expect(ask(page).getByRole('checkbox')).toHaveCount(1)
     // The button with the focus went off with it, so the keys rest.
@@ -2017,7 +2017,7 @@ test.describe('the trash', () => {
         await picture(page, testInfo.outputPath('trash-along.png'))
         await page.keyboard.press('Escape')
         await expect(ask(page)).toHaveCount(0)
-        await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('Its team is in the trash. Put that back first, and then this one.')) : route.fallback()))
+        await page.route('**/v1/call', (route) => (inside(route).name === 'put_back' ? route.fulfill(refusal('Its team is in Trash. Restore the team first.')) : route.fallback()))
         for (const id of ['TST-1', 'TST-2']) await page.getByRole('button', { name: new RegExp(`^Restore ${id},`) }).press('Enter')
         await expect(page.locator('.thrown-error')).toHaveCount(2)
         await expectWellMade(page)
@@ -2307,7 +2307,7 @@ test.describe('the first start', () => {
     all.begin()
     await field(page, team).press('Enter')
     const no = page.getByRole('alert')
-    await expect(no).toContainText('Nonlinear ran into a fault.')
+    await expect(no).toContainText('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     await field(page, team).fill('Cook book')
     await field(page, begins).fill('COOK')
     await page.keyboard.press('Enter')
@@ -2329,7 +2329,7 @@ test.describe('the first start', () => {
     const use = page.getByRole('button', { name: 'Use this folder' })
     await expect(use).toBeFocused()
     await use.press('Enter')
-    await expect(page.getByRole('alert')).toContainText('Nonlinear ran into a fault.')
+    await expect(page.getByRole('alert')).toContainText('Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     // The same folder, picked once more.
     await page.getByRole('button', { name: 'Choose another folder…' }).press('Enter')
     await aMoment(page)

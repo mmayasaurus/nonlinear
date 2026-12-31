@@ -80,7 +80,7 @@ export function onDay(until: string, today: string): string {
 
 /** For how long one is put away: "comes back on Monday". One that was asked about has no day. */
 export function comesBack(until: string | null, today: string): string {
-  return until === null ? 'until somebody writes' : `comes back ${onDay(until, today)}`
+  return until === null ? 'until the next update' : `comes back ${onDay(until, today)}`
 }
 
 /** What stands beside "Put away". */

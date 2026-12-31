@@ -216,7 +216,7 @@ fn start(
     let _open = practice.open();
     if practice.running() {
         return Err(Refusal::invalid(
-            "Practice is being filled already. Look at its progress or stop it first.",
+            "A copy into Practice is already in progress. Check its progress or stop it first.",
         ));
     }
     let data = app.store.dir().to_owned();
@@ -316,7 +316,7 @@ pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
                     return Ok(Value::Null);
                 }
                 return Err(Refusal::invalid(
-                    "There is no unfinished copy. Look at Practice again.",
+                    "No unfinished copy found. Check Practice again.",
                 ));
             }
             saved(&work)?;
@@ -582,9 +582,7 @@ fn fill(
         let _job = practice.job();
         stop.check().map_err(failed)?;
         renameat_with(CWD, &work, CWD, &folder, flags).map_err(|_| {
-            Refusal::invalid(
-                "The folders couldn't change places. Check the disk, then continue the copy.",
-            )
+            Refusal::invalid("Couldn't swap the folders. Check the disk, then resume copying.")
         })?;
     }
     // After the exchange nothing can make this an unfinished copy again.
@@ -605,7 +603,9 @@ fn fill(
     {
         practice.update(|p| {
             p.problem = Some(
-                "The new copy is in place. Nonlinear will try the Trash again next time you open the app.".into(),
+                "The new copy is in place. Nonlinear will try moving the old copy to Trash again \
+                 next time you open the app."
+                    .into(),
             );
         });
     }

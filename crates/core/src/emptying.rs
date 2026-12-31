@@ -48,10 +48,10 @@ use crate::{
 const SETTING: &str = "emptying";
 
 /// What a notice says in the place of a file's name.
-const REMOVED_FILE: &str = "a file that was removed for good";
+const REMOVED_FILE: &str = "a file that was permanently removed";
 
 /// What is left of a question about a folder whose name was removed.
-const REMOVED_FOLDER: &str = "This was about a folder whose name was removed for good.";
+const REMOVED_FOLDER: &str = "This was about a folder whose name was permanently removed.";
 
 /// What is still to be done.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -258,11 +258,20 @@ impl Store {
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
             let went_there = who_put_it_there(tx.conn)?;
             let mut teams = BTreeMap::new();
-            for ShownInTrash { kind, id, event, shared_projects } in these {
+            for ShownInTrash {
+                kind,
+                id,
+                event,
+                shared_projects,
+            } in these
+            {
                 let one = Binned::find(tx.conn, *kind, id)?.inside()?;
                 can_be_removed(tx.conn, &one)?;
                 if one.kind == TrashKind::Team {
-                    teams.insert(crate::claims::team_prefix(tx.conn, one.id)?, shared_projects);
+                    teams.insert(
+                        crate::claims::team_prefix(tx.conn, one.id)?,
+                        shared_projects,
+                    );
                 }
                 let last = went_there.get(&(one.kind, one.id));
                 if last.map_or(0, |(last, _)| *last) != *event {
@@ -285,7 +294,8 @@ impl Store {
                         && project.teams.iter().any(|t| !teams[t].contains(project))
                     {
                         return Err(CoreError::Invalid(format!(
-                            "Nothing was removed. The list has changed for project number {}. Look at the trash again, then choose what goes.",
+                            "Nothing was removed. The list has changed for project number {}. \
+                             Review Trash again and choose what to remove.",
                             project.id
                         )));
                     }
@@ -302,7 +312,8 @@ impl Store {
             }
             if !came_again.is_empty() && !teams.is_empty() {
                 return Err(CoreError::Invalid(format!(
-                    "Nothing was removed. The list has changed for {}. Look at the trash again, then choose what goes.",
+                    "Nothing was removed. The list has changed for {}. Review Trash again and \
+                     choose what to remove.",
                     came_again.join(", ")
                 )));
             }
@@ -310,7 +321,7 @@ impl Store {
                 return Err(CoreError::Invalid(format!(
                     "Nothing was removed, because there can be more on something by now than you \
                      have seen: {}. Since you looked, somebody put that back, and it went to the \
-                     trash again. Look at the trash again, then choose what goes.",
+                     trash again. Review Trash again and choose what to remove.",
                     came_again.join(", ")
                 )));
             }
@@ -664,7 +675,8 @@ fn can_be_removed(conn: &Connection, one: &Binned) -> Result<(), CoreError> {
     if let Some(project) = one.went_with() {
         let project = Binned::numbered(conn, TrashKind::Project, project)?;
         return Err(CoreError::Invalid(format!(
-            "{} went to the trash with {}. Choose that one, and all of it goes.",
+            "{} moved to Trash with {}. Select the project to permanently remove it and everything \
+             that went with it.",
             one.name, project.name
         )));
     }
@@ -790,8 +802,8 @@ impl Going {
             _ => ("They are", "them"),
         };
         Err(CoreError::Invalid(format!(
-            "Nothing was removed, because something else would go along that wasn't chosen: {}. \
-             {it} in the trash too. Choose {them} as well, or put {them} back first.",
+            "Nothing was removed. You didn’t select everything that would be removed: {}. \
+             {it} also in Trash. Select {them} too or restore {them} first.",
             missing.join(", ")
         )))
     }

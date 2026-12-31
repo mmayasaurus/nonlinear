@@ -460,7 +460,8 @@ function Looks() {
     lookLands: () => { keeping.lands?.() },
     refuseLook: (says: string) => { setKeeping({ refused: says }) },
     adding: (is: boolean) => { setAdding(is) },
-    look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
+    // The server can come back on the very next call. It must already have the other window's look.
+    look: (to: Partial<WholeLook>) => { flushSync(() => { setLook((now) => ({ ...now, ...to })) }) },
     fail: () => { setSaving('failed') },
     nameLook: (id: number, name: string) => { setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one))) },
     dropLook: (id: number) => { setSaved((now) => now.filter((one) => one.id !== id)) },

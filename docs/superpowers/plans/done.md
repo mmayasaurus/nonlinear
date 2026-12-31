@@ -48,7 +48,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/10 | finished | #86, #116, #117, #202 | |
 | 1b/11 | finished | #75, #86, #113, #117, #202 | |
 | 1b/12 | begun | #47, #86, #116, #190, #193, #198 | Waiting on you, the Inbox and notices on the Mac work with real data. A notice on a real Mac hasn't been tried by a person yet, because test builds leave `notice_center.rs` out. |
-| 1b/13 | finished | #75, #86, #116, #117, #194, #202 | |
+| 1b/13 | finished | #75, #86, #116, #117, #194, #202, #227 | |
 | 1b/14 | finished | #58, #86, #116, #117, #215 | |
 | 1b/15 | finished | #69, #111, #116, #117, #154, #197, #202 | |
 | 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204, #213 | Everything is built and works with real data. Step 5 (hooks for one real program on this Mac) is the owner's. |
@@ -77,18 +77,18 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
-| 4/3 | begun | #0 | Issue start dates, first work claims, blockers and date checks are in place. Snooze is still open. |
+| 4/3 | begun | #227 | Issue start dates, first work claims, blockers and date checks are in place. Snooze is still open. |
 | 4/6 | begun | #0 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
 | 4/8b | begun | #172, #0 | Every window wears the look at once, with own colors, a font for each part, own fonts and icons. It was tried in Chromium only. The four extra looks of Step 2 in `look.spec.ts`, the look tests in WebKit and a try in the Mac app are missing. |
-| 4/8c | begun | #172, #0 | The live Appearance page has all three parts, saved looks and own fonts. “Use the built-in look” in the Mac's menu compiles, but nobody has tried it there. The browser tests in WebKit are missing too. |
-| 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181, #0 | The table uses real issues and keeps column choices. Custom fields still need Task 4. |
-| 4/11 | begun | #148, #0 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
-| 4/12 | begun | #148, #0 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
-| 4/13 | begun | #140, #0 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
+| 4/8c | begun | #172, #227, #0 | The live Appearance page has all three parts, saved looks and own fonts. The gallery applies another window’s look before sending a waiting color. The saved looks test waits for focus between dialogs. “Use the built-in look” in the Mac's menu compiles, but nobody has tried it there. The browser tests in WebKit are missing too. |
+| 4/9 | begun | #172, #227 | Snooze, reactions, favorites in folders and custom fields are built in the gallery with made-up data. The field tests wait for the drop marker at the chosen row. Saved views, core and server support, and their place in the live app are missing. |
+| 4/10 | begun | #150, #181, #227 | The table uses real issues and keeps column choices. The drag test checks where the column will land before releasing it. Custom fields still need Task 4. |
+| 4/11 | begun | #148, #227 | Calendar uses team and project issues. The live drag and undo still need a WebKit check. |
+| 4/12 | begun | #148, #227 | Timeline uses issue and project dates. Moving bars in the live window still needs a WebKit check. |
+| 4/13 | begun | #140, #227 | Map uses live dependencies across teams. Drawing a link and undoing it still need a WebKit check. |
 | 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
@@ -144,7 +144,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201, #222 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/8 | begun | #201, #222, #227 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The time button keeps its hit area within its own row when it wraps below Status. The table column, the 9b measure and showing how long beside Stuck are missing. |
 | 9h/9 | finished | #224 | |
 | 9h/10 | finished | #205 | |
 | 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |

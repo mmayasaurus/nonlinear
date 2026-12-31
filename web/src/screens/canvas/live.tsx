@@ -174,7 +174,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
       onTrashNote={(note) => {
         const answer = say({ owner: { trash: [{ kind: 'note', id: String(note) }] } }, (events) => {
-          if (events) undoing.changed(`Note ${String(note)} is in the trash.`, events, [])
+          if (events) undoing.changed(`Note ${String(note)} was moved to Trash.`, events, [])
         })
         undoing.sent(answer)
         return answer
@@ -182,12 +182,12 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onTakeBack={(event) => { undoing.undo(event, 0, undefined, data) }}
       onTrash={() => {
         const answer = say({ owner: { trash: [{ kind: 'canvas', id: String(id) }] } }, (events) => {
-          if (events) undoing.changed(`“${canvas.title}” is in the trash.`, events, [])
+          if (events) undoing.changed(`“${canvas.title}” was moved to Trash.`, events, [])
           // Whoever has gone somewhere else by then stays there.
           if (window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
         })
         undoing.sent(answer)
-        answer.catch((why: unknown) => { toast({ text: 'The canvas isn’t in the trash.', note: why instanceof Error ? why.message : String(why), wrong: true, stays: true }) })
+        answer.catch((why: unknown) => { toast({ text: 'The canvas wasn’t moved to Trash.', note: why instanceof Error ? why.message : String(why), wrong: true, stays: true }) })
       }}
       onSeenOvertaken={kept.hasSeen}
       off={standing.is === 'here' ? undefined : notNow}

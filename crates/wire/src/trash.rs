@@ -367,8 +367,8 @@ pub struct GoneFile {
 impl fmt::Display for GoneFile {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let now = match self.removed {
-            false => "is in the trash now",
-            true => "was removed for good",
+            false => "is now in Trash",
+            true => "was permanently removed",
         };
         write!(f, "It came with file number {}, which {now}.", self.id)
     }

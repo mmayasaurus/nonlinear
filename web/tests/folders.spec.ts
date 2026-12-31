@@ -1460,7 +1460,7 @@ test.describe('what Nonlinear changed here', () => {
     await expect(sent(page)).toHaveText(['{"put_back_outside":[9,7]}'])
     await expect(page.getByText('You restored it')).toHaveCount(2)
     await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
-    await expect(page.locator('.toast')).toContainText('2 are as they were')
+    await expect(page.locator('.toast')).toContainText('2 files restored')
   })
 
   test('a no puts none back, says why, and keeps what is ticked', async ({ page }) => {
@@ -1548,7 +1548,7 @@ test.describe('the focus is somewhere when what had it goes', () => {
     ['the button that has put files back', { changes: '' }, async (page) => {
       await page.getByRole('checkbox', { name: /^costs/ }).press('Space')
       await press(page, 'Restore 1 file')
-      await expect(page.locator('.toast')).toContainText('It is as it was')
+      await expect(page.locator('.toast')).toContainText('1 file restored')
     }, (page) => page.getByRole('checkbox').first()],
     ['“Edit file…” at a file with passwords', { open: KEYS }, async (page) => {
       await press(page, 'Show file anyway')

@@ -62,7 +62,7 @@ test('the look that is on has the name it was saved under, or that of its theme'
 })
 
 test('a saved look says in a few words what is special about it', () => {
-  expect(noteOfLook(mine, [])).toBe('Your own colors')
+  expect(noteOfLook(mine, [])).toBe('Custom colors')
   expect(noteOfLook(look({ fonts: { docs: { built: 'literata' } }, rows: 'compact' }), [])).toBe('Literata for docs, compact rows')
   expect(noteOfLook(look({ theme: 'indigo', icons: 'yarn' }), [])).toBe('Yarn icons')
   expect(noteOfLook(look({ theme: 'indigo' }), [])).toBe('Indigo as it is')

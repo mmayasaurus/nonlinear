@@ -188,7 +188,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         // One that only came with a file says nothing by itself.
         TrashKind::Comment => {
             "SELECT NULL, coalesce(check_mark || ': ', '') || iif(trim(body) = '', coalesce((SELECT iif(emptied_at IS NULL, name,
-                 'a file that was removed for good') FROM attachments
+                 'a file that was permanently removed') FROM attachments
                  WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",

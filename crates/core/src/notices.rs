@@ -288,7 +288,7 @@ fn notice(
         let id: String = r.get(1)?;
         let body = crate::search::cut(&r.get::<_, String>(2)?, 200);
         words.push(format!(
-            "Triage on {id}. Read more with non comments {id}.\n{}",
+            "New Triage comment on {id}. Run `non comments {id}` to read more.\n{}",
             quoted_from(&body, r.get(3)?)
         ));
     }
@@ -327,7 +327,7 @@ fn notice(
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
     for (note, _, canvas) in &notes {
-        parts.push(format!("You have a new note or reply on canvas {canvas}. Read note {note} with `non notes --canvas {canvas}`."));
+        parts.push(format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."));
     }
     parts.extend(words);
     Ok(Some(Notice {

@@ -99,7 +99,7 @@ fn the_menu_bar_says_who_works_and_what_waits() {
     assert_eq!(working(AtWork::Agents(0)), "No agent is working");
     assert_eq!(working(AtWork::Agents(1)), "1 agent is working");
     assert_eq!(working(AtWork::Agents(7)), "7 agents are working");
-    assert_eq!(working(AtWork::Unknown), "Who is working isn’t known");
+    assert_eq!(working(AtWork::Unknown), "Agent activity unavailable");
     assert_eq!(waiting(0), "Waiting on you");
     assert_eq!(waiting(4), "Waiting on you (4)");
     // Nothing stands beside the icon while nothing waits.

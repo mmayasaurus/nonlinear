@@ -76,6 +76,7 @@ export interface Answered<T> {
   problem: string | undefined
   /** There is no such thing, or not any more. */
   isGone: boolean
+  goneIssue?: string
 }
 const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined, isGone: false }
 
@@ -1094,6 +1095,10 @@ export class Store {
         return
       }
       said = { answer: undefined, problem: no.message, isGone: no.status === 404 }
+      const detail = no.detail
+      if (said.isGone && typeof detail === 'object' && detail !== null && 'issue' in detail && typeof detail.issue === 'string') {
+        said.goneIssue = detail.issue
+      }
     }
     // Else a newer answer is here already.
     if (asked.asked === number) {

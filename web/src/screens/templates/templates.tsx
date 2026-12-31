@@ -196,7 +196,7 @@ export function Templates(props: TemplatesProps) {
               setThrown(id)
               ownTrash.current.add(String(id))
               send(`trash ${String(id)}`, {
-                no: `“${name}” isn’t in the trash.`,
+                no: `“${name}” wasn’t moved to Trash.`,
                 isSeen: () => shownNow.current === id,
               }, async () => {
                 try {
@@ -211,7 +211,7 @@ export function Templates(props: TemplatesProps) {
                   isThrown.current = true
                   onOpen(sorted(latest.current).find((one) => one.id !== id)?.id ?? null)
                 }
-                setSaid(`“${name}” is in the trash.`)
+                setSaid(`“${name}” was moved to Trash.`)
               })
             }}
           />
@@ -529,7 +529,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
           You were calling this <Words>{`“${newName.text.trim()}”`}</Words>. <Button look="text" off={off} onPress={() => { setRenaming(true) }}>Resume renaming</Button>
         </Renamed>
       )}
-      <Refused what="It isn’t in the trash.">{problem}</Refused>
+      <Refused what="It wasn’t moved to Trash.">{problem}</Refused>
       {kind === 'issue' && (
         <div className="template-who">
           <div>

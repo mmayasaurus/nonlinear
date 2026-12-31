@@ -208,6 +208,9 @@ test('why something can’t be undone is said once for all that have it, and not
     'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.',
     'You can’t undo creation. Move the new item to Trash instead.',
   ])
+  expect(whyNotUndone([line('canvas.new'), line('note.add'), line('look.add'), line('font.add')])).toEqual([
+    'You can’t undo creation. Move the new item to Trash instead.',
+  ])
   expect(whyNotUndone([line('account.add'), line('account.remove'), line('hooks.add'), line('hooks.take_away')])).toEqual([
     'You can’t undo adding an account. Remove it in AI accounts.',
     'You can’t undo removing an account. Add it again in AI accounts.',
@@ -221,33 +224,33 @@ test('why something can’t be undone is said once for all that have it, and not
 })
 
 test('a check that waits can be undone once its issue is back', () => {
-  const why = 'TST-14 is in the trash.'
-  const cameAlong = 'This only came with another change. Take that one back, and this goes with it.'
+  const why = 'TST-14 is in Trash.'
+  const cameAlong = 'This was part of another change. Undo that change to undo both.'
   expect(whyNotUndone([
-    line('check.pass', { why_not: why }),
-    line('claim.end', { why_not: cameAlong }),
-    line('comment.add', { why_not: cameAlong }),
-    line('check.wait', { why_not: why }),
+    line('check.pass', { why_not: why, undo_reason: 'check_in_trash' }),
+    line('claim.end', { why_not: cameAlong, undo_reason: 'came_along' }),
+    line('comment.add', { why_not: cameAlong, undo_reason: 'came_along' }),
+    line('check.wait', { why_not: why, undo_reason: 'check_in_trash' }),
   ])).toEqual([why])
-  expect(whyNotUndone([line('comment.trash', { why_not: why }), line('comment.put_back', { why_not: why })])).toEqual([why])
+  expect(whyNotUndone([line('comment.trash', { why_not: why, undo_reason: 'check_in_trash' }), line('comment.put_back', { why_not: why, undo_reason: 'check_in_trash' })])).toEqual([why])
   expect(whyNotUndone([
     line('check.pass', { can_undo: true }),
-    line('claim.end', { why_not: cameAlong }),
-    line('comment.add', { why_not: cameAlong }),
+    line('claim.end', { why_not: cameAlong, undo_reason: 'came_along' }),
+    line('comment.add', { why_not: cameAlong, undo_reason: 'came_along' }),
   ])).toEqual([])
 })
 
 test('deciding, imported and emptied checks each give only their true reason', () => {
-  const checked = "A check can't be taken back, because an agent went on from there. Give the issue another status instead."
-  const claimed = "A claim can't be taken back, because an agent went on from there. End the claim instead."
-  const imported = "An import can't be taken back. Check the original and make another copy."
-  const removed = "This can't be taken back, because what it was about was removed for good."
+  const checked = "A check can't be undone, because an agent has already acted on it. Give the issue another status instead."
+  const claimed = "A claim can't be undone, because an agent has already acted on it. End the claim instead."
+  const imported = "An import can't be undone. Check the original and make another copy."
+  const removed = "This can't be undone, because what it was about was permanently removed."
   const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
   expect(whyNotUndone([line('check.pass', { why_not: checked }), line('check.fail', { why_not: checked }), line('claim.start', { why_not: claimed })])).toEqual([wentOn])
   expect(whyNotUndone([line('check.pass', { imported: true, why_not: imported })])).toEqual([
     'An import can’t be undone. Check the original and make another copy.',
   ])
-  expect(whyNotUndone([line('check.pass', { why_not: removed }), line('comment.trash', { why_not: removed })])).toEqual([
+  expect(whyNotUndone([line('check.pass', { why_not: removed, undo_reason: 'removed' }), line('comment.trash', { why_not: removed, undo_reason: 'removed' })])).toEqual([
     'Emptying Trash is permanent. You can’t undo it.',
   ])
 })

@@ -115,7 +115,7 @@ pub(crate) fn count(app: &crate::App, trash: &mut Trash) {
             Ok(()) if count.files > 0 => item.holds.folder = Some(count),
             Ok(()) | Err(Errno::NOENT) => {}
             Err(_) => app.settings.log.line(
-                "Couldn't count the files in a chat folder. Look there before emptying the trash.",
+                "Couldn't count the files in a chat folder. Check the folder before emptying Trash.",
             ),
         }
     }
@@ -168,7 +168,7 @@ pub(crate) fn clear_folders(
         Ok(true) => true,
         Err(CoreError::GoingBack | CoreError::Stopping) => false,
         Ok(false) | Err(_) => {
-            log.line("A chat folder couldn't be taken away. Nonlinear will try again.");
+            log.line("Couldn't remove a chat folder. Nonlinear will try again.");
             false
         }
     }

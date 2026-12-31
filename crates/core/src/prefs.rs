@@ -30,7 +30,7 @@ impl Store {
         }
         if key == crate::looks::LOOK {
             return Err(CoreError::Invalid(
-                "The look is kept with `set_look`, which checks it first.".into(),
+                "Use `set_look` to validate and save your look.".into(),
             ));
         }
         self.keep(ctx, key, None, value, None)
@@ -111,8 +111,8 @@ impl Store {
                 // A window can still have a save on its way when the trash is emptied.
                 if !value.is_null() && removed(tx.conn, key)? {
                     return Err(CoreError::Invalid(
-                        "This draft's place was removed for good. Copy your words somewhere \
-                         else before closing."
+                        "The item for this draft was permanently removed. Copy your draft \
+                         somewhere else before closing."
                             .into(),
                     ));
                 }
@@ -141,8 +141,8 @@ impl Store {
                 let drafts: i64 = tx.conn.query_row(&count, [], |r| r.get(0))?;
                 if drafts >= DRAFTS_AT_MOST {
                     return Err(CoreError::Invalid(
-                        "There are 2,000 drafts already. Send some of them or throw them away, \
-                         and then begin this one again."
+                        "You’ve reached the limit of 2,000 drafts. Send or discard some drafts, \
+                         then start this one again."
                             .into(),
                     ));
                 }

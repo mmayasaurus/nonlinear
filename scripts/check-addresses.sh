@@ -1064,7 +1064,7 @@ def main(argv):
     rules = load_list(list_path, list_label)
     files = collect_files(target_specs, skip_paths)
     if not files:
-        raise Problem("Nothing is left to look at: --skip leaves out every target.")
+        raise Problem("Nothing to check. --skip excludes every target.")
 
     unlisted = []
     for file_mode, path in files:

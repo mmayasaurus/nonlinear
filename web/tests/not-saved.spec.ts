@@ -1162,14 +1162,14 @@ test('a comment that is saved again from the list, when its form is long gone, i
   await page.route('**/v1/call', (route) => {
     if (faults === 0 || !JSON.stringify(route.request().postDataJSON()).includes('"comment":{"id"')) return route.continue()
     faults -= 1
-    const message = 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.'
+    const message = 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.'
     return route.fulfill({ status: 500, json: { message, detail: null } })
   })
   const field = page.getByRole('textbox', { name: 'A comment' })
   await field.fill('Said after all')
   await expect(page.getByLabel('The draft')).toHaveText('saved')
   await page.getByRole('button', { name: 'Send the comment' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'Nonlinear ran into a fault.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Nonlinear encountered an error but is still running.' })).toBeVisible()
   // The words are still a draft, and the form goes. From now on the window has the change.
   expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
   await page.getByRole('button', { name: 'Go elsewhere' }).click()

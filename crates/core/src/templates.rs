@@ -198,7 +198,7 @@ pub(crate) fn fill(
     let Some(mut one) = chosen else {
         if name.is_some() {
             return Err(CoreError::NotFound(
-                "Choose a template listed by non templates for this team.".into(),
+                "Run non templates to find a template for this team.".into(),
             ));
         }
         return Ok((None, false));

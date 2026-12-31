@@ -51,7 +51,10 @@ fn no_identity_reads_but_never_guesses() {
     );
     let why = nobody.fails(1, &["claim", &id]);
     let mut lines = why.lines();
-    assert_eq!(lines.next(), Some("I don't know which agent you are."));
+    assert_eq!(
+        lines.next(),
+        Some("Nonlinear couldn't identify your agent.")
+    );
     for way in ["--agent", "NONLINEAR_AGENT", "FLEET_AGENT", ".fleet-agent"] {
         assert_eq!(why.matches(way).count(), 1, "{way}: {why}");
     }

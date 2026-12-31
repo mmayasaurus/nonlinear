@@ -62,8 +62,14 @@ pub enum CoreError {
     },
     #[error("{0}")]
     NotFound(String),
+    #[error("{message}")]
+    HiddenIssue { id: String, message: String },
     #[error("{0}")]
     Invalid(String),
+    #[error("{message}")]
+    InvalidField { field: Field, message: String },
+    #[error("{0}")]
+    SignOnRequired(String),
     /// The stored file on disk does not match its hash; the owner may still ask for it as it is.
     #[error("{0}")]
     DamagedFile(String),
@@ -72,8 +78,8 @@ pub enum CoreError {
     #[error("This account is called \"{0}\" now.")]
     AccountRenamed(String),
     #[error("{}", match .0 {
-        Some(folder) => about_path("The second backup folder is now the one below.", folder),
-        None => "There is no second backup folder now.".to_owned(),
+        Some(folder) => about_path("The folder below is now your second backup folder.", folder),
+        None => "No second backup folder is selected.".to_owned(),
     })]
     SecondFolderChanged(Option<PathBuf>),
     /// The request was carried out, but its answer is gone.
@@ -82,10 +88,7 @@ pub enum CoreError {
     #[error("{0}")]
     Forbidden(String),
     /// Another window has written something else into a draft, so nothing was saved.
-    #[error(
-        "That draft says something else by now, so nothing was saved. Look at what is there \
-         now, then decide."
-    )]
+    #[error("The draft changed. Nothing was saved. Review the current value before deciding.")]
     OtherDraft {
         /// The name that it is kept under.
         key: String,
@@ -148,11 +151,11 @@ pub enum CoreError {
     #[error("{message}")]
     CantUse { why: CantUse, message: String },
     /// The server is at its last step. See `Store::stop_saving`.
-    #[error("Nonlinear is stopping. Check what was saved once it runs again.")]
+    #[error("Nonlinear is shutting down. Check what was saved when it restarts.")]
     Stopping,
     /// Nonlinear takes no changes while it goes back to a backup. See
     /// `Store::get_ready_to_go_back`.
-    #[error("Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.")]
+    #[error("Nonlinear is restoring a backup. Nothing was saved. Try again in a minute.")]
     GoingBack,
 }
 
@@ -194,9 +197,9 @@ impl CoreError {
         match self {
             CoreError::Internal(message) if message == AGAINST_A_RULE => {
                 CoreError::Internal(about_path(
-                    "The database in the folder below has a rule that refuses what every start \
-                     saves, so Nonlinear doesn't start. Put back a backup from a time when it \
-                     still started, or ask whoever gave you this folder.",
+                    "A database rule in the folder below blocks a change required at startup. \
+                     Nonlinear can’t start. Restore a backup from when Nonlinear still started or \
+                     ask whoever gave you this folder.",
                     dir,
                 ))
             }
@@ -207,17 +210,17 @@ impl CoreError {
 
 fn changed_words(what: &str, field: Field, now: &Value) -> String {
     if let Some(losing) = losing_words(now) {
-        return format!("{losing} So nothing was saved yet. Say that you know it, then try again.");
+        return format!("{losing} Nothing was saved. Confirm this change and try again.");
     }
     // Somebody has it who wasn't shown, and this would take it from them.
     if let (Field::Status, Some(crew)) = (field, now["had"]["crew"].as_str()) {
         return format!(
-            "{crew} has {what} by now, and this would end that claim. So nothing was saved. Look \
-             at who has it now, then decide."
+            "{crew} now holds the claim on {what}. This change would end that claim. Nothing was \
+             saved. Check who holds the claim before deciding."
         );
     }
     format!(
-        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
+        "{} now has a different {}. Nothing was saved. Review the current value before deciding.",
         begin(what),
         field.called()
     )
@@ -249,8 +252,7 @@ pub(crate) fn losing_words(now: &Value) -> Option<String> {
             "have"
         };
         return Some(format!(
-            "{count} {have} several labels of that group, and would keep only the one that was \
-             put on last."
+            "{count} {have} multiple labels in this group. Only the last label added would be kept."
         ));
     }
     None
@@ -274,13 +276,13 @@ fn since_words(over: &[ChangedSince]) -> String {
     let is_changed = |one: &&ChangedSince| !nobody_changed(one) && !came_since(one);
     let changed: Vec<_> = over.iter().filter(is_changed).collect();
     let what = match changed.as_slice() {
-        [] => "Taking this back would change more than that".into(),
+        [] => "Undoing this would affect other changes".into(),
         [one] => format!("The {} of {} has changed since then", one.called, one.what),
         several => format!("{} things have changed since then", several.len()),
     };
     let mut said = vec![format!("{what}, so nothing was saved.")];
     said.extend(over.iter().filter_map(|one| one.also.clone()));
-    said.push("Look at what is there now, then decide.".into());
+    said.push("Review the current value before deciding.".into());
     said.join(" ")
 }
 
@@ -289,7 +291,7 @@ const NOT_SAVED: &str = ", so nothing was saved";
 const NOT_READ: &str = ", so this couldn't be looked up";
 
 pub(crate) const DISK_FULL: &str =
-    "The disk is full, so nothing was saved. Free up some space and try again.";
+    "The disk is full, so nothing was saved. Free up space and try again.";
 
 /// `CoreError::at_the_start` replaces it.
 pub(crate) const AGAINST_A_RULE: &str =
@@ -304,10 +306,10 @@ const MISSING_LOG: &str = "Part or all of the log nonlinear.db-wal was missing. 
 /// Agents read this too, so it says who goes back to a backup. The app's own way comes first.
 /// The way by hand stays below it, because it is what is left if Nonlinear doesn't start any
 /// more. The attached files belong to a backup as much as its database does.
-const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop work now, so that \
-                       nothing more is lost. The owner can go back to a backup in Nonlinear: open \
-                       Preferences, choose Backups, press \"Look inside\" beside a backup, and then \
-                       \"Go back to this backup…\". If Nonlinear doesn't start any more, by hand: \
+const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop work now to \
+                       prevent further data loss. The owner can restore a backup in Nonlinear: open \
+                       Preferences, choose Backups, press \"Preview backup\" beside a backup, and then \
+                       \"Restore this backup…\". If Nonlinear won't start, restore the backup manually: \
                        stop Nonlinear, move every file whose name begins with nonlinear.db out of \
                        its data folder, keep them, and put a copy of nonlinear.db from the newest \
                        backup in their place. If the folder \"files\" is gone from the data folder \
@@ -316,18 +318,20 @@ const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop 
 /// How the owner goes back to a backup in the app, in the words that stand on its screens.
 /// Only for what is read while Nonlinear runs: there is no window with Preferences when a
 /// start is refused. `web/src/screens/backups/in-the-app.test.ts` holds it against the screens.
-pub(crate) const IN_THE_APP: &str = "in Nonlinear, open Preferences, choose Backups, press \"Look \
-                                     inside\" beside the backup that you want, and then \"Go back \
-                                     to this backup…\". Nonlinear takes the attached files from the \
-                                     backup too, and keeps everything as it is now in a folder \
-                                     beside its data folder.";
+pub(crate) const IN_THE_APP: &str = "in Nonlinear, open Preferences, choose Backups, press \
+                                     \"Preview backup\" beside the backup that you want, and then \
+                                     \"Restore this backup…\". Nonlinear also restores attachments \
+                                     and keeps all your current data in a folder next to its data \
+                                     folder.";
 
 /// The word for names in the Keychain isn't one that Nonlinear makes. The keys are still there,
 /// but only the right word finds them.
 pub(crate) const WRONG_WORD: &str = "Nonlinear can't find its keys in the Mac's Keychain, because \
-     the word for that in the database was changed. No key was read or kept. To put it right, go \
-     back to a backup from before that: open Preferences, choose Backups, press \"Look inside\" \
-     beside a backup, and then \"Go back to this backup…\". If that doesn't work, by hand: stop \
+     the word for that in the database was changed. No key was read or kept. To put it right, \
+     restore a backup from before that change: open Preferences, choose Backups, press \"Preview \
+     backup\" \
+     beside a backup, and then \"Restore this backup…\". If that fails, restore the backup \
+     manually: stop \
      Nonlinear, move every file whose name begins with nonlinear.db out of its data folder, keep \
      them, and put a copy of nonlinear.db from that backup in their place. \
      If the folder \"files\" is missing too, copy it from beside the backups.";
@@ -372,7 +376,7 @@ pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
 pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
     let by_hand = |place: &str, what: &str| {
         format!(
-            "go back to the newest {place} in Nonlinear's data folder: move every file whose name \
+            "restore the newest {place} in Nonlinear's data folder: move every file whose name \
              begins with nonlinear.db from the data folder itself to another place, keep them, and \
              copy {what} into the data folder."
         )
@@ -384,8 +388,8 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
             "a second backup folder, if you ever chose one"
         };
         format!(
-            "take what was created last (not by a backup's name, the time in there is UTC): what \
-             is in the newest folder in before-start, or nonlinear.db from the newest backup in \
+            "compare creation times. Backup names use UTC. Use the latest available copy: the \
+             contents of the newest folder in before-start or nonlinear.db from the newest backup in \
              {backups}. WHAT TO DO in before-start/READ ME.txt says how. If you use a backup \
              and the folder \"files\" is missing too, copy it from beside the backups."
         )
@@ -404,14 +408,13 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
             "every file with such a name from that folder",
         )
     } else {
-        "there is nothing to go back to that Nonlinear can find: no backup, and no copy from \
-         before a start. Move every file whose name begins with nonlinear.db from the data folder \
-         itself to another place, and keep them: they may be all that is left of your work. If you \
-         ever chose a second backup folder, look in it for the folder whose name begins with \
-         nonlinear-backup-. After that, copy nonlinear.db from the newest backup in there into the \
-         data folder, and the folder \"files\" too if the data folder has none: it has the attached \
-         files. If you didn't, Nonlinear can only begin again with an empty database after that, \
-         without issues and agents."
+        "Nonlinear couldn't find a backup or a database copy saved before startup. Move every file \
+         whose name begins with nonlinear.db out of the data folder. Keep those files. They may be \
+         the only copies of your work. If you chose a second backup folder, look there for the \
+         folder whose name begins with nonlinear-backup-. Copy nonlinear.db from the newest backup \
+         there into the data folder. If the data folder has no \"files\" folder, copy that too. It \
+         contains the attachments. If you never chose a second backup folder, Nonlinear can only \
+         start over with an empty database, without issues or agents."
             .into()
     }
 }

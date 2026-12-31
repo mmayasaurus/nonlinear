@@ -268,8 +268,8 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
     if fits {
         return Ok(());
     }
-    Err(CoreError::Invalid(format!(
-        "The {} has to be {wanted}.",
-        field.called()
-    )))
+    Err(CoreError::InvalidField {
+        field,
+        message: format!("The {} has to be {wanted}.", field.called()),
+    })
 }

@@ -1149,8 +1149,7 @@ fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
     let refused = set(None, text("Begun in the second window"));
     assert_eq!(
         refused.as_ref().unwrap_err().to_string(),
-        "That draft says something else by now, so nothing was saved. Look at what is there \
-         now, then decide."
+        "The draft changed. Nothing was saved. Review the current value before deciding."
     );
     assert_eq!(other(refused), text("Begun in the first window"));
     assert_eq!(kept(), Some(text("Begun in the first window")));
@@ -1394,8 +1393,8 @@ fn there_can_be_two_thousand_drafts_and_no_more() {
     set("draft.new.1", text()).unwrap();
     assert_eq!(
         invalid(set("draft.new.2", text())),
-        "There are 2,000 drafts already. Send some of them or throw them away, and then begin \
-         this one again."
+        "You’ve reached the limit of 2,000 drafts. Send or discard some drafts, then start this \
+         one again."
     );
     // One that is there can still be gone on with, and a choice is no draft.
     set(

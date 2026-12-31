@@ -379,10 +379,10 @@ impl WhoChecks {
     /// What the page calls it.
     pub fn called(self) -> &'static str {
         match self {
-            WhoChecks::OtherKind => "Another kind of model",
+            WhoChecks::OtherKind => "Different model if available",
             WhoChecks::AnyOther => "Any other agent",
             WhoChecks::Owner => "Only me",
-            WhoChecks::Nobody => "Nobody",
+            WhoChecks::Nobody => "No review",
         }
     }
 }
@@ -494,6 +494,16 @@ pub struct CrewView {
     pub on_shift: bool,
 }
 
+/// Cases where the event kind alone doesn't tell History which explanation to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum UndoReason {
+    CameAlong,
+    Removed,
+    CheckInTrash,
+}
+
 /// One event, as a person reads it. When `more_text` is set, the list shortened one or
 /// both texts. Ask for `HistoryTexts` with this event to read both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -538,6 +548,8 @@ pub struct HistoryLine {
     /// Why the history offers no Undo, or `null` if it does. Just after filing,
     /// the owner can still undo from the filing confirmation.
     pub why_not: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_reason: Option<UndoReason>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more_text: bool,
     // Only HistoryTexts needs the title or name beside the two versions.

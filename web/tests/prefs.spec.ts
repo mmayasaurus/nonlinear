@@ -424,7 +424,7 @@ test('the page of the backups says what is wrong and what each button does, and 
   await open(page, 'BackupsTrouble')
   await expect(now).toHaveAttribute('data-state', 'trouble')
   await expect(now).toContainText('The last backup failed. Your previous backups are still available.')
-  await expect(page.getByText('Free up some space on the disk, and check that you’re allowed to change the folder “backups”')).toBeVisible()
+  await expect(page.getByText('Free up disk space. Check that you can write to the "backups" folder')).toBeVisible()
   // A disk that has been away for two days is trouble. One that was there yesterday isn't.
   await expect(page.getByText('Folder unavailable')).toBeVisible()
   await button(page, 'Try again').click()
@@ -543,7 +543,7 @@ test('the history has an Undo only for what can be taken back, says why not for 
   await undos.nth(30).focus()
   await page.keyboard.press('Enter')
   await page.clock.runFor(60)
-  await expect(page.getByRole('alert')).toHaveText('Couldn’t undo this change. TST-14 is in the trash by now. Put it back first.')
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t undo this change. TST-14 is in Trash. Restore it first.')
   await expectInSight(page.getByRole('alert'))
   await expect(undos.nth(30)).toBeFocused()
 })
@@ -837,7 +837,7 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   await expect(many.getByRole('button', { name: 'Keep current' })).toBeDisabled()
   expect(await asked(page)).toEqual(['put back mark-1'])
   await page.clock.runFor(210)
-  await expect(many.getByRole('alert')).toHaveText('Couldn’t undo this change. TST-14 is in the trash by now. Put it back first.')
+  await expect(many.getByRole('alert')).toHaveText('Couldn’t undo this change. TST-14 is in Trash. Restore it first.')
   await expectInSight(many.getByRole('alert'))
   await expect(anyway).toBeFocused()
 

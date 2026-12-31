@@ -32,13 +32,15 @@ test('recovery instructions give the app steps before Finder, and both backup ac
   const errors = read(`${core}/error.rs`).replace(/\\\n\s*/g, '').replaceAll('\\"', '"')
   const told = ['DAMAGED', 'WRONG_WORD', 'IN_THE_APP'].map((name) => new RegExp(`const ${name}: &str = "(.*)";`).exec(errors)?.[1] ?? '')
   const readMe = read(`${core}/before_start_read_me.txt`).replace(/\s+/g, ' ')
-  const way = /open Preferences, choose Backups, press "Look inside" beside [^"]*, and then "Go back to this backup…"/
+  // The names stand here once, for the instructions and for the buttons.
+  const [look, back] = ['Preview backup', 'Restore this backup…']
+  const way = new RegExp(`open Preferences, choose Backups, press "${look}" beside [^"]*, and then "${back}"`)
   for (const text of [...told, readMe]) expect(text).toMatch(way)
   // Before the way by hand.
   expect(readMe.search(way)).toBeLessThan(readMe.indexOf('Take nonlinear.db from the newest backup'))
 
   expect(screens.some(({ name }) => name === 'Preferences')).toBe(true)
   expect(preferencesPages.backups).toBe('Backups')
-  expect(read('backups.tsx')).toContain("'Preview backup'")
-  expect(read('live-copy.tsx')).toMatch(/^\s*Restore this backup…$/m)
+  expect(read('backups.tsx')).toContain(`'${look}'`)
+  expect(read('live-copy.tsx')).toMatch(new RegExp(`^\\s*${back}$`, 'm'))
 })

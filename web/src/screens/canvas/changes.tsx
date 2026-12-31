@@ -36,7 +36,7 @@ export function Changes({ changes, people, onTakeBack, onShow, off }: {
               <p><Words>{said}</Words>{change.note !== null && `, for note ${String(change.note)}`}</p>
               {gone.has(change.n) ? <p className="canvas-change-gone">Taken back</p> : (
                 <p className="canvas-change-does">
-                  <Button look="text" size="small" label={`Take back: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>Take back</Button>
+                  <Button look="text" size="small" label={`Undo: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>Undo</Button>
                   <Button look="text" size="small" label={`Show: ${said}`} onPress={() => { onShow(change) }}>Show</Button>
                 </p>
               )}

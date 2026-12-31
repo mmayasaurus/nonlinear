@@ -834,7 +834,7 @@ fn a_second_window_gets_nothing_while_the_start_after_a_clear_is_slow() {
     assert_eq!(hook(&hooks, first, &first.ends(&b.folder, "clear")), None);
     let why = window.fails(2, &["mine"]);
     assert!(
-        why.contains("/clear") && why.contains("wait") && why.contains("--take-over"),
+        why.contains("/clear") && why.contains("Wait") && why.contains("--take-over"),
         "{why}"
     );
     window.fails(2, &["done", &id, "It works."]);
@@ -1984,9 +1984,9 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     }
     // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let words = "Nonlinear isn't running. Carry on with your work and try again later. The \
-                 program starts all the same, on its usual sign-in. If this agent has an account \
-                 with a folder of its own, this run isn't on it.\n";
+    let words = "Nonlinear isn't running. Carry on with your work and try again later. The program \
+                 still starts with its usual sign-in. This run won't use a separate account \
+                 folder, even if the agent has one.\n";
     assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
     assert_eq!(said.err, words);
     assert!(mark.exists());
@@ -2000,8 +2000,7 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
 /// nobody up. Looking goes on.
 #[test]
 fn while_nonlinear_goes_back_to_a_backup_a_command_says_so_and_a_hook_says_nothing() {
-    const WAIT: &str =
-        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    const WAIT: &str = "Nonlinear is restoring a backup. Nothing was saved. Try again in a minute.";
     // A server of its own: nobody else's test may meet this.
     let server = Arc::new(Server::start());
     let team = Team::on(Arc::clone(&server));
@@ -2086,7 +2085,7 @@ fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
 fn whoever_asks_for_help_gets_it() {
     let team = Team::new();
     let said = team.nobody().does(&["hook", "--help"]);
-    assert!(said.contains("It isn't for you to type"), "{said}");
+    assert!(said.contains("Don’t run manually"), "{said}");
     assert!(said.contains("non hooks show"), "{said}");
 }
 
@@ -2113,8 +2112,12 @@ fn a_command_inside_a_wrapper_names_the_run_that_did_the_work() {
         uses_a_tool(&a, one);
         let claim = checker.does(&["--agent", "agent-b", "claim", &id]);
         let pass = checker.does(&["--agent", "agent-b", "check", &id, "--pass", "Seen."]);
-        assert_eq!(pass.contains("waits for the owner"), !inner, "{pass}");
-        assert_eq!(claim.contains("same run"), !inner, "{claim}");
+        assert_eq!(pass.contains("the owner must approve it"), !inner, "{pass}");
+        assert_eq!(
+            claim.contains("This run also did the work"),
+            !inner,
+            "{claim}"
+        );
     }
 }
 

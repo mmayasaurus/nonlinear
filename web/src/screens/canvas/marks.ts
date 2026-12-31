@@ -78,7 +78,12 @@ export function whereIs(mark: CanvasMark, on: readonly On[], things: readonly Ca
   const [first] = on
   if (first && on.length > 1) return `on ${String(on.length)} things`
   const thing = first && things.find(({ n }) => n === first.thing)
-  if (thing) return thing.name !== '' || nameOf(thing).startsWith('“') ? `on ${nameOf(thing)}` : `on ${/^[aeiou]/.test(kindOf(thing)) ? 'an' : 'a'} ${kindOf(thing)}`
+  if (thing) {
+    const { name, isNamed } = nameOf(thing)
+    if (isNamed) return `on ${name}`
+    const kind = kindOf(thing)
+    return `on ${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`
+  }
   return 'point' in mark ? 'on a spot' : 'on an area'
 }
 

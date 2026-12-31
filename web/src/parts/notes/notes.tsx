@@ -111,7 +111,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
         <NoteSign number={note.id} state={note.state} found={note.found} />
         <h2 id={title}>Note {note.id}, {where}</h2>
         <Menu label="More about this note" button={<IconButton icon="more" label="More" size={28} />}>
-          <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash</MenuItem>
+          <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
         </Menu>
         <IconButton icon="close" label="Close" size={28} iconSize={14} onPress={onClose} />
       </header>

@@ -330,7 +330,7 @@ const hooks = 'Hooks are stored in another program’s settings. You can’t und
 const folder = 'You can’t undo a folder decision. Change your answer for that folder instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
-  [/^(?:issue|label)\.create$|^(?:comment|attachment|link|brain|project|team)\.add$/, isNew],
+  [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
   [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
@@ -344,13 +344,11 @@ const reasons: [RegExp, string][] = [
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
     .filter((line) => !line.can_undo && !line.undone)
-    .flatMap(({ what, why_not, imported }) => {
+    .flatMap(({ what, why_not, undo_reason, imported }) => {
       if (imported) return fromImport
-      if (why_not?.startsWith('This only came with another change.')) return []
-      if (why_not?.endsWith('removed for good.')) return gone
-      if (why_not?.endsWith(' is in the trash.') && (what.startsWith('check.') || what === 'comment.trash' || what === 'comment.put_back')) {
-        return why_not
-      }
+      if (undo_reason === 'came_along') return []
+      if (undo_reason === 'removed') return gone
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

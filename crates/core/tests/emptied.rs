@@ -57,7 +57,7 @@ fn what_went_there_again_since_it_was_shown_is_looked_at_again() {
         e.to_string(),
         "Nothing was removed, because there can be more on something by now than you have seen: \
          TST-1, TST-2. Since you looked, somebody put that back, and it went to the trash again. \
-         Look at the trash again, then choose what goes."
+         Review Trash again and choose what to remove."
     );
     // The one that was there all the time, and what the list says now.
     b.store.empty_trash(&owner_ctx(), &seen[2..]).unwrap();
@@ -153,8 +153,7 @@ fn nothing_comes_to_what_is_in_the_trash() {
         .learn(&limited.ctx(), "learned", "It is slow.", None, None);
     assert_eq!(
         learned.unwrap_err().to_string(),
-        "The team that you work in is in the trash, so nothing can be saved for it. Ask the owner \
-         where you should work."
+        "Your team is in Trash. Nothing can be saved for it. Ask the owner where to work."
     );
 }
 
@@ -470,7 +469,7 @@ fn a_folder_that_was_asked_about_goes_with_the_issue_that_it_is_called_like() {
     };
     let end = "\n> agent-a\n> /work/repo/.git";
     assert!(of_the_repo.ends_with(end), "{of_the_repo}");
-    let nothing = "This was about a folder whose name was removed for good.";
+    let nothing = "This was about a folder whose name was permanently removed.";
     assert_eq!([gone, closed], [nothing; 2]);
     // What was said for the repository still goes for its other worktrees.
     assert_eq!(ask("/work/two", Some("/work/repo/.git")), NameCounts::Yes);
@@ -2220,7 +2219,7 @@ fn without_enough_room_nothing_is_begun() {
         told.question,
         "What you removed from the trash is gone for everybody, but Nonlinear couldn't clear \
          away all traces of it on the disk yet. Free up space on the disk with Nonlinear's data \
-         folder, until about 4000 TB there is free. It is tried again by itself, at least once \
+         folder, until about 4000 TB there is free. Nonlinear retries automatically at least once \
          an hour."
     );
 

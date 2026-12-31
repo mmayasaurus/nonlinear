@@ -1119,7 +1119,7 @@ async function pasted() {
     server.byHand.add('create_many')
     press(first, { ...(ticks && { ticks }) })
     ;(await waiting(server)).lose({ done: true })
-    ;(await waiting(server)).refuse(500, 'Nonlinear ran into a fault.')
+    ;(await waiting(server)).refuse(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     server.byHand.delete('create_many')
     await answered(first)
   }
@@ -1215,7 +1215,7 @@ const inBetween: [string, (now: Pasted) => Promise<AtTheEnd>, number, number, 'a
   ['“Save it again” after a no, a day later, then Add', async ({ server, first, windows, press, notes, answered }) => {
     server.byHand.add('create_many')
     press(first)
-    ;(await waiting(server)).refuse(500, 'Nonlinear ran into a fault.')
+    ;(await waiting(server)).refuse(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     await answered(first)
     server.byHand.delete('create_many')
     const again = () => {
@@ -1241,7 +1241,7 @@ const inBetween: [string, (now: Pasted) => Promise<AtTheEnd>, number, number, 'a
     for (const one of ['TST-2', 'TST-3']) server.change(one, null)
     server.byHand.add('create_many')
     press(first)
-    ;(await waiting(server)).refuse(500, 'Nonlinear ran into a fault.')
+    ;(await waiting(server)).refuse(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
     await answered(first)
     await until('the round to be kept', () => kept(server, id, 'picks')?.includes('round 1') === true)
     server.byHand.delete('create_many')

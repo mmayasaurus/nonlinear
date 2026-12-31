@@ -138,8 +138,5 @@ pub(crate) fn take_back(
         })
     };
     set(tx, now, was)?;
-    Ok((
-        "Took back the change to the limit on new work.".into(),
-        since,
-    ))
+    Ok(("Undid the change to the limit on new work.".into(), since))
 }

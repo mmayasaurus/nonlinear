@@ -203,14 +203,14 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       onJudge={([id = ''], verdict) => answer(id, verdict, () => { without(id); return undefined })}
       onPutAway={(id, until, was) =>
         answer(id, { put_away: { until } }, () => {
-          if (isAwaySince(id, was)) return `Somebody put ${id} away meanwhile.`
+          if (isAwaySince(id, was)) return `${id} was deferred while you were reviewing it.`
           change(id, () => ({ away: { until } }))
           return undefined
         })
       }
       onAskBack={(id, question, was) =>
         answer(id, { ask_back: { question } }, () => {
-          if (isAwaySince(id, was)) return `Somebody put ${id} away meanwhile.`
+          if (isAwaySince(id, was)) return `${id} was deferred while you were reviewing it.`
           change(id, () => ({ away: { until: null } }))
           return undefined
         })
@@ -222,7 +222,7 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
       onSettle={(settle) =>
         store.ask(JSON.stringify({ settle }), () => {
           const { id, suggestion } = settle
-          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in the trash.'
+          if (asked.has('nolabel') && suggestion === 'label-4') return 'The label is in Trash.'
           const one = now.current.find((each) => each.id === id)
           const next = one && settled(one, settle)
           if (typeof next === 'string') return next

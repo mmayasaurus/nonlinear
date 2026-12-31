@@ -48,7 +48,7 @@ impl Store {
             )? == 0
             {
                 return Err(CoreError::Invalid(
-                    "That link is already on the issue or in the trash. Look there first.".into(),
+                    "That link is already on the issue or in Trash. Check both places.".into(),
                 ));
             }
             let id = tx.conn.last_insert_rowid();

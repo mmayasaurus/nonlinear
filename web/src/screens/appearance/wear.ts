@@ -210,7 +210,7 @@ export function noteOfLook(look: WholeLook, own: readonly OwnFont[]): string {
     return name === undefined ? [] : [`${name} ${inWords[job]}`]
   })
   const words = [
-    ...(sides && Object.keys(sides.light).length + Object.keys(sides.dark).length > 0 ? ['your own colors'] : []),
+    ...(sides && Object.keys(sides.light).length + Object.keys(sides.dark).length > 0 ? ['custom colors'] : []),
     ...(fontsSaid.length > 2 ? ['several fonts'] : fontsSaid),
     // The page shows the usual one then, so this is the only place that says it.
     ...(refs.some((ref) => 'own' in ref && !own.some(({ id }) => id === ref.own)) ? ['a font that is gone'] : []),

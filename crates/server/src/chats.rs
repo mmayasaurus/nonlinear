@@ -22,10 +22,10 @@ use crate::App;
 use crate::refusal::Refusal;
 use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
-const ROOM: &str = "All the other chats are busy. This message will go when one finishes.";
+const ROOM: &str = "All other chats are busy. Nonlinear will send this message when one finishes.";
 const FAILED: &str = "The program couldn't answer. Try again or choose another model.";
-const COPY: &str = "This chat went on from Nonlinear's copy.";
-const CHOOSE: &str = "That choice isn't on the list. Look at the models again.";
+const COPY: &str = "This chat continued from Nonlinear's copy.";
+const CHOOSE: &str = "That model isn't listed. Check the model list again.";
 // Allow the whole Stop reply time and two more seconds for the system to
 // end the group and reap the child. The reader drains separately.
 pub(crate) const WAIT_FOR_PROGRAM: Duration =
@@ -290,7 +290,7 @@ impl App {
                 drop(book);
                 self.settings
                     .log
-                    .line("Waiting chats couldn't start. Press Go on to try again.");
+                    .line("Queued chats couldn't start. Press Continue to try again.");
                 return;
             }
             book.wake();
@@ -1216,7 +1216,7 @@ fn save_failed(app: &App) {
     }
     app.settings
         .log
-        .line("The last words of a chat couldn't be saved. Nonlinear will try again.");
+        .line("Couldn't save the end of the chat. Nonlinear will try again.");
 }
 
 impl Book {
@@ -1464,7 +1464,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             if fits {
                 return true;
             }
-            SaidState::Failed("The answer is too long. Ask for a shorter one.".into())
+            SaidState::Failed("The reply is too long. Ask for a shorter reply.".into())
         }
         Heard::TurnEnded => SaidState::Whole,
         Heard::Stopped(why) => {
@@ -1488,7 +1488,8 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             SaidState::Stopped
         }
         Heard::Tool(_) => SaidState::Failed(
-            "The program tried to use a tool, so the chat stopped. Choose another model.".into(),
+            "The chat stopped because the program tried to use a tool. Choose another model."
+                .into(),
         ),
     };
     if end != SaidState::Whole {
@@ -1700,7 +1701,7 @@ impl Talks {
             }
             if !active.is_empty() {
                 return Err(Refusal::invalid(format!(
-                    "Stop {} before taking this account off the list.",
+                    "Stop {} before removing this account.",
                     active.join(", ")
                 )));
             }
