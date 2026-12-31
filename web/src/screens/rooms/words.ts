@@ -99,7 +99,7 @@ export const hasSettled = (lines: readonly Line[]): boolean => lines.some((line)
 
 /** "Settled by you, 3 answers" */
 export function settledSaid(by: string, answers: number): { who: string; many: string } {
-  return { who: `Settled by ${by === 'owner' ? 'you' : by}`, many: answers === 0 ? 'no answers' : howMany(answers, 'answer') }
+  return { who: `Resolved by ${by === 'owner' ? 'you' : by}`, many: answers === 0 ? 'no answers' : howMany(answers, 'answer') }
 }
 
 /** The first words of a talk, for its one line. */
@@ -143,10 +143,10 @@ export function whyOf({ shift, finished_at: finished }: Pick<AgentNow, 'shift' |
 /** When somebody hears of it, behind "hears it". */
 function hearsWhen(why: Why, now: Ms): string {
   if (why === 'working') return 'at its next step'
-  if (why === 'off_shift') return 'when it is back'
+  if (why === 'off_shift') return 'when it returns'
   if (why === 'full') return 'later, with the others'
-  if ('finished' in why) return 'when it goes on'
-  return why.resting === null || why.resting <= now ? 'when it is back' : atTime(why.resting, now)
+  if ('finished' in why) return 'when it resumes'
+  return why.resting === null || why.resting <= now ? 'when it returns' : atTime(why.resting, now)
 }
 
 /** Beside a name in the list, before anything is sent. */
@@ -187,16 +187,16 @@ export function hearingSaid({ room, named, everybody, holder, asHolder, both, ci
     if (both.length === 2 && both.every((one) => whyOf(one) === 'working')) return 'Both hear it at their next step.'
     return hearSentences(both, now, 'it')
   }
-  const whyLong = tooLong ? 'This text is too long to read in time, so nobody is told by a name. ' : ''
-  if (circle && named.length === 0 && !everybody && !asHolder) return `${whyLong}A word from you, and they hear of each other again.`
-  if (everybody) return 'Everybody who is on shift hears this at their next step.'
+  const whyLong = tooLong ? 'This message is too long to scan in time. Mentions won’t notify anyone. ' : ''
+  if (circle && named.length === 0 && !everybody && !asHolder) return `${whyLong}Send a message to resume notifications between these agents.`
+  if (everybody) return 'Everyone on shift gets this at their next step.'
   // What is said on an issue goes to whoever has it, also if nobody is named.
   const isTold = typeof room === 'object' && 'issue' in room && named.length === 0 && holder !== undefined
   const tells = [...named, ...(holder && (asHolder || isTold) && !named.some(({ id }) => id === holder.id) ? [holder] : [])]
   if (tells.length === 0) {
     if (tooLong) return `${whyLong}${everybodyIn(room)} reads it the next time they look.`
-    const nobody = asHolder ? 'Nobody has it now. Whoever takes it hears this first. ' : ''
-    return `${nobody}${everybodyIn(room)} reads it the next time they look.${asHolder ? '' : ' To reach one at its next step, write @ and the name.'}`
+    const nobody = asHolder ? 'This issue is unclaimed. The next agent to claim it gets this first. ' : ''
+    return `${nobody}${everybodyIn(room)} reads it the next time they look.${asHolder ? '' : ' Type @ and an agent’s name to reach them at their next step.'}`
   }
   return `${whyLong}${hearSentences(tells, now, 'this')} Everybody else reads it the next time they look.`
 }
@@ -212,7 +212,7 @@ function hearSentences(agents: readonly AgentNow[], now: Ms, what: string): stri
     .map(([hears, names]) =>
       names.length === 1
         ? `${names[0] ?? ''} hears ${what} ${hears}.`
-        : `${listed(names)} hear ${what} ${hears.replace('its', 'their').replace('it is back', 'they are back').replace('it goes on', 'they go on')}.`,
+        : `${listed(names)} hear ${what} ${hears.replace('its', 'their').replace('it returns', 'they return').replace('it resumes', 'they resume')}.`,
     )
     .join(' ')
 }
@@ -240,7 +240,7 @@ export function nameSaid(who: Name, name: string | undefined, issue: string | un
   if (name !== undefined) return name
   if (who === 'holder') return issue === undefined ? 'Whoever has it' : `Whoever has ${issue}`
   if (who === 'everybody') return 'Everybody here'
-  return who === 'owner' ? 'You' : 'An agent that isn’t in the crew any more'
+  return who === 'owner' ? 'You' : 'A former Crew member'
 }
 
 export function reachOf({ who, to, state }: NamedView, name: string | undefined, issue: string | undefined, now: Ms): Reach {
@@ -251,15 +251,15 @@ export function reachOf({ who, to, state }: NamedView, name: string | undefined,
     return { ...base, mark: 'comment', state: `Told ${when(state.told, now, 'near')}`, more: 'No read receipt yet', sentence: `${called} was told ${atTime(state.told, now)}. No read receipt yet.` }
   }
   if ('not_told' in state) {
-    const why = state.not_told === 'rounds' ? 'The two went back and forth, and nothing changed' : 'Talk between agents is off'
-    return { ...base, mark: 'pause', state: 'Isn’t told', more: why, sentence: `${called} isn’t told of this. ${why}.` }
+    const why = state.not_told === 'rounds' ? 'The agents exchanged messages without any changes' : 'Agent conversations are off'
+    return { ...base, mark: 'pause', state: 'Not notified', more: why, sentence: `${called} won’t be notified. ${why}.` }
   }
   const { waits: why } = state
   const hears = `it ${hearsWhen(why, now)}`
   if (typeof why === 'object' && 'finished' in why) {
-    return { ...base, mark: 'pause', state: 'Not told yet', more: `Finished ${atTime(why.finished, now)}`, sentence: `${called} finished ${atTime(why.finished, now)}. It hears this when it goes on.`, isFinished: true }
+    return { ...base, mark: 'pause', state: 'Not notified yet', more: `Finished ${atTime(why.finished, now)}`, sentence: `${called} finished ${atTime(why.finished, now)}. It gets this message when it resumes.`, isFinished: true }
   }
-  return { ...base, mark: 'away', state: 'Not told yet', more: `Hears ${hears}`, sentence: `${called} gets this ${hearsWhen(why, now)}.` }
+  return { ...base, mark: 'away', state: 'Not notified yet', more: `Hears ${hears}`, sentence: `${called} gets this ${hearsWhen(why, now)}.` }
 }
 
 /** Below a message of an agent there is less to say: only what the owner may wonder about. */
@@ -301,7 +301,7 @@ export function nowSaid(agent: AgentNow, room: RoomId, now: Ms): NowSaid {
   if (leads !== null) return plain(typeof room === 'object' && 'project' in room ? 'Leads this project' : `Leads ${leads}`)
   const [first] = has
   if (first !== undefined) return plain(typeof shift === 'object' && 'quiet' in shift ? `Quiet on ${first}` : `Working on ${first}`)
-  return plain(checks === null ? 'Has nothing now' : `Checking ${checks}`)
+  return plain(checks === null ? 'No current claims' : `Checking ${checks}`)
 }
 
 /** The issues that it has, wherever it is by now. */
@@ -326,7 +326,7 @@ export function groupsOf(room: RoomId, agents: readonly AgentNow[]): { title: st
 
 /** Beside the name of the room: "9 agents from 4 makers, and you". */
 export function whoIsIn(room: RoomId, agents: readonly AgentNow[]): { many: string; makers: string } {
-  if (typeof room === 'object' && 'pair' in room) return { many: 'Only these two, and you', makers: '' }
+  if (typeof room === 'object' && 'pair' in room) return { many: 'Only these two agents and you', makers: '' }
   if (agents.length === 0) return { many: 'Only you', makers: '' }
   const makers = new Set(agents.map(({ family }) => family)).size
   const says = makers > 2 && !(typeof room === 'object' && 'project' in room)
@@ -341,5 +341,5 @@ export function circleSaid({ between: [a, b], rounds }: Pick<CircleView, 'betwee
 
 export function circleWhy({ room, room_name: name }: Pick<CircleView, 'room' | 'room_name'>): string {
   const nothing = typeof room === 'object' && 'issue' in room ? `Nothing has changed on ${name} in between.` : 'Nothing else happened there in between.'
-  return `${nothing} So Nonlinear doesn’t tell them about each other’s messages any more. What they write is kept.`
+  return `${nothing} Nonlinear stopped notifying them about each other’s messages. Their messages are still saved.`
 }

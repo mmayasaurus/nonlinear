@@ -62,10 +62,10 @@ function Shown({ shown, name, state, mac, onFetch, onOpen, look }: ProofProps & 
   const canCome = mac.is === 'here'
   const says =
     state.is === 'not' ? state.says
-      : state.is === 'coming' ? 'It is on its way'
+      : state.is === 'coming' ? 'On the way'
         : kind === 'other' ? 'It stays on your Mac'
           : state.is === 'here' ? 'On this phone'
-          : canCome ? 'On your Mac' : 'Comes when your Mac is back'
+          : canCome ? 'On your Mac' : 'Available when your Mac reconnects'
   const canPress = kind !== 'other' && state.is !== 'not' && (canCome || state.is === 'here')
   const inner = (
     <>

@@ -100,7 +100,7 @@ export function InPlace({ label, text, writing, inTurn, onDrop, isLine = false, 
         off={off}
         className={isEmpty ? 'template-text template-none' : 'template-text'}
         aria-label={isEmpty ? undefined : `${label}: ${holesSaid(shown)}`}
-        aria-description="Press to change it"
+        aria-description="Press to edit"
         onPress={() => {
           setWriting(true)
         }}

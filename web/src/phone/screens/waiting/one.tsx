@@ -115,9 +115,9 @@ function whatHappened({ thing, isNotMine = false, late, going }: OneProps): stri
 }
 const IS_OPEN = 'The question is open again.'
 const NOTHING = 'Nothing was accepted.'
-const OVER = 'This doesn’t wait for you any more.'
+const OVER = 'This no longer needs your attention.'
 const notYours = (who: string) => `${who} is told that you didn’t say that.`
-const anew = (who: string) => `${who} finished it again after you had looked. This is what is there now.`
+const anew = (who: string) => `${who} finished this again after your review. Here’s the latest version.`
 const goesTo = ({ to, seconds }: Going) => `Goes to ${to} in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`
 
 /** `drop`: throws words away, see `TheOne`. */
@@ -151,7 +151,7 @@ export function WaitingEnd({ around, left, going }: { around: Around; left: numb
       <div className="one"><GoesOut going={going} /></div>
       {left === 0 ? <NothingWaits /> : (
         <div className="one">
-          <h1>That was all of it</h1>
+          <h1>That’s everything</h1>
           <Small>{things(left)} {left === 1 ? 'waits' : 'wait'} until later. {left === 1 ? 'It stays' : 'They stay'} where {left === 1 ? 'it is' : 'they are'}.</Small>
         </div>
       )}
@@ -182,7 +182,7 @@ function Told({ children, end }: { children: ReactNode; end?: ReactNode }) {
 function GoesOut({ going = [] }: Pick<OneProps, 'going'>) {
   return going.map((one) => (
       <Goes key={one.id}>
-        <Told end={<Say isStrong label={`Take back: ${one.answer}`} onPress={one.onTakeBack}>Take back</Say>}>
+        <Told end={<Say isStrong label={`Undo: ${one.answer}`} onPress={one.onTakeBack}>Undo</Say>}>
           <StatusMark kind="done" size={21} silent />
           <span><strong><Words>{one.answer}</Words></strong><br /><Words>{goesTo(one)}</Words></span>
         </Told>
@@ -227,7 +227,7 @@ function Question(props: Inside & { ask: AskView }) {
             </Big>
           ))}
           <Write
-            label={choices.length > 0 ? 'Or say it your way' : 'Your answer'}
+            label={choices.length > 0 ? 'Or write your own answer' : 'Your answer'}
             value={text}
             onChange={(now) => { writing.write(name, now) }}
             sending={sending}
@@ -250,7 +250,7 @@ function Question(props: Inside & { ask: AskView }) {
         {ask.reason && <Markdown text={quoted(ask.reason)} />}
         {choices.length === 0 && picked !== null && <Small><Words>{`${who} would choose: ${picked}`}</Words></Small>}
         {isNotMine
-          ? <Small><Words>{`${who} hears it at its next step. What it did in between is in the history.`}</Words></Small>
+          ? <Small><Words>{`${who} gets your answer at its next step. History shows what happened in the meantime.`}</Words></Small>
           : ask.meanwhile && <Small>Meanwhile: <Words>{quoted(ask.meanwhile)}</Words></Small>}
         <Unsent ask={ask} writing={writing} drop={drop} hasField={waits === undefined} />
       </div>
@@ -270,10 +270,10 @@ function Taken({ waits, around }: { waits: Waits; around: Around }) {
     <Goes key="taken">
       <p className="row-you"><Words>{`You: “${waits.says}”`}</Words></p>
       <OnItsWay waits={waits} around={around} />
-      {waits.refused !== undefined && <Refused what="Not taken.">{waits.refused}</Refused>}
+      {waits.refused !== undefined && <Refused what="Not accepted.">{waits.refused}</Refused>}
       {waits.again && <Goes><Big onPress={waits.again}>Try again</Big></Goes>}
       {waits.letGo && <Goes><Big look="quiet" onPress={waits.letGo}>Discard</Big></Goes>}
-      {waits.takeBack && <Goes><Big icon="undo" onPress={waits.takeBack}>Take back</Big></Goes>}
+      {waits.takeBack && <Goes><Big icon="undo" onPress={waits.takeBack}>Undo</Big></Goes>}
     </Goes>
   )
 }
@@ -308,14 +308,14 @@ function Check(props: Inside & { issue: IssueView }) {
             {hasSeen && (
               <div className="write">
                 <Field
-                  label="What you saw" hideLabel placeholder="What you saw" lines={1} hint="What you saw. It goes along with Accept."
+                  label="What you saw" hideLabel placeholder="What you saw" lines={1} hint="What you saw. Sent when you accept."
                   isReadOnly={sending.isSaving} value={seen} onChange={(now) => { writing.write(saw, now) }}
                 />
               </div>
             )}
             {!isBack && <Refused isKept={(lacks + seen).trim() !== ''}>{sending.refused}</Refused>}
             <div className="low-two low-two-one-bigger">
-              <Big icon="undo" isPending={sending.isSaving} onPress={() => { setBack(true) }}>{lacks === '' ? 'Send back' : 'Go on writing'}</Big>
+              <Big icon="undo" isPending={sending.isSaving} onPress={() => { setBack(true) }}>{lacks === '' ? 'Send back' : 'Resume draft'}</Big>
               <Big
                 look="yes"
                 icon="check"
@@ -375,12 +375,12 @@ function Check(props: Inside & { issue: IssueView }) {
               })
             }}
           >
-            Send it back
+            Send back
           </Big>
         }
       >
         <Field label="What is missing?" hideLabel autoFocus lines={4} value={lacks} onChange={(now) => { writing.write(missing, now) }} />
-        <Small>It goes back to To do with these words, for whoever takes it next.</Small>
+        <Small>The issue returns to To do. The next person or agent to claim it sees your feedback.</Small>
         <Refused isKept>{sending.refused}</Refused>
       </Sheet>
     </>
@@ -389,7 +389,7 @@ function Check(props: Inside & { issue: IssueView }) {
 
 const inWords = { film: 'a film', picture: 'a picture', pdf: 'a PDF', other: 'a file' }
 
-export const GONE_FILE = 'With a file that isn’t there any more'
+export const GONE_FILE = 'With a file that’s no longer available'
 
 /** How a line was shown, in a few words. The files stand on the page by themselves, and `first` is
     the one above. */
@@ -451,7 +451,7 @@ function Said(props: Inside & { ask: AskView }) {
       )}
     >
       <div className="one">
-        <Who face={faceOf(props, who)} says={isUnsaid ? `${who} says that you answered this in chat, and didn’t say what` : `${who} passed on your answer`}>
+        <Who face={faceOf(props, who)} says={isUnsaid ? `${who} says you answered in chat but didn’t include your answer` : `${who} relayed your answer`}>
           {ask.issue !== null && `${ask.issue}, `}<Ago at={ask.answered_at ?? ask.asked_at} />
         </Who>
         <h1><Words>{asked}</Words></h1>
@@ -460,10 +460,10 @@ function Said(props: Inside & { ask: AskView }) {
         {!isUnsaid && (
           <>
             <div className="well">
-              <Small><Words>{`What you said in chat, as ${who} tells it${told}`}</Words></Small>
+              <Small><Words>{`Your chat reply as reported by ${who}${told}`}</Words></Small>
               <p className="well-words"><Words>{`“${ask.answer ?? ''}”`}</Words></p>
             </div>
-            <Small><Words>{`If that is right, you don’t have to do anything: ${who} goes on with it.`}</Words></Small>
+            <Small><Words>{`If that’s correct, no action is needed. ${who} will use this answer.`}</Words></Small>
           </>
         )}
         <Unsent ask={ask} writing={writing} drop={drop} hasField={waits === undefined && isUnsaid} />
@@ -480,11 +480,11 @@ function Notice({ around, through, going, ask, sending, onClose }: OneProps & { 
     <Screen
       label={what}
       head={<Head around={around} through={through} />}
-      low={<><Big isPending={sending.isSaving} onPress={() => { onClose(ask.id) }}>Close it for now</Big><Refused>{sending.refused}</Refused></>}
+      low={<><Big isPending={sending.isSaving} onPress={() => { onClose(ask.id) }}>Close for now</Big><Refused>{sending.refused}</Refused></>}
     >
       <div className="one">
         <GoesOut going={going} />
-        <Who face={<OurPortrait size={48} silent />} says="Nonlinear itself has trouble"><Ago at={ask.asked_at} /></Who>
+        <Who face={<OurPortrait size={48} silent />} says="From Nonlinear"><Ago at={ask.asked_at} /></Who>
         <h1><Words>{what}</Words></h1>
         {advice && <Markdown text={advice} />}
       </div>

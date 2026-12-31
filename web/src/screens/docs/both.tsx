@@ -35,9 +35,9 @@ export function Both({ beside: { id, was, now, text, author, at }, face, ownerNa
   const title = `You both changed this ${titles[pieceInWords(now ?? text ?? was ?? '')]}`
   const other = author === 'owner' ? 'your other version' : `${whoIs(author)}’s version`
   const after: Record<Settle, { text: string; note: string }> = {
-    take: { text: 'Replaced this passage', note: 'Your earlier words are still in the versions.' },
+    take: { text: 'Replaced this passage', note: 'Your earlier text is still in Versions.' },
     both: { text: 'Kept both versions', note: 'You can review them on the page.' },
-    leave: { text: 'Kept your version', note: 'The other words are still in the versions.' },
+    leave: { text: 'Kept your version', note: 'The other text is still in Versions.' },
   }
   const give = (how: Settle) => {
     setGives(how)
@@ -51,7 +51,7 @@ export function Both({ beside: { id, was, now, text, author, at }, face, ownerNa
     <Panel ref={box} label={title}>
       <h3 className="docs-both-title"><Words>{title}</Words></h3>
       <div className="docs-both" data-beside={id}>
-        <Side name="You" about="This is on the page" text={now} was={was} face={<Portrait name={ownerName} owner size={26} silent />} />
+        <Side name="You" about="Current version" text={now} was={was} face={<Portrait name={ownerName} owner size={26} silent />} />
         <Side name={author === 'owner' ? 'You in another window' : whoIs(author)} about={<>Saved <Ago at={at} short /></>} text={text} was={was} face={<Portrait name={author === 'owner' ? ownerName : author} owner={author === 'owner'} face={face} size={26} silent />} />
       </div>
       <div className="docs-both-foot">
@@ -59,13 +59,13 @@ export function Both({ beside: { id, was, now, text, author, at }, face, ownerNa
         <Answers<Settle>
           sending={isSending ? gives : undefined}
           answers={[
-            { id: 'take', name: 'Take it', off, onPress: () => { give('take') } },
+            { id: 'take', name: 'Use other version', off, onPress: () => { give('take') } },
             { id: 'both', name: 'Keep both', off, onPress: () => { give('both') } },
-            { id: 'leave', name: 'Leave it', off, onPress: () => { give('leave') } },
+            { id: 'leave', name: 'Keep mine', off, onPress: () => { give('leave') } },
           ]}
         />
       </div>
-      {problem !== undefined && <div className="docs-panel-no"><Refused what="Both are still here.">{problem}</Refused></div>}
+      {problem !== undefined && <div className="docs-panel-no"><Refused what="Both versions are still here.">{problem}</Refused></div>}
     </Panel>
   )
 }

@@ -35,7 +35,7 @@ export function PairHere({ talk, faces, owner, href }: PairHereProps) {
           <span className="room-two">{talk.between.map((name) => <Portrait key={name} name={name} face={faces(name)} size={22} silent />)}</span>
           <span><strong><Words>{`${a} and ${b} talk about this`}</Words></strong> <small>{howMany(talk.said.length, 'message')}</small></span>
         </MayBeOff>
-        <TextLink look="words" href={href}>Open their talk</TextLink>
+        <TextLink look="words" href={href}>Open conversation</TextLink>
       </div>
       {isOpen && (
         <div id={id} className="pair-here-all">
@@ -50,7 +50,7 @@ export function PairHere({ talk, faces, owner, href }: PairHereProps) {
               </li>
             ))}
           </ol>
-          <p className="pair-here-foot">You see this here. Other agents don’t.</p>
+          <p className="pair-here-foot">You can see this conversation. Other agents can’t.</p>
         </div>
       )}
     </div>

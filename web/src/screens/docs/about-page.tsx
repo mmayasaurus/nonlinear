@@ -132,7 +132,7 @@ export function About({ page, about, notLoaded, crew, ownerName, faceOf, what, o
                 </li>
               ))}
               {about.versions.length < 2 ? (
-                <li className="docs-about-note">There is only this one.</li>
+                <li className="docs-about-note">Only one version so far.</li>
               ) : (
                 <li><Button icon="undo" onPress={onVersions}>See all</Button></li>
               )}
@@ -175,12 +175,12 @@ function GoodUntil({ value, onPick, off }: { value: string | null | undefined; o
         side="bottom end"
         off={off}
         value={null}
-        none={value === undefined ? 'No day yet' : value === null ? 'For good' : dayInWords(value, today, 'plain')}
+        none={value === undefined ? 'No date set' : value === null ? 'No expiration' : dayInWords(value, today, 'plain')}
         choices={[
           { id: 'month', name: '1 month', note: note('month') },
           { id: 'quarter', name: '3 months', note: note('quarter') },
-          { id: 'day', name: 'Until a day…' },
-          { id: 'good', name: 'For good' },
+          { id: 'day', name: 'Until a date…' },
+          { id: 'good', name: 'No expiration' },
         ]}
         onChange={(goodFor) => {
           if (goodFor === 'day') setPicking(true)

@@ -37,7 +37,7 @@ async function atTheEnd(store: Store, page: number, { id, name, isPicture }: Lan
     await store.send({ write_page: { page, text, from, start: null, section: null, append: true, take_out: false, beside: false, cuts: false } }).answer
   } catch {
     // What was refused is said by the window. The file is on the page either way.
-    toast({ text: `“${name}” is attached, but isn’t in the text of the page yet.`, note: `To show it, write [${words}](/file/${String(id)}) on the page.`, wrong: true, stays: true })
+    toast({ text: `“${name}” is attached but doesn’t appear on the page yet.`, note: `To show it, write [${words}](/file/${String(id)}) on the page.`, wrong: true, stays: true })
   }
 }
 
@@ -80,7 +80,7 @@ export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: read
     load: (id) => {
       const file = known.get(id)
       const [newest] = file?.versions ?? []
-      if (!file || !newest || isAway) return Promise.reject(new Error('This picture isn’t here now.'))
+      if (!file || !newest || isAway) return Promise.reject(new Error('This picture is unavailable.'))
       const there = loaded.current.get(newest.sha)
       if (there) return there
       const address = store.fetchFile(newest.sha).then(({ blob }) => URL.createObjectURL(typed(blob, file.name)))

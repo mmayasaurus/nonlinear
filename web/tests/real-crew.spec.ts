@@ -129,7 +129,7 @@ test.describe('the crew', () => {
     await menu(page, 'agent-a', 'Pause new work…')
     await rested(page)
     await dialog(page).getByRole('button', { name: /^Pause until/ }).click()
-    const resume = button(page, 'Continue for agent-a')
+    const resume = button(page, 'Resume new work for agent-a')
     await expect(resume).toBeVisible()
     const view = () => nonlinear.call({ view: { id } })
     expect((await view()).claim).not.toBeNull()

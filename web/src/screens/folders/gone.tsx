@@ -14,9 +14,9 @@ interface GoneProps {
 export function Gone({ what, writing }: GoneProps) {
   return (
     <div className="docs-gone">
-      {writing && <YouWereWriting {...writing} gone={() => `in a ${what} that isn’t there any more`} />}
+      {writing && <YouWereWriting {...writing} gone={() => `in a ${what} that’s no longer available`} />}
       <Quiet>
-        <Empty icon="file" color="mut" title={`This ${what} isn’t there any more`}>
+        <Empty icon="file" color="mut" title={`This ${what} is no longer available`}>
           Another app may have moved or renamed this file. Look for it in the sidebar.
         </Empty>
       </Quiet>

@@ -103,7 +103,7 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
             const its = lost.find((one) => String(one.id) === id)
             if (!its) return undefined
             const where = `in “${heading[its.column] || `Column ${String(its.column + 1)}`}” of the row “${its.row.cells[0] ?? ''}”`
-            return its.onlyCopy ? `${where}, where you wrote something newer since` : `${where}, which was changed or taken away since`
+            return its.onlyCopy ? `${where}, where you’ve made a newer edit` : `${where}, which has since changed or been removed`
           }}
         />
       </div>

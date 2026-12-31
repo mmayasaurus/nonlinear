@@ -165,7 +165,7 @@ impl Store {
             find(tx.conn, ctx, page, tx.now, true)?;
             let owner = ctx.actor == Actor::Owner;
             if w.start.is_some() && (!owner || w.from.is_some()) {
-                return Err(CoreError::Invalid("Only the owner's window can send a starting text, without a hash. Read the page and try again.".into()));
+                return Err(CoreError::Invalid("Only the owner’s window can send the original text without a hash. Read the page and try again.".into()));
             }
             let old = version(tx.conn, page, None)?;
             let source = if w.start.is_none() { starting(tx, w)? } else { None };

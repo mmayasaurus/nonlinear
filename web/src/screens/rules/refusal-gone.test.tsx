@@ -185,9 +185,9 @@ test('a refusal to save an open rule shows a toast when that rule disappears whi
   renderToStaticMarkup(<Harness />)
   await new Promise((resolve) => setTimeout(resolve, 0))
   if (!refuse) throw new Error('onSave was not called.')
-  refuse(new Error('This rule isn’t there any more.'))
+  refuse(new Error('This rule is no longer available.'))
   await new Promise((resolve) => setTimeout(resolve, 0))
-  expect(toasts).toEqual([{ text: 'Your change of “Mine” wasn’t saved.', note: 'This rule isn’t there any more.', wrong: true, stays: true }])
+  expect(toasts).toEqual([{ text: 'Your changes to “Mine” weren’t saved.', note: 'This rule is no longer available.', wrong: true, stays: true }])
 })
 
 test('a refusal to change hand-ons shows a toast if its draft disappears before the answer comes', async () => {
@@ -240,7 +240,7 @@ test('a refusal to change hand-ons shows a toast if its draft disappears before 
   if (!refuse) throw new Error('onHandOns was not called.')
   refuse(new Error('Refused.'))
   await new Promise((resolve) => setTimeout(resolve, 0))
-  expect(toasts).toEqual([{ text: 'How often an issue may be handed on wasn’t changed.', note: 'Refused.', wrong: true, stays: true }])
+  expect(toasts).toEqual([{ text: 'The team transfer limit hasn’t changed.', note: 'Refused.', wrong: true, stays: true }])
 })
 
 test('a second hand-on save waits for the first and rebases onto 3 if the first is refused', async () => {

@@ -17,9 +17,9 @@ test('what was chosen is a text and comes back as it was, and nothing chosen is 
 })
 
 test('it is said in words, with what came between', () => {
-  expect(takingSaid({ ...taking, to: 'Backlog' }, projects)).toBe('Project: Claims and status\nPriority: Low\nIt goes to Backlog')
+  expect(takingSaid({ ...taking, to: 'Backlog' }, projects)).toBe('Project: Claims and status\nPriority: Low\nMoves to Backlog')
   expect(cameBetween(taking, issue, projects)).toEqual([])
-  expect(cameBetween(taking, { ...issue, priority: 1 }, projects)).toEqual(['Priority is Urgent now. You chose Low before that came.'])
+  expect(cameBetween(taking, { ...issue, priority: 1 }, projects)).toEqual(['Priority changed to Urgent after you chose Low.'])
   // Somebody else chose the same.
   expect(cameBetween(taking, { ...issue, priority: 4 }, projects)).toEqual([])
 })

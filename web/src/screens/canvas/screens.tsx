@@ -168,14 +168,14 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
               {!isPicked && <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>Pick this design…</MenuItem>}
               <MenuRule />
               {!hasRoom && <MenuItem icon={dark ? 'sun' : 'moon'} off={readOnly} onAction={onOther}>{other}</MenuItem>}
-              <SubMenu label="Go back to" icon="undo" off={readOnly ?? off ?? (older.length === 0 ? 'This is the only version' : undefined)}>
+              <SubMenu label="Restore version" icon="undo" off={readOnly ?? off ?? (older.length === 0 ? 'This is the only version' : undefined)}>
                 {older.slice(0, 20).map(({ version, by: maker }) => <MenuItem key={version} right={<span className="canvas-size"><Words>{maker === 'owner' ? 'You' : maker}</Words></span>} onAction={() => { onBack(thing, version) }}>{`Version ${String(version)}`}</MenuItem>)}
               </SubMenu>
             </Menu>
           )}
         </div>
         {!isMarking && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
-          {broken.has(thing.id) && <Button size="small" icon="undo" label={`Load ${name} again`} off={off} onPress={onAgain}>Try again</Button>}
+          {broken.has(thing.id) && <Button size="small" icon="undo" label={`Reload ${name}`} off={off} onPress={onAgain}>Try again</Button>}
           {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
         </div>}

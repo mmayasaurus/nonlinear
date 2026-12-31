@@ -147,8 +147,8 @@ export const missingIn = (asks: readonly Ask[], answers: Answers) => questionsOf
 /** Why no issue can be made of it yet. Nothing: it can. */
 export function notYet(asks: readonly Ask[], answers: Answers): string | undefined {
   const { length } = missingIn(asks, answers)
-  if (length > 0) return length === 1 ? '1 answer is still missing' : `${String(length)} answers are still missing`
-  return questionsOf(asks).some((ask) => isAnswered(answers, ask)) ? undefined : 'Nothing is filled in yet'
+  if (length > 0) return length === 1 ? '1 answer needed' : `${String(length)} answers needed`
+  return questionsOf(asks).some((ask) => isAnswered(answers, ask)) ? undefined : 'No answers yet'
 }
 
 /** What was answered in this form. A question that another form asks too is answered here with

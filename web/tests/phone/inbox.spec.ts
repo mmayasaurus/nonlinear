@@ -40,7 +40,7 @@ test('while you were away: what may need a look first, and what went well in one
 test('without anything that happened there is no such part', async ({ page }) => {
   await open(page, 'PhoneInboxNothing')
   await expect(away(page)).toHaveCount(0)
-  await expect(page.getByText('Nothing new that matters to you')).toBeVisible()
+  await expect(page.getByText('No new activity for you')).toBeVisible()
 })
 
 test('what matters and the rest are two parts', async ({ page }) => {

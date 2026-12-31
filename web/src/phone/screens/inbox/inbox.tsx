@@ -54,8 +54,8 @@ export function Inbox({ around, away, matters, rest, part, onPart, issueOf, onRe
         {parts.map(({ id, lines }) => (
           <TabPanel key={id} id={id} className="part-panel">
             {lines.length === 0 ? (
-              <Empty title={id === 'matters' ? 'Nothing new that matters to you' : 'Nothing else happened'}>
-                {id === 'matters' ? 'Answers to you and news of what you follow stand here.' : 'What your agents do otherwise stands here.'}
+              <Empty title={id === 'matters' ? 'No new activity for you' : 'No other activity'}>
+                {id === 'matters' ? 'Replies and updates on items you follow appear here.' : 'Other activity from your agents appears here.'}
               </Empty>
             ) : (
               <>

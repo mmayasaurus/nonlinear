@@ -61,7 +61,7 @@ fn thread(show: &Show, note: &NoteView) -> String {
     let state = match note.state {
         NoteState::Open => "open",
         NoteState::Did => "marked done",
-        NoteState::Settled => "settled",
+        NoteState::Settled => "resolved",
     };
     let mut text = format!("Note {} on canvas {canvas}, {state}", note.id);
     for on in &spot.on {
@@ -157,7 +157,7 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
         };
         let kind = match (&thing.screen, b["type"].as_str().unwrap_or("shape")) {
             (Some(screen), _) => match &screen.waits_for {
-                Some(who) => format!("empty screen that waits for {who}"),
+                Some(who) => format!("empty screen waiting for {who}"),
                 None => format!("screen, version {}", screen.version),
             },
             (None, kind) => kind.to_owned(),
@@ -505,7 +505,7 @@ impl Ready {
                 };
                 self.change(command, Op::CanvasPicture(new), drawn)
                     .map_err(|error| {
-                        is_newer(error, &format!("Look at it with non canvas {canvas}"))
+                        is_newer(error, &format!("Review it with non canvas {canvas}"))
                     })
             }
             Some(CanvasCommand::Look { canvas }) => self.look(
@@ -642,7 +642,7 @@ impl Ready {
         Ok(Done {
             ok: json!({"note":id,"path":path}),
             text: format!(
-                "The picture of note {id} is saved here:\n{}",
+                "Saved the picture for note {id} here:\n{}",
                 quoted("", &path)
             ),
             notice: None,

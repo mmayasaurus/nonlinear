@@ -4,7 +4,7 @@ import { expectInSight, expectMadeForAPhone, expectOnPage, looks, meanwhile, ope
 // Search on the phone: only in what it holds, and it says so.
 
 const field = (page: Page) => page.getByRole('searchbox', { name: 'Search' })
-const HOLDS = 'This phone holds all open work, and what was finished in the last 14 days. Older things are on your Mac.'
+const HOLDS = 'This phone holds all open work, and what was finished in the last 14 days. Older items are on your Mac.'
 
 for (const { name, ...look } of looks) {
   test(`${name}: it can be read, pressed and reached`, async ({ page }) => {
@@ -35,7 +35,7 @@ test('with nothing found it says what the phone doesn’t hold', async ({ page }
 
 test('the cross empties it, and the field keeps the focus', async ({ page }) => {
   await open(page, 'PhoneSearch', {}, { typed: 'undo' })
-  await tap(page, page.getByRole('button', { name: 'Empty it' }))
+  await tap(page, page.getByRole('button', { name: 'Clear search' }))
   await expect(field(page)).toHaveValue('')
   await expect(field(page)).toBeFocused()
   await tap(page, page.getByRole('link', { name: 'Cancel' }))

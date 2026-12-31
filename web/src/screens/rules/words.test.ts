@@ -36,7 +36,7 @@ test('a rule is said in one sentence', () => {
 
 test('what somebody chose stands out, and what is gone is said', () => {
   expect(ruleSaid({ only_if: [when('type', 'chore')], then: [goes('To do')] }, known).filter(({ isChosen }) => isChosen).map(({ text }) => text)).toEqual(['chore', 'To do'])
-  expect(said([when('label', 99)], { set: { field: 'project', to: 99 } })).toBe('If the label is something that is gone, it goes to something that is gone.')
+  expect(said([when('label', 99)], { set: { field: 'project', to: 99 } })).toBe('If the label is an unavailable item, it goes to an unavailable item.')
 })
 
 test('a grouped label keeps its group name in both conditions and effects', () => {
@@ -74,7 +74,7 @@ test('the rule above wins over the same thing, and it is named', () => {
 
 test('a team and a status are both a place to go to', () => {
   const clash = clashOf([rule(1, [], [{ to_team: 'WEB' }])], draft([], [goes('To do')]))
-  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” says where it goes, too', why: 'It runs first, so the value will be “Website” instead of “To do”.' })
+  expect(clash && clashSaid(clash, known)).toEqual({ what: '“Rule 1” sets the destination, too', why: 'It runs first, so the value will be “Website” instead of “To do”.' })
 })
 
 test('nothing is said about rules that are never in each other’s way', () => {
@@ -177,7 +177,7 @@ test('two rules clash only if one issue can match every condition of both', () =
 
 test('a circle says which issue, which rule, and after how many times', () => {
   expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 3 })).toBe(
-    'It moved TST-46 to the team Website, and their rule “Not ours” moved it back. After the third time Nonlinear turned both rules off. TST-46 stayed in Triage for you.',
+    'This rule moved TST-46 to Website. Their rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.',
   )
-  expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 25 })).toContain('After 25 times Nonlinear')
+  expect(circleSaid({ issue: 'TST-46', team: 'Website', rule: 'Not ours', times: 25 })).toContain('After 25 times, Nonlinear')
 })

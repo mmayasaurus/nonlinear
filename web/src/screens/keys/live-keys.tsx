@@ -320,7 +320,7 @@ export function LiveKeysSection() {
           setPendingKeyId(null)
           store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
           if (said === null) {
-            setInlineNote({ keyId: row.id, text: 'Cancelled—nothing was changed.' })
+            setInlineNote({ keyId: row.id, text: 'Canceled. Nothing changed.' })
           } else {
             toast({ text: said, icon: 'check' })
           }

@@ -96,13 +96,13 @@ export function FileTabView({
       {isText && kind === 'page' && (
         <p className="sfile-note">
           <Icon name="text" size={14} color="acc" />
-          <span>Shown as plain text so nothing in it can run.</span>
+          <span>Shown as plain text so nothing in the file can run.</span>
         </p>
       )}
       {isText && !content.whole && (
         <p className="sfile-note">
           <Icon name="text" size={14} color="acc" />
-          <span><Words>{`Only the first part is shown (${inWords} total). ${opensOnMac(fileName) ? 'Open or save it' : 'Save it'} to read all of it.`}</Words></span>
+          <span><Words>{`Only the first part is shown (${inWords} total). ${opensOnMac(fileName) ? 'Open or save it' : 'Save it'} to read the full file.`}</Words></span>
         </p>
       )}
       <div className="sfile-body">
@@ -143,7 +143,7 @@ export function LiveFileTab({ issueId, fileId, fileName, version }: LiveFileTabP
   if (!attachment || !chosen) {
     return (
       <div className="sfile-pane">
-        <Empty icon="file" title="This file isn’t here anymore">
+        <Empty icon="file" title="File no longer available">
           <Words>{`${fileName} is no longer attached to ${issue.id}.`}</Words>
         </Empty>
       </div>

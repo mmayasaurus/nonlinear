@@ -62,7 +62,7 @@ export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; a
       <Toolbar aria-label="Format" className="page-format-row">
         {kind !== undefined && (
           <>
-            <Menu label="Turn into" side="bottom start" onOpenChange={onTurning} button={<Button look="quiet" size="small" label={`Turn into, now ${nameOf(kind)}`}>{nameOf(kind)}</Button>} returnTo={() => page.view.dom}>
+            <Menu label="Turn into" side="bottom start" onOpenChange={onTurning} button={<Button look="quiet" size="small" label={`Turn into, currently ${nameOf(kind)}`}>{nameOf(kind)}</Button>} returnTo={() => page.view.dom}>
               <MenuSection label="Turn into" value={kind} onChange={(to: Kind) => { run(turnInto(to)); onDone() }}>
                 {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon}>{one.words}</MenuItem>)}
               </MenuSection>

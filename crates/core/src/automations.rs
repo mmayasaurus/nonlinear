@@ -696,7 +696,7 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                             }
                         }
                         if !made.is_empty() && flooded(tx, rule, issue)? {
-                            reason = "It reached its run limit. Review the limits in More options.";
+                            reason = "This automation reached its run limit. Review the limits in More options.";
                             return Err(CoreError::Invalid(reason.into()));
                         }
                         Ok(())
@@ -824,7 +824,7 @@ fn run_changes(
             "issue.team" => "Moved to another team".into(),
             "issue.trash" => "Moved to Trash".into(),
             "issue.snooze" | "issue.snooze_time" => "Unsnoozed the issue".into(),
-            "issue.create" => "Filed an issue".into(),
+            "issue.create" => "Created an issue".into(),
             "issue.status" => format!("Moved to {}", after["status"].as_str().unwrap_or_default()),
             _ => {
                 if let Some(field) = crate::edit_rules::field_of(&kind) {

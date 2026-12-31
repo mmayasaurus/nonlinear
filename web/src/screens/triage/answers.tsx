@@ -181,7 +181,7 @@ export function Answers(props: ShownProps) {
           off={off}
           isSaving={isSaving}
           returnTo={() => askButton.current ?? returnTo()}
-          hint={`${reader === null ? 'It is kept on the issue as a comment.' : `${reader} hears it at its next step.`} Until you take it or decline it, it stays in Triage.`}
+          hint={`${reader === null ? 'Your question stays on the issue as a comment.' : `${reader} gets your question at its next step.`} The issue stays in Triage until you accept or decline it.`}
           act={reader === null ? 'Ask' : `Ask ${reader}`}
           button={<Button ref={askButton} off={off}>{isWritten(QUESTION) ? 'Resume question…' : 'Ask a question…'}</Button>}
           onSay={(question, then) => {
@@ -221,17 +221,17 @@ export function Answers(props: ShownProps) {
               id: one.id,
               name: one.name,
               icon: <StatusMark kind={one.kind} size={15} silent />,
-              note: one.kind === 'todo' ? 'An agent can begin on it' : 'Not now, maybe later',
+              note: one.kind === 'todo' ? 'An agent can start work' : 'Save for later',
             }))}
-            foot="The next one is open at once."
+            foot="The next issue opens immediately."
             value={to.id}
             onChange={(picked) => {
               const now = ways.find((one) => one.id === picked)
               if (now) choose({ ...taking, to: now === usual ? null : now.name })
             }}
           />
-          {to.kind === 'todo' ? 'and an agent can begin on it.' : 'and no agent begins on it yet.'}
-          {taking.to !== null && taking.to !== to.name && <strong><Words>{`You chose ${taking.to}, which this team doesn’t show any more.`}</Words></strong>}
+          {to.kind === 'todo' ? 'and an agent can start work.' : 'and agents can’t start work yet.'}
+          {taking.to !== null && taking.to !== to.name && <strong><Words>{`This team no longer shows ${taking.to}, the status you chose.`}</Words></strong>}
         </div>
       )}
     </>

@@ -49,7 +49,7 @@ test('the list says what waits, for how long, and from whom', async ({ page }) =
   await expect(page.locator('.phone')).toMatchAriaSnapshot(`
     - main:
       - heading "Waiting on you" [level=1]
-      - link "Settings of this phone"
+      - link "Phone settings"
       - list:
         - listitem:
           - heading "To answer 3" [level=2]
@@ -64,7 +64,7 @@ test('the list says what waits, for how long, and from whom', async ({ page }) =
         - listitem:
           - link /agent-a, TST-6 .* Undo anything an agent did/
         - listitem:
-          - heading "Passed on for you 1" [level=2]
+          - heading "Answers relayed by agents 1" [level=2]
         - listitem:
           - link "agent-a, TST-6 20 min OK to remove 3 finished worktrees?"
       - link "Go through all 4"
@@ -85,7 +85,7 @@ test('the list says what waits, for how long, and from whom', async ({ page }) =
 
 test('nothing waits: it says so, and there is nothing to go through', async ({ page }) => {
   await open(page, 'PhoneWaitsNothing')
-  await expect(page.getByRole('heading', { name: 'Nothing waits for you' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Nothing waiting on you' })).toBeVisible()
   await expect(page.getByRole('link', { name: /Go through/ })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Waiting', exact: true })).toBeVisible()
 })
@@ -99,7 +99,7 @@ test('a question is answered by a choice, with the advice first', async ({ page 
 
 test('a question is answered in own words, over several lines, and only the button sends', async ({ page }) => {
   await open(page, 'PhoneAsk')
-  const own = page.getByRole('textbox', { name: 'Or say it your way' })
+  const own = page.getByRole('textbox', { name: 'Or write your own answer' })
   await expect(button(page, 'Send')).toBeDisabled()
   await own.fill('Keep them for two days.')
   await own.press('Enter')
@@ -134,7 +134,7 @@ test('“Go through all” goes from one to the next, and ends in words', async 
   // There is nothing after the last one.
   await expect(page.getByRole('link', { name: 'Later' })).toHaveCount(0)
   await tap(page, button(page, 'Accept'))
-  await expect(heading(page, 'That was all of it')).toBeVisible()
+  await expect(heading(page, 'That’s everything')).toBeVisible()
   await expect(page.getByText('2 things wait until later. They stay where they are.')).toBeVisible()
   await tap(page, page.getByRole('link', { name: 'Back to them' }))
   await expect(page.getByRole('link', { name: 'Go through all 2' })).toBeVisible()
@@ -145,13 +145,13 @@ test('an answer can be taken back from the next question, and not once its secon
   await page.clock.install()
   await open(page, 'PhoneAsk')
   await tap(page, button(page, /^Keep them for a day/))
-  await tap(page, button(page, 'Take back: Keep them for a day'))
+  await tap(page, button(page, 'Undo: Keep them for a day'))
   await expect(heading(page, KEEP)).toBeVisible()
   await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them for a day', 'takeBack 15'])
   await tap(page, button(page, /^Keep them for a day/))
   await expect(heading(page, IMPORT)).toBeVisible()
   await page.clock.runFor(5000)
-  await expect(button(page, /Take back/)).toHaveCount(0)
+  await expect(button(page, /Undo/)).toHaveCount(0)
 })
 
 test('a check shows its proof, and Accept accepts it', async ({ page }) => {
@@ -171,7 +171,7 @@ test('a check shows its proof, and Accept accepts it', async ({ page }) => {
 
 test('while the Mac sleeps a proof says when it comes, and all else can be done', async ({ page }) => {
   await open(page, 'PhoneCheck', {}, { mac: 'asleep' })
-  await expect(page.getByText('Comes when your Mac is back')).toHaveCount(2)
+  await expect(page.getByText('Available when your Mac reconnects')).toHaveCount(2)
   await expect(button(page, /^Play undo-on-the-board.mov/)).toHaveCount(0)
   await tap(page, button(page, 'Accept'))
   await expect.poll(() => asked(page)).toEqual(['check TST-6 as seen true Accepted.'])
@@ -182,13 +182,13 @@ test('sending back needs words, and “Cancel” keeps them', async ({ page }) =
   await tap(page, button(page, 'Send back'))
   const sheet = page.getByRole('dialog', { name: 'What is missing?' })
   await expect(sheet.getByRole('textbox', { name: 'What is missing?' })).toBeFocused()
-  await expect(sheet.getByRole('button', { name: 'Send it back' })).toBeDisabled()
+  await expect(sheet.getByRole('button', { name: 'Send back' })).toBeDisabled()
   await sheet.getByRole('textbox').fill('The card still shows the label.')
   await tap(page, sheet.getByRole('button', { name: 'Cancel' }))
   await expect(sheet).toHaveCount(0)
-  await tap(page, button(page, 'Go on writing'))
+  await tap(page, button(page, 'Resume draft'))
   await expect(sheet.getByRole('textbox')).toHaveValue('The card still shows the label.')
-  await tap(page, sheet.getByRole('button', { name: 'Send it back' }))
+  await tap(page, sheet.getByRole('button', { name: 'Send back' }))
   await expect(sheet).toHaveCount(0)
   await expect.poll(() => asked(page)).toEqual(['check TST-6 as seen false The card still shows the label.'])
 })
@@ -225,7 +225,7 @@ test('an accept that comes too late accepts nothing, and shows what is there now
 test('“That’s not what I said” opens the question again, and it is answered right there', async ({ page }) => {
   await page.clock.install()
   await open(page, 'PhoneSaid')
-  await expect(page.getByText('agent-a passed on your answer')).toBeVisible()
+  await expect(page.getByText('agent-a relayed your answer')).toBeVisible()
   await expect(page.getByText('“Yes, remove them.”')).toBeVisible()
   await tap(page, button(page, 'That’s not what I said'))
   await expect(page.getByRole('main').getByText('agent-a is told that you didn’t say that. The question is open again.')).toBeVisible()
@@ -251,7 +251,7 @@ test('a no of the Mac stands where the answer was given, and the words stay', as
   await open(page, 'PhoneAsk', {}, { refuse: '1' })
   await page.getByRole('textbox').fill('Keep them')
   await tap(page, button(page, 'Send'))
-  await expect(page.getByText('Somebody has just put this issue in the trash.')).toBeVisible()
+  await expect(page.getByText('This issue was just moved to Trash.')).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveValue('Keep them')
 })
 
@@ -270,7 +270,7 @@ test('words stay in sight when the question is answered on the Mac', async ({ pa
   await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
   await page.getByRole('textbox').fill('Only on weekdays')
   await meanwhile(page, 'answered')
-  await expect(page.getByRole('main').getByText('This doesn’t wait for you any more.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('This no longer needs your attention.')).toBeVisible()
   await expect(wereWriting(page)).toContainText('Only on weekdays')
   await expectOnPage(page)
   await expectForFingers(page)
@@ -313,7 +313,7 @@ test('own words that are taken back stand in the field again', async ({ page }) 
   await page.getByRole('textbox').fill('Only on weekdays')
   await tap(page, button(page, 'Send'))
   await expect(heading(page, IMPORT)).toBeVisible()
-  await tap(page, button(page, 'Take back: Only on weekdays'))
+  await tap(page, button(page, 'Undo: Only on weekdays'))
   await expect(heading(page, KEEP)).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveValue('Only on weekdays')
 })
@@ -372,9 +372,9 @@ test('the focus goes on to the page when what was pressed is gone', async ({ pag
   await press(page, button(page, /^Keep them for a day/))
   await expect(heading(page, IMPORT)).toBeVisible()
   await expectOnPage(page)
-  await button(page, /^Take back/).focus()
+  await button(page, /^Undo/).focus()
   await page.clock.runFor(5000)
-  await expect(button(page, /^Take back/)).toHaveCount(0)
+  await expect(button(page, /^Undo/)).toHaveCount(0)
   await expectOnPage(page)
 })
 
@@ -405,10 +405,10 @@ test('a question that goes to another group keeps the focus', async ({ page }) =
   await link.focus()
   await meanwhile(page, 'waits again')
   await expect(inGroup(page, 'On its way').filter({ hasText: 'TST-15' })).toHaveCount(1)
-  await expect(page.locator('.rows h2')).toHaveText(['To answer 2', 'To check 1', 'Passed on for you 1', 'On its way 1'])
+  await expect(page.locator('.rows h2')).toHaveText(['To answer 2', 'To check 1', 'Answers relayed by agents 1', 'On its way 1'])
   await expect(link).toBeFocused()
   await meanwhile(page, 'takes')
-  await expect(page.locator('.rows h2')).toHaveText(['To answer 3', 'To check 1', 'Passed on for you 1'])
+  await expect(page.locator('.rows h2')).toHaveText(['To answer 3', 'To check 1', 'Answers relayed by agents 1'])
   await expect(link).toBeFocused()
 })
 
@@ -420,12 +420,12 @@ test('each of two answers waits for its own seconds, and can be taken back by it
   await page.clock.runFor(2000)
   await tap(page, button(page, /^Hand it over/))
   await expect(page.getByText('3 of 4')).toBeVisible()
-  await expect(button(page, 'Take back: Keep them for a day')).toBeVisible()
-  await expect(button(page, 'Take back: Hand it over')).toBeVisible()
+  await expect(button(page, 'Undo: Keep them for a day')).toBeVisible()
+  await expect(button(page, 'Undo: Hand it over')).toBeVisible()
   await expectForFingers(page)
   await page.clock.runFor(3500)
-  await expect(button(page, 'Take back: Keep them for a day')).toHaveCount(0)
-  await tap(page, button(page, 'Take back: Hand it over'))
+  await expect(button(page, 'Undo: Keep them for a day')).toHaveCount(0)
+  await tap(page, button(page, 'Undo: Hand it over'))
   await expect(heading(page, IMPORT)).toBeVisible()
   await expect.poll(() => asked(page)).toEqual(['answer 15 Keep them for a day', 'answer 21 Hand it over', 'takeBack 21'])
 })
@@ -448,7 +448,7 @@ test('what you began to write on the Mac about the work is shown, and goes along
   await meanwhile(page, 'saw it')
   const saw = page.getByRole('textbox', { name: 'What you saw' })
   await expect(saw).toHaveValue('I tried it with a label.')
-  await expect(saw).toHaveAccessibleDescription('What you saw. It goes along with Accept.')
+  await expect(saw).toHaveAccessibleDescription('What you saw. Sent when you accept.')
   await saw.fill('')
   // Emptied, and not gone: somebody is writing there.
   await expect(saw).toBeFocused()
@@ -472,7 +472,7 @@ for (const [what, show, at, isRefused] of [
     await expect(wereWriting(page)).toContainText('Only on weekdays')
     await tap(page, button(page, 'Discard my draft'))
     await expect(wereWriting(page)).toHaveCount(0)
-    await tap(page, button(page, isRefused ? 'Discard' : 'Take back'))
+    await tap(page, button(page, isRefused ? 'Discard' : 'Undo'))
     // The field is there again, and empty.
     await expect(page.getByRole('textbox')).toHaveValue('')
     await tap(page, button(page, 'Undo'))
@@ -486,9 +486,9 @@ test('they can be had back too when the page of the question becomes another one
   await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
   await page.getByRole('textbox').fill('Only on weekdays')
   await tap(page, button(page, 'Remove them right away'))
-  await expect(page.getByRole('main').getByText('This doesn’t wait for you any more.')).toBeVisible()
+  await expect(page.getByRole('main').getByText('This no longer needs your attention.')).toBeVisible()
   await tap(page, button(page, 'Discard my draft'))
-  await tap(page, button(page, 'Take back: Remove them right away'))
+  await tap(page, button(page, 'Undo: Remove them right away'))
   await expect(page.getByRole('textbox')).toHaveValue('')
   await tap(page, button(page, 'Undo'))
   await expect(page.getByRole('textbox')).toHaveValue('Only on weekdays')
@@ -508,9 +508,9 @@ test('at another question nothing offers to bring them back', async ({ page }) =
 test('the focus goes to the page when what was said can’t be taken back any more', async ({ page }) => {
   await open(page, 'PhoneWaits', {}, {}, 'thing/ask-15')
   await meanwhile(page, 'waits here')
-  await button(page, 'Take back').focus()
+  await button(page, 'Undo').focus()
   await meanwhile(page, 'goes out')
-  await expect(button(page, 'Take back')).toHaveCount(0)
+  await expect(button(page, 'Undo')).toHaveCount(0)
   await expectOnPage(page)
   await open(page, 'PhoneRefused', {}, {}, 'thing/ask-15')
   await button(page, 'Try again').focus()
@@ -533,7 +533,7 @@ test('a proof keeps the focus while the Mac falls asleep and wakes up', async ({
   const film = button(page, /^Play undo-on-the-board.mov/)
   await film.focus()
   await meanwhile(page, 'sleeps')
-  await expect(page.locator('.proof-of-phone').first()).toContainText('Comes when your Mac is back')
+  await expect(page.locator('.proof-of-phone').first()).toContainText('Available when your Mac reconnects')
   await expect(page.locator('.proof-of-phone').first()).toBeFocused()
   await meanwhile(page, 'wakes')
   await expect(film).toBeFocused()

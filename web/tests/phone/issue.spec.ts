@@ -5,7 +5,7 @@ import { asked, expectAboveKeyboard, expectInSight, expectMadeForAPhone, expectO
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const inSheet = (page: Page, name: string | RegExp) => page.locator('.sheet').getByRole('button', { name })
-const menu = (page: Page) => button(page, 'What you can do with it')
+const menu = (page: Page) => button(page, 'Issue actions')
 
 for (const { name, ...look } of looks) {
   test(`${name}: every kind of issue can be read, pressed and reached`, async ({ page }) => {
@@ -24,7 +24,7 @@ for (const { name, ...look } of looks) {
     const said = await open(page, 'PhoneIssue', look)
     await tap(page, menu(page))
     await expectMadeForAPhone(page, look, '.sheet-frame')
-    for (const line of [/^Status/, /^Priority/, /^Due/, /^Labels/, /^Tell me about it/]) {
+    for (const line of [/^Status/, /^Priority/, /^Due/, /^Labels/, /^Notifications/]) {
       await test.step(String(line), async () => {
         await tap(page, inSheet(page, line))
         await expectMadeForAPhone(page, look, '.sheet-frame')
@@ -32,13 +32,13 @@ for (const { name, ...look } of looks) {
         await expect(inSheet(page, /^Status/)).toBeVisible()
       })
     }
-    for (const [line, leave] of [[/^End agent-a’s claim/, 'Leave it'], [/^Put it in the trash/, 'Keep it']] as const) {
+    for (const [line, leave] of [[/^End agent-a’s claim/, 'Keep claim'], [/^Move to Trash/, 'Keep it']] as const) {
       await test.step(String(line), async () => {
         await tap(page, inSheet(page, line))
         await expectMadeForAPhone(page, look, '.sheet-frame')
         await tap(page, inSheet(page, leave))
         await expect(page.locator('.sheet')).toHaveCount(0)
-        if (leave === 'Leave it') await tap(page, menu(page))
+        if (leave === 'Keep claim') await tap(page, menu(page))
       })
     }
     expect(said).toEqual([])
@@ -69,7 +69,7 @@ test('its talk: a handoff, what was done, a film, and your own words at the righ
 test('further down its title stands above what scrolls', async ({ page }) => {
   await open(page, 'PhoneIssue')
   await expect(page.locator('.title-above')).toHaveCount(0)
-  await page.getByRole('heading', { name: 'Talk and history' }).scrollIntoViewIfNeeded()
+  await page.getByRole('heading', { name: 'Comments and history' }).scrollIntoViewIfNeeded()
   await page.locator('.talk li').last().scrollIntoViewIfNeeded()
   await expect(page.locator('.title-above')).toHaveText('Two agents can’t claim the same issue')
 })
@@ -82,8 +82,8 @@ test('a comment goes out, waits for the Mac, and can be taken back', async ({ pa
   await expect(own).toHaveValue('')
   const mine = page.locator('.talk li[data-mine]').last()
   await expect(mine).toContainText('Try it with 500, too.')
-  await expect(mine).toContainText('Your comment waits to be sent')
-  await tap(page, mine.getByRole('button', { name: /^Take back/ }))
+  await expect(mine).toContainText('Your comment is queued to send')
+  await tap(page, mine.getByRole('button', { name: /^Undo/ }))
   await expect(page.locator('.talk')).not.toContainText('Try it with 500, too.')
   await expect(own).toHaveValue('Try it with 500, too.')
 })
@@ -92,7 +92,7 @@ test('a comment that the Mac refuses says why, and the words stay', async ({ pag
   await open(page, 'PhoneIssue', {}, { refuse: '1' })
   await page.getByRole('textbox').fill('Hello')
   await tap(page, button(page, 'Send'))
-  await expect(page.getByText('Somebody has just put this issue in the trash.')).toBeVisible()
+  await expect(page.getByText('This issue was just moved to Trash.')).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveValue('Hello')
 })
 
@@ -146,8 +146,8 @@ test('several labels, and of a group only one', async ({ page }) => {
 test('how much one hears of it', async ({ page }) => {
   await open(page, 'PhoneIssue')
   await tap(page, menu(page))
-  await tap(page, inSheet(page, /^Tell me about it/))
-  await expect(page.getByText('Questions to you and checks still come through.')).toBeVisible()
+  await tap(page, inSheet(page, /^Notifications/))
+  await expect(page.getByText('You’ll still get questions and review requests.')).toBeVisible()
   await tap(page, page.getByRole('option', { name: 'Nothing' }))
   await expect.poll(() => asked(page)).toEqual(['change TST-14 {"is":"tell","to":"nothing"}'])
 })
@@ -158,26 +158,26 @@ test('ending a claim and the trash are asked about first, and “no” does noth
   await tap(page, inSheet(page, 'End agent-a’s claim…'))
   const ask = page.getByRole('alertdialog')
   await expect(ask).toContainText('The issue goes back to To do, and what agent-a found out stays with it. agent-a is told at its next step.')
-  await tap(page, button(page, 'Leave it'))
+  await tap(page, button(page, 'Keep claim'))
   await expect(ask).toHaveCount(0)
   await tap(page, menu(page))
-  await tap(page, inSheet(page, 'Put it in the trash'))
-  await expect(ask).toContainText('On your Mac you can take it out of the trash again.')
+  await tap(page, inSheet(page, 'Move to Trash…'))
+  await expect(ask).toContainText('You can restore this issue from Trash on your Mac.')
   await tap(page, button(page, 'Keep it'))
   expect(await asked(page)).toEqual([])
   await tap(page, menu(page))
   await tap(page, inSheet(page, 'End agent-a’s claim…'))
-  await tap(page, button(page, 'End the claim'))
-  await expect(page.getByText('Nobody has it')).toBeVisible()
+  await tap(page, button(page, 'End claim'))
+  await expect(page.getByText('Unclaimed')).toBeVisible()
   expect((await asked(page))[0]).toMatch(/^change TST-14 {"is":"end_claim","whose":"agent-a","since":\d+}$/)
 })
 
 test('what waits for you there leads to where it is answered', async ({ page }) => {
   await open(page, 'PhoneIssueStuck')
   await expect(page.locator('.holds')).toContainText('It stops after the first page every time.')
-  await tap(page, page.getByRole('link', { name: 'agent-c asks you something Answer' }))
+  await tap(page, page.getByRole('link', { name: 'agent-c has a question for you Answer' }))
   await open(page, 'PhoneIssueCheck')
-  await tap(page, page.getByRole('link', { name: 'It needs your check Look' }))
+  await tap(page, page.getByRole('link', { name: 'Needs your review Look' }))
   await expect(button(page, 'Accept')).toBeVisible()
 })
 
@@ -213,7 +213,7 @@ test('a comment and a change that the Mac didn’t take say why, and the words c
   await open(page, 'PhoneIssueRefused')
   const change = page.locator('[data-key="w4"]')
   const words = page.locator('[data-key="w1"]')
-  for (const one of [change, words]) await expect(one).toContainText('Somebody has just put this issue in the trash.')
+  for (const one of [change, words]) await expect(one).toContainText('This issue was just moved to Trash.')
   await page.getByRole('textbox').fill('And tell me then')
   await tap(page, button(page, 'Discard: Try it with 500, too.'))
   await expect(words).toHaveCount(0)
@@ -225,10 +225,10 @@ test('a comment and a change that the Mac didn’t take say why, and the words c
 
 test('the focus goes to the next line when a comment or a change is taken back', async ({ page }) => {
   await open(page, 'PhoneIssueWaits')
-  await press(page, button(page, 'Take back: Try it with 500, too.'))
+  await press(page, button(page, 'Undo: Try it with 500, too.'))
   await expect(page.locator('.talk li').last()).toBeFocused()
-  await press(page, button(page, 'Take back: Priority: High'))
-  await expect(button(page, /^Take back/)).toHaveCount(0)
+  await press(page, button(page, 'Undo: Priority: High'))
+  await expect(button(page, /^Undo/)).toHaveCount(0)
   await expectOnPage(page)
 })
 
@@ -288,7 +288,7 @@ test('the question about a claim goes when somebody else has the issue, and does
   await expect(menu(page)).toBeFocused()
   await tap(page, menu(page))
   await tap(page, inSheet(page, /^End agent-c’s claim/))
-  await tap(page, button(page, 'End the claim'))
+  await tap(page, button(page, 'End claim'))
   await expect.poll(() => asked(page)).toHaveLength(1)
   expect((await asked(page))[0]).toContain('"whose":"agent-c"')
 })
@@ -326,7 +326,7 @@ test('each line of “Done means” says who showed it and when, with the words 
   await expect(lines.nth(2).getByRole('img', { name: 'both-values.png' })).toBeVisible()
   await expect.poll(() => asked(page)).toEqual(['fetch undo-on-the-board.mov', 'fetch both-values.png'])
   await meanwhile(page, 'trashes the film')
-  await expect(lines.nth(0)).toContainText('With a file that isn’t there any more')
+  await expect(lines.nth(0)).toContainText('With a file that’s no longer available')
 })
 
 test('a line that you showed says so, and its PDF from outside is marked and opened', async ({ page }) => {
@@ -363,9 +363,9 @@ test('the next line of “Done means” has the focus when one is taken away', a
 test('what waits keeps the focus on its line when it can’t be taken back any more', async ({ page }) => {
   for (const [says, key] of [['Priority: High', 'w4'], ['Try it with 500, too.', 'w1']] as const) {
     await open(page, 'PhoneIssueWaits')
-    await button(page, `Take back: ${says}`).focus()
+    await button(page, `Undo: ${says}`).focus()
     await meanwhile(page, 'goes out')
-    await expect(button(page, /^Take back/)).toHaveCount(0)
+    await expect(button(page, /^Undo/)).toHaveCount(0)
     await expect(page.locator(`[data-key="${key}"]`)).toBeFocused()
   }
 })

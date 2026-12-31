@@ -37,7 +37,7 @@ export function IssuesBlock({ text, onText }: IssuesBlockProps) {
   const today = useClock(dayAt)
   /** “Is not” was chosen, and nothing yet that it is about. The text has no line for that. */
   const [begun, begin] = useState<Filter>([])
-  if (!answer) return <div className="page-issues"><p role="status" className="page-issues-says">{problem ?? 'Looking for the issues…'}</p></div>
+  if (!answer) return <div className="page-issues"><p role="status" className="page-issues-says">{problem ?? 'Loading issues…'}</p></div>
   const { rows, more, unknown } = answer
   const now: Choice = { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
   const known: Known = { teams, projects, labels, crew }
@@ -83,10 +83,10 @@ export function IssuesBlock({ text, onText }: IssuesBlockProps) {
       </div>
       {onText && <FilterBar {...filtering} found={count} of={open.length} />}
       {unknown.map((line, i) => (
-        <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line isn’t understood, and stays as it is: <code>{line}</code></p>
+        <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code>{line}</code></p>
       ))}
       {rows.map((row) => <Row key={row.id} row={row} known={known} />)}
-      {count === 0 && <p className="page-issues-says">No open issues fit.</p>}
+      {count === 0 && <p className="page-issues-says">No matching open issues.</p>}
       {more > 0 && <p className="page-issues-says">{issues(more)} more. Narrow the filter to see them.</p>}
     </section>
   )

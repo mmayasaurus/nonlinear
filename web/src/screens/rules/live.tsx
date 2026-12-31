@@ -162,24 +162,24 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
       {current && <div className="automation-summary automation-next">
         <div>{current.on && next != null ? <strong>Next issue <When at={next} form="line" /></strong> : <strong>Schedule off</strong>}
           <p>{current.on && second !== undefined && third !== undefined && <>Then <When at={second} form="plain" /> and <When at={third} form="plain" />. </>}
-            {owner && <>Assigned to <Words>{whoName(owner)}</Words>. </>}{clock?.wait ? 'Waits for the last issue to close.' : 'Uses your Mac’s local time.'}</p>
+            {owner && <>Assigned to <Words>{whoName(owner)}</Words>. </>}{clock?.wait ? 'Waits until the previous issue closes.' : 'Uses your Mac’s local time.'}</p>
         </div>
         {current.on && next != null && <Button off={off} isPending={skipping.isSaving} onPress={() => {
           skipping.send({ owner: { skip_automation: { rule: current.id, at: next } } })
-        }}>Skip the next one</Button>}
+        }}>Skip next issue</Button>}
         {form && clock && <Button off={off ?? (conflict ? 'Review the new schedule first.' : undefined)} isPending={filing.isSaving} onPress={() => {
           const { after } = withTemplate(emptyDraft('', { team: team.prefix, project: null }), form, known)
           const issue = toNewIssue(after, known.labels)
           if (owner) issue.owners = [owner]
           if (clock.due_after_days !== null) issue.due_on = later(today, { days: clock.due_after_days })
           filing.send({ owner: { file_issue: { issue, template: form.id, anyway: true } } }, (made) => {
-            if (made) undoing.changed(`Filed ${made.id}.`, made.events, [made.id])
+            if (made) undoing.changed(`Created ${made.id}.`, made.events, [made.id])
           })
-        }}>File one now</Button>}
+        }}>Create issue now</Button>}
       </div>}
       <Refused what="Couldn’t check upcoming dates.">{upcoming.problem}</Refused>
       <Refused what="Couldn’t update the schedule.">{switching.refused ?? skipping.refused}</Refused>
-      <Refused what="Couldn’t file the issue.">{filing.refused}</Refused>
+      <Refused what="Couldn’t create the issue.">{filing.refused}</Refused>
       <ComeBack isOpen what={{ templates: forms }} crew={crewOf(known.crew, team.prefix)} today={today} off={scheduleOff}
         first={clock ? { template: clock.template, repeat: { every: clock.every, each: 1, at: clock.at },
           first_on: clock.first_on ?? today, due_after_days: clock.due_after_days, turns: clock.turns } : undefined}
@@ -189,7 +189,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
           if (!chosen) return null
           const { title, description, done_means, labels, kind, priority, project } = chosen.shape
           return <>
-            <div className="automation-actions"><h3>What the new issue looks like</h3>
+            <div className="automation-actions"><h3>Issue preview</h3>
               <TextLink href={addressOf('/team/:team/settings/:page?', { team: team.prefix, page: 'templates' })}>Edit templates…</TextLink>
             </div>
             <div className="rules-box automation-template">

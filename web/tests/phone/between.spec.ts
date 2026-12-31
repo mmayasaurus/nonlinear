@@ -30,35 +30,35 @@ for (const { name, ...look } of looks) {
 
 test('the Mac sleeps: since when, what works, what comes later, and what waits', async ({ page }) => {
   await open(page, 'PhoneAsleep')
-  await expect(band(page)).toContainText(/Your Mac was last here (yesterday )?at \d+:\d\d [AP]M/)
-  await expect(band(page)).toContainText('2 things wait for it')
+  await expect(band(page)).toContainText(/Last connected to your Mac (yesterday )?at \d+:\d\d [AP]M/)
+  await expect(band(page)).toContainText('2 things are waiting for your Mac')
   await tap(page, band(page))
-  const sheet = page.getByRole('dialog', { name: 'Your Mac is asleep, or not online' })
-  await expect(sheet).toContainText('While it sleeps, your agents don’t work either.')
+  const sheet = page.getByRole('dialog', { name: 'Your Mac is asleep or offline' })
+  await expect(sheet).toContainText('Your agents don’t work while your Mac sleeps.')
   await expect(sheet).toMatchAriaSnapshot(`
-    - dialog "Your Mac is asleep, or not online":
-      - heading "Your Mac is asleep, or not online" [level=2]
+    - dialog "Your Mac is asleep or offline":
+      - heading "Your Mac is asleep or offline" [level=2]
       - paragraph
-      - heading "Works as always" [level=3]
+      - heading "Available now" [level=3]
       - list:
         - listitem: Read, answer, accept, send back
-        - listitem: Write, change and create issues
-      - heading "Comes later" [level=3]
+        - listitem: Write, edit and create issues
+      - heading "Available later" [level=3]
       - list:
         - listitem: News from your agents
         - listitem: Pictures you haven’t opened here yet
-      - heading "2 things wait to be taken" [level=3]
+      - heading "2 things are waiting for your Mac" [level=3]
       - list:
         - listitem:
           - strong: Your answer to agent-d
         - listitem:
           - strong: Your comment
-      - paragraph: It takes them by itself when it is back. You can close the app.
+      - paragraph: Your Mac picks them up automatically when it reconnects. You can close the app.
       - button "Close"
   `)
   // It was sent, so nobody knows whether it arrived.
   await expect(sheet.getByText(/^Sent (yesterday )?at/)).toHaveCount(2)
-  await expect(sheet.getByRole('button', { name: /Take back/ })).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: /Undo/ })).toHaveCount(0)
   await tap(page, button(page, 'Close'))
   await expect(sheet).toHaveCount(0)
 })
@@ -68,12 +68,12 @@ test('no internet: what waits can be taken back, because no send was tried', asy
   await expect(band(page)).toContainText('No internet')
   await expect(band(page)).toContainText(/As of .*\. 2 things wait to be sent/)
   await tap(page, band(page))
-  await press(page, button(page, 'Take back: A new issue'))
+  await press(page, button(page, 'Undo: A new issue'))
   await expect(page.locator('.all-waits > li')).toBeFocused()
   await expect(page.getByRole('heading', { name: '1 thing waits to be sent' })).toBeVisible()
   await expect(page.getByRole('dialog')).toContainText('It goes out when the internet is back and Nonlinear is open. Nothing is sent twice.')
   await expect.poll(() => asked(page)).toEqual(['takeBack w3'])
-  await press(page, button(page, 'Take back: Your comment'))
+  await press(page, button(page, 'Undo: Your comment'))
   await expect(page.getByRole('dialog')).toBeFocused()
   // The words of the new issue are a draft again, and those of the comment stand in their field.
   await page.evaluate(() => { window.location.hash = 'new' })
@@ -95,8 +95,8 @@ test('while the Mac is there no bar says anything', async ({ page }) => {
 
 test('a no of the Mac is said with its reason, and can be tried again or let go', async ({ page }) => {
   await open(page, 'PhoneRefused')
-  await expect(band(page)).toContainText('Your Mac didn’t take 1 thing')
-  await expect(page.getByText('Your answer to agent-d wasn’t taken')).toBeVisible()
+  await expect(band(page)).toContainText('Your Mac didn’t accept 1 thing')
+  await expect(page.getByText('Your answer to agent-d wasn’t accepted')).toBeVisible()
   await tap(page, band(page))
   await expect(page.getByRole('dialog')).toContainText('agent-d is retired, so nobody reads this any more.')
   await tap(page, button(page, /^Try again/))
@@ -107,7 +107,7 @@ test('a no of the Mac is said with its reason, and can be tried again or let go'
 test('two changed the same thing: neither goes without a word', async ({ page }) => {
   await open(page, 'PhoneBoth')
   const ask = page.getByRole('alertdialog', { name: 'agent-a changed the priority before your change came in' })
-  await expect(ask).toContainText('You changed it at 3:20 PM, without internet. Which one counts?')
+  await expect(ask).toContainText('You changed it at 3:20 PM, without internet. Which version should you keep?')
   await tap(page, ask.getByRole('button', { name: /^Keep High/ }))
   await expect.poll(() => asked(page)).toEqual(['both theirs'])
   await open(page, 'PhoneBoth')
@@ -119,10 +119,10 @@ test('a phone that was canceled says so, and how it comes back', async ({ page }
   await open(page, 'PhoneGone')
   await expect(page.getByRole('main')).toMatchAriaSnapshot(`
     - main:
-      - heading "This phone was canceled on your Mac" [level=1]
-      - paragraph: Everything that Nonlinear kept here is gone. Your Mac still has all of it, but for what hadn’t reached it yet.
-      - paragraph: "Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone."
-      - link "Pair it again"
+      - heading "This phone was disconnected on your Mac" [level=1]
+      - paragraph: Nonlinear cleared its data from this phone. Your Mac still has everything it received. Unsent changes are lost.
+      - paragraph: "To pair this phone again, open Preferences on your Mac, choose Phones, then Add a phone."
+      - link "Pair again"
   `)
 })
 
@@ -180,9 +180,9 @@ test('what waits keeps the focus on its line when it can’t be taken back any m
   await open(page, 'PhoneOffline')
   await tap(page, band(page))
   await readSheet(page)
-  await button(page, 'Take back: Your comment').focus()
+  await button(page, 'Undo: Your comment').focus()
   await meanwhile(page, 'goes out')
-  await expect(page.getByRole('button', { name: /^Take back/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
   await expect(page.locator('.all-waits > [data-key="w1"]')).toBeFocused()
 })
 

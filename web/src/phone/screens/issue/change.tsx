@@ -21,9 +21,9 @@ import { Sheet } from '../../parts/sheet.tsx'
 /** How much one hears of an issue. It counts for the Mac and for every phone. */
 export type Hears = 'everything' | 'needs_me' | 'nothing'
 const hears: readonly (Choice & { id: Hears })[] = [
-  { id: 'everything', name: 'Everything', note: 'Each comment, each handoff, and when it is finished.' },
-  { id: 'needs_me', name: 'When it needs me', note: 'When somebody asks you, is stuck, or needs your check.' },
-  { id: 'nothing', name: 'Nothing', note: 'Questions to you and checks still come through.' },
+  { id: 'everything', name: 'Everything', note: 'Every comment, handoff and completion.' },
+  { id: 'needs_me', name: 'When I’m needed', note: 'When someone asks you a question, gets stuck or needs your review.' },
+  { id: 'nothing', name: 'Nothing', note: 'You’ll still get questions and review requests.' },
 ]
 
 /** What the owner picked. What was shown there goes along by whoever sends it. */
@@ -41,7 +41,7 @@ export type IssueChange =
 export type ChangePage = 'menu' | 'status' | 'priority' | 'due' | 'labels' | 'project' | 'tell' | 'end' | 'trash'
 
 const titles: Record<Exclude<ChangePage, 'menu' | 'end' | 'trash'>, string> = {
-  status: 'Status', priority: 'Priority', due: 'Due', labels: 'Labels', project: 'Project', tell: 'Tell me about it',
+  status: 'Status', priority: 'Priority', due: 'Due', labels: 'Labels', project: 'Project', tell: 'Notifications',
 }
 
 interface ChangeSheetProps {
@@ -94,9 +94,9 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
           <li><Line icon={<PriorityMark level={issue.priority} size={22} silent />} now={priorityName(issue.priority)} onPress={() => { go('priority') }}>Priority</Line></li>
           <li><Line icon="calendar" now={issue.due_on === null ? 'No date' : dayInWords(issue.due_on, today, 'plain')} onPress={() => { go('due') }}>Due</Line></li>
           <li><Line icon="tag" now={issue.labels.length === 0 ? 'None' : issue.labels.join(', ')} onPress={() => { go('labels') }}>Labels</Line></li>
-          <li><Line icon="inbox" now={hears.find((one) => one.id === tell)?.name} onPress={() => { go('tell') }}>Tell me about it</Line></li>
+          <li><Line icon="inbox" now={hears.find((one) => one.id === tell)?.name} onPress={() => { go('tell') }}>Notifications</Line></li>
           {claim && <li><Goes><Line icon="crew" onPress={() => { setAsked(claim); go('end') }}>{`End ${claim.crew}’s claim…`}</Line></Goes></li>}
-          <li><Line icon="trash" tone="stuck" onPress={() => { go('trash') }}>Put it in the trash</Line></li>
+          <li><Line icon="trash" tone="stuck" onPress={() => { go('trash') }}>Move to Trash…</Line></li>
         </ul>
       </Sheet>
     )
@@ -114,8 +114,8 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
         role="alertdialog"
         foot={
           <>
-            <Big look="danger" onPress={() => { pick({ is: 'end_claim', whose: claim.crew, since: claim.since }) }}>End the claim</Big>
-            <Big onPress={close}>Leave it</Big>
+            <Big look="danger" onPress={() => { pick({ is: 'end_claim', whose: claim.crew, since: claim.since }) }}>End claim</Big>
+            <Big onPress={close}>Keep claim</Big>
           </>
         }
       >
@@ -127,7 +127,7 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
     return (
       <Sheet
         key="trash"
-        title={`Put ${id} in the trash?`}
+        title={`Move ${id} to Trash?`}
         isOpen
         onClose={close}
         returnTo={returnTo}
@@ -135,13 +135,13 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
         role="alertdialog"
         foot={
           <>
-            <Big look="danger" onPress={() => { pick({ is: 'trash' }) }}>Put it in the trash</Big>
+            <Big look="danger" onPress={() => { pick({ is: 'trash' }) }}>Move to Trash</Big>
             <Big onPress={close}>Keep it</Big>
           </>
         }
       >
-        {claim && <p className="between-text"><Words>{`${claim.crew} has it. Its claim ends, and ${claim.crew} is told at its next step.`}</Words></p>}
-        <Small>On your Mac you can take it out of the trash again.</Small>
+        {claim && <p className="between-text"><Words>{`This ends ${claim.crew}’s claim. ${claim.crew} will be notified at its next step.`}</Words></p>}
+        <Small>You can restore this issue from Trash on your Mac.</Small>
       </Sheet>
     )
   }
@@ -187,8 +187,8 @@ export function ChangeSheet({ issue, choices, tell, page, onPage, onChange }: Ch
       )}
       {page === 'tell' && (
         <>
-          <Pick label="Tell me about it" choices={hears} value={[tell]} onPick={(to, isOn) => { if (isOn) pick({ is: 'tell', to: to as Hears }); else close() }} />
-          <Small>It counts for your Mac and your phones. Without a choice of its own, an issue goes by its project.</Small>
+          <Pick label="Notifications" choices={hears} value={[tell]} onPick={(to, isOn) => { if (isOn) pick({ is: 'tell', to: to as Hears }); else close() }} />
+          <Small>This applies to your Mac and phones. Issues inherit project settings unless you choose otherwise.</Small>
         </>
       )}
     </Sheet>

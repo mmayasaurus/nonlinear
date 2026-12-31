@@ -48,7 +48,7 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
     })
   }
   const button = <NewPage {...{ off, isSending }} onPress={make} />
-  const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
+  const refused = problem !== undefined && <Refused what="Couldn’t create the page.">{problem}</Refused>
   if (noFolders && pages.length === 0 && !files?.length) {
     return (
       <Screen title="Docs" sub="Pages and files from every project">

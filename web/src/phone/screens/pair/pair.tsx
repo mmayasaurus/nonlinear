@@ -43,14 +43,14 @@ export function Scan({ sees, isRefused, problem, paste, onPhoto }: ScanProps) {
         {/* Muted and in its place, or an iPhone opens it over the whole screen. */}
         <video ref={show} className="scan-sees" autoPlay muted playsInline aria-hidden="true" />
         <div className="scan-says">
-          <h1>Scan the picture on your Mac</h1>
-          <p>There: Preferences, Phones, Add a phone.</p>
+          <h1>Scan the code on your Mac</h1>
+          <p>On your Mac, open Preferences, then Phones, then Add a phone.</p>
         </div>
         <div className="scan-frame" aria-hidden="true"><span /><span /><span /><span /></div>
       </div>
       <div className="low low-plain">
         <p className="small" role="status">
-          {problem ?? (isRefused ? 'Your iPhone doesn’t let Nonlinear use the camera. Open Nonlinear again and allow it, or try one of these.' : 'If the camera stays black, try one of these.')}
+          {problem ?? (isRefused ? 'Camera access is off. Reopen Nonlinear and allow access, or choose an option below.' : 'If the camera stays black, choose an option below.')}
         </p>
         <div className="low-two">
           <FileTrigger acceptedFileTypes={['image/*']} onSelect={(files) => { const photo = files?.[0]; if (photo) onPhoto(photo) }}>
@@ -89,7 +89,7 @@ export function Paste({ scan, code, onType, problem, onPaste, onUse }: PasteProp
           <div className="code-field" data-wrong={problem !== undefined || undefined}>
             <Field label="The code" hideLabel placeholder="nl1.…" value={code} onChange={onType} autoComplete="off" autoCorrect="off" spellCheck="false" />
           </div>
-          {isTyped ? <Big look="yes" onPress={onUse}>Use this code</Big> : <Big look="yes" onPress={onPaste}>{problem === undefined ? 'Paste' : 'Paste the new one'}</Big>}
+          {isTyped ? <Big look="yes" onPress={onUse}>Use this code</Big> : <Big look="yes" onPress={onPaste}>{problem === undefined ? 'Paste' : 'Paste new code'}</Big>}
         </>
       }
     >
@@ -101,8 +101,8 @@ export function Paste({ scan, code, onType, problem, onPaste, onUse }: PasteProp
               <StatusMark kind="stuck" size={22} silent />
               <span>
                 {problem === 'old'
-                  ? <><strong>This code is too old.</strong> It works once, and for five minutes. </>
-                  : <><strong>This isn’t the code of a Mac.</strong> It begins with nl1. </>}
+                  ? <><strong>This code expired.</strong> Each code works once within five minutes. </>
+                  : <><strong>This isn’t a Mac pairing code.</strong> Mac codes start with nl1. </>}
                 Press <strong>Copy the code</strong> on your Mac again, then paste the new one.
               </span>
             </p>
@@ -129,7 +129,7 @@ export function Digits({ digits, onDifferent }: { digits: string; onDifferent: (
   return (
     <Screen label="Does your Mac show the same number?" isLowPlain low={<Big onPress={onDifferent}>The numbers are different</Big>}>
       <div className="pair-page pair-first">
-        <Says title="Does your Mac show the same number?">If it does, this phone really talks to your Mac, and to nobody else.</Says>
+        <Says title="Does your Mac show the same number?">If the numbers match, this phone is connected only to your Mac.</Says>
         <p className="digits" role="img" aria-label={digits.split(/(?=.)/).join(' ')}><span>{digits.slice(0, 3)}</span><span>{digits.slice(3)}</span></p>
         <p className="digits-next" role="status"><span className="turns" aria-hidden="true" /><span>Now press <strong>Yes, that’s my phone</strong> on your Mac. Until then this phone gets nothing.</span></p>
       </div>
@@ -145,13 +145,13 @@ export function NotPaired({ why, scan }: {
   scan: string
 }) {
   const [title, text] = {
-    different: ['This phone isn’t paired', 'If they differ, press No, stop on your Mac, too. Then nobody is let in. After that, add a phone there again, and scan the new picture.'],
-    no: ['Your Mac said no', 'This phone got nothing. To try it again, add a phone on your Mac, and scan the new picture.'],
-    old: ['That took too long', 'A picture works once, and for five minutes. Add a phone on your Mac again, and scan the new one.'],
-    two: ['Two phones used this picture', 'So your Mac let neither in. Somebody else may have it. Add a phone on your Mac again, and show the new picture to nobody.'],
+    different: ['This phone isn’t paired', 'If the numbers differ, stop pairing on your Mac too. No one gets access. Add a phone again on your Mac and scan the new code.'],
+    no: ['Your Mac declined pairing', 'This phone received nothing. Add a phone again on your Mac and scan the new code.'],
+    old: ['Pairing timed out', 'Each code works once within five minutes. Add a phone again on your Mac and scan the new code.'],
+    two: ['Two phones used this code', 'Your Mac blocked both phones. Someone else may have the code. Add a phone again on your Mac and keep the new code private.'],
   }[why]
   return (
-    <Screen label={title ?? ''} isLowPlain low={<Big look="yes" href={scan}>Scan a new picture</Big>}>
+    <Screen label={title ?? ''} isLowPlain low={<Big look="yes" href={scan}>Scan a new code</Big>}>
       <div className="pair-page pair-first"><Says title={title ?? ''}>{text}</Says></div>
     </Screen>
   )
@@ -189,12 +189,12 @@ export function Paired({ issues, waiting, example, onAskIPhone, notNow }: Paired
           <ul className="has">{has.map((one) => <li key={one}><StatusMark kind="done" size={21} silent /><span>{one}</span></li>)}</ul>
         </div>
         <div className="pair-tell">
-          <h2>Should it tell you when an agent needs you?</h2>
+          <h2>Get notified when an agent needs you?</h2>
           <div className="notice" role="img" aria-label={`What a notice looks like: ${example}. Open Nonlinear to answer.`}>
             <AppIcon size={40} />
             <span aria-hidden="true"><span><strong><Words>{example}</Words></strong><span>now</span></span>Open Nonlinear to answer.</span>
           </div>
-          <Small>It says who and why. What is in your issues never stands on the locked screen.</Small>
+          <Small>Notifications say who needs you and why. Issue contents never appear on the lock screen.</Small>
         </div>
       </div>
     </Screen>

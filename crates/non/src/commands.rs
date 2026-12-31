@@ -821,7 +821,7 @@ impl Ready {
                             let mut line = show.list(&[item.issue]);
                             if let Some(away) = item.away {
                                 line.push_str(&format!(
-                                    "\nDeferred until {}.",
+                                    "\nSnoozed until {}.",
                                     away.until_ms
                                         .map(|ms| nonlinear_wire::Times::here().at(ms))
                                         .or(away.until)

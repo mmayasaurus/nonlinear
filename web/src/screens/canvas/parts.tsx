@@ -64,7 +64,7 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
       <span ref={button} className="canvas-ring-more"><IconButton icon="more" label={`More about ${title}`} size={26} aria-expanded={isOpen} onPress={() => { onOpenChange(!isOpen) }} /></span>
       <Menu label={title} {...hangs} isOpen={isOpen} width={250} onOpenChange={onOpenChange} {...back}>
         <MenuItem icon="comment" off={readOnly} right={<Keys press={['N']} />} onAction={does.onNote}>Add a note</MenuItem>
-        <MenuItem icon="write" off={readOnly} onAction={does.onDraw}>Draw on it</MenuItem>
+        <MenuItem icon="write" off={readOnly} onAction={does.onDraw}>Draw on this part</MenuItem>
         <MenuItem icon="crew" off={no} onAction={does.onChange}>Change this…</MenuItem>
         <MenuItem icon="mock" off={no} onAction={does.onVersions}>Ask for versions of this part…</MenuItem>
         <MenuRule />
@@ -72,7 +72,7 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
         <MenuItem icon="brush" off={no} onAction={() => { setSmall('color') }}>Change color…</MenuItem>
         <MenuItem icon="nobody" off={no} onAction={() => { does.onTo({ hidden: !part.hidden }) }}>{part.hidden ? 'Show' : 'Hide'}</MenuItem>
         <MenuRule />
-        <MenuItem icon="point" off={does.onAround ? undefined : 'There’s no larger part to select.'} right={<Keys press={['⌥', '↑']} />} onAction={() => { does.onAround?.() }}>Select the part around it</MenuItem>
+        <MenuItem icon="point" off={does.onAround ? undefined : 'There’s no larger part to select.'} right={<Keys press={['⌥', '↑']} />} onAction={() => { does.onAround?.() }}>Select enclosing part</MenuItem>
         <MenuItem icon="docs" onAction={does.onCopy}>Copy HTML</MenuItem>
       </Menu>
       {small !== null && (

@@ -358,6 +358,6 @@ test('the name of a folder that nobody made is named when the sidebar goes', asy
   await page.keyboard.press('Escape')
   // Preferences have a sidebar of their own.
   await others(page, 'preferences')
-  await expect(page.getByRole('status').filter({ hasText: '“Someday” wasn’t saved' })).toContainText('You went on before the folder was made.')
+  await expect(page.getByRole('status').filter({ hasText: '“Someday” wasn’t saved' })).toContainText('You left before the folder was created.')
   await expectSent(page)
 })

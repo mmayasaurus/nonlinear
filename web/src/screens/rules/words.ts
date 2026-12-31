@@ -13,7 +13,7 @@ export interface Piece {
 }
 
 const chosen = (text: string): Piece => ({ text, isChosen: true })
-const GONE = 'something that is gone'
+const GONE = 'an unavailable item'
 
 /** The first owner or label in what a change of one adds. */
 export function added(to: unknown): unknown {
@@ -208,7 +208,7 @@ export function clashOf(rules: readonly RuleView[], draft: RuleDraft, known?: Kn
   return null
 }
 
-const wins: Record<Exclude<Sets, OwnBy>, string> = { where: 'says where it goes', type: 'sets the type', project: 'sets the project', priority: 'sets the priority', owners: 'sets the owner' }
+const wins: Record<Exclude<Sets, OwnBy>, string> = { where: 'sets the destination', type: 'sets the type', project: 'sets the project', priority: 'sets the priority', owners: 'sets the owner' }
 
 export function clashSaid({ rule, sets, theirs, ours }: Clash, known: Known): { what: string; why: string } {
   return {
@@ -222,7 +222,7 @@ const times = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seve
 /** What happened when two rules handed an issue back and forth. */
 export function circleSaid({ issue, team, rule, times: count }: { issue: string; team: string; rule: string; times: number }): string {
   const after = times[count] === undefined || count < 1 ? `After ${String(count)} times` : `After the ${times[count] ?? ''} time`
-  return `It moved ${issue} to the team ${team}, and their rule “${rule}” moved it back. ${after} Nonlinear turned both rules off. ${issue} stayed in Triage for you.`
+  return `This rule moved ${issue} to ${team}. Their rule “${rule}” moved it back. ${after}, Nonlinear turned off both rules. ${issue} stayed in Triage for your review.`
 }
 
 /** Whether it is there for what comes from outside, alone or with something else. */
@@ -240,7 +240,7 @@ export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | '
   const trigger = rule.options?.when ?? 'enters_triage'
   if (typeof trigger === 'object' && 'clock' in trigger) return `${repeatWords({ ...trigger.clock, each: 1 })}, file an issue from “${rule.name}”.`
   const start = typeof trigger === 'string' ? {
-    enters_triage: 'an issue enters Triage', filed: 'an issue is filed', got_stuck: 'an issue gets stuck',
+    enters_triage: 'an issue enters Triage', filed: 'an issue is created', got_stuck: 'an issue gets stuck',
     sent_back: 'an issue is sent back for the second time', parts_ended: 'the last sub-issue closes',
   }[trigger] : 'changed' in trigger ? trigger.changed === 'own' ? 'a custom field changes' : `the ${trigger.changed.replaceAll('_', ' ')} changes` :
     `the status changes to ${known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE}`

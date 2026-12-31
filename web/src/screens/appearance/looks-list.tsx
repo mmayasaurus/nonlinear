@@ -89,14 +89,14 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
                     <strong><Words>{one.name}</Words></strong>
                     <span className="looks-quiet looks-small">{noteOfLook(one.look, own)}</span>
                   </MayBeOff>
-                  <span className="looks-tick">{one.id === on && <Icon name="check" color="acc" label="This one is on" />}</span>
+                  <span className="looks-tick">{one.id === on && <Icon name="check" color="acc" label="Current look" />}</span>
                   <Menu
                     label={one.name}
                     width={214}
                     returnTo={() => lineOf(one.id)}
                     button={<IconButton icon="more" iconSize={18} size={32} label={`More about ${one.name}`} off={off} />}
                   >
-                    <MenuItem icon="write" onAction={() => { setRenames(one.id) }}>Change its name</MenuItem>
+                    <MenuItem icon="write" onAction={() => { setRenames(one.id) }}>Rename</MenuItem>
                     <MenuItem
                       icon="trash"
                       onAction={() => {
@@ -117,7 +117,7 @@ export function LooksList({ name, saved, on, own, onChoose, onName, onTrash, sav
             </li>
           ))}
         </ul>
-        {saved.length === 0 && <p className="looks-saved-none">You have saved none yet.</p>}
+        {saved.length === 0 && <p className="looks-saved-none">No saved looks yet.</p>}
         <p className="looks-saved-foot">A saved look includes your colors, fonts, icons and row height.</p>
         {save && <div className="looks-saved-save">{save}</div>}
       </div>
@@ -168,7 +168,7 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, onCha
   }
   return (
     <FieldAsk
-      title="What is it called?"
+      title="Name this look"
       side="bottom end"
       width={300}
       isOpen={isOpen}
@@ -179,7 +179,7 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, onCha
       button={<Button icon="plus" off={off}>Save this look…</Button>}
       answers={(close) => (
         <>
-          <Button look="primary" isDisabled={now === '' || isTwice} isPending={isSaving} onPress={save}>Save the look</Button>
+          <Button look="primary" isDisabled={now === '' || isTwice} isPending={isSaving} onPress={save}>Save look</Button>
           <Button look="quiet" onPress={close}>Cancel</Button>
         </>
       )}
@@ -192,7 +192,7 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, onCha
         }}
       >
         <Field
-          label="Name of the look"
+          label="Look name"
           hideLabel
           look="medium"
           autoFocus
@@ -201,7 +201,7 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, onCha
             onType(() => to)
             onChanged?.()
           }}
-          {...(isTwice && now !== '' && { error: 'Another look is called that already.' })}
+          {...(isTwice && now !== '' && { error: 'A look with this name already exists.' })}
         />
         <Refused what="Not saved." isKept>{refused}</Refused>
       </div>

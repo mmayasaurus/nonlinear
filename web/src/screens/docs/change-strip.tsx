@@ -65,8 +65,8 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
                     wasTaken()
                     setTaken(version)
                     const note = [
-                      stayed > 0 && `${placesInWords(stayed)} stayed, because somebody has written there since.`,
-                      isWritten && 'The words that you haven’t saved yet still have it in them.',
+                      stayed > 0 && `Skipped ${placesInWords(stayed)} with newer edits.`,
+                      isWritten && 'Your unsaved text still includes the change.',
                     ].filter((one) => one !== false)
                     toast({ text: `Undid changes by ${whoIs(by)}`, icon: 'undo', ...(note.length > 0 && { note: note.join(' ') }) })
                   })

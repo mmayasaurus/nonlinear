@@ -80,7 +80,7 @@ export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'
         </section>
       )}
       {isSmall ? [ideas, picks] : [picks, ideas]}
-      {isStillAt && <p className="opened-note"><Words>{`${who} goes on with ${at} in the meantime.`}</Words></p>}
+      {isStillAt && <p className="opened-note"><Words>{`${who} keeps working on ${at}.`}</Words></p>}
     </Opened>
   )
 }

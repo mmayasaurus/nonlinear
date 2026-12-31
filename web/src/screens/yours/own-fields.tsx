@@ -75,7 +75,7 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
   }
   const onPick: KindProps['onPick'] = (change) => {
     // The list closes by itself when the server goes away. What was ticked in it isn't gone without a word.
-    if (off !== undefined) toast({ text: `“${field.name}” stays as it was`, note: `What you ticked wasn’t saved. ${off}.` })
+    if (off !== undefined) toast({ text: `“${field.name}” is unchanged`, note: `Your selection wasn’t saved. ${off}.` })
     else if (!isGoing) fields.onPick(field, change)
   }
   const kind = { field, value, isGoing, onFill, onPick }
@@ -333,7 +333,7 @@ interface TypedProps extends KindProps, ReturnType<typeof useTyped> {
   nameOf: Fields['nameOf']
 }
 
-const labels = { text: 'What stands there', number: 'A number', link: 'An address' } as const
+const labels = { text: 'Current value', number: 'A number', link: 'An address' } as const
 
 /** A text, a number or a link, in a small window. What was typed stays a draft until the server
     has it. "Cancel" only closes the window. */
@@ -383,7 +383,7 @@ function Typed({ field, value, isGoing, kind, shown, text, now, isOther, wrong, 
             autoFocus
             value={text}
             {...(wrong !== undefined && { error: wrong })}
-            {...(isOther && wrong === undefined && { hint: <>Somebody changed it while you were writing. Now it says “{shown === '' ? 'nothing' : <Words>{shown}</Words>}”.</> })}
+            {...(isOther && wrong === undefined && { hint: <>This value changed while you were editing. It’s now “{shown === '' ? 'nothing' : <Words>{shown}</Words>}”.</> })}
             onChange={onType}
           />
         </EnterSaves>

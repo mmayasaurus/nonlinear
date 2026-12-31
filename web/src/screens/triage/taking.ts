@@ -57,7 +57,7 @@ function valueSaid(field: Asked, value: string | number | null, projects: Projec
 export function takingSaid({ to, given }: Taking, projects: Projects): string {
   return [
     ...asked.flatMap((field) => (given[field] === undefined ? [] : [`${names[field]}: ${valueSaid(field, given[field], projects)}`])),
-    ...(to === null ? [] : [`It goes to ${to}`]),
+    ...(to === null ? [] : [`Moves to ${to}`]),
   ].join('\n')
 }
 
@@ -66,7 +66,7 @@ export function cameBetween({ given, from }: Taking, issue: InTriage, projects: 
   return asked.flatMap((field) => {
     const [now, chosen, was] = [issue[field], given[field], from[field]]
     if (chosen === undefined || was === undefined || now === was || now === chosen) return []
-    return [`${names[field]} is ${valueSaid(field, now, projects)} now. You chose ${valueSaid(field, chosen, projects)} before that came.`]
+    return [`${names[field]} changed to ${valueSaid(field, now, projects)} after you chose ${valueSaid(field, chosen, projects)}.`]
   })
 }
 
