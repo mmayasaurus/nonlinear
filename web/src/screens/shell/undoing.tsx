@@ -429,11 +429,13 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     return {
       sent: (answer) => { waitFor(answer, data) },
       saved: (answer) => {
-        if (way === 'none') {
+        const events = eventsIn(answer)
+        if (way === 'none' || (way === 'after answer' && wayBack(op, events) === 'none')) {
           note({ event: null, issues: [], data, op })
           return
         }
-        const [event] = eventsIn(answer)
+        if (how === 'first') return // The screen reports undoable changes.
+        const [event] = events
         const about = store.basics()
         if (event !== undefined) note({ event, issues: issuesIn(op), data, text: about && `${nameOfChange(op, about, store.calledNow)}.` })
       },

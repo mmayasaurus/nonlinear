@@ -97,8 +97,8 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
             title={textOf(writing, noteDraft(offer, 'title', one.key), one.title)}
             off={off}
             isBusy={isBusy}
-            onTick={(isOn) => { writing.write(noteDraft(offer, 'tick', one.key), isOn ? 'yes' : 'no', '', 'choice') }}
-            onTitle={(text) => { writing.write(noteDraft(offer, 'title', one.key), oneLine(text)) }}
+            onTick={(isOn) => { sending?.changed?.(); writing.write(noteDraft(offer, 'tick', one.key), isOn ? 'yes' : 'no', '', 'choice') }}
+            onTitle={(text) => { sending?.changed?.(); writing.write(noteDraft(offer, 'title', one.key), oneLine(text)) }}
           />
         ))}
       </ul>

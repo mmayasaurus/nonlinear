@@ -62,9 +62,10 @@ export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing,
 
 /** What a page shows, and below it the bar that says what a press does. */
 export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode }) {
+  const sheet = useGoesAway<HTMLDivElement>(toTheTop)
   return (
     <>
-      <div className="lead-sheet" data-place="plan">{children}</div>
+      <div ref={sheet} className="lead-sheet" data-place="plan">{children}</div>
       {bar}
     </>
   )
@@ -72,7 +73,8 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
 
 /** Where the focus goes when what had it goes with the page around it: to the title of the page
     that is there then. What isn't drawn can't have it. */
-export const toTheTop = () => [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? null
+export const toTheTop = () =>
+  [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? [...document.querySelectorAll<HTMLElement>('.lead-none h2')].find(isShown) ?? null
 
 /** Where the focus goes when the chat of the plan goes out of sight, or the button that leads to it:
     to that button if it is there, else to the title of the page, else to the page itself. */

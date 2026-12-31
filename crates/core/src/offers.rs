@@ -28,6 +28,7 @@ const DAY: Ms = 24 * 60 * 60 * 1000;
 /// the transaction that finishes it, under the same chat.answer event.
 pub(crate) fn propose(
     tx: &Tx,
+    project: i64,
     chat: i64,
     answer: i64,
     proposal: Proposal,
@@ -44,10 +45,6 @@ pub(crate) fn propose(
         .optional()?
     else {
         return Ok(false);
-    };
-    let project = match chat_project(conn, chat) {
-        Err(CoreError::Forbidden(_)) => return Ok(false),
-        other => other?,
     };
     let (issue, event) = match &proposal {
         Proposal::Issues(lines) => {
@@ -351,6 +348,9 @@ fn view(
     let state = match row.get::<_, String>(6)?.as_str() {
         "taken" => OfferState::Taken,
         "left" => OfferState::Left,
+        "over" if since.is_none() => {
+            OfferState::Over("This offer is from a backup. Ask for a new suggestion.".into())
+        }
         "over" => OfferState::Over("There’s a newer offer for this issue.".into()),
         _ if !active => {
             OfferState::Over("This chat no longer has the project’s orchestrator.".into())
@@ -382,7 +382,7 @@ fn view(
         state,
     };
     let mut notes = None;
-    if let (Some(id), Some(since)) = (issue, since) {
+    if let Some(id) = issue {
         let (what, why) = action(&proposal)?;
         offer.what = what;
         offer.why = why;
@@ -392,6 +392,7 @@ fn view(
             })?;
         offer.title = (!title.is_empty()).then_some(title);
         if offer.state == OfferState::Open {
+            let since = since.ok_or_else(changed)?;
             let target = Found {
                 id,
                 team,

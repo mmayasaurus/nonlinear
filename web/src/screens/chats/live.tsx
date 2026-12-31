@@ -33,6 +33,8 @@ import { priceLookupKey, type KeyModelPriceInfo, type KeyModelPrices } from '../
 import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/live-keys.tsx'
 import { fileLine } from '../new/kept.ts'
 import { useNewIssues } from '../new/live.tsx'
+import { askOfDraft } from '../../parts/question.tsx'
+import { ABOUT } from '../plan/talk.tsx'
 import { ProjectConversation } from '../plan/conversation.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -819,9 +821,11 @@ function ChatBody({ children, ...props }: ChatProps & Pick<LiveChatProps, 'child
 
 function ChatDraft({ chat }: { chat: number }) {
   const writing = useDrafts(`chat-${String(chat)}`)
-  return <YouWereWriting {...writing} gone={(name) =>
-    name === PICKS || name === CODE_QUOTES_DRAFT ? null : name === WORDS ? `in chat ${String(chat)}, which is no longer available` : 'in the settings of a chat that’s no longer available'
-  } />
+  return <YouWereWriting {...writing} gone={(name) => {
+    if (name === PICKS || name === CODE_QUOTES_DRAFT || name === ABOUT) return null
+    if (askOfDraft(name) !== null) return 'as an answer to a question in a chat that’s no longer available'
+    return name === WORDS ? `in chat ${String(chat)}, which is no longer available` : 'in the settings of a chat that’s no longer available'
+  }} />
 }
 
 // ---------------------------------------------------------------- Main screen (`/chats`)

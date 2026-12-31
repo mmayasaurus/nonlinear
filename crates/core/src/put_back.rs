@@ -499,6 +499,13 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         settled.untold = carried.untold;
     }
     chat_says::end_coming_through(&step_tx, chat_through)?;
+    // No old decision can be reopened by undo. A superseded offer keeps
+    // its issue event, but one from another day has no such baseline.
+    step_tx.conn.execute(
+        "UPDATE chat_offers SET state='over', choice_event=NULL, issue_event=NULL
+         WHERE state IN ('open','left') AND (?1 IS NULL OR answer<=?1)",
+        [chat_through],
+    )?;
     if clear_global {
         step_tx
             .conn

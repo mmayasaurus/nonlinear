@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -12,24 +13,26 @@ import { useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Assign } from './assign.tsx'
 import { useConversation, useTake } from './conversation.tsx'
-import { PlanFrame, Sheet, SheetHead, toTalk } from './frame.tsx'
+import { PlanFrame, Sheet, SheetHead, toTalk, toTheTop } from './frame.tsx'
 import type { ChatProps } from './from-chats.ts'
 import { ImportNotes } from './import-notes.tsx'
-import { canLead, NobodyLeads } from './lead-set.tsx'
+import { activeLead, NobodyLeads } from './lead-set.tsx'
 import { Live } from './live.tsx'
 import { Notes } from './notes.tsx'
 import { askAbout, goToLine, Talk } from './talk.tsx'
-import { leadName } from './words.ts'
+import { goneFrom, leadName } from './words.ts'
 
 export function useProjectChat(project: ProjectView) {
-  return useAnswer(project.orchestrator ? { window: { chats: { plan: { project: project.id } } } } : undefined, { parts: ['projects', 'chats', 'crew', 'trash'] })
+  const { crew } = useBasics()
+  const eligible = activeLead(project, crew)
+  const { answer, problem } = useAnswer(eligible ? { window: { chats: { plan: { project: project.id } } } } : undefined, { parts: ['projects', 'chats', 'crew', 'trash'] })
+  return { answer: eligible ? answer : null, problem, eligible }
 }
 
 /** The orchestrator lives on the project's Plan tab. No conversation is created by looking at it. */
 export function ProjectOrchestrator({ project }: { project: ProjectView }) {
-  const { answer, problem } = useProjectChat(project)
-  const { crew } = useBasics()
-  const eligible = crew.some((one) => one.name === project.orchestrator && canLead(one, project))
+  const { answer, problem, eligible } = useProjectChat(project)
+  const writing = useDrafts(`project-${String(project.id)}`)
   const [choosing, choose] = useState(false)
   const off = useNotNow()
   const change = useRef<HTMLButtonElement>(null)
@@ -42,17 +45,18 @@ export function ProjectOrchestrator({ project }: { project: ProjectView }) {
   )
   return (
     <>
+      {answer === null && <YouWereWriting {...writing} gone={(name) => goneFrom(name, undefined, undefined)} />}
       {!project.orchestrator ? <NobodyLeads onChoose={setup} off={off} /> : answer === undefined ? <Problem>{problem}</Problem> : answer === null ? (
         <div className="lead-none">
           <div>
             {eligible ? (
               <>
-                <h2>Set up a chat with <Words>{leadName(project).name}</Words></h2>
+                <h2 tabIndex={-1}>Set up a chat with <Words>{leadName(project).name}</Words></h2>
                 <p>Choose a model to start this project’s conversation.</p>
               </>
             ) : (
               <>
-                <h2>Choose another orchestrator</h2>
+                <h2 tabIndex={-1}>Choose another orchestrator</h2>
                 <p>This agent no longer works on the project. Choose someone from one of its teams.</p>
               </>
             )}
@@ -68,15 +72,20 @@ export function ProjectOrchestrator({ project }: { project: ProjectView }) {
 function Remove({ project }: { project: ProjectView }) {
   const undoing = useUndoing()
   const removing = useSend(undoing.sent)
+  const sent = useSentIt(removing.isSaving)
+  const button = useGoesAway<HTMLButtonElement>(toTheTop, sent.isOwn)
   const off = useNotNow()
   return (
     <>
       <Button
+        ref={button}
         look="quiet"
         off={off}
         isPending={removing.isSaving}
         onPress={() => {
+          sent.sent()
           removing.send({ edit: [{ what: { project: project.id }, changes: [{ field: 'orchestrator', from: project.orchestrator, to: null }] }] }, (events) => {
+            sent.taken()
             undoing.changed(`Removed the orchestrator from ${project.name}. The conversation stays in Chats.`, events ?? [], [])
           })
         }}
@@ -160,7 +169,7 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
           {...{ lead, face, writing, off, onTalk }}
           project={project.name}
           sending={taking}
-          onMake={(taken, then) => { take(item, taken, then) }}
+          onMake={(taken, then) => { take(item, taken, () => { then(); review('') }) }}
           onNotNow={() => { review('') }}
         />
       ) : (

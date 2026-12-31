@@ -7,7 +7,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { askOfDraft, questionOf } from '../../parts/question.tsx'
+import { askOfDraft, goneAnswer, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { isShown } from '../../parts/stays-shown.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
@@ -21,12 +21,12 @@ import {
   type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
-import { toTalk } from './frame.tsx'
+import { toTalk, toTheTop } from './frame.tsx'
 import { Live, type IssuesHere } from './live.tsx'
 import type { BelowAll } from './made-of.ts'
 import { Asks, Offer, Rests, Step } from './offer.tsx'
 import { PageHeadTabs, type PageTab } from './tabs.tsx'
-import { ask, cut, intoLine, type LeadName } from './words.ts'
+import { ask, cut, intoLine, memberName, type LeadName } from './words.ts'
 import './plan.css'
 
 /** The draft that says which issue the next message is about, among those of the chat. */
@@ -108,7 +108,7 @@ function One(props: TalkProps | Panel) {
   const last = said.at(-1)
   const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
   // Whoever closes it did so here. Else the keys rest.
-  const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : undefined)
+  const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : toTheTop)
   const field = () => panel.current?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
   /** Where the focus goes from what hangs on the chat. A narrower window can have hidden the chat. */
   const toLine = () => {
@@ -127,9 +127,7 @@ function One(props: TalkProps | Panel) {
     const asked = askOfDraft(draft)
     if (asked !== null) {
       const one = said.flatMap((it) => below[it.id]?.asks ?? []).find(({ id }) => id === asked)
-      if (one?.answer === null || sent[askPlace(asked)]?.isSaving) return null
-      if (one) return `as an answer to “${questionOf(one.question).asked}”, which is over`
-      return page.more ? null : 'as an answer to a question that is over'
+      return sent[askPlace(asked)]?.isSaving ? null : goneAnswer(one, page.more)
     }
     const setting = settingOfDraft(draft)
     if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
@@ -231,7 +229,7 @@ function One(props: TalkProps | Panel) {
                     key={`offer ${String(offer.id)}`}
                     {...card}
                     offer={offer}
-                    nameOf={(crew) => known.crew.find(({ id }) => id === crew)?.name ?? 'somebody else'}
+                    nameOf={(crew) => memberName(known, crew)}
                     taking={sent[takePlace(offer.id)]}
                     leaving={sent[leavePlace(offer.id)]}
                     onTake={(then) => { actions.onTakeOffer(offer.id, then) }}

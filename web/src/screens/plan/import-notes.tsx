@@ -9,9 +9,20 @@ import { Refused } from '../../parts/refused.tsx'
 import { useSend, useStore } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { isBusy, modelOf, whyNoSending, type ChatProps } from './from-chats.ts'
-import { intoLine } from './words.ts'
+import { intoLine, NOTES } from './words.ts'
 
-const NOTES = 'lead notes'
+// MAX_TEXT in wire/call.rs. Drafts and chat messages count Unicode characters.
+const MAX_TEXT = 2_000_000
+const tooLong = 'These notes are too long for one message. Add a shorter section at a time.'
+
+function fits(text: string) {
+  let count = text.length
+  // A surrogate pair takes two places in the string but counts once.
+  if (count > MAX_TEXT) {
+    for (const letter of text) count -= letter.length - 1
+  }
+  return count <= MAX_TEXT
+}
 
 /** Notes have their own draft. A half-written question and files waiting in the chat stay there. */
 export function ImportNotes({ project, chat, writing }: { project: ProjectView; chat: ChatProps; writing: Drafting }) {
@@ -25,7 +36,13 @@ export function ImportNotes({ project, chat, writing }: { project: ProjectView; 
   const { page, models, more, companyKeys, off } = chat
   const model = modelOf(page.chat, models)
   const waits = off ?? whyNoSending(page, model && more?.[model.id], companyKeys)
+    ?? (isBusy(page.chat) ? 'Wait for the current answer to finish.' : undefined)
   const add = (file: File) => {
+    // At most four UTF-8 bytes per character and an optional byte order mark.
+    if (file.size > 4 * MAX_TEXT + 3) {
+      tell(tooLong)
+      return
+    }
     const data = store.whichData()
     tell(undefined)
     read(true)
@@ -37,7 +54,12 @@ export function ImportNotes({ project, chat, writing }: { project: ProjectView; 
         return
       }
       const current = store.drafts(`project-${String(project.id)}`)
-      writing.write(NOTES, intoLine(textOf(current, NOTES), words))
+      const combined = intoLine(textOf(current, NOTES), words)
+      if (!fits(combined)) {
+        tell(tooLong)
+        return
+      }
+      writing.write(NOTES, combined)
       sending.changed()
     }).catch(() => {
       read(false)
@@ -65,7 +87,7 @@ export function ImportNotes({ project, chat, writing }: { project: ProjectView; 
           actions={
             <>
               <Button isDisabled={!canClose} onPress={() => { show(false) }}>Not now</Button>
-              <Button look="primary" off={waits} isPending={sending.isSaving} isDisabled={reading || !notes.trim() || isBusy(page.chat)} onPress={send}>Suggest issues</Button>
+              <Button look="primary" off={waits} isPending={sending.isSaving} isDisabled={reading || !notes.trim()} onPress={send}>Suggest issues</Button>
             </>
           }
         >

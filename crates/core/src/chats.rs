@@ -101,7 +101,12 @@ impl Store {
         owner_only(ctx)?;
         let (_, in_copies, _) =
             crate::put_back::highest_known(self.dir(), &self.last_chat_in_copies, false);
-        self.write(ctx, "chat_new", input, |tx| {
+        let op = if lead.is_some() {
+            "chat_lead"
+        } else {
+            "chat_new"
+        };
+        self.write(ctx, op, input, |tx| {
             if let Some((project, crew)) = lead {
                 if !crate::orchestrator::active(tx.conn, project)?.is_some_and(|role| role.crew == crew) {
                     return Err(CoreError::Forbidden(

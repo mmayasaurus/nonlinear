@@ -3,6 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { issueId } from '../../parts/pieces.ts'
+import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useRows, useSend, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { AskView } from '../../wire/AskView.ts'
@@ -12,12 +13,12 @@ import { useOlderRows } from '../history/titles.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { ChatProps } from './from-chats.ts'
-import { canLead } from './lead-set.tsx'
+import { activeLead } from './lead-set.tsx'
 import { Live } from './live.tsx'
 import type { BelowAll, NotesTaken } from './made-of.ts'
 import { Asks, Long, Offer } from './offer.tsx'
 import { ABOUT } from './talk.tsx'
-import { ask, leadName, tookInWords, type LeadName } from './words.ts'
+import { ask, leadName, memberName, tookInWords, type LeadName } from './words.ts'
 
 export const planHref = (project: number, notes?: number) =>
   addressOf('/project/:project/:page?', { project }) + '?way=orchestrator' + (notes === undefined ? '' : '&notes=' + String(notes))
@@ -25,12 +26,16 @@ export const planHref = (project: number, notes?: number) =>
 /** The card and the list of edited titles make the same decision, against the same version. */
 export function useTake() {
   const undoing = useUndoing()
-  const taking = useSend(undoing.sent)
-  const { crew } = useBasics()
-  const nameOf = (number: number) => crew.find(({ id }) => id === number)?.name ?? 'somebody else'
+  const taking = useSend()
+  const known = useBasics()
+  const nameOf = (number: number) => memberName(known, number)
   const take = ({ seal, offer }: ChatOffer, taken: NotesTaken, then: () => void) => {
     taking.send({ window: { chats: { take_offer: { id: offer.id, seal, taken: [...taken] } } } }, (result) => {
-      if (result) undoing.changed(tookInWords({ ...offer, state: 'taken' }, nameOf) + '.', result.events, result.issues)
+      if (result) {
+        const text = tookInWords({ ...offer, state: 'taken' }, nameOf) + '.'
+        if (result.events.length === 0) toast({ text })
+        else undoing.changed(text, result.events, result.issues)
+      }
       then()
     })
   }
@@ -125,10 +130,10 @@ export function useConversation(props: ChatProps) {
   const chat = props.page.chat
   const project = known.projects.find(({ id }) => id === chat.lead_project)
   const crew = known.crew.find(({ id }) => id === chat.lead_crew)
-  const active = !!project && !!crew && crew.name === project.orchestrator && canLead(crew, project)
+  const active = !!project && !!crew && activeLead(project, known.crew) === crew
   const lead = leadName(active ? project : { shown_name: null })
   const face = (active ? project.orchestrator_face : undefined) ?? crew?.portrait ?? null
-  const { answer, problem } = useAnswer({ window: { chats: { offers: { chat: chat.id } } } }, { parts: ['chats', 'projects', 'crew', 'trash'], anyIssue: true })
+  const { answer, problem } = useAnswer({ window: { chats: { offers: { chat: chat.id } } } }, { parts: ['chats', 'projects', 'crew', 'trash', 'teams'], anyIssue: true })
   const offers = useMemo(() => new Map(answer?.map((one) => [one.answer, one])), [answer])
   // While the last block comes in, it is neither prose nor a button. Only the server can make it a card.
   const said = useMemo(() => props.page.said.map((one) => {

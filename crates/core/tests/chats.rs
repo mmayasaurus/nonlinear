@@ -2851,6 +2851,24 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     fs::write(folder.join("left-by-the-program"), "x").unwrap();
     let before = page(&b.store, chat);
 
+    let agent = b.agent("agent-a", "one");
+    common::led_by(&b, agent.id);
+    let plan = common::edits::lead_chat(&b);
+    let propose = || {
+        common::edits::suggest(
+            &b,
+            plan,
+            "Keep drafts.",
+            json!({"issues":[{"title":"Drafts","sentence":"Keep drafts."}]}),
+        )
+    };
+    let first = propose();
+    let offered = b.store.offers(&owner_ctx(), plan).unwrap();
+    b.store
+        .leave_offer(&owner_ctx(), first, &offered[0].seal)
+        .unwrap();
+    propose();
+
     let snapshot = b.store.back_up().unwrap();
     let all_backups = snapshot.dir.parent().unwrap();
     assert!(!snapshot.dir.join("chats").exists());
@@ -2860,6 +2878,11 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     let restored = restore_into(&snapshot.dir, &home).unwrap();
     assert_eq!(restored.missing, [""; 0]);
     let store = open(&home);
+    store.after_going_back().unwrap();
+    let offers = store.offers(&owner_ctx(), plan).unwrap();
+    assert!(offers.len() == 2 && offers.iter().all(|one|
+        matches!(&one.offer.state, nonlinear_wire::OfferState::Over(why) if why.contains("backup"))
+    ));
     assert_eq!(page(&store, chat), before);
     assert_eq!(
         fs::read(store.blob_path(&sha).unwrap()).unwrap(),

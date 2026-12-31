@@ -314,6 +314,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("pick_key_model", Err(SETTING)),
     ("chat_new", Err(NEW)),
     (
+        "chat_lead",
+        Err("To change the orchestrator’s chat, open the project’s plan."),
+    ),
+    (
         "chat_say",
         Err(
             "You can't undo sending a chat message, because a model may have read it. \

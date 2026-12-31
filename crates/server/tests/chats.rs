@@ -4136,8 +4136,11 @@ async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_r
         }]})
     };
     s.call(&page, choose(Value::Null, json!(crew))).await.ok();
-    s.issue("private-to-another-project").await;
+    let outside = s.issue("private-to-another-project").await;
     s.call(&page, json!({"create":{"issue":{"title":"Check the spelling","project":project,"description":"Only this issue’s details.","outside":true},"anyway":true}})).await.ok();
+    s.store
+        .relate(&owner_ctx(), &outside, "blocks", "TST-2")
+        .unwrap();
     let models = s.call(&page, chats(json!("models"))).await.ok();
     let open =
         chats(json!({"lead":{"project":project,"crew":crew,"model":models[0]["id"],"tuning":{}}}));
@@ -4164,6 +4167,7 @@ async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_r
     let sent = &fake.sent()[0].words;
     assert!(sent.contains("Check the spelling") && sent.contains("Written by someone outside"));
     assert!(!sent.contains("private-to-another-project"));
+    assert!(!sent.contains(&outside));
     assert!(sent.ends_with("> Keep the text."));
     assert!(!sent.contains("Only this issue’s details."));
     let answer = page_of(&s, &page, chat).await;

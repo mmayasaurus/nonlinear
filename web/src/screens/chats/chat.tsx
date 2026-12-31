@@ -5,6 +5,7 @@ import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { askOfDraft, goneAnswer } from '../../parts/question.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
@@ -57,6 +58,7 @@ export function Chat(props: ChatProps) {
 
 function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
+  const modelOff = off ?? sendOff
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
@@ -87,8 +89,10 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
   const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
-  /** What was typed for a setting that this model doesn't have. */
+  /** Answers to closed questions and settings this model no longer has. */
   const gone = (draft: string) => {
+    const asked = askOfDraft(draft)
+    if (asked !== null) return goneAnswer(said.find((one) => one.ask?.id === asked)?.ask, page.more)
     const setting = settingOfDraft(draft)
     if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
     const label = models.flatMap(({ can }) => can.map(plainSetting)).find((one) => one.name === setting)?.label ?? setting
@@ -221,7 +225,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
-            {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
+            {does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
             <MenuRule />
@@ -257,7 +261,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
           {/* VoiceOver only reads out what comes into something that it knows. */}
           <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
-            <AllOff value={off}>
+            <AllOff value={modelOff}>
               <Trouble
                 {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }}
                 returnTo={field}
@@ -277,7 +281,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
-      <AllOff value={off}>
+      <AllOff value={modelOff}>
         <Write
           to={chat.model}
           {...{ writing, files, saving, does }}
@@ -289,6 +293,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
           onOpenQuote={handleOpenQuote}
           tune={
             <Tune
+              off={modelOff}
               {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
               more={about}
               isOpen={opens === 'tune'}
@@ -377,14 +382,14 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, text
           onMoney={does.onMoney}
           onClose={() => { setOpens(null) }}
           returnTo={field}
-          off={off}
+          off={modelOff}
         />
       )}
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
           {...{ models, accounts, companyKeys, keyPrices, more, isLoading }}
-          off={off ?? whyNotNow}
+          off={modelOff ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(along, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
           isChosen={chosen !== undefined}

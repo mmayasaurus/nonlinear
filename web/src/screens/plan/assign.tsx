@@ -2,19 +2,23 @@ import { useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { same } from '../../store/shown.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useKeyModels, useSharedChatsData } from '../chats/live.tsx'
 import { toSend } from '../crew/agent-draft.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { accountOf, BY_CHATS } from './from-chats.ts'
+import { accountOf, BY_CHATS, modelOf } from './from-chats.ts'
 import { LeadSet } from './lead-set.tsx'
 
 /** Keep the role the owner saw when opening the form. A different choice in another
     window must be reported by the edit, even while a new crew member is being added. */
 export function Assign({ project, chat, returnTo, close }: { project: ProjectView; chat: number | null | undefined; returnTo: ReturnTo; close: () => void }) {
-  const [was, setWas] = useState(project)
+  const [initial] = useState(project)
+  const [savedRole, setSavedRole] = useState<ProjectView>()
+  // Undo can put the original role back while a failed chat is still open for retry.
+  const was = savedRole && project.orchestrator === savedRole.orchestrator ? savedRole : initial
   const store = useStore()
   const undoing = useUndoing()
   const { crew, retired } = useBasics()
@@ -60,7 +64,7 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
             ]
             const start = () => {
               if (store.whichData() !== data) return
-              open.send({ window: { chats: { lead: { project: projectId, crew: id, model: picked.id, tuning } } } }, () => {
+              const finish = () => {
                 if (store.whichData() !== data) return
                 then()
                 if ('new' in who) {
@@ -68,16 +72,20 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
                   writing.putAway('lead who', String(id))
                 }
                 close()
-              })
+              }
+              // Tuning is a patch. Settings left out of it stay as they are.
+              if (currentChat?.chat.lead_crew === id && modelOf(currentChat.chat, [picked])
+                && Object.entries(tuning).every(([key, value]) => same(currentChat.tuning[key], value))) finish()
+              else open.send({ window: { chats: { lead: { project: projectId, crew: id, model: picked.id, tuning } } } }, finish)
             }
-            if (changes.every(({ from, to }) => JSON.stringify(from) === JSON.stringify(to))) start()
+            if (changes.every(({ from, to }) => same(from, to))) start()
             else edit.send({ edit: [{ what: { project: projectId }, changes }] }, (events) => {
               if (store.whichData() !== data) return
               // If only opening the conversation fails, the saved role is the starting point for a retry.
               const saved = { ...was, orchestrator: name, shown_name: shown, orchestrator_model: model, orchestrator_tuning: tuning }
               if (face === null) delete saved.orchestrator_face
               else saved.orchestrator_face = face
-              setWas(saved)
+              setSavedRole(saved)
               undoing.changed(`Assigned an orchestrator to ${project.name}.`, events ?? [], [])
               start()
             })

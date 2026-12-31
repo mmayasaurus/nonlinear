@@ -1,7 +1,7 @@
 //! A private chat with a fresh view of this project. No words, including
 //! those in a proposal, can make a decision or run a program.
 
-use nonlinear_wire::{Proposal, quoted_from};
+use nonlinear_wire::{Flag, Proposal, quoted_from};
 use rusqlite::OptionalExtension;
 use serde_json::json;
 
@@ -65,13 +65,23 @@ impl Store {
             // No unrelated fields, repository details, or the contents of other chats.
             let visible: std::collections::HashSet<_> =
                 rows.iter().map(|(_, row)| row.id.as_str()).collect();
-            let issues: Vec<_> = rows.iter().map(|(_, row)| json!({
-                "id": row.id, "title": row.title, "status": row.status_kind,
-                "priority": row.priority, "owners": row.owners, "due": row.due_on,
-                "claimed_by": row.claim.as_ref().map(|claim| (&claim.crew, claim.since)),
-                "flags": row.flags,
-                "blocked_by": row.blocked_by.iter().filter(|id| visible.contains(id.as_str())).collect::<Vec<_>>(),
-            })).collect();
+            let issues: Vec<_> = rows.iter().map(|(_, row)| {
+                let mut flags = row.flags.clone();
+                flags.retain_mut(|flag| match flag {
+                    Flag::Blocked { by: ids } | Flag::SameFiles { with: ids } => {
+                        ids.retain(|id| visible.contains(id.as_str()));
+                        !ids.is_empty()
+                    }
+                    _ => true,
+                });
+                json!({
+                    "id": row.id, "title": row.title, "status": row.status_kind,
+                    "priority": row.priority, "owners": row.owners, "due": row.due_on,
+                    "claimed_by": row.claim.as_ref().map(|claim| (&claim.crew, claim.since)),
+                    "flags": flags,
+                    "blocked_by": row.blocked_by.iter().filter(|id| visible.contains(id.as_str())).collect::<Vec<_>>(),
+                })
+            }).collect();
             // "Ask about this" includes the ID in the owner's message. Include
             // its description even when it is closed, but never look up IDs
             // from an imported file or from another project or team.
@@ -144,6 +154,10 @@ pub(crate) fn proposed<'a>(
     ).optional()? else {
         return Ok(None);
     };
+    let project = match chat_project(tx.conn, chat) {
+        Err(CoreError::Forbidden(_)) => return Ok(None),
+        other => other?,
+    };
     if !notes
         && let Ok(Question { question, choices }) = serde_json::from_str::<Question>(block)
         && !crate::chat_says::says_nothing(&question)
@@ -157,7 +171,7 @@ pub(crate) fn proposed<'a>(
     }
     if let Ok(proposal) = serde_json::from_str::<Proposal>(block)
         && (!notes || matches!(proposal, Proposal::Issues(_)))
-        && crate::offers::propose(tx, chat, answer, proposal)?
+        && crate::offers::propose(tx, project, chat, answer, proposal)?
     {
         return Ok(Some(before));
     }

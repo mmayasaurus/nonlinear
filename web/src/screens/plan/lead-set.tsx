@@ -37,7 +37,7 @@ export function NobodyLeads({ onChoose, off }: { onChoose: () => void; off?: str
   return (
     <div className="lead-none">
       <div>
-        <h2>No orchestrator for this project yet</h2>
+        <h2 tabIndex={-1}>No orchestrator for this project yet</h2>
         <p>
           An orchestrator helps you plan this project in a chat. It can suggest changes and turn your notes into issues.
           It can’t start agents or make changes on its own.
@@ -95,6 +95,10 @@ export function canLead(member: CrewView, project: ProjectView) {
   return !isLimited(member) || member.teams.includes(project.team) || project.partner_teams?.some((team) => member.teams.includes(team)) === true
 }
 
+export function activeLead(project: ProjectView, crew: readonly CrewView[]) {
+  return crew.find((one) => one.name === project.orchestrator && canLead(one, project))
+}
+
 const parts = ['kind', 'name', 'who', 'face', 'place', 'model', 'effort'] as const
 const draft = (part: (typeof parts)[number]) => `lead ${part}`
 
@@ -122,7 +126,7 @@ export function LeadSet({ project, current, currentChat, crew, retired, models, 
   // A key requires a fresh choice, even when the owner resumes a draft.
   const [keyModel, setKeyModel] = useState<ModelView>()
   const keys = keyPickerSection(models, companyKeys, keyPrices, '')
-  const paid = keyModel && keys.browse.some(({ row }) => 'key' in keyModel.place && row.id === keyModel.place.key.id) ? keyModel : undefined
+  const paid = keyModel && keys.browse.some(({ row }) => 'key' in keyModel.place && row.id === keyModel.place.key.id) ? modelOf({ place: keyModel.place, model: keyModel.name }, models) : undefined
   const same = member && member === was
   const kept = member && currentChat?.chat.lead_crew === member.id ? modelOf(currentChat.chat, models) : undefined
   const group = groups.find(({ id }) => id === has('place'))
@@ -233,7 +237,7 @@ export function LeadSet({ project, current, currentChat, crew, retired, models, 
         )}
         {same && currentChat && 'key' in currentChat.chat.place && !paid && <p>This chat uses an API key. Choose its model again to keep using the key.</p>}
         {onBrowseKeyModels && keys.browse.map(({ id, row }) => (
-          <Button key={id} icon="key" off={off} onPress={() => { onBrowseKeyModels(row, setKeyModel) }}>Choose a model with <Words>{row.settings.name}</Words>…</Button>
+          <Button key={id} icon="key" off={off} onPress={() => { onBrowseKeyModels(row, (one) => { sending?.changed?.(); setKeyModel(one) }) }}>Choose a model with <Words>{row.settings.name}</Words>…</Button>
         ))}
         {paid && <p className="costs-money"><strong><Words>{paid.name}</Words></strong> uses an API key. Messages can cost money.</p>}
         {problem !== undefined ? <Refused>{problem}</Refused> : isLoading ? <p role="status">Looking for your models…</p> : !model && (
