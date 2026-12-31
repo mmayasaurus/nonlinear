@@ -243,7 +243,7 @@ test('Quote in a comment works by keyboard and button, never covers the selectio
   if (!snapshot) throw new Error('The test copy has no backup.')
   await nonlinear.call({ window: { look_inside: { backup: snapshot.dir } } })
   const copiesFile = join(nonlinear.folder, '../copies.jsonl')
-  await expect.poll(() => existsSync(copiesFile)).toBe(true)
+  await expect.poll(() => existsSync(copiesFile) && readFileSync(copiesFile, 'utf8').endsWith('\n')).toBe(true)
   const [copy] = readFileSync(copiesFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { port: number; key: string })
   if (!copy) throw new Error('The backup copy did not start.')
   const inside = await browser.newPage()

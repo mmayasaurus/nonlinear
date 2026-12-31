@@ -2272,6 +2272,7 @@ test.describe('the first start', () => {
 
   test('an agent that was added right before the window went isn’t asked for twice', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', plan)
     await at(nonlinear, 'agent')
     const page = await openWindow({ mayComplain: true, causes: [/./] })
     await field(page, agent).fill('agent-c')
@@ -2468,6 +2469,7 @@ test.describe('the first start', () => {
 
   test('a name for the agent that is written while another one is being added isn’t lost with the end of the first start', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', plan)
     await at(nonlinear, 'agent')
     const [one, other] = [await openWindow({ mayComplain: true }), await openWindow({ mayComplain: true })]
     await field(one, agent).fill('agent-c')
@@ -2536,6 +2538,7 @@ test.describe('the first start', () => {
 
   test('a no stands in the step and goes with the next letter, and two presses are one team', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', plan)
     const page = await openWindow({ mayComplain: true })
     await field(page, you).fill('agent-a')
     await page.keyboard.press('Enter')
