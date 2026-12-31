@@ -46,6 +46,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   stuck: 'goes back',
   submit: 'goes back',
   judge: 'goes back',
+  cycle_dates: 'goes back',
+  save_initiative: 'goes back',
   save_automation: 'goes back',
   skip_automation: isGone,
   undo_automation: isGone,

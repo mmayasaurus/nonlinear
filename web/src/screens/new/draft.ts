@@ -27,6 +27,7 @@ export interface IssueDraft {
   description: string
   /** Each line has an `id` of its own, so that the keyboard stays in it. */
   doneMeans: readonly { id: string; text: string }[]
+  cycle?: number | null
   /** The number of a `ProjectView`. */
   project: number | null
   /** The ID of the issue that it is a part of. */
@@ -113,6 +114,7 @@ export function intoTeam(
     team,
     template: undefined,
     area: undefined,
+    ...(draft.cycle != null && { cycle: null }),
     project: null,
     status: statusesOf(team).find((one) => one.kind === kind)?.id ?? null,
     labels: draft.labels.filter((id) => labels.some((one) => one.id === id && (one.team === null || one.team === team))),
@@ -173,6 +175,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     kind: draft.kind ?? null,
     area: draft.area ?? null,
     priority: draft.priority,
+    ...(draft.cycle && { cycle: draft.cycle }),
     project: draft.project,
     parent: draft.parent,
     labels: labels

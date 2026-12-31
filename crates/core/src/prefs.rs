@@ -343,7 +343,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(Unknown);
     };
     // No item in the trash can own these, whatever the stored value looks like.
-    if ["welcome", "add-team"].contains(&about)
+    if about == "initiative-0"
+        || ["welcome", "add-team"].contains(&about)
         || (about == "owner" && matches!(without_copy_number(field), "name" | "waits_for_me"))
     {
         return Ok(Absent);
@@ -356,6 +357,11 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((kind, name)) = about.split_once('-') else {
         return Ok(Unknown);
     };
+    if kind == "initiative" {
+        return Ok(name
+            .parse()
+            .map_or(Unknown, |id| Item(TrashKind::Initiative, id)));
+    }
     if kind == "team" {
         let id = conn
             .query_row("SELECT id FROM teams WHERE prefix = ?1", [name], |r| {

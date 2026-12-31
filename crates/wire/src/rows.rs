@@ -62,6 +62,9 @@ pub struct IssueRow {
     /// How many pull requests it has, with those that aren't in `pulls`.
     pub pulls_in_all: u32,
     pub starts_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub cycle: Option<i64>,
     /// When the first claim to work on this issue began.
     pub began_at: Option<Ms>,
     /// All blockers outside the trash, including finished issues.
@@ -324,6 +327,13 @@ pub enum CopyKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct TeamView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub cycles: Option<crate::CycleSettings>,
+    /// ID, number within the team and whether the cycle has ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub cycle_choices: Option<Vec<(i64, i64, bool)>>,
     pub id: i64,
     pub prefix: String,
     pub name: String,

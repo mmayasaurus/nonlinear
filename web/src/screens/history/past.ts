@@ -112,7 +112,7 @@ export function whoDid(by: string): string {
 
 /** Fields that are called what they are, after "changed the". */
 const plain = [
-  'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
+  'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'cycle', 'project', 'owners', 'labels', 'name',
   'goal', 'color', 'lead', 'health', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
   'teams',
 ]
@@ -126,7 +126,7 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  automation: 'an automation', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  initiative: 'an initiative', automation: 'an automation', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', page: 'a page', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
@@ -143,6 +143,10 @@ export function aboutWhat(what: string): { field: string | undefined; thing: str
 
 const deeds: Record<string, string> = {
   'issue.snooze': 'changed when the issue comes back',
+  'initiative.save': 'saved an initiative',
+  'cycle.end': 'ended a cycle',
+  'cycle.dates': 'changed cycle dates',
+  'team.cycles': 'changed cycle settings',
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
   'automation.run': 'ran an automation',

@@ -214,6 +214,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
+        TrashKind::Initiative => ["initiative", "initiatives", "initiative"],
         TrashKind::Automation => ["automation", "automations", "automation"],
         TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
@@ -307,7 +308,9 @@ impl Binned {
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
-            TrashKind::Look | TrashKind::Font => "name, NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::Initiative | TrashKind::Look | TrashKind::Font => {
+                "name, NULL, NULL, NULL, NULL, emptied_at"
+            }
         };
         let sql = format!(
             "SELECT trashed_at, {columns} FROM {} WHERE id = ?1",
@@ -331,6 +334,7 @@ impl Binned {
                     TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
+                    TrashKind::Initiative => format!("the initiative “{name}”"),
                     TrashKind::Automation => format!("the automation \"{name}\""),
                     TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
@@ -700,6 +704,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Page
         | TrashKind::Canvas
         | TrashKind::Note
+        | TrashKind::Initiative
         | TrashKind::Automation
         | TrashKind::Template
         | TrashKind::Chat
@@ -718,6 +723,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Comment => "comment.trash",
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
+        TrashKind::Initiative => "initiative.trash",
         TrashKind::Automation => "automation.trash",
         TrashKind::Template => "template.trash",
         TrashKind::Label => "label.trash",
@@ -795,6 +801,7 @@ pub(crate) fn take_out(
     let mut said = one.said();
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
+        TrashKind::Initiative => "initiative.put_back",
         TrashKind::Automation => "automation.put_back",
         TrashKind::Template => {
             crate::templates::can_restore(conn, one.id)?;

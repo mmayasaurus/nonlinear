@@ -18,7 +18,7 @@ export const aboutNew = (id: string) => NEW + id
 export const idOfNew = (about: string) => (about.startsWith(NEW) ? about.slice(NEW.length) : undefined)
 
 /** What an issue has before anybody writes: where the last one was filed, or what it is a part of. */
-export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent'>
+export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'>
 
 const LINE = '- '
 
@@ -27,10 +27,11 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, template, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, cycle, template, project, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     template !== undefined && `template ${String(template)}`,
+    cycle != null && `cycle ${String(cycle)}`,
     project !== null && `project ${String(project)}`,
     parent !== null && `parent ${parent}`,
     status !== null && `status ${String(status)}`,
@@ -136,6 +137,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     doneMeans: linesIn(done_means, before),
     ...(one('template') && { template: number(one('template') ?? '') }),
     team: team ?? begins.team,
+    ...(team === undefined && begins.cycle && { cycle: begins.cycle }),
+    ...(one('cycle') && { cycle: number(one('cycle') ?? '') ?? null }),
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
     priority: team === undefined ? begins.priority : (priority ?? (0 satisfies Priority)),
     parent: team === undefined ? begins.parent : (one('parent') ?? null),

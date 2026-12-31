@@ -108,7 +108,12 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
   const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
   const isHere = (line: Built) => here?.line === line
   const news = entries('news')
-  const places = [...news.filter((line) => line.address !== '/triage'), ...(team === undefined ? [] : entries('team')), ...news.filter((line) => line.address === '/triage')]
+  const afterIssues = ['/triage', '/roadmap']
+  const places = [...news.filter((line) => !afterIssues.includes(line.address)),
+    ...(team === undefined ? [] : entries('team').filter((line) => line.address !== '/team/:team/cycles')),
+    ...news.filter((line) => line.address === '/triage'),
+    ...(team === undefined ? [] : entries('team').filter((line) => line.address === '/team/:team/cycles')),
+    ...news.filter((line) => line.address === '/roadmap')]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
       <div className="side">

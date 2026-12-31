@@ -673,6 +673,10 @@ fn trashed_words(
         "chat" => (id.map(chat_number), false),
         "canvas" => (id.map(|n| format!("Canvas {n}")), false),
         "note" => (id.map(|n| format!("Note {n}")), false),
+        "initiative" => (
+            named("SELECT name FROM initiatives WHERE id=?1 AND emptied_at IS NULL")?,
+            false,
+        ),
         "look" => (named("SELECT name FROM looks WHERE id = ?1")?, false),
         "font" => (named("SELECT name FROM fonts WHERE id = ?1")?, false),
         _ => return Ok(None),
@@ -754,6 +758,17 @@ fn words(
             1 => "Undid one run".into(),
             n => format!("Undid {n} runs"),
         }),
+        "initiative.save" => {
+            return its(side["value"]["name"].as_str().map(str::to_owned), Text::Own);
+        }
+        "cycle.dates" => side["dates"].as_array().and_then(|dates| {
+            Some(format!(
+                "{} to {}",
+                dates.first()?.as_str()?,
+                dates.get(1)?.as_str()?
+            ))
+        }),
+        "cycle.end" => text("ends_on"),
         "automation.run" | "automation.save" | "template.save" => {
             return its(text("name"), Text::Own);
         }

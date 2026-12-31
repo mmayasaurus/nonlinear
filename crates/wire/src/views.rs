@@ -50,6 +50,13 @@ pub struct IssueView {
     pub priority: u8,
     pub estimate: Option<f64>,
     pub starts_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub cycle: Option<i64>,
+    /// The number on the team's calendar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub cycle_number: Option<i64>,
     pub began_at: Option<Ms>,
     pub due_on: Option<String>,
     pub project: Option<i64>,

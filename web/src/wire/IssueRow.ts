@@ -63,7 +63,7 @@ pulls: Array<PullMark>,
 /**
  * How many pull requests it has, with those that aren't in `pulls`.
  */
-pulls_in_all: number, starts_on: string | null, 
+pulls_in_all: number, starts_on: string | null, cycle?: number, 
 /**
  * When the first claim to work on this issue began.
  */

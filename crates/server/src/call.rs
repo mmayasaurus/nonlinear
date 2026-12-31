@@ -104,6 +104,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
+        Op::Cycles { .. } => ("cycles", Looks),
+        Op::Roadmap => ("roadmap", Looks),
+        Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
+        Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
         Op::Automations { .. } => ("automations", Looks),
         Op::Window(WindowOp::AutomationRuns { .. }) => ("automation runs", Shows),
         Op::Window(WindowOp::TryAutomation(_)) => ("try automation", Shows),
@@ -1238,6 +1242,8 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
+            Op::Cycles { team } => value(store.cycles(ctx.actor, &team)),
+            Op::Roadmap => value(store.roadmap(ctx.actor)),
             Op::Automations { team } => value(store.automations(&team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
@@ -1501,6 +1507,15 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::SaveInitiative { from, to } => {
+                value(store.save_initiative(ctx, from.as_ref(), &to))
+            }
+            OwnerOp::CycleDates {
+                cycle,
+                starts_on,
+                ends_on,
+                from,
+            } => value(store.cycle_dates(ctx, cycle, &starts_on, &ends_on, &from)),
             OwnerOp::SaveAutomation { from, to, before } => {
                 value(store.save_automation(ctx, from.as_ref(), &to, before))
             }

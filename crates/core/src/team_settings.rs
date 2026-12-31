@@ -82,6 +82,7 @@ fn team_column(field: Field) -> Option<&'static str> {
     Some(match field {
         Field::Name => "name",
         Field::ProofRules => "proof_rules",
+        Field::Cycles => "cycles",
         Field::Repos => "repos",
         Field::RelatedByName => "related_by_name",
         _ => return None,
@@ -94,7 +95,7 @@ pub(crate) fn goes_along(setting: Field) -> bool {
     use Field::*;
     match setting {
         ProofRules | RelatedByName => true,
-        Name | WhoChecks | Repos => false,
+        Cycles | Cycle | Name | WhoChecks | Repos => false,
         // Fields of other things, not settings on the team.
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
@@ -144,6 +145,7 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
     match field {
         Field::Name => team.column(conn, "name"),
         Field::ProofRules => stored("proof_rules"),
+        Field::Cycles => stored("cycles"),
         Field::Repos => stored("repos"),
         Field::RelatedByName => Ok(json!(team.column(conn, "related_by_name")? == json!(1))),
         // Whoever asks for no line gets the team's own.
@@ -181,6 +183,9 @@ pub(crate) fn set_team(
         return Ok(());
     }
     team.store(tx, column, &after)?;
+    if *field == Field::Cycles {
+        crate::cycles::configure(tx, team.id, &before, &after)?;
+    }
     if *field == Field::ProofRules {
         crate::inbox::rules_changed(tx, Some(team.id), None)?;
     }

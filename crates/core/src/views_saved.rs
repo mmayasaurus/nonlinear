@@ -297,6 +297,7 @@ pub(crate) fn matching(
                 Some("area") => json!(row.area),
                 Some("type") => json!(row.kind),
                 Some("owner") => json!(row.owners),
+                Some("cycle") => json!(row.cycle),
                 Some("project") => json!(row.project),
                 Some("who") => json!(row.claim.as_ref().map(|c| &c.crew)),
                 Some("due") => json!(due),

@@ -1022,6 +1022,9 @@ fn from_the_start(
         let owners = json!({ "add": new.owners, "remove": [] });
         change(Field::Owners, Value::Null, owners);
     }
+    if let Some(id) = new.cycle {
+        change(Field::Cycle, Value::Null, json!(id));
+    }
     if let Some(day) = &new.starts_on {
         change(Field::StartsOn, Value::Null, json!(day));
     }

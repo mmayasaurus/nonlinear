@@ -202,7 +202,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
@@ -221,6 +221,7 @@ const issueValues = {
     return status === undefined ? undefined : statusSeen(status, view.claim)
   },
   priority: (view) => view.priority,
+  cycle: (view) => view.cycle ?? null,
   estimate: (view) => view.estimate,
   own: (view) => Object.fromEntries(Object.entries(view.fields ?? {}).map(([id, item]) => [id, item.value])),
   starts_on: (view) => view.starts_on,

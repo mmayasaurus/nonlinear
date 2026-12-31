@@ -26,6 +26,7 @@ export interface Sort {
 
 /** The order of a list that a heading stands for. A list has the newest first. */
 const asInAList: Record<Exclude<SortBy, 'hand' | OwnBy>, Sort> = {
+  cycle: { by: 'cycle', isDown: false },
   priority: { by: 'priority', isDown: false },
   due: { by: 'due', isDown: false },
   title: { by: 'title', isDown: false },

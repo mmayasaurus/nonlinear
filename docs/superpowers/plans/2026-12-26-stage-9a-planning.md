@@ -420,18 +420,12 @@ Commands: `non votes`, `non vote TST-12 5 --why "two screens and a table"`, `non
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: add recurring issues and votes"`
 
 ### Task 15: Core and `non`: cycles
-**Files:** Create: `crates/core/src/cycles.rs`, `NNNN_cycles.sql`. Modify: `next.rs`, `moved_issues.rs`, `store.rs` (`tick`), `inbox.rs`, `rows.rs`. Test: `crates/core/tests/cycles.rs`. **Waits for:** Tasks 8, 9 and 12
+**First working version (#0).** `crates/core/src/cycles.rs`, `migrations/0030_cycles.sql`, `crates/wire/src/planning.rs`, `crates/core/tests/cycles.rs`. The store runs `cycles::advance` during housekeeping. Dates use the Mac’s local calendar. The cycle’s end event fixes the last change counted. A longer cycle shortens the next one. When a cycle ends with open work, one Inbox line reports the move or asks the owner to review it. The owner can remove issues one at a time. Automatic carryover has no single Undo yet.
 
-**Interfaces. Produces:**
-```rust
-pub struct CycleSettings { pub on: bool, pub weeks: u8, pub weekday: Weekday, pub rest_weeks: u8, pub ahead: u8, pub adds_begun: bool, pub adds_done: bool }   // 1 to 8 weeks, up to 15 ahead
-pub struct Cycle { pub id: i64, pub team: String, pub number: u32, pub name: Option<String>, pub note: String, pub starts_on: Date, pub ends_on: Date, pub state: CycleState }  // Next, Running, Over
-Field::Cycle (an issue's);  What::Cycle(i64);  OwnerOp::{SetCycles, BeginNow { cycle }, EndToday { cycle }};  Op::Cycles { team }
-pub struct Came { pub at_start: Vec<String>, pub later: Vec<String>, pub in_the_break: Vec<String> }      // in_the_break: done in the break after it
-impl Store { pub fn came(&self, cycle: i64) -> Result<Came, CoreError>; }
-pub fn usual(over: &[Sum]) -> Option<(u32, u32)>                                            // pure: least and most of the last three that had any issue
-// cycles(id, team_id, number, name, note, starts_on, ends_on, ended_at)   issues.cycle_id   teams.cycles TEXT
-```
+**Interfaces in use.** `Field::Cycles` on a team takes `null` for off or `CycleSettings { weeks, weekday, ahead, carry }` (Sunday is zero, 1–8 weeks, 1–15 ahead). `Field::Cycle` and `NewIssue.cycle` take a cycle ID. `Op::Cycles { team }` returns the cycles with daily counts and changes, arrivals, outcomes and carryover. `OwnerOp::CycleDates` takes the dates shown and both new dates. Agents read with `non cycles --team TST`.
+
+**Further work.** The cases below describe the full plan. Breaks, notes and rules for adding work automatically have no settings yet. Extend the existing checks only where a regression could otherwise go unnoticed.
+
 **With teams under teams** (9f, Task 7) an issue can be in a cycle of a team above its own, and a team that takes its cycles from above makes none. So whatever asks for "the team's cycles" asks one function, which 9f changes.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -454,14 +448,13 @@ usual_is_what_was_really_done()                            // fewer than three: 
 - [ ] **Step 2: Run, implement, run.** Expected: 18 passed. There is no "success" in percent: Linear counts begun work as a quarter done, and that quarter is made up. We say "12 of 20 done, 3 begun". **Commit.** `git commit -m "core: add cycles"`
 
 ### Task 16: Core and `non`: initiatives
-**Files:** Create: `crates/core/src/initiatives.rs`, `NNNN_initiatives.sql`. Modify: `updates.rs`, `facts.rs`, `past.rs`, `trash.rs`, `search.rs`, `brief_parts.rs`. Test: `crates/core/tests/initiatives.rs`. **Waits for:** Task 10
+**First working version (#0).** `crates/core/src/initiatives.rs`, the same `0030_cycles.sql` and `cycles.rs` tests as Task 15. `Initiative { id, name, goal, parent, projects }` belongs to the workspace. It has one optional parent. Projects can belong to several initiatives. `OwnerOp::SaveInitiative { from, to }` checks what the owner saw. `Op::Roadmap` and `non roadmap` list goals, project dates and counts. Undoing creation sets `trashed_at` and keeps the links. Restore initiatives from Trash with their links. Emptying Trash clears their text and links and keeps the projects. Agent briefs include goals from the project’s active initiatives. Updates, health and search remain.
 
-**Interfaces. Produces:** `Initiative { id, name, goal, note, color, state, priority, labels, due_on, due_by, parent: Option<i64>, position, health, projects: Vec<i64> }` (`note`: a longer text, also with links to pages), `enum InitiativeState { Idea, Planned, Running, Done, Canceled }`; `OwnerOp::{AddInitiative, InInitiative { project, initiative, on }}`; `What::Initiative(i64)`; `TrashKind::Initiative`; tables `initiatives`, `initiative_parents`, `initiative_projects`, `initiative_labels`. The window gives an initiative one parent. The table can hold more, so Task 20 changes none. `UpdateEvery` takes one from here on. An initiative belongs to the whole workspace, not to a team.
 - [ ] **Step 1: Write the failing tests:** `a_project_can_be_in_two_and_counts_once_in_each`; `the_upper_one_holds_the_projects_of_the_lower_ones` (five deep and fifty deep, no circle; from the sixth on it says that it can get slow); `its_course_is_the_sum_of_its_projects` (`flow`; a project that joined later counts from the day it joined); `its_health_is_said_by_somebody_and_never_worked_out` (beside it: "2 on track, 1 at risk, 1 without an update, 1 finished": one that is finished or paused is said as that and not by the health it had last, one whose health is old counts as without an update, canceled ones and drafts aren't named); `an_agent_reads_the_goal_in_its_brief` (one line, only if there is one); `a_draft_project_isnt_named_to_an_agent`; `a_step_that_becomes_a_project_stays_in_its_initiatives`; `in_the_trash_its_projects_stay`; `undo_and_search_know_it`.
 - [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Commit.** `git commit -m "core: add initiatives"`
 
 ### Task 17: Web: cycles, the roadmap, and days for your calendar
-**Files:** Create: `web/src/screens/{cycles,initiatives}/`, `crates/core/src/calendar_file.rs`. Test: `web/tests/{cycles,initiatives}.spec.ts`, `crates/core/tests/calendar_file.rs`. **Waits for:** Tasks 1 (fourth group), 11, 15, 16
+**Live pages (#0).** The gallery pages are connected by `web/src/screens/{cycles,initiatives}/screen.tsx`. The routes are `/team/:team/cycles` and `/roadmap`. They reuse the issue list, board, history graph, timeline and date controls. The browser check is in `web/tests/real-teams.spec.ts`. The calendar file is a separate, later step.
 
 **Interfaces. Produces:** `CalendarDay { uid: String, title: String, starts_on: Date, ends_on: Date }`, both days included; `calendar_file(days: &[CalendarDay], now: Ms) -> String`, pure, in the form that calendar programs read (`.ics`, RFC 5545); `WindowOp::DaysForCalendar { ticked }`. It is saved as 1b saves an attached file. So this opens no way to the internet.
 - [ ] **Step 1: Write the failing browser tests:** "Cycles" and "Roadmap" have a line in the sidebar under "All issues", each only where it is on; the page Roadmap calls one goal an "Initiative", with the little "i"; the running cycle is a list or a board like any other, with the graph beside it, and says how many were in it at the start and how many came later; the next one says "You usually finish 9 to 14" and shows when more is planned; an issue gets its cycle with `⇧C`, by dragging, or for twenty at once; a finished cycle shows what moved on, with "Take it out again" beside each; a break has its own days; dates move with the mouse and the keyboard and can't go into the past; initiatives as a list that folds, with health, milestones and projects, and on the timeline; dragging one under another, or `⇧⌘P`; each opens its projects; the graph has one line for each project, one of which can be brought forward; an update of an initiative is made as that of a project; "Save days for your calendar" lists what will be in the file, and says "This is how it is today. Save it again after a change" and "Your calendar may send it to its company".

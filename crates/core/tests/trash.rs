@@ -337,6 +337,25 @@ fn putting_back_restores_every_link() {
         .add_docs_folder(&owner_ctx(), &folder, Some(project), false, false)
         .unwrap();
     let form = template(&b, "Bug");
+    b.store
+        .save_initiative(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::Initiative {
+                id: 0,
+                name: "Goal".into(),
+                goal: String::new(),
+                parent: None,
+                projects: vec![project],
+            },
+        )
+        .unwrap();
+    let initiative = b
+        .store
+        .roadmap(nonlinear_core::Actor::Owner)
+        .unwrap()
+        .initiatives[0]
+        .id;
     let rule = b
         .store
         .save_automation(
@@ -382,6 +401,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Note, note.to_string()),
         (TrashKind::Look, look.to_string()),
         (TrashKind::Font, font.to_string()),
+        (TrashKind::Initiative, initiative.to_string()),
         (TrashKind::Template, form.to_string()),
         (TrashKind::Automation, rule.id.to_string()),
         (TrashKind::View, saved.to_string()),

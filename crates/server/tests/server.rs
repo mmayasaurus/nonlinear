@@ -716,6 +716,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveInitiative {
+            from: None,
+            to: nonlinear_wire::Initiative {
+                id: 0, name: "Goal".into(), goal: String::new(), projects: vec![], parent: None,
+            },
+        },
+        OwnerOp::CycleDates {
+            cycle: 1, from: ("2027-01-04".into(), "2027-01-10".into()),
+            starts_on: "2027-01-04".into(), ends_on: "2027-01-09".into(),
+        },
         OwnerOp::SaveAutomation {
             from: None,
             to: common::window_ops::automation("Welcome"),
@@ -774,6 +784,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 outside: false,
                 status: None,
                 owners: Vec::new(),
+                cycle: None,
                 starts_on: None,
                 due_on: None,
                 files: Vec::new(),
@@ -872,6 +883,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -897,6 +909,8 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (Op::Roadmap, true),
+        (Op::Cycles { team: "TST".into() }, true),
         (Op::Automations { team: "TST".into() }, true),
         (Op::Templates { team: None }, true),
         (Op::Triage { team: None }, true),
@@ -1521,6 +1535,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // Cycles are off.
+            OwnerOp::CycleDates { .. } => 400,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // No font was sent.
@@ -3086,6 +3102,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: vec![nonlinear_core::NewFile {

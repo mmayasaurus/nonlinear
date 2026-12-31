@@ -233,18 +233,23 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
 const weeks = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: id === 1 ? '1 week' : `${String(id)} weeks` }))
 const weekdays = [0, 1, 2, 3, 4, 5, 6].map((id) => ({ id, name: weekdayName(id) }))
 
-function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
+export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
   const { now, set, no } = useSet(of)
   return (
     <SettingsLine name="Cycles" beside={<AboutCycles />}>
       <div role="group" aria-label="Cycles">
-        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set({ on }) }} /></Row>
+        <Row><Switch label="Use cycles" off={off} isSelected={now.on} onChange={(on) => { set({ on }) }} /></Row>
         {now.on && (
           <OnlyWhileOn row>{(back) => (<>
-            <span>Each one takes</span>
+            <span>Each cycle lasts</span>
             <Picker returnTo={back} label="How long each one takes" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
-            <span>and begins on a</span>
+            <span>and starts on</span>
             <Picker returnTo={back} label="The day on which it begins" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+            <span>Plan ahead</span>
+            <Picker returnTo={back} label="Cycles to plan ahead" none="" caret off={off}
+              choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}
+              value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
+            <Switch label="Move unfinished issues to the next cycle" off={off} isSelected={now.carry ?? true} onChange={(carry) => { set({ carry }) }} />
           </>)}</OnlyWhileOn>
         )}
         {no}

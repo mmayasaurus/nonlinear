@@ -199,7 +199,7 @@ pub(crate) fn numbered_where(
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
-             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}
+             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}, i.cycle_id
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -295,6 +295,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         status_since: r.get(32)?,
         starts_on: r.get(33)?,
         began_at: r.get(34)?,
+        cycle: r.get(35)?,
         blocked_by: Vec::new(),
     };
     Ok(Made {
@@ -446,7 +447,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, repos, related_by_name FROM teams
+        "SELECT id, prefix, name, proof_rules, repos, related_by_name, cycles FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
     let mut who_checks = who_checks_lines(conn)?;
@@ -463,6 +464,23 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
             who_checks: who_checks.remove(&id).unwrap_or_default(),
             repos: serde_json::from_str(&r.get::<_, String>(4)?)?,
             related_by_name: r.get(5)?,
+            cycle_choices: if r.get::<_, Option<String>>(6)?.is_some() {
+                let last = crate::cycles::last_planned(conn, id)?;
+                Some(
+                    conn.prepare_cached(
+                        "SELECT id,number,end_event IS NOT NULL FROM cycles
+                     WHERE team_id=?1 AND (number<=?2 OR end_event IS NOT NULL) ORDER BY number",
+                    )?
+                    .query_map([id, last], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?,
+                )
+            } else {
+                None
+            },
+            cycles: r
+                .get::<_, Option<String>>(6)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?,
         });
     }
     Ok(teams)

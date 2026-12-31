@@ -153,6 +153,7 @@ pub(crate) fn move_one(
         order: top_of(tx.conn, there.id)?,
         project: None,
     };
+    crate::cycles::assign(tx, issue.id, None, None)?;
     put_there(tx, issue, &place, [&labels.before, &labels.after])?;
     if kind == NEEDS_CHECK {
         check_after_move(tx, issue.id, &kind)?;

@@ -42,8 +42,10 @@
 /project/9007199254740991/room
 /project/9007199254740991/settings
 /projects/new
+/roadmap
 /rooms
 /search
+/team/A1B2C3D/cycles
 /team/A1B2C3D/issues
 /team/A1B2C3D/settings
 /team/A1B2C3D/settings/automations
@@ -54,6 +56,7 @@
 /team/A1B2C3D/settings/proof
 /team/A1B2C3D/settings/statuses
 /team/A1B2C3D/settings/templates
+/team/T/cycles
 /team/T/issues
 /team/T/settings
 /team/T/settings/automations

@@ -29,6 +29,7 @@ export interface PastCycle {
 }
 
 export interface CycleOverProps extends CycleHrefs {
+  decide?: ReactNode
   /** The finished one that shows. `null`: none has ended yet. */
   cycle: Cycle | null
   /** All finished ones, the newest first. */
@@ -78,6 +79,7 @@ function Inside(props: CycleOverProps & { cycle: Cycle }) {
         beside={
           <div className="cycle-side" role="group" aria-label="About completed cycles">
             <How {...props} />
+            {props.decide}
             <Past {...props} />
           </div>
         }

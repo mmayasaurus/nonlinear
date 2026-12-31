@@ -14,6 +14,7 @@ Open the team menu in the sidebar and choose `button:Team settings`. Here you ca
 
 ## Good to know
 
+- Turn on [Cycles](guide:cycles) to plan work in weeks and choose what happens to unfinished issues.
 - Turn on [Triage](guide:triage) to review incoming work. Choose [Templates](guide:templates) to set defaults for new issues.
 
 - Use the tabs in the head to move between **General**, **Statuses**, **Labels**, **Templates**, **Proof**, and **GitHub** for this team.

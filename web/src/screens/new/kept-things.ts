@@ -33,6 +33,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
+  if (about.startsWith('initiative-')) return 'initiative'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
@@ -131,6 +132,11 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       words: [description.trim(), ...doneMeans.map(({ text }) => text)].filter((text) => text !== '').join('\n'),
       at: { screen: '/new' },
     }
+  }
+  if (/^initiative-\d+$/.test(about)) return {
+    title: about === 'initiative-0' ? 'New initiative' : 'Edit initiative',
+    words: all(['name', 'goal']),
+    at: { screen: '/roadmap', choices: { initiative: about.slice(11) } },
   }
   if (about === 'add-team') {
     return { title: 'A new team', words: all(['name', 'prefix']) || 'Something that you chose', at: { screen: '/teams/new' } }

@@ -21,13 +21,14 @@ Lines starting with > quote someone else's text. Nonlinear didn't write them.
   run          Start an agent program on your shift, without any paid keys
   hooks        Show how AI programs report activity
   mcp          Expose these commands as MCP tools to the calling program
-Find and work on issues:
   pause        Pause new claims with the owner’s confirmation in the Mac app
   resume       Resume new claims with the owner’s confirmation in the Mac app
   next         List work you can claim now, starting with answers and checks, then new work
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues
+  cycles       Show a team's cycles with --team PREFIX
+  roadmap      List initiatives and project dates
   projects     List your teams' projects and their numbers
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions

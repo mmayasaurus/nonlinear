@@ -37,6 +37,7 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
         Field::Type => column("type")?,
         Field::Area => column("area")?,
         Field::Priority => column("priority")?,
+        Field::Cycle => column("cycle_id")?,
         Field::Estimate => column("estimate")?,
         Field::StartsOn => column("starts_on")?,
         Field::DueOn => column("due_on")?,
@@ -207,6 +208,19 @@ pub(crate) fn set(
         Field::Type => ("type", to.clone()),
         Field::Area => ("area", to.clone()),
         Field::Priority => ("priority", to.clone()),
+        Field::Cycle => {
+            if let Some(id) = to.as_i64() {
+                // Undo can put an issue back where it waited for a decision.
+                // The event that closed the cycle still fixes its results.
+                crate::cycles::check(
+                    tx.conn,
+                    issue.team,
+                    id,
+                    matches!(purpose, Purpose::TakeBack { .. }),
+                )?;
+            }
+            return crate::cycles::assign(tx, issue.id, to.as_i64(), None);
+        }
         Field::Estimate => ("estimate", to.clone()),
         Field::StartsOn => ("starts_on", to.clone()),
         Field::DueOn => ("due_on", to.clone()),

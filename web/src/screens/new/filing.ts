@@ -323,7 +323,7 @@ export class NewIssues {
       `after`: another of its kind. */
   readonly begin = (title = '', after?: Begins, description = '') => {
     const id = crypto.randomUUID()
-    this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent } : this.#last())
+    this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent, ...(after.cycle && { cycle: after.cycle }) } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
       this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
     }

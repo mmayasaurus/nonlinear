@@ -726,6 +726,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::PageWrong { .. }
             | Op::IssuesBlock { .. }
             | Op::AttachToPage { .. }
+            | Op::Cycles { .. }
+            | Op::Roadmap
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
@@ -804,6 +806,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::CycleDates { .. }
+                | OwnerOp::SaveInitiative { .. }
                 | OwnerOp::SaveAutomation { .. }
                 | OwnerOp::SkipAutomation { .. }
                 | OwnerOp::UndoAutomation { .. }

@@ -27,6 +27,7 @@ export type GroupOf =
   /** Statuses of several teams with the same name are one group. */
   | { by: 'status'; kind: string; name: string | null; statuses: number[] }
   | { by: 'who'; crew: string | null }
+  | { by: 'cycle'; cycle: number | null }
   | { by: 'project'; project: number | null }
   | { by: 'priority'; level: number }
   | { by: 'labels'; label: number | null }
@@ -116,6 +117,7 @@ export function valuesOf(row: IssueRow, by: Condition['by'], today: string): Exc
     case 'owner': return row.owners
     case 'type': return all(row.type)
     case 'area': return all(row.area)
+    case 'cycle': return all(row.cycle ?? null)
     case 'project': return all(row.project)
   }
 }
@@ -252,6 +254,7 @@ function groupsBy(
   switch (by) {
     case 'status': return statuses.of
     case 'who': return ({ claim }) => place({ by, crew: claim?.crew ?? null }, claim?.crew ?? null)
+    case 'cycle': return ({ cycle }) => place({ by, cycle: cycle ?? null }, cycle ?? null, cycle == null ? null : String(cycle))
     case 'project': {
       const names = new Map(projects.map(({ id, name }) => [id, name]))
       return ({ project }) => place({ by, project }, project, project === null ? null : names.get(project))
@@ -280,6 +283,7 @@ function inOrder(sortBy: View['sortBy'], statusRank: (row: IssueRow) => Rank): C
     (one.status === other.status ? 0 : byRank(statusRank(one), statusRank(other))) || one.order - other.order
   const first: Record<View['sortBy'], Compare> = {
     hand: byHand,
+    cycle: (one, other) => (one.cycle ?? Number.MAX_SAFE_INTEGER) - (other.cycle ?? Number.MAX_SAFE_INTEGER),
     in_status: (one, other) => one.status_since - other.status_since,
     priority: (one, other) => urgency(one.priority) - urgency(other.priority),
     updated: (one, other) => other.updated_at - one.updated_at,

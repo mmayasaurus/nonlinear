@@ -33,6 +33,7 @@ import type { NewIssue as WireNewIssue } from '../../wire/NewIssue.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
 import { typeName } from '../said/said.ts'
+import { cycleChoices } from '../issues/choices.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
@@ -1121,12 +1122,16 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more }: PicksProps) {
   const { team, startsOn, dueOn } = draft
+  const cycles = cycleChoices(basics.teams.find((one) => one.prefix === team))
   const moreButton = useRef<HTMLButtonElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
     <div className="new-issue-picks">
+      {(cycles.length > 0 || !!draft.cycle) && <Picker label="Cycle" none="Cycle" icon="cycle"
+        choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={draft.cycle ?? null}
+        onChange={(id) => { set({ cycle: id || null }) }} />}
       <Picker
         label="Project"
         none="Project"

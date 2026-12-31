@@ -192,6 +192,76 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let goal = nonlinear_wire::Initiative {
+        id: 0,
+        name: "First".into(),
+        goal: String::new(),
+        parent: None,
+        projects: vec![],
+    };
+    b.store.save_initiative(&owner_ctx(), None, &goal).unwrap();
+    let goal = b.store.roadmap(Actor::Owner).unwrap().initiatives.remove(0);
+    let changed = nonlinear_wire::Initiative {
+        name: "Second".into(),
+        ..goal.clone()
+    };
+    says(
+        &|| {
+            drop(
+                b.store
+                    .save_initiative(&owner_ctx(), Some(&goal), &changed)
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+    let settings = json!({"weeks":1,"weekday":1,"ahead":2,"carry":true});
+    let team = What::Team("TST".into());
+    change_it(
+        &b,
+        team.clone(),
+        Field::Cycles,
+        Value::Null,
+        settings.clone(),
+    )
+    .unwrap();
+    says(
+        &|| {
+            drop(
+                change_it(
+                    &b,
+                    team.clone(),
+                    Field::Cycles,
+                    settings.clone(),
+                    json!({"weeks":1,"weekday":1,"ahead":2,"carry":false}),
+                )
+                .unwrap(),
+            )
+        },
+        &[],
+    );
+    let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
+    says(
+        &|| drop(set(&b, &first, Field::Cycle, Value::Null, json!(cycles[0].id)).unwrap()),
+        &[],
+    );
+    let next = &cycles[1];
+    says(
+        &|| {
+            drop(
+                b.store
+                    .cycle_dates(
+                        &owner_ctx(),
+                        next.id,
+                        &next.starts_on,
+                        &next.starts_on,
+                        &(next.starts_on.clone(), next.ends_on.clone()),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
     let automation = common::edited::automation("Alert");
     says(
         &|| {
@@ -313,6 +383,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 /// Every kind of event that can be taken back, if somebody made it by hand.
 const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
+    initiative.save cycle.dates issue.cycle team.cycles
     automation.save issue.own issue.snooze_time owner.favorites view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
@@ -326,7 +397,7 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     docs_folder.trash docs_folder.put_back page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    automation.trash automation.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    initiative.trash initiative.put_back automation.trash automation.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -335,7 +406,7 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    automation.run automation.skip automation.stop automation.tell automation.undo
+    cycle.end automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
@@ -1054,6 +1125,16 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     let a = b.agent("agent-a", "one");
     led_by(&b, a.id);
     let (first, id) = (b.issue("Above it"), b.issue("An issue"));
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":1,"carry":true}),
+    )
+    .unwrap();
+    let cycle = b.store.cycles(Actor::Owner, "TST").unwrap()[0].id;
+    set(&b, &id, Field::Cycle, json!(null), json!(cycle)).unwrap();
     set(&b, &id, Field::Project, json!(null), json!(1)).unwrap();
     b.store.add_label(&owner_ctx(), &id, "Red").unwrap();
     drag(&b, &id, status(&b, "TST", "todo"), Some(&first)).unwrap();
@@ -1068,9 +1149,11 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
             )
             .unwrap()
     });
+    assert_eq!(row(&b, "OTH-1").cycle, None);
     let undone = undo(&b, moved).unwrap();
+    assert_eq!(row(&b, &id).cycle, Some(cycle));
     assert_eq!(difference(&before, &all(&b)), [""; 0]);
-    assert_eq!(undone.message, "OTH-1 is TST-2 again.");
+    assert!(undone.message.ends_with("OTH-1 is TST-2 again."));
     assert_eq!(
         (&*undone.moved[0].from, &*undone.moved[0].to),
         ("OTH-1", "TST-2")

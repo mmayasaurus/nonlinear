@@ -605,21 +605,22 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `TriageEmpty` | Empty triage asking if agent findings wait | built | `/triage` (live.tsx) | First-time question (`Yes, let it wait here first` / `Leave it as it is`) unreachable; no `Rules` button |
 | `TriageAnswers` | Popovers for all five triage answers and missing fields | built | `/triage` (answers.tsx, take.tsx) | Missing-fields popover unreachable (`needs: []`); `Duplicate…` lists recent issues instead of similar; no repeated-decline matching |
 | `ProjectPlan`, `ProjectPlanDark`, `ProjectPlanSmall` | Project Plan overview: milestones, burn-up chart, update | page ready | overview.tsx, planning.tsx | Gallery only; not wired to `/project/:project/plan` |
-| `CycleNow`, `CycleNowDark`, `CycleNowSmall` | Active cycle issues, burn-up graph, next cycle | page ready | cycle.tsx, planning.tsx | Gallery only; no `/cycles` route |
-| `Roadmap`, `RoadmapDark`, `RoadmapSmall` | Nested initiatives and projects with health, progress | page ready | roadmap.tsx, planning.tsx | Gallery only; no `/roadmap` route |
+| `CycleNow`, `CycleNowDark`, `CycleNowSmall` | Active cycle issues, burn-up graph, next cycle | page ready | cycle.tsx, planning.tsx | Live at `/team/:team/cycles` when enabled in team settings |
+| `Roadmap`, `RoadmapDark`, `RoadmapSmall` | Nested initiatives and projects with health, progress | page ready | roadmap.tsx, planning.tsx | Live at `/roadmap` with project dates and counts. Health updates remain |
 | `TriageRuleNew` | New triage rule dialog with priority conflict warning | page ready | rule-form.tsx, team-steps.tsx | Gallery only; not connected to team settings |
 | `Templates` | Team templates list and open issue template editor | built | `/team/:team/settings/templates` (live.tsx) | No Forms or Project templates; `Sub-issues` and `Used N times` hidden when `scope` is set; top tab bar highlights `General` instead of `Templates`; no Estimate picker |
 | `FormFill` | Form template modal with missing required answer | page ready | fill.tsx, team-steps.tsx | Gallery only; not wired into New issue |
 | `UpdateWrite`, `UpdateWriteDark`, `UpdateWriteSmall` | Project update composer beside counted facts, earlier updates | page ready | updates.tsx, planning.tsx | Gallery only; not wired to project Plan |
 | `GraphNoDay` | Burn-up chart when too young or growing | page ready | course.tsx, planning.tsx | Gallery only |
 | `ProjectWaits` | Project overview warning of overlapping prerequisite project | page ready | waits.tsx, planning.tsx | Gallery only |
-| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Only Triage is live; Estimates, Cycles, folded `More options`, `Own fields` and `Automations` tabs missing on live page (gallery `More options` still lists old Triage rules/Recurring) |
+| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage and Cycles are live; Estimates, folded `More options`, `Own fields` and `Automations` tabs missing on live page (gallery `More options` still lists old Triage rules/Recurring) |
 | `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
 | `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
 | `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
-| `CycleNext` | Next cycle planning, capacity bar, dates, begin button | page ready | next.tsx, planning.tsx | Gallery only |
-| `CycleOver` | Finished cycle: moved-on, done, canceled, past list | page ready | over.tsx, planning.tsx | Gallery only |
-| `PlanEmpty` | Empty states for all Stage 9a planning pages | page ready | triage.tsx, templates.tsx, planning.tsx | Triage/Templates live; Cycles/Roadmap/Milestones/Updates gallery only; Automations empty state not built |
+| `CycleNext`, `CycleNextSmall` | Next cycle planning, capacity bar, dates, begin button | page ready | next.tsx, planning.tsx | Live in Cycles |
+| `CycleDays` | Confirm changed dates | begun | cycles/screen.tsx | Preview the neighboring cycles. The following cycle keeps its end date. |
+| `CycleOver` | Finished cycle: moved-on, done, canceled, past list | page ready | over.tsx, planning.tsx | Live in Cycles |
+| `PlanEmpty` | Empty states for all Stage 9a planning pages | page ready | triage.tsx, templates.tsx, planning.tsx | Triage/Templates/Cycles/Roadmap live; Milestones/Updates gallery only; Automations empty state not built |
 | `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab combining rules, schedules, bells | not built | | |
 | `AutomationNew`, `AutomationNewSmall`, `AutomationNewDark` | New automation modal: When, Only if, Then, preview | not built | | |
 | `AutomationBack`, `AutomationBackSmall` | Recurring issue detail with skip, schedule, preview | not built | | |

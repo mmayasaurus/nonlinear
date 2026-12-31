@@ -185,6 +185,10 @@ pub enum Op {
         room: crate::RoomId,
         before: Option<crate::SaidId>,
     },
+    Cycles {
+        team: String,
+    },
+    Roadmap,
     Automations {
         team: String,
     },
@@ -610,6 +614,16 @@ pub enum OwnerOp {
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
+    },
+    SaveInitiative {
+        from: Option<crate::Initiative>,
+        to: crate::Initiative,
+    },
+    CycleDates {
+        cycle: i64,
+        starts_on: String,
+        ends_on: String,
+        from: (String, String),
     },
     SaveAutomation {
         from: Option<crate::Automation>,

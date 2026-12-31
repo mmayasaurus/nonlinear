@@ -303,6 +303,14 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
     b.issue("Another issue");
     b.store.add_label(&owner_ctx(), "TST-2", "Red").unwrap();
     b.store.stuck(&owner_ctx(), &id, Some("No idea.")).unwrap();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":1,"carry":true}),
+    )
+    .unwrap();
     let line = |at: usize| b.store.view_issue(&id).unwrap().done_means[at].id;
     let (first, second) = (line(0), line(1));
     let lines = json!([
@@ -321,6 +329,7 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         ),
         (Field::Priority, json!(0), json!(2)),
         (Field::Estimate, json!(null), json!(2.5)),
+        (Field::Cycle, json!(null), json!(1)),
         (Field::StartsOn, json!(null), json!("2026-12-01")),
         (Field::DueOn, json!(null), json!("2026-12-31")),
         (Field::Project, json!(null), json!(1)),
@@ -448,6 +457,8 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("mac_engines", &[], "id"),
         ("mac_models", &[], "id"),
         ("own_tokens", &[], "day, mac_model, what"),
+        ("cycles", &[], "id"),
+        ("initiative_projects", &[], "initiative, project"),
         ("search", &[], "rowid"),
         ("search_chats", &[], "rowid"),
     ] {
@@ -461,11 +472,13 @@ pub fn all_there_is(b: &Bench) -> Value {
             "id",
         );
     }
-    all["automations"] = table(
-        "automations WHERE trashed_at IS NULL",
-        &columns("automations", &[]),
-        "id",
-    );
+    for name in ["automations", "initiatives"] {
+        all[name] = table(
+            &format!("{name} WHERE trashed_at IS NULL"),
+            &columns(name, &[]),
+            "id",
+        );
+    }
     all["issue_fields"] = table(
         "issue_fields WHERE value IS NOT NULL",
         &columns("issue_fields", &[]),

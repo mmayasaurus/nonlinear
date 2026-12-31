@@ -1,4 +1,6 @@
 import { CanvasScreen } from './canvas/live.tsx'
+import { Cycles } from './cycles/screen.tsx'
+import { LiveRoadmap } from './initiatives/screen.tsx'
 import { LiveTriage, useTriageCount } from './triage/live.tsx'
 import { ChatsScreen, OwnChatScreen } from './chats/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
@@ -52,7 +54,9 @@ export const screens: readonly Line[] = [
   { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
   { address: '/view/:view', name: 'Saved view', screen: SavedIssues },
+  { address: '/roadmap', name: 'Roadmap', place: 'news', icon: 'goal', screen: LiveRoadmap },
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
+  { address: '/team/:team/cycles', name: 'Cycles', place: 'team', icon: 'cycle', screen: Cycles },
   {
     address: '/team/:team/settings/:page?',
     is: 'team-settings',

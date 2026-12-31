@@ -3,4 +3,4 @@
 /**
  * What can go into the trash.
  */
-export type TrashKind = "canvas" | "note" | "issue" | "comment" | "file" | "link" | "project" | "label" | "template" | "automation" | "fact" | "crew" | "team" | "view" | "own_field" | "chat" | "message" | "page" | "docs_folder" | "look" | "font";
+export type TrashKind = "canvas" | "note" | "issue" | "comment" | "file" | "link" | "project" | "label" | "template" | "automation" | "initiative" | "fact" | "crew" | "team" | "view" | "own_field" | "chat" | "message" | "page" | "docs_folder" | "look" | "font";

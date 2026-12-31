@@ -160,6 +160,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Mcp
         | Command::Next { .. }
         | Command::Fields { .. }
+        | Command::Cycles { .. }
+        | Command::Roadmap
         | Command::Automations { .. }
         | Command::Templates { .. }
         | Command::Triage { what: None, .. }
@@ -779,6 +781,68 @@ impl Ready {
                     },
                 )
             }
+            Command::Cycles { team } => self.look(
+                command,
+                Op::Cycles { team: team.clone() },
+                |_, all: Vec<nonlinear_wire::Cycle>| {
+                    if all.is_empty() {
+                        return "No cycles for this team.".into();
+                    }
+                    all.into_iter()
+                        .map(|c| {
+                            let state = match c.state {
+                                nonlinear_wire::CycleState::Next => "Upcoming",
+                                nonlinear_wire::CycleState::Running => "Current",
+                                nonlinear_wire::CycleState::Over => "Finished",
+                            };
+                            let ids = c.at_start.into_iter().chain(c.later).collect::<Vec<_>>();
+                            format!(
+                                "{} · Cycle {} · {} to {} · {} of {} done  {}",
+                                state,
+                                c.number,
+                                c.starts_on,
+                                c.ends_on,
+                                c.done.len(),
+                                ids.len() - c.canceled.len(),
+                                ids.join(" ")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
+            Command::Roadmap => {
+                self.look(command, Op::Roadmap, |_, map: nonlinear_wire::Roadmap| {
+                    if map.projects.is_empty() && map.initiatives.is_empty() {
+                        return "No projects or initiatives yet.".into();
+                    }
+                    let mut lines = Vec::new();
+                    for goal in map.initiatives {
+                        let projects = goal.projects.iter().map(i64::to_string).collect::<Vec<_>>();
+                        let mut line = format!("Initiative {}", goal.id);
+                        if let Some(parent) = goal.parent {
+                            line.push_str(&format!(" under initiative {parent}"));
+                        }
+                        if !projects.is_empty() {
+                            line.push_str(&format!(" · Projects {}", projects.join(", ")));
+                        }
+                        lines.push(format!("{line}\n{}", quoted_from(&goal.name, false)));
+                        if !goal.goal.is_empty() {
+                            lines.push(quoted_from(&goal.goal, false));
+                        }
+                    }
+                    for p in map.projects {
+                        lines.push(format!(
+                            "Project {} · {} to {}\n{}",
+                            p.id,
+                            p.starts_on.as_deref().unwrap_or("No start date"),
+                            p.due_on.as_deref().unwrap_or("no end date"),
+                            quoted_from(&p.name, p.outside)
+                        ));
+                    }
+                    lines.join("\n")
+                })
+            }
             Command::Automations { team } => self.look(
                 command,
                 Op::Automations { team: team.clone() },
@@ -1393,6 +1457,7 @@ impl Ready {
             outside: *outside,
             status: None,
             owners: Vec::new(),
+            cycle: None,
             starts_on: start.clone(),
             due_on: due.clone(),
             files: Vec::new(),

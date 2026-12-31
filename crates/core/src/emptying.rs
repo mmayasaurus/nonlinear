@@ -1027,7 +1027,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Issue,
         "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
-             starts_on = NULL, due_on = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
+             starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1280,6 +1280,23 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Initiative,
+        "DELETE FROM initiative_projects WHERE initiative IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM initiative_projects WHERE project IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Initiative,
+        "UPDATE initiatives SET parent=NULL WHERE parent IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Initiative,
+        "UPDATE initiatives SET name='', goal='', parent=NULL, emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Look,
@@ -2302,6 +2319,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         // every line about something that is gone says the same.
         TrashKind::Chat,
         TrashKind::Look,
+        TrashKind::Initiative,
         TrashKind::Font,
     ] {
         if going.of(kind).next().is_none() {

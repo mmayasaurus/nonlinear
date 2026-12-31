@@ -2078,6 +2078,41 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
     record(&|| trash(b, TrashKind::Automation, rule.id));
     record(&|| put_back(b, TrashKind::Automation, rule.id));
+    let settings = json!({"weeks":1,"weekday":1,"ahead":2,"carry":false});
+    let configure = |from, to| {
+        common::edits::change_it(b, What::Team("TST".into()), Field::Cycles, from, to).unwrap()
+    };
+    record(&|| drop(configure(json!(null), settings.clone())));
+    let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let next = &cycles[1];
+    record(&|| {
+        drop(
+            b.store
+                .cycle_dates(
+                    &owner(),
+                    next.id,
+                    &next.starts_on,
+                    &next.starts_on,
+                    &(next.starts_on.clone(), next.ends_on.clone()),
+                )
+                .unwrap(),
+        )
+    });
+    let mut work = new_issue("Plan this");
+    work.cycle = Some(cycles[0].id);
+    record(&|| drop(common::create(b, work.clone())));
+    record(&|| drop(configure(settings.clone(), json!(null))));
+    let goal = nonlinear_wire::Initiative {
+        id: 0,
+        name: "Goal".into(),
+        goal: String::new(),
+        parent: None,
+        projects: vec![],
+    };
+    record(&|| drop(b.store.save_initiative(&owner(), None, &goal).unwrap()));
+    let goal = b.store.roadmap(Actor::Owner).unwrap().initiatives[0].id;
+    record(&|| trash(b, TrashKind::Initiative, goal));
+    record(&|| put_back(b, TrashKind::Initiative, goal));
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

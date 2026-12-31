@@ -146,6 +146,13 @@ const RULES: &[Rule] = &[
         ),
     ),
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Cycle,
+        "issue.cycle",
+        May::Owner("Only the owner can plan a cycle. Leave a comment to suggest a change."),
+    ),
+    rule(Kind::Team, Field::Cycles, "team.cycles", TEAMS),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
     rule(Kind::Issue, Field::Own, "issue.own", May::Agents),
     rule(Kind::Issue, Field::StartsOn, "issue.starts_on", May::Agents),

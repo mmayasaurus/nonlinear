@@ -78,6 +78,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0022_automations.sql")),
     TableFile::new(include_str!("migrations/0023_automation_trash.sql")),
     TableFile::new(include_str!("migrations/0024_automation_days.sql")),
+    TableFile::new(include_str!("migrations/0030_cycles.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1159,6 +1160,7 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// claims from that day aren't ended as "quiet": the restore ends them with its note.
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
+    crate::cycles::advance(tx)?;
     crate::snooze::wake_due(tx)?;
     claims::catch_up(tx)?;
     match put_back::skip_claims_through(tx.conn)? {

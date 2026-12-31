@@ -45,6 +45,22 @@ pub(crate) fn how(about: &About) -> Result<Vec<Entry>, CoreError> {
             };
             entries.push(Entry::shared(Share::Agreement, text));
         }
+        if crate::access::can_see_team(about.conn, about.ctx.actor, about.issue.team)? {
+            let mut goals = about.conn.prepare(
+                "SELECT i.name,i.goal FROM initiative_projects p JOIN initiatives i ON i.id=p.initiative
+                 WHERE p.project=?1 AND i.trashed_at IS NULL AND i.goal<>'' ORDER BY i.id",
+            )?;
+            let mut rows = goals.query([about.view.project])?;
+            while let Some(row) = rows.next()? {
+                let name: String = row.get(0)?;
+                let goal: String = row.get(1)?;
+                let line = format!("{name} — {goal}");
+                entries.push(Entry::shared(
+                    Share::Agreement,
+                    field("Initiative", &line, false),
+                ));
+            }
+        }
     }
     // Rules always apply, whatever they say, and are never left out.
     for rule in rules(about)? {

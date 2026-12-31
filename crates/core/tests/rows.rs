@@ -422,6 +422,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             priority: view.priority,
             kind: view.kind.clone(),
             area: view.area.clone(),
+            cycle: view.cycle,
             project: view.project,
             parent: view.parent.clone(),
             labels: row.labels.clone(),

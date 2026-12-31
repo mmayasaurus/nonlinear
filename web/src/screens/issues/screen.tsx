@@ -86,6 +86,8 @@ interface PlaceProps {
   kept: string
   team?: TeamView | undefined
   project?: ProjectView | undefined
+  include?: ReadonlySet<string>
+  renderIssues?: (props: IssuesProps) => import('react').ReactNode
   saved?: SavedView
 }
 
@@ -107,7 +109,7 @@ export function SavedIssues({ words }: ScreenProps) {
   )
 }
 
-function Place({ place, label, kept, team, project, saved }: PlaceProps) {
+export function Place({ place, label, kept, team, project, saved, include, renderIssues }: PlaceProps) {
   const store = useStore()
   const basics = useBasics()
   const off = useNotNow()
@@ -115,7 +117,8 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const undoing = useUndoing()
-  const [view, onView] = useKeptView(place, usualView, saved?.view)
+  const [chosenView, onView] = useKeptView(place, renderIssues ? { ...usualView, finished: 'all' } : usualView, saved?.view)
+  const view = renderIssues && !['list', 'board'].includes(chosenView.layout) ? { ...chosenView, layout: 'list' as const } : chosenView
   const { fields } = useFields(team?.prefix)
   const snoozing = useSnoozing()
   const choice = useTableChoice(place, saved?.table)
@@ -137,9 +140,9 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
     [fields, team, teams, projects, labels, crew],
   )
   const [prefix, of] = [team?.prefix, project?.id]
-  const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of), [prefix, of])
+  const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of) && (!include || include.has(row.id)), [prefix, of, include])
   const all = useRows(prefix === undefined ? {} : { team: prefix })
-  const current = useMemo(() => (of === undefined ? all : all.filter(isHere)), [all, of, isHere])
+  const current = useMemo(() => (of === undefined && !include ? all : all.filter(isHere)), [all, of, include, isHere])
   const rows = useWithFinished(current, view.layout !== 'map' && view.finished === 'all', isHere)
   const here = useMemo(() => project ? [project] : known.projects, [project, known])
 
@@ -175,15 +178,15 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
         return true
       }
       const next = issueViews.find(({ key }) => key === does)
-      if (!next) return false
+      if (!next || (renderIssues && !['list', 'board'].includes(next.id))) return false
       changeView(next.id)
       return true
     },
   )
   const ways = (
     <>
-      <Segments label="How to look at the issues" size="medium" choices={issueViews} value={view.layout} onChange={changeView} />
-      <ViewActions place={team && !saved && !project ? aboutOf({ team: team.prefix }) : place} {...{ view, saved, saving, setSaving }} team={team?.id ?? null} project={project?.id ?? null} table={choice[0]}
+      <Segments label="How to look at the issues" size="medium" choices={renderIssues ? issueViews.filter(({ id }) => id === 'list' || id === 'board') : issueViews} value={view.layout} onChange={changeView} />
+      {!renderIssues && <ViewActions place={team && !saved && !project ? aboutOf({ team: team.prefix }) : place} {...{ view, saved, saving, setSaving }} team={team?.id ?? null} project={project?.id ?? null} table={choice[0]}
         reload={(next) => {
           onView(viewFrom(next.view))
           choice[1](tableFrom(next.table))
@@ -191,7 +194,7 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
         copy={() => {
           const list = arrange(rowsBySnooze(rows, view.snoozed, snoozing.of), view, today, known).flatMap((group) => group.rows.map((row) => `- ${row.id} ${row.title}`))
           copyLater(label, Promise.resolve(list.join('\n')))
-        }} />
+        }} />}
     </>
   )
   const toMove = rows.filter(({ id }) => moving.includes(id))
@@ -231,6 +234,7 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
     ),
   }
   const show = () => {
+    if (renderIssues) return renderIssues(props)
     switch (view.layout) {
       case 'table': return <LiveTable {...props} choice={choice} place={place} />
       case 'calendar': return <LiveCalendar {...props} place={place} projects={here} />
@@ -242,7 +246,7 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
   }
   return (
     <>
-      <PauseAbove team={prefix} project={of} />
+      {!renderIssues && <PauseAbove team={prefix} project={of} />}
       {show()}
       {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
     </>

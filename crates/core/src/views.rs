@@ -245,7 +245,8 @@ pub(crate) fn issue_view_for(
              i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
-             i.status_since, i.starts_on, {FIRST_WORK}
+             i.status_since, i.starts_on, {FIRST_WORK}, i.cycle_id,
+             (SELECT number FROM cycles WHERE id=i.cycle_id)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -285,6 +286,8 @@ pub(crate) fn issue_view_for(
                 status_since: r.get(25)?,
                 starts_on: r.get(26)?,
                 began_at: r.get(27)?,
+                cycle: r.get(28)?,
+                cycle_number: r.get(29)?,
                 labels: Vec::new(),
                 claim: None,
                 needs_owner: false,

@@ -40,6 +40,7 @@ const changes: { what: Changing; name: string; icon: IconName | ReactElement; ke
   { what: 'status', name: 'Status', icon: <StatusMark kind="progress" size={16} silent />, key: 'S' },
   { what: 'priority', name: 'Priority', icon: <PriorityMark level={2} size={15} silent />, key: 'P' },
   { what: 'labels', name: 'Label', icon: 'tag', key: 'L' },
+  { what: 'cycle', name: 'Cycle', icon: 'cycle' },
   { what: 'project', name: 'Project', icon: <ProjectMark color={null} /> },
   { what: 'owners', name: 'Owner', icon: 'person', key: 'A' },
 ]
@@ -96,7 +97,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
         <div className="issue-several-line">
           <span className="issue-several-count" role="status">{ids.length} selected</span>
           <span className="issue-several-rule" />
-          {changes.map(({ what, name, icon, key }) => (
+          {changes.filter(({ what }) => what !== 'cycle' || known.teams.some((team) => team.cycles && rows.every((row) => row.team === team.prefix))).map(({ what, name, icon, key }) => (
             <ChangeMenu
               key={what}
               what={what}

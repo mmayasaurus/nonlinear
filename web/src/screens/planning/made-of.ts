@@ -1,8 +1,6 @@
 import type { ProjectView } from '../../wire/ProjectView.ts'
 
-// What a project's overview, a cycle and the roadmap are made of. The server has none of it yet,
-// so these are the forms that the plan names for the core, written as the other types of the
-// window are. Whoever connects the pages changes this file and no page.
+// The planning pages and the gallery share these display types.
 
 /** What is counted: `Scope` of the core. */
 export type Scope = { project: number } | { milestone: number } | { cycle: number } | { initiative: number }
@@ -294,6 +292,7 @@ export interface TeamTriage {
 
 /** A weekday from 0, Sunday, to 6. */
 export interface CycleSettings {
+  carry?: boolean
   on: boolean
   /** 1 to 8. */
   weeks: number

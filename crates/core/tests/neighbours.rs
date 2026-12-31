@@ -427,6 +427,19 @@ fn only_what_was_chosen_goes() {
                 });
                 id.to_string()
             }
+            TrashKind::Initiative => {
+                for twin in [&one, &two] {
+                    let goal = nonlinear_wire::Initiative {
+                        id: 0,
+                        name: SAID.into(),
+                        goal: MORE.into(),
+                        parent: None,
+                        projects: vec![twin.project],
+                    };
+                    b.store.save_initiative(&owner_ctx(), None, &goal).unwrap();
+                }
+                "1".into()
+            }
             TrashKind::Template => one.template.to_string(),
             TrashKind::Chat => one.chat.to_string(),
             TrashKind::Message => {
@@ -599,6 +612,13 @@ const GOES: &[(TrashKind, &[&str])] = &[
     (
         TrashKind::Automation,
         &["automations 1: body emptied_at name trashed_at"],
+    ),
+    (
+        TrashKind::Initiative,
+        &[
+            "initiative_projects 1 1: gone",
+            "initiatives 1: emptied_at goal name trashed_at",
+        ],
     ),
     (
         TrashKind::Fact,

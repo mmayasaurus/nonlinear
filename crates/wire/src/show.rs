@@ -245,6 +245,9 @@ impl Show {
             &issue.status
         };
         let mut line = format!("{}: {status}.{priority}", issue.id);
+        if let Some(number) = issue.cycle_number {
+            line.push_str(&format!(" Cycle {number}."));
+        }
         let finished = issue.finished_at.is_some();
         match &issue.claim {
             Some(claim) => line.push_str(&format!(" {}", self.claim(claim))),

@@ -79,7 +79,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
         | Op::AttachToPage { .. } => what_is_read,
-        Op::Projects => what_is_added_to_a_team,
+        Op::Roadmap | Op::Cycles { .. } | Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Templates { .. }
         | Op::Triage { .. }
@@ -135,9 +135,11 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
             | OwnerOp::CallOwner { .. } => who_works_here,
-            OwnerOp::AddProject(_) | OwnerOp::AddStatus { .. } | OwnerOp::AddLabelToTeam(_) => {
-                what_is_added_to_a_team
-            }
+            OwnerOp::CycleDates { .. }
+            | OwnerOp::SaveInitiative { .. }
+            | OwnerOp::AddProject(_)
+            | OwnerOp::AddStatus { .. }
+            | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
             OwnerOp::FileIssue { .. } => a_new_issue,
@@ -385,6 +387,7 @@ fn plain(title: &str) -> NewIssue {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -543,6 +546,7 @@ async fn a_new_issue() {
         area: Some("The area".into()),
         priority: 2,
         project: Some(7),
+        cycle: None,
         parent: Some(parent.clone()),
         labels: vec!["One".into(), "Group › Two".into()],
         done_means: vec!["First this".into(), "Then that".into()],
@@ -1970,7 +1974,7 @@ async fn take_back(s: &Server, events: &[i64]) {
 #[tokio::test]
 async fn what_is_added_to_a_team() {
     let s = Server::new();
-    s.agent("agent-a").await;
+    let a = s.agent("agent-a").await;
     let project = NewProject {
         team: "TST".into(),
         name: "The project".into(),
@@ -1993,6 +1997,40 @@ async fn what_is_added_to_a_team() {
         open: 0,
     };
     assert_eq!(there, [line]);
+    let goal = nonlinear_wire::Initiative {
+        id: 0,
+        name: "Goal".into(),
+        goal: String::new(),
+        projects: vec![number],
+        parent: None,
+    };
+    let _: Vec<i64> = owner(
+        &s,
+        OwnerOp::SaveInitiative {
+            from: None,
+            to: goal,
+        },
+    )
+    .await;
+    let roadmap: nonlinear_wire::Roadmap = ask(&s, &a, Op::Roadmap).await;
+    assert_eq!(roadmap.initiatives[0].projects, [number]);
+    let settings = one_change(
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    );
+    let _: Vec<i64> = ask(&s, &s.owner(), settings).await;
+    let cycles: Vec<nonlinear_wire::Cycle> = ask(&s, &a, Op::Cycles { team: "TST".into() }).await;
+    let next = &cycles[1];
+    let dates = OwnerOp::CycleDates {
+        cycle: next.id,
+        from: (next.starts_on.clone(), next.ends_on.clone()),
+        starts_on: next.starts_on.clone(),
+        ends_on: next.starts_on.clone(),
+    };
+    let events: Vec<i64> = owner(&s, dates).await;
+    take_back(&s, &events).await;
     let text = |column: &str| -> String {
         s.one(&format!(
             "SELECT {column} FROM projects WHERE id = {number}"

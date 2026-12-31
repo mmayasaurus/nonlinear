@@ -100,6 +100,8 @@ fields! {
     /// 0 to 4, as in `IssueRow`. Also for a project.
     Priority: "priority",
     /// A number from 0 up, or `null`.
+    Cycle: "cycle",
+    Cycles: "cycle settings",
     Estimate: "estimate",
     /// A day such as `2026-12-31`, or `null`. Also for a project.
     DueOn: "due date",

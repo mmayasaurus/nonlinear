@@ -22,6 +22,7 @@ import './cycles.css'
 
 /** Where the pages of the cycles are. */
 export interface CycleHrefs {
+  carry?: boolean | undefined
   nowHref: string
   /** Each of the two is a tab as soon as there is such a page. */
   nextHref?: string | undefined
@@ -42,6 +43,7 @@ export interface CycleNowProps extends CycleHrefs {
   /** The list, as it stands everywhere else, with the issues of this cycle. */
   issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today' | 'empty'>
   /** Opens the issues that could be put into it. */
+  chooseButton?: React.RefObject<HTMLButtonElement | null>
   onChoose: () => void
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
@@ -97,7 +99,7 @@ export function OneCycle({ children }: { children: ReactNode }) {
   return <div ref={all} className="cycle-one">{children}</div>
 }
 
-function Inside(props: CycleNowProps) {
+function Inside({ chooseButton, ...props }: CycleNowProps) {
   const { cycle, next, issues, today, onChoose, off } = props
   const [isNarrow, watch] = useNarrow(SMALL)
   return (
@@ -106,7 +108,7 @@ function Inside(props: CycleNowProps) {
         <Issues
           {...issues}
           empty={
-            <Empty title="No issues in this cycle yet" icon="cycle" actions={<WhileHere><Button off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
+            <Empty title="No issues in this cycle yet" icon="cycle" actions={<WhileHere><Button ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
               Choose what you want to see done by {dayInWords(cycle.ends_on, today, 'plain')}.
             </Empty>
           }
@@ -201,7 +203,7 @@ function NowInShort({ cycle, flow, today, onShow, off }: CycleNowProps) {
   )
 }
 
-function Next({ cycle, next: { cycle: next, planned }, isShort, today, usual, nextHref, onShow, off }: Pick<CycleNowProps, 'cycle' | 'today' | 'usual' | 'nextHref' | 'onShow' | 'off'> & { next: NonNullable<CycleNowProps['next']>; isShort: boolean }) {
+function Next({ carry, cycle, next: { cycle: next, planned }, isShort, today, usual, nextHref, onShow, off }: Pick<CycleNowProps, 'carry' | 'cycle' | 'today' | 'usual' | 'nextHref' | 'onShow' | 'off'> & { next: NonNullable<CycleNowProps['next']>; isShort: boolean }) {
   const it = useGoesToItsLine<HTMLElement>()
   const { before, strong, more } = howUsual(planned, usual)
   const words = <strong>{strong}{(isShort || more === '') && '.'}</strong>
@@ -227,7 +229,7 @@ function Next({ cycle, next: { cycle: next, planned }, isShort, today, usual, ne
         {more !== '' && <strong> {more}.</strong>}
       </p>
       {usual !== null && <Usual planned={planned} usual={usual} />}
-      <p className="cycle-says plan-quiet">Unfinished work {whenItEnds(cycle, today)} moves there automatically.</p>
+      <p className="cycle-says plan-quiet">{carry === false ? 'You decide which unfinished issues move to the next cycle.' : <>Unfinished work {whenItEnds(cycle, today)} moves there automatically.</>}</p>
       {nextHref !== undefined && <Button href={nextHref}>View cycle {next.number}</Button>}
     </section>
   )

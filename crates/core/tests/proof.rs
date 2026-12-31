@@ -101,6 +101,7 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),

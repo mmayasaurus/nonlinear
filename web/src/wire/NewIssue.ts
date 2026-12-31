@@ -42,7 +42,7 @@ status: number | null,
 /**
  * Who owns it from the start: crew members' names, or `owner`.
  */
-owners: Array<string>, starts_on?: string, 
+owners: Array<string>, starts_on?: string, cycle?: number, 
 /**
  * A day such as `2026-12-31`.
  */

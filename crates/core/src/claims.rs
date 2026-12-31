@@ -971,6 +971,7 @@ pub(crate) fn holding(
         TrashKind::Link
         | TrashKind::Comment
         | TrashKind::File
+        | TrashKind::Initiative
         | TrashKind::Automation
         | TrashKind::Template
         | TrashKind::Label

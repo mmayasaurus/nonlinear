@@ -156,6 +156,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   runs: boolean
   sign_off: null
   next: NextItem[]
+  cycles: import('../wire/Cycle.ts').Cycle[]
+  roadmap: import('../wire/Roadmap.ts').Roadmap
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   triage: import('../wire/Triage.ts').Triage
@@ -256,6 +258,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  cycle_dates: number[]
+  save_initiative: number[]
   save_automation: import('../wire/SavedAutomation.ts').SavedAutomation
   skip_automation: null
   undo_automation: number[]
@@ -490,6 +494,8 @@ const kinds = {
   runs: 'once',
   sign_off: 'changes',
   next: 'looks',
+  cycles: 'looks',
+  roadmap: 'looks',
   automations: 'looks',
   templates: 'looks',
   triage: 'looks',
@@ -589,6 +595,8 @@ const ownerKinds = {
   note_to_issue: 'changes',
   pick_to_issue: 'changes',
   call_owner: 'changes',
+  cycle_dates: 'changes',
+  save_initiative: 'changes',
   save_automation: 'changes',
   skip_automation: 'changes',
   undo_automation: 'changes',

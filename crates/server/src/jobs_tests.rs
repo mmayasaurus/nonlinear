@@ -311,6 +311,7 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
                 labels: Vec::new(),
                 outside: false,
                 owners: Vec::new(),
+                cycle: None,
                 starts_on: None,
                 due_on: None,
                 touches: Vec::new(),

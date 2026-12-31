@@ -58,7 +58,7 @@ impl Store {
             let pauses = crate::pause::for_agent(conn, self.now(), crew, session)?;
             let mut skipped = None;
             let mut offered = Vec::new();
-            for mut candidate in candidates(conn)? {
+            for mut candidate in candidates(conn, self.now())? {
                 if area.is_some() && candidate.area.as_deref().map(name_key) != area {
                     continue;
                 }
@@ -129,7 +129,7 @@ impl Store {
 /// The issues that are ready for somebody, urgent first: started on purpose, not
 /// stuck, with no open question, and of no project that the owner has paused. One that
 /// only the human owner owns is theirs to do.
-fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
+fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, i.team_id, t.prefix || '-' || i.number, i.area, s.kind, i.project_id FROM issues i
          JOIN teams t ON t.id = i.team_id
@@ -142,10 +142,11 @@ fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
            AND ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
                        WHERE o.issue_id = i.id), 1)
-         ORDER BY {BY_URGENCY}"
+         ORDER BY EXISTS(SELECT 1 FROM cycles c WHERE c.id=i.cycle_id AND c.end_event IS NULL
+                   AND c.starts_on <= ?1 AND c.ends_on >= ?1 AND t.cycles IS NOT NULL) DESC, {BY_URGENCY}"
     ))?;
     let candidates = statement
-        .query_map([], |r| {
+        .query_map([crate::cycles::today(now)?.to_string()], |r| {
             Ok(Candidate {
                 asked_by: None,
                 issue: Found {

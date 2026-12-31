@@ -250,6 +250,7 @@ fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),

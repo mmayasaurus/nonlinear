@@ -116,7 +116,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
   const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
-  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
 
   // ---- The team that the sidebar shows ----
 
@@ -124,6 +123,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
+  const hasCycles = !!basics.teams.find((one) => one.prefix === team)?.cycles
+  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) &&
+    (address !== '/triage' || hasTriage) && (address !== '/team/:team/cycles' || hasCycles)), [built, isStill, hasTriage, hasCycles])
   const home = homeOf(built, team)
   const isStarting = useIsStarting()
   const start = isStarting && !isStill ? built.find(({ is }) => is === 'first-start')?.address : undefined

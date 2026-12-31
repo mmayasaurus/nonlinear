@@ -150,7 +150,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
-        "team.triage" => (&[Part::Teams], Others::None),
+        "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
+        "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
+            (&[Part::Teams], Others::None)
+        }
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
@@ -182,7 +185,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // Each issue and project that it changed has a line of its own.
         "label.join" | "label.unjoin" => (&[Part::Labels], Others::None),
-        "project.add"
+        "initiative.trash" | "initiative.put_back" => {
+            (&[Part::Projects, Part::Trash], Others::None)
+        }
+        "initiative.save"
+        | "project.add"
         | "project.agreement"
         | "project.color"
         | "project.due_on"

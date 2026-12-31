@@ -9,6 +9,9 @@ import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
+import { PlanFacts } from './plan-facts.tsx'
+import { useNotedEdit } from '../shell/noted.ts'
+import { cycleChoices } from '../issues/choices.tsx'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
@@ -221,6 +224,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
+  const changeCycle = useNotedEdit()
+  const cycleTeam = teams.find((team) => team.prefix === issue.team)
   const crew = useCrewNow(issue)
   const [allNames, setAllNames] = useState(false)
   const names = useMemo(() => ({ window: { named_in: { id } } }), [id])
@@ -442,6 +447,10 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
+        planning={{ facts: cycleTeam?.cycles && <PlanFacts off={off} cycle={{
+          value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
+          onChange: (to, from) => changeCycle([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }]),
+        }} /> }}
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))

@@ -217,6 +217,16 @@ pub(crate) enum Command {
         #[arg(long, value_name = "NUMBER", default_value_t = 5)]
         limit: usize,
     },
+    /// Cycles and issues
+    #[command(after_help = "Example:\n  non cycles --team ABC")]
+    Cycles {
+        /// Prefix
+        #[arg(long)]
+        team: String,
+    },
+    /// Initiatives and dates
+    #[command(after_help = "Example:\n  non roadmap")]
+    Roadmap,
     /// List team automations in run order
     #[command(
         about = "Team automations in run order",

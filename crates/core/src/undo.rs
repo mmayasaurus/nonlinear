@@ -234,6 +234,12 @@ pub(crate) fn reverse(
             Way::Automation => said
                 .also
                 .push((None, crate::automations::take_back(tx, &event)?)),
+            Way::Initiative => said
+                .also
+                .push((None, crate::initiatives::take_back(tx, &event)?)),
+            Way::CycleDates => said
+                .also
+                .push((None, crate::cycles::take_back(tx, &event)?)),
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),
