@@ -2999,11 +2999,13 @@ test('who leaves all the same gets no second draft of what a form for something 
   const store = await open(server, { typing: 60_000 })
   server.byHand.add('add_crew')
   store.write('welcome', 'agent', 'agent-b ')
+  // The same words in a comment are somebody else's.
+  store.write('TST-2', 'comment', 'Only written here')
   store.call({ owner: { add_crew: { name: 'agent-b', family: 'Claude', portrait: null, strengths: 'Only written here', account_label: 'Claude', teams: [] } } }).catch(() => undefined)
   held(server).refuse(400, 'Not that name.')
   await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
   await until('the drafts to be saved', () => store.leave('last') === 'done')
-  expect([...server.drafts.values()].map(({ value }) => (value as { text: string }).text).sort()).toEqual(['Only written here', 'agent-b '])
+  expect([...server.drafts.values()].map(({ value }) => (value as { text: string }).text).sort()).toEqual(['Only written here', 'Only written here', 'agent-b '])
 })
 
 test('when the window is thrown away, of edits that were never sent one request goes: what the first expected, and what the last one wants', async () => {

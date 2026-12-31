@@ -363,7 +363,7 @@ fn a_server_failure_is_retried_and_named_if_it_persists() {
 
 #[test]
 fn files_retry_into_an_empty_destination_and_distinguish_failures() {
-    let mut n = 0;
+    let (mut n, mut asked) = (0, 0);
     let server = Server::new(move |r| match r.path.as_str() {
         "/retry" => {
             n += 1;
@@ -378,6 +378,17 @@ fn files_retry_into_an_empty_destination_and_distinguish_failures() {
         "/denied" => Reply::text(403, ""),
         "/lost" => Reply::text(200, "abcd").cut(1),
         "/redirect" => Reply::text(302, "").header("Location", "https://elsewhere.invalid"),
+        // Whether the key still works. The first time it does.
+        _ if r.name == "KeyOwner" => {
+            asked += 1;
+            match asked {
+                1 => Reply::text(
+                    200,
+                    r#"{"data":{"viewer":{"name":"A"},"organization":{"name":"B"}}}"#,
+                ),
+                _ => Reply::error(401, "UNAUTHENTICATED"),
+            }
+        }
         _ => Reply::text(200, "abc"),
     })
     .unwrap();
@@ -388,6 +399,7 @@ fn files_retry_into_an_empty_destination_and_distinguish_failures() {
     for (path, error) in [
         ("/gone", Error::Gone),
         ("/unauthorized", Error::Gone),
+        ("/unauthorized", Error::Key),
         ("/denied", Error::Gone),
         ("/lost", Error::Connection),
         ("/redirect", Error::Redirect),

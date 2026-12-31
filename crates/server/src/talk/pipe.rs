@@ -89,11 +89,14 @@ impl Process {
                     }
                     // Never pass a parser error on. It can quote a line.
                     let Ok(line) = serde_json::from_slice::<Value>(&bytes) else {
-                        // A bad line is a failure even if some words came before it.
-                        for (_, to) in reading.inbox().turns.values() {
-                            let _ = to.try_send(Err(TalkError::Failed));
+                        // A bad line is a failure even if some words came before it. Whoever
+                        // still reads those hears of it after them, so this may have to wait.
+                        let turns = std::mem::take(&mut reading.inbox().turns);
+                        reading.close();
+                        for (_, to) in turns.into_values() {
+                            let _ = to.send(Err(TalkError::Failed));
                         }
-                        break;
+                        return;
                     };
                     if !reading.route(line, codex) {
                         break;

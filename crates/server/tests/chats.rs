@@ -631,7 +631,9 @@ async fn the_seventh_program_takes_the_place_of_the_quietest() {
     assert_eq!(fake.begun().len(), 7);
     for id in 2..=7 {
         fake.prepare(vec![]);
+        let before = fake.sent().len();
         s.call(&page, say(id, "one")).await.ok();
+        until(|| fake.sent().len() > before).await;
     }
     let last = begin(&s, &page).await;
     s.call(&page, say(last, "two")).await.ok();
@@ -1969,7 +1971,9 @@ async fn a_new_send_names_and_sends_what_waits_in_order() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
     fake.prepare(vec![]);
-    for text in ["first", "second", "third"] {
+    s.call(&page, say(chat, "first")).await.ok();
+    until(|| fake.sent().len() == 1).await;
+    for text in ["second", "third"] {
         s.call(&page, say(chat, text)).await.ok();
     }
     s.call(&page, chats(json!({"stop":{"chat":chat}})))
@@ -3106,6 +3110,7 @@ async fn a_used_up_plan_keeps_the_next_message_until_a_press() {
     let chat = begin(&s, &page).await;
     fake.prepare(vec![]);
     s.call(&page, say(chat, "one")).await.ok();
+    until(|| fake.sent().len() == 1).await;
     s.call(&page, say(chat, "two")).await.ok();
     fake.reply(
         chat,
@@ -3774,7 +3779,9 @@ async fn a_waiting_message_to_a_running_chat_passes_a_slow_sign_in() {
     let two = begin(&s, &page).await;
     for chat in [one, two] {
         slow.inner.prepare(vec![]);
+        let before = slow.inner.sent().len();
         s.call(&page, say(chat, "first")).await.ok();
+        until(|| slow.inner.sent().len() > before).await;
         s.call(&page, say(chat, &format!("next {chat}"))).await.ok();
     }
     // Only the first chat has to start again after this answer.

@@ -63,6 +63,7 @@ impl Linear {
                 .timeout_per_write(timeout)
                 .build();
             let signal = stop.clone();
+            let has_key = redirected.is_none();
             let result = worker(stop, move || {
                 let mut answer = request.call().map_err(|_| Error::Connection)?;
                 match answer.status().as_u16() {
@@ -79,6 +80,7 @@ impl Linear {
                         Ok(Download::Redirect(target))
                     }
                     300..=399 => Err(Error::Redirect),
+                    401 if has_key => Err(Error::Key),
                     401 | 403 | 404 | 410 => Err(Error::Gone),
                     400..=499 => Err(Error::Refused),
                     500..=599 => Err(Error::Server),
@@ -112,6 +114,13 @@ impl Linear {
                 Err(Error::Connection | Error::Server) if retries < 2 => {
                     retries += 1;
                     self.wait(retries, stop)?;
+                }
+                // This file only, or the key? One small question tells. Without it, a key that
+                // was taken back in the middle would leave out all files and say they are gone.
+                Err(Error::Key) => {
+                    return Err(self
+                        .check_key()
+                        .map_or_else(|(error, _)| error, |_| Error::Gone));
                 }
                 Err(error) => return Err(error),
             }
