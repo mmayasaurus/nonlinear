@@ -21,18 +21,52 @@ impl Store {
             ));
         }
         self.write(ctx, "save_view", &view, |tx| {
-            let id = save(tx, view.clone())?;
+            let mut kept = view.clone();
+            people(&mut kept.view, |name| crate::people::author(tx.conn, name))?;
+            let id = save(tx, kept)?;
             Ok((id, vec![newest_event(tx.conn)?]))
         })
     }
 }
 
-pub(crate) fn saved(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
+fn people(
+    view: &mut Value,
+    mut translate: impl FnMut(&str) -> Result<String, CoreError>,
+) -> Result<(), CoreError> {
+    if let Some(filters) = view.get_mut("filter").and_then(Value::as_array_mut) {
+        for filter in filters {
+            if matches!(filter["by"].as_str(), Some("who" | "owner"))
+                && let Some(any) = filter.get_mut("any").and_then(Value::as_array_mut)
+            {
+                for value in any {
+                    if let Value::String(name) = value {
+                        *name = translate(name)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn saved(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
+    let mut views = stored(conn)?;
+    for view in &mut views {
+        people(&mut view.view, |name| {
+            crate::views::shown(conn, name.into())
+        })?;
+    }
+    Ok(views)
+}
+
+fn stored(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
     let mut query = conn.prepare(
-        "SELECT id, revision, name, icon,
-            coalesce((SELECT p.team_id FROM projects p WHERE p.id=saved_views.project_id),team_id),
-            project_id, view, columns
-        FROM saved_views WHERE whose='owner' AND trashed_at IS NULL ORDER BY id",
+        "SELECT v.id, v.revision, v.name, v.icon, coalesce(p.team_id,v.team_id),
+            v.project_id, v.view, v.columns
+        FROM saved_views v LEFT JOIN projects p ON p.id=v.project_id
+        LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
+        WHERE v.whose='owner' AND v.trashed_at IS NULL AND p.trashed_at IS NULL
+            AND t.trashed_at IS NULL ORDER BY v.id",
     )?;
     let mut rows = query.query([])?;
     let mut views = Vec::new();
@@ -49,6 +83,20 @@ pub(crate) fn saved(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
         });
     }
     Ok(views)
+}
+
+// A parent can bring back several views whose names were free while it was in Trash.
+pub(crate) fn check_names(conn: &Connection) -> Result<(), CoreError> {
+    let mut names = std::collections::HashSet::new();
+    for view in stored(conn)? {
+        if !names.insert(name_key(&view.name)) {
+            return Err(CoreError::Invalid(format!(
+                "Another view now uses the name “{}”. Rename it or move it to Trash before restoring this item.",
+                view.name
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn changed() -> CoreError {
@@ -81,7 +129,7 @@ fn save(tx: &Tx, mut next: SavedView) -> Result<i64, CoreError> {
     } else if let Some(id) = next.team {
         Binned::numbered(tx.conn, TrashKind::Team, id)?.outside(tx.conn)?;
     }
-    let all = saved(tx.conn)?;
+    let all = stored(tx.conn)?;
     if all
         .iter()
         .any(|v| v.id != next.id && name_key(&v.name) == name_key(&next.name))
@@ -116,7 +164,7 @@ fn save(tx: &Tx, mut next: SavedView) -> Result<i64, CoreError> {
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let after: SavedView = serde_json::from_value(event.after["saved"].clone())?;
-    let current = saved(tx.conn)?
+    let current = stored(tx.conn)?
         .into_iter()
         .find(|v| v.id == after.id)
         .ok_or_else(changed)?;
@@ -131,7 +179,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     if event.before["saved"].is_null() {
         put_in(
             tx,
-            &Binned::numbered(tx.conn, TrashKind::View, current.id)?,
+            &Binned::numbered(tx.conn, TrashKind::View, current.id)?.outside(tx.conn)?,
             None,
         )?;
         return Ok("Moved the view to Trash.".into());
@@ -142,8 +190,12 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     Ok("Restored the previous view.".into())
 }
 
-pub(crate) fn named(conn: &Connection, name: &str) -> Result<SavedView, CoreError> {
-    let views = saved(conn)?;
+pub(crate) fn named(conn: &Connection, actor: Actor, name: &str) -> Result<SavedView, CoreError> {
+    let mut views = saved(conn)?;
+    let teams = crate::teams::limits_for(conn, actor)?;
+    if !teams.is_empty() {
+        views.retain(|v| v.team.is_none_or(|id| teams.iter().any(|t| t.0 == id)));
+    }
     let mut found = views.iter().filter(|v| name_key(&v.name) == name_key(name));
     match (found.next(), found.next()) {
         (Some(view), None) if view.view["v"] == 2 => Ok(view.clone()),

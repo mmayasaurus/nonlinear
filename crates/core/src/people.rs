@@ -85,6 +85,14 @@ pub(crate) fn person(conn: &Connection, named: &Value) -> Result<Person, CoreErr
     })
 }
 
+/// Keep names in templates and filters the same way the history keeps an author.
+pub(crate) fn author(conn: &Connection, name: &str) -> Result<String, CoreError> {
+    let who = person(conn, &json!(name))?;
+    who.crew
+        .map_or(crate::Actor::Owner, crate::Actor::Crew)
+        .author()
+}
+
 /// The same, or nobody.
 pub(crate) fn person_or_nobody(
     conn: &Connection,

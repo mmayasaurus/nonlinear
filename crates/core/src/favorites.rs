@@ -45,15 +45,20 @@ fn current(
     mut items: Vec<FavoriteItem>,
 ) -> Result<Vec<FavoriteItem>, CoreError> {
     for item in &mut items {
-        if let Some(path) = item.href.as_deref().and_then(|s| s.strip_prefix("/issue/")) {
-            let id = path.split(['/', '?', '#']).next().unwrap_or_default();
-            match known_issue(conn, id) {
-                Ok((now, _)) => {
-                    item.href = Some(format!("/issue/{}{}", now.name, &path[id.len()..]))
-                }
-                Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => {}
-                Err(e) => return Err(e),
-            }
+        let Some(href) = &item.href else { continue };
+        // Issue rooms use the issue ID itself as the room key.
+        let Some(prefix) = ["/issue/", "/rooms?room="]
+            .into_iter()
+            .find(|p| href.starts_with(p))
+        else {
+            continue;
+        };
+        let path = &href[prefix.len()..];
+        let id = path.split(['/', '?', '#', '&']).next().unwrap_or_default();
+        match known_issue(conn, id) {
+            Ok((now, _)) => item.href = Some(format!("{prefix}{}{}", now.name, &path[id.len()..])),
+            Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => {}
+            Err(e) => return Err(e),
         }
     }
     Ok(items)

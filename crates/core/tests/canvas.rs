@@ -32,6 +32,21 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
             .unwrap()
             .is_empty()
     );
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Plans"))
+        .unwrap();
+    let refused = |number| {
+        s.add_canvas(
+            &away.ctx(),
+            NewCanvas {
+                of: CanvasOf::Project(number),
+                title: "Sketch".into(),
+            },
+        )
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(refused(project), refused(project + 1));
     let view = |at| s.canvas(Actor::Owner, id, at).unwrap();
     let first = s
         .draw(
@@ -158,6 +173,8 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
         ),
     )
     .unwrap();
+    let news = s.canvas_news(Actor::ReadOnly, Some(id), Some(0)).unwrap();
+    assert_eq!(news.canvas, Some(id));
     let pin = json!({"canvas":{"canvas":id,"spot":{
         "change":1, "mark":{"point":{"x":10,"y":5}},
         "on":[{"thing":1,"within":{"x":1,"y":0.5,"w":0,"h":0}}]

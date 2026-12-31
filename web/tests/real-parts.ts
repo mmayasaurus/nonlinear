@@ -14,7 +14,8 @@ export const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => (
 export const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
 /** Saves a file as an agent's program does, and puts it on an issue. */
 export async function attach(nonlinear: Nonlinear, to: string, name: string, content: string | Buffer, by: Asks = nonlinear) {
-  const key = new URL(nonlinear.withKey()).hash.slice('#key='.length)
+  // Nobody can attach what somebody else has only uploaded.
+  const key = by.key ?? new URL(nonlinear.withKey()).hash.slice('#key='.length)
   const response = await fetch(`${nonlinear.address}/v1/blobs`, { method: 'PUT', headers: { Authorization: `Bearer ${key}` }, body: new Uint8Array(Buffer.from(content)) })
   const { ok: { sha } } = (await response.json()) as { ok: { sha: string } }
   return by.call({ attach: { issue: to, name, sha } })
