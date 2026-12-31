@@ -29,7 +29,7 @@ import { aboutOf } from '../panes/store.ts'
 import { useFields } from '../yours/live-fields.tsx'
 import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { LiveTable, useTableChoice } from '../table/live.tsx'
+import { LiveTable, tableFrom, useTableChoice } from '../table/live.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { LiveTimeline } from '../timeline/live.tsx'
 import { arrange } from './arrange.ts'
@@ -113,7 +113,7 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
   const onNew = useNewIssueIn(project)
   const undoing = useUndoing()
   const [view, onView] = useKeptView(place, usualView, saved?.view)
-  const fields = useFields(team?.prefix)
+  const { fields } = useFields(team?.prefix)
   const snoozing = useSnoozing()
   const choice = useTableChoice(place, saved?.table)
   const [saving, setSaving] = useState(false)
@@ -181,6 +181,10 @@ function Place({ place, label, kept, team, project, saved }: PlaceProps) {
     <>
       <Segments label="How to look at the issues" size="medium" choices={issueViews} value={view.layout} onChange={changeView} />
       <ViewActions place={team && !saved && !project ? aboutOf({ team: team.prefix }) : place} {...{ view, saved, saving, setSaving }} team={team?.id ?? null} project={project?.id ?? null} table={choice[0]}
+        reload={(next) => {
+          onView(viewFrom(next.view))
+          choice[1](tableFrom(next.table))
+        }}
         copy={() => {
           const list = arrange(rows, view, today, known).flatMap((group) => group.rows.map((row) => `- ${row.id} ${row.title}`))
           copyLater(label, Promise.resolve(list.join('\n')))

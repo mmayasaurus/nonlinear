@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { PageTab } from '../../parts/page-head.tsx'
+import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
@@ -13,17 +13,18 @@ import { moved } from './field-values.ts'
 import { TeamFields } from './team-fields.tsx'
 
 export function useFields(team?: string) {
-  const { crew } = useBasics()
-  const { answer } = useAnswer({ fields: { team: team ?? null } }, { parts: ['fields', 'teams', 'trash'] })
-  return useMemo(() => (answer ?? []).map((f) => f.kind !== 'person' ? f : {
+  const { crew, retired } = useBasics()
+  const { answer, problem } = useAnswer({ fields: { team: team ?? null } }, { parts: ['fields', 'teams', 'trash'] })
+  const fields = useMemo(() => (answer ?? []).filter((f) => team !== undefined || f.team === null).map((f) => f.kind !== 'person' ? f : {
     ...f,
-    choices: [{ id: 0, name: 'You' }, ...crew].map(({ id, name }, position) => ({ id, name, position, color: 'mut' })),
-  }), [answer, crew])
+    choices: [{ id: 0, name: 'You' }, ...crew, ...retired].map(({ id, name }, position) => ({ id, name, position, color: 'mut', retired: position > crew.length })),
+  }), [answer, team, crew, retired])
+  return { fields, problem, loading: answer === undefined }
 }
 
 export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
-  const fields = useFields(team.prefix)
-  const rows = useRows({ team: team.prefix })
+  const { fields, problem, loading } = useFields(team.prefix)
+  const rows = useRows()
   const off = useNotNow()
   const undoing = useUndoing()
   const writing = useDrafts(aboutOf({ team: team.prefix }))
@@ -42,8 +43,13 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
       }
     })
   }
+  if (loading) return <>
+    <PageHead title={`Settings of ${team.name}`} tabs={tabs} page="fields" />
+    {problem ? <Refused what="Couldn’t load custom fields.">{problem}</Refused> : <p role="status">Loading custom fields…</p>}
+  </>
   return (
     <>
+      <Refused what="Couldn’t refresh custom fields.">{problem}</Refused>
       <TeamFields team={team.name} tabs={tabs} page="fields" fields={fields} off={off}
         used={(field) => rows.filter((row) => row.fields?.[String(field)] !== undefined).length}
         issuesOf={() => addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table'}
@@ -62,7 +68,7 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
           const field = next[at]
           const a = next[at - 1]?.position
           const b = next[at + 1]?.position
-          if (field) save({ ...field, position: b === undefined ? (a ?? 0) + 1024 : a === undefined ? b - 1024 : Math.floor((a + b) / 2) })
+          if (field) save({ ...field, position: b === undefined ? (a ?? 0) + 1024 : a === undefined ? b - 1024 : b - a <= 1 ? b : Math.floor((a + b) / 2) })
         }}
         onTrash={({ id }) => {
           sending.send({ owner: { trash: [{ kind: 'own_field', id: String(id) }] } }, (events) => {

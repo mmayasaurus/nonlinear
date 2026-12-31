@@ -225,7 +225,7 @@ function ownColumn(field: OwnField): Column {
       return { ...column, compare: by((row) => plain(row) as number | null), change: { as: 'number', value: plain, edits: set }, sum: (row) => plain(row) as number | null }
     case 'yes_no':
       // One that nobody has said yes to isn't ticked, and that looks the same as "no".
-      return { ...column, compare: by((row) => (plain(row) === true ? 0 : 1)), change: { as: 'yes_no', value: (row) => plain(row) === true, edits: (rows, to) => set(rows.filter((row) => (plain(row) === true) !== to), to) } }
+      return { ...column, compare: by((row) => (plain(row) === true ? 0 : 1)), change: { as: 'yes_no', value: (row) => plain(row) === true, edits: (rows, to) => set(rows.filter((row) => (plain(row) === true) !== to), to ? true : null) } }
     case 'person':
     case 'one_of':
       return {
@@ -257,7 +257,7 @@ function ownColumn(field: OwnField): Column {
 }
 
 function ownChoices({ choices }: OwnField): Choice[] {
-  return [...choices].sort((one, other) => one.position - other.position)
+  return choices.filter((one) => !one.retired).sort((one, other) => one.position - other.position)
     .map(({ id, name, color }) => ({ id: String(id), values: [id], name, icon: createElement(LabelDot, { color }) }))
 }
 

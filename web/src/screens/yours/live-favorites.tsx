@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { FavoriteItem } from '../../wire/FavoriteItem.ts'
@@ -22,12 +22,17 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const go = useGo()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
+  useEffect(() => {
+    if (sending.refused) toast({ text: 'Couldn’t update Favorites.', note: sending.refused })
+  }, [sending.refused])
+  const folderForm = useSend(undoing.sent)
   const [closed, fold] = useState(new Set<number>())
   const from = answer ?? []
   const folders = from.filter(({ href }) => href === null)
   const pages = from.flatMap((item) => item.href === null ? [] : [{ ...item, href: item.href }])
   const older = latelyIssueIds(pages.map(({ href }) => href), store.calledNow).filter((id) => !store.row(id))
-  const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
+  const lookup = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })
+  const asked = lookup?.answer
   const favorites: Favorite[] = pages.map((item) => {
     const [target] = resolveLately([item.href], '', {
       built, basics, icons: {}, calledNow: store.calledNow, rowOf: (id) => store.row(id) ?? asked?.rows.find((row) => row.id === id),
@@ -35,10 +40,13 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const { path } = splitAddress(item.href)
     const icon = target?.icon
     const unavailable = { ...item, kind: 'view' as const, name: 'Page unavailable. Check the trash.' }
+    const loading = { ...unavailable, name: 'Loading…' }
     if (path.startsWith('/view/')) {
-      const view = views?.find(({ id }) => viewAddress(id) === path)
+      if (!views) return loading
+      const view = views.find(({ id }) => viewAddress(id) === path)
       return view ? { ...item, kind: 'view', name: view.name, icon: view.icon } : unavailable
     }
+    if (!target && lookup && !lookup.answer && !lookup.problem && latelyIssueIds([item.href], store.calledNow).length) return loading
     if (!target || !icon) return unavailable
     const page = { ...item, href: target.address, name: target.words }
     if (typeof icon === 'string') return { ...page, kind: 'view', icon }
@@ -47,7 +55,8 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const here = normalizeAddress(address)
   const selected = favorites.find(({ href }) => href === here)
   const change = (to: FavoriteItem[], message: string, then?: () => void) => {
-    sending.send({ owner: { set_favorites: { from, to } } }, (events) => {
+    const form = then ? folderForm : sending
+    form.send({ owner: { set_favorites: { from, to } } }, (events) => {
       undoing.changed(message, events ?? [], [])
       then?.()
     })
@@ -74,7 +83,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     toggle()
     return true
   } : undefined)
-  const star = show && name ? <FavoriteStar name={name} isOn={!!selected} onChange={toggle} isGoing={sending.isSaving} off={off} /> : null
+  const star = show && name ? <FavoriteStar isOn={!!selected} onChange={toggle} isGoing={sending.isSaving} off={off} /> : null
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
@@ -84,7 +93,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       }}
       onFold={(id, close) => { const next = new Set(closed); if (close) next.add(id); else next.delete(id); fold(next) }}
       onNewFolder={(folder, then) => { add(null, folder, then) }}
-      isAddingFolder={sending.isSaving} folderRefused={sending.refused} />
+      isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
   )
   return { star, list, hasFavorites }
 }

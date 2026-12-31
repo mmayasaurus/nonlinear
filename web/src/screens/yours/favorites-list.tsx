@@ -59,7 +59,7 @@ export interface FavoritesProps {
 export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onRemove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
   const lines = linesOf(favorites, folders, closed)
   const [says, setSays] = useState('')
-  const list = useRef<HTMLDivElement>(null)
+  const list = useGoesAway<HTMLDivElement>(() => document.querySelector('.favorite-star'))
   const named = lines.map(({ key }) => key).join('\n')
   const shown = useMemo(() => [{ id: 'favorites', keys: named === '' ? [] : named.split('\n') }], [named])
   /** What was folded or moved here, until `useLines` has seen the lines after it. */
@@ -272,8 +272,6 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
 }
 
 interface StarProps {
-  /** What it is, such as a view or a document. */
-  name: string
   isOn: boolean
   /** It is on its way. */
   isGoing?: boolean
@@ -282,7 +280,7 @@ interface StarProps {
 }
 
 /** At the name of a page: puts it into the favorites, or takes it out of them. ⌥F does the same. */
-export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: StarProps) {
+export function FavoriteStar({ isOn, isGoing = false, onChange, off }: StarProps) {
   const { isOff, whileOff, describedBy, why } = useOff(off)
   const turn = () => {
     if (isOff || isGoing) return false
@@ -296,7 +294,8 @@ export function FavoriteStar({ name, isOn, isGoing = false, onChange, off }: Sta
         {...whileOff}
         {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy })}
         className="icon-button favorite-star"
-        aria-label={`${name}: one of your favorites`}
+        aria-label={isOn ? 'Remove from Favorites' : 'Add to Favorites'}
+        style={{ width: 30, height: 30 }}
         aria-keyshortcuts="Alt+F"
         isSelected={isOn}
         onChange={turn}

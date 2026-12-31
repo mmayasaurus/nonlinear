@@ -192,12 +192,14 @@ pub enum Part {
     Views,
     /// Custom fields and their choices.
     Fields,
+    /// Which issues the owner has snoozed.
+    Snooze,
     /// Which pages were open lately, in `lately.json`.
     Lately,
 }
 
 impl Part {
-    pub const ALL: [Part; 17] = [
+    pub const ALL: [Part; 18] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -214,6 +216,7 @@ impl Part {
         Part::Chats,
         Part::Views,
         Part::Fields,
+        Part::Snooze,
         Part::Lately,
     ];
 }

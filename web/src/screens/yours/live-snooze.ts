@@ -5,7 +5,7 @@ import type { SnoozeOp } from './made-of.ts'
 import type { Snoozing } from './snoozed-row.tsx'
 
 export function useSnoozed() {
-  const { answer } = useAnswer({ window: 'snoozed' }, { parts: ['inbox', 'teams', 'trash'] })
+  const { answer } = useAnswer({ window: 'snoozed' }, { parts: ['snooze'] })
   return useMemo(() => new Map(answer?.map(([id, until]) => [id, { until }])), [answer])
 }
 

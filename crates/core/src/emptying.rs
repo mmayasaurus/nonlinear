@@ -689,6 +689,15 @@ impl Going {
                 "SELECT id FROM projects WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::View,
+                "SELECT id FROM saved_views WHERE project_id IN (SELECT value FROM json_each(:projects))
+                     OR (project_id IS NULL AND team_id IN (SELECT value FROM json_each(:teams)))",
+            ),
+            (
+                TrashKind::OwnField,
+                "SELECT id FROM own_fields WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
                 TrashKind::Label,
                 "SELECT id FROM labels WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -912,8 +921,6 @@ fn empty(
 const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::OwnField, "UPDATE issue_fields SET value=NULL WHERE field_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Issue, "UPDATE issue_fields SET value=NULL WHERE issue_id IN (SELECT value FROM json_each(:these))"),
-    (TrashKind::Team, "UPDATE issue_fields SET value=NULL WHERE field_id IN (SELECT id FROM own_fields WHERE team_id IN (SELECT value FROM json_each(:these)))"),
-    (TrashKind::Team, "UPDATE own_fields SET name='',choices='[]',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE team_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Comment, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE comment_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Issue, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE issue_id IN (SELECT value FROM json_each(:these))"),
     (
@@ -2102,13 +2109,6 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         conn,
         "kind='issue.own' AND after ->> 'own_field' IN (SELECT value FROM json_each(?2))",
         going.list(TrashKind::OwnField),
-    )?;
-    blank(
-        conn,
-        "kind IN ('issue.own','own_field.save','own_field.trash','own_field.put_back')
-        AND coalesce(after ->> 'own_field',before ->> 'own_field') IN
-          (SELECT id FROM own_fields WHERE team_id IN (SELECT value FROM json_each(?2)))",
-        going.list(TrashKind::Team),
     )?;
     // These are on no issue, so all the others are gone through once for all of a kind.
     for kind in [

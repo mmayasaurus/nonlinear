@@ -153,11 +153,11 @@ export function Under({ about, what, reactions }: { about: string; what: ReactsT
       marks={reactions.of(what)}
       all={reactions.all}
       refused={reactions.refused?.(what)}
-      onReact={(emoji) => {
-        reactions.onReact(what, emoji)
+      onReact={(emoji, then) => {
+        reactions.onReact(what, emoji, then)
       }}
-      onTakeBack={(emoji) => {
-        reactions.onTakeBack(what, emoji)
+      onTakeBack={(emoji, then) => {
+        reactions.onTakeBack(what, emoji, then)
       }}
     />
   )

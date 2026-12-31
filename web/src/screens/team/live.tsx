@@ -47,10 +47,9 @@ export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   return (
     <div className="screen">
       <div className="screen-inside">
+        <Lost team={team} />
         {page === 'fields' ? <LiveFields key={team.id} team={team} tabs={tabs} /> : <>
         <PageHead title={`Settings of ${team.name}`} tabs={tabs} page={page} />
-        {/* Another team begins anew: nothing is carried over. */}
-        <Lost team={team} />
         <Page key={`${team.prefix} ${page}`} team={team} page={page} />
         </>}
       </div>

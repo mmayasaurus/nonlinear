@@ -97,7 +97,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   // By these names the keyboard stays in its line while the texts come and go.
   if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
 
-  const fields = useFields(draft.team)
+  const { fields } = useFields(draft.team)
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
   const things = keptThings(all)

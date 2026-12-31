@@ -21,8 +21,10 @@ function isTable(value: JsonValue): value is JsonValue & TableChoice {
       typeof sort['by'] === 'string' && typeof sort['isDown'] === 'boolean'))
 }
 
+export const tableFrom = (value: JsonValue): TableChoice => asKept(value, {}, isTable)
+
 export function useTableChoice(place: string, snapshot?: JsonValue) {
-  return useViewPref<TableChoice>(`table.${place}`, (value) => asKept(value, {}, isTable), snapshot)
+  return useViewPref<TableChoice>(`table.${place}`, tableFrom, snapshot)
 }
 
 export function LiveTable({ place, choice, ...props }: IssuesProps & { place: string; choice: ReturnType<typeof useTableChoice> }) {

@@ -66,7 +66,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const here = issueAt(path)
   const at = offered && find(offered, path)
   const place = at && lookUp(at.screen, at.parts, basics, path)
-  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' ||
+  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
     (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
   const latelyIds = useMemo(
     () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
@@ -218,8 +218,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         onClose={onClose}
         isWaiting={isMissing && !isLate}
         groups={[
-          ...latelyGroup,
-          ...its,
+          ...(about && ('selected' in about || about.inList) ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
           ...(canSwitch ? [{
             title: 'Switch view',
             commands: issueViews.map(({ name, icon, key }) => ({

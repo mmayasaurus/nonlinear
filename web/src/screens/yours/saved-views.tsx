@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -39,6 +39,7 @@ export function SavedLinks({ views, here }: { views: SavedView[] | undefined; he
 }
 
 interface Props {
+  reload: (next: SavedView) => void
   copy: () => void
   place: string
   saved: SavedView | undefined
@@ -50,18 +51,31 @@ interface Props {
   setSaving: (show: boolean) => void
 }
 
-export function ViewActions({ copy, place, saved, view, table, team, project, saving, setSaving }: Props) {
+export function ViewActions({ reload, copy, place, saved, view, table, team, project, saving, setSaving }: Props) {
   const { teams } = useBasics()
   const go = useGo()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   const off = useNotNow()
   const writing = useDrafts(place)
+  const trigger = useRef<HTMLButtonElement>(null)
   const [base, setBase] = useState(saved)
+  const [restored, setRestored] = useState<SavedView>()
+  const apply = useEffectEvent(reload)
+  useLayoutEffect(() => {
+    if (restored) apply(restored)
+  }, [restored])
   const [icon, setIcon] = useState(viewIcon(saved?.icon ?? view.layout))
   const [scope, setScope] = useState(team ?? 0)
   const name = writing.drafts['view-name']?.text ?? base?.name ?? ''
   const dirty = base && (!same(viewFrom(base.view), viewFrom(view as View & JsonValue)) || !same(base.table, table))
+  // Undo saves a new revision too. Leave local edits alone until the owner saves a copy.
+  if (saved && base && saved.revision > base.revision && !dirty && !saving && !writing.drafts['view-name']) {
+    setBase(saved)
+    setIcon(viewIcon(saved.icon))
+    setScope(saved.team ?? 0)
+    setRestored(saved)
+  }
   const later = base?.view && typeof base.view === 'object' && !Array.isArray(base.view) && base.view['v']
   const blocked = typeof later === 'number' && later > usualView.v ? 'Open this view in a newer version.' :
     saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
@@ -91,27 +105,25 @@ export function ViewActions({ copy, place, saved, view, table, team, project, sa
   return (
     <>
       {dirty || blocked
-        ? <Button onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
-        : <IconButton icon="more" label={saved ? 'Edit saved view' : 'Save view'} onPress={() => { setSaving(true) }} />}
-      {saving && (
-        <Dialog isOpen title={base ? 'Edit saved view' : 'Save view'} onClose={close} actions={
-          <>
-            {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
-            <Button onPress={close}>Cancel</Button>
-            {base && <Button off={off} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
-            <Button look="primary" off={off ?? blocked} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
-          </>
-        }>
-          <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value); sending.changed() }} off={off} />
-          <Picker label="Icon" showLabel none="Choose an icon" value={icon} onChange={setIcon}
-            choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
-          {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
-            choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
-          <Button onPress={copy}>Copy issues as Markdown</Button>
-          {blocked && <p>{blocked}</p>}
-          <Refused what="View not saved." isKept>{sending.refused}</Refused>
-        </Dialog>
-      )}
+        ? <Button ref={trigger} onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
+        : <IconButton ref={trigger} icon="more" label={saved ? 'Edit saved view' : 'Save view'} onPress={() => { setSaving(true) }} />}
+      <Dialog isOpen={saving} returnTo={() => trigger.current} title={base ? 'Edit saved view' : 'Save view'} onClose={close} actions={
+        <>
+          {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
+          <Button onPress={close}>Cancel</Button>
+          {base && <Button off={off} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
+          <Button look="primary" off={off ?? blocked} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
+        </>
+      }>
+        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value); sending.changed() }} off={off} />
+        <Picker label="Icon" showLabel none="Choose an icon" value={icon} onChange={setIcon}
+          choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
+        {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
+          choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
+        <Button onPress={copy}>Copy issues as Markdown</Button>
+        {blocked && <p>{blocked}</p>}
+        <Refused what="View not saved." isKept>{sending.refused}</Refused>
+      </Dialog>
     </>
   )
 }

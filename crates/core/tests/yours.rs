@@ -23,6 +23,12 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
         view: json!({"v":2,"filter":[],"layout":"table"}),
         table: table.clone(),
     };
+    let mut missing = view.clone();
+    missing.team = Some(999);
+    assert!(matches!(
+        b.store.save_view(&owner_ctx(), missing),
+        Err(nonlinear_core::CoreError::NotFound(_))
+    ));
     let (id, _) = b.store.save_view(&owner_ctx(), view).unwrap();
     let issue = b.issue("First issue");
     let agent = b.agent("agent-a", "one");
@@ -101,6 +107,19 @@ fn a_snooze_hides_the_question_only_for_the_owner_and_never_ends_a_later_claim()
             .iter()
             .any(|line| line.kind == InboxKind::Woke)
     );
+
+    let mut change = Snooze {
+        id: b.issue("Next task"),
+        until: None,
+        wake: false,
+        end_claim: None,
+    };
+    b.store.snooze(&owner_ctx(), change.clone()).unwrap();
+    change.wake = true;
+    let wake = b.store.snooze(&owner_ctx(), change.clone()).unwrap();
+    b.store.claim(&a.ctx(), &change.id, false, &[]).unwrap();
+    assert!(b.store.undo(&owner_ctx(), wake[0], None).is_err());
+    assert!(b.store.snoozed().unwrap().is_empty());
 }
 
 #[test]
@@ -192,6 +211,11 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
         b.store.view_issue(&id).unwrap().fields.unwrap()[&key].by,
         "agent-a"
     );
+    b.store.set_field(&agent.ctx(), &id, "Size", None).unwrap();
+    let mut retry: nonlinear_core::Edit = edit("small", "newer");
+    assert!(b.store.edit(&owner_ctx(), &[retry.clone()]).is_err());
+    retry.changes[0].from = json!({});
+    b.store.edit(&owner_ctx(), &[retry]).unwrap();
     trash(&b, kind, &key);
     empty(&b, &[(kind, &key)]);
     assert!(b.store.put_back(&owner_ctx(), kind, &key).is_err());

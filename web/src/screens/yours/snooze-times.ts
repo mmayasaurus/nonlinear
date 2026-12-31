@@ -1,5 +1,6 @@
 import { CalendarDate, CalendarDateTime, fromAbsolute, getDayOfWeek, parseDate, toCalendarDate, toZoned } from '@internationalized/date'
 import { when } from '../../parts/ago.tsx'
+import { clockNow } from '../../parts/clock.ts'
 import { dayAt, daysTo } from '../../parts/days.ts'
 import type { Ms } from './made-of.ts'
 
@@ -31,10 +32,10 @@ export function morningOf(day: string, zone: string): Ms {
 }
 
 /** Whether a time is over right now. "No date" never is. */
-export const isPast = (until: Ms | null): boolean => until !== null && until <= Date.now()
+export const isPast = (until: Ms | null): boolean => until !== null && until <= clockNow()
 
 /** When an issue comes back on a day that somebody picked. Nothing if that is over already. */
-export function backOn(day: string, now: Ms = Date.now(), zone = zoneNow()): Ms | null {
+export function backOn(day: string, now: Ms = clockNow(), zone = zoneNow()): Ms | null {
   return [MORNING, EVENING].map((hour) => atHour(parseDate(day), hour, zone)).find((at) => at > now) ?? null
 }
 

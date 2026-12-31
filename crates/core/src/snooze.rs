@@ -83,6 +83,15 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let issue = event
         .issue
         .ok_or_else(|| CoreError::Invalid("Open the issue and try again.".into()))?;
+    crate::issues::find_issue(tx.conn, &crate::issues::issue_name(tx.conn, issue)?)?;
+    if !event.before.is_null()
+        && (crate::teams::finishes(&claims::status_kind(tx.conn, issue)?)
+            || claims::holder(tx.conn, issue)?.is_some())
+    {
+        return Err(CoreError::Invalid(
+            "Open the issue to check its status and claim before snoozing it.".into(),
+        ));
+    }
     if current(tx.conn, issue)? != event.after
         || event.before["until"]
             .as_i64()

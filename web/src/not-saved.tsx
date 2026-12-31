@@ -6,6 +6,9 @@ import { BothValues } from './parts/both-values.tsx'
 import { Words } from './parts/long-words.tsx'
 import { NotSavedBar, NotSavedList } from './parts/not-saved.tsx'
 import { toast } from './parts/toast.tsx'
+import { useLook } from './screens/find/look.ts'
+import { wordsOf } from './screens/yours/field-values.ts'
+import type { OwnValue } from './screens/table/own.ts'
 import { endsClaim } from './screens/issues/ends.ts'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
@@ -292,6 +295,7 @@ function BothOf({
   const basics = useBasics()
   const today = useClock((now) => new Date(now).toLocaleDateString('sv'))
   const { field, mine } = both
+  const fields = useLook(field === 'own' ? { fields: { team: null } } : undefined, { parts: ['fields', 'teams', 'trash'] })?.answer
   const name = nameOfField(field)
   const decide = (which: 'mine' | 'theirs' | 'both') => () => {
     answer(which, now)
@@ -330,7 +334,21 @@ function BothOf({
     )
   }
   // Two lists of lines that somebody wrote, each line by itself.
-  const [linesNow, myLines] = [linesOf(now), linesOf(mine)]
+  const describe = (values: JsonValue) => {
+    if (field !== 'own' || !mine || typeof mine !== 'object' || Array.isArray(mine)) return linesOf(values)
+    return Object.keys(mine).map((key) => {
+      const value = values && typeof values === 'object' && !Array.isArray(values) ? values[key] : null
+      const f = fields?.find(({ id }) => String(id) === key)
+      const label = f?.name ?? `Field ${key}`
+      if (value == null) return `${label}: No value`
+      if (f?.kind === 'person') {
+        const who = value === 0 ? 'You' : [...basics.crew, ...basics.retired].find(({ id }) => id === value)?.name
+        return `${label}: ${who ?? 'Unavailable'}`
+      }
+      return `${label}: ${f ? wordsOf(f, value as OwnValue) : JSON.stringify(value)}`
+    }).join('\n')
+  }
+  const [linesNow, myLines] = [describe(now), describe(mine)]
   if (linesNow !== undefined && myLines !== undefined) {
     return (
       <BothValues

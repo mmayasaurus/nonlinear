@@ -8,7 +8,7 @@ export type { FieldKind } from '../../wire/FieldKind.ts'
 export type { OwnChoice }
 
 export type OwnField = Omit<StoredField, 'choices' | 'revision'> & {
-  choices: readonly OwnChoice[]
+  choices: readonly (OwnChoice & { retired?: boolean })[]
 }
 
 /** What somebody has said about a new field. */

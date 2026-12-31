@@ -15,8 +15,8 @@ interface ReactionsProps {
   about: string
   marks: readonly Reaction[]
   all: readonly Emoji[]
-  onReact: (emoji: string) => void
-  onTakeBack: (emoji: string) => void
+  onReact: (emoji: string, then: () => void) => void
+  onTakeBack: (emoji: string, then: () => void) => void
   /** The server's no, in its own words. */
   refused?: string | undefined
 }
@@ -33,12 +33,13 @@ export function Reactions({ about, marks, all, onReact, onTakeBack, refused }: R
   const nameOf = (emoji: string) => [...near, ...all].find((one) => one.emoji === emoji)?.name ?? emoji
   /** The same one again takes it back. While it is on its way nothing more is sent. */
   const turn = (emoji: string) => {
-    const its = marks.find((one) => one.emoji === emoji && one.mine !== false)
-    if (its?.isGoing) return
+    const mark = marks.find((one) => one.emoji === emoji)
+    if (mark?.isGoing) return
+    const its = mark && mark.mine !== false
     setTried(its ? 'take back' : 'add')
-    if (its) onTakeBack(emoji)
-    else onReact(emoji)
-    setSays(its ? `${nameOf(emoji)} taken back` : `${nameOf(emoji)} added`)
+    setSays('')
+    const send = its ? onTakeBack : onReact
+    send(emoji, () => { setSays(its ? `${nameOf(emoji)} taken back` : `${nameOf(emoji)} added`) })
   }
   return (
     <div className="reactions">

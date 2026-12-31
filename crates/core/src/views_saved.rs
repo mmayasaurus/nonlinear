@@ -76,6 +76,11 @@ fn save(tx: &Tx, mut next: SavedView) -> Result<i64, CoreError> {
             "This view can’t be saved. Check its filters and columns.".into(),
         ));
     }
+    if let Some(id) = next.project {
+        next.team = crate::things::Thing::find(tx.conn, &crate::What::Project(id))?.team;
+    } else if let Some(id) = next.team {
+        Binned::numbered(tx.conn, TrashKind::Team, id)?.outside(tx.conn)?;
+    }
     let all = saved(tx.conn)?;
     if all
         .iter()
@@ -117,6 +122,9 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         .ok_or_else(changed)?;
     let mut expected = after;
     expected.revision = current.revision;
+    if expected.project.is_some() {
+        expected.team = current.team;
+    }
     if json!(expected) != json!(current) {
         return Err(changed());
     }
@@ -139,6 +147,9 @@ pub(crate) fn named(conn: &Connection, name: &str) -> Result<SavedView, CoreErro
     let mut found = views.iter().filter(|v| name_key(&v.name) == name_key(name));
     match (found.next(), found.next()) {
         (Some(view), None) if view.view["v"] == 2 => Ok(view.clone()),
+        (None, _) if views.is_empty() => {
+            Err(CoreError::Invalid("There are no saved views yet.".into()))
+        }
         (None, _) => Err(CoreError::Invalid(format!(
             "Choose a saved view by name. Available views: {}.",
             views

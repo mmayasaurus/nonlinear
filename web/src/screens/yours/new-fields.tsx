@@ -21,7 +21,7 @@ export function NewFields({ fields, draft, change }: {
       change(text ? [...others, prefix + text] : others)
     }
     const options = kind === 'yes_no' ? [{ id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }]
-      : choices.map((c) => ({ id: kind === 'person' && !c.id ? 'owner' : c.name, name: c.name }))
+      : choices.filter((c) => !c.retired).map((c) => ({ id: kind === 'person' && !c.id ? 'owner' : c.name, name: c.name }))
     if (kind === 'some_of') return <Picker key={id} label={name} showLabel none="None" several
       choices={options} value={value ? value.split(',') : []} onChange={(names) => { set(names.join(',')) }} />
     if (options.length > 0) return <Picker key={id} label={name} showLabel none="None"

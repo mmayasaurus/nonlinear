@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
+import { called } from './happened.ts'
+import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
@@ -234,7 +235,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   )
   const uploads = useIssueFiles(id, issue.attachments)
 
-  const fields = useFields(issue.team)
+  const { fields } = useFields(issue.team)
   const snoozed = useSnoozed()
   const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
   const drafts = useDrafts(id)
@@ -254,11 +255,18 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     },
   }
 
-  /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
-  const react = (to: ReactsTo, mark: string, add: boolean) => {
+  const pending = useRef(new Set<string>())
+  const reaction = (to: ReactsTo) => `reaction ${String('comment' in to ? to.comment : null)} `
+  const react = (to: ReactsTo, mark: string, add: boolean, then: () => void) => {
+    const place = reaction(to) + mark
+    if (pending.current.has(place) || isOnItsWay(writing, place)) return
+    pending.current.add(place)
     const comment = 'comment' in to ? to.comment : null
-    send(`reaction ${String(comment)}`, null, { react: { id, emoji: mark, comment, add } })
+    const { answer } = send(place, null, { react: { id, emoji: mark, comment, add } }, then)
+    const done = () => { pending.current.delete(place) }
+    void answer.then(done, done)
   }
+  /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
   const saved = (then: () => void) => (events: readonly number[] | undefined) => {
     if (events) undoing.noted(events, [id])
     then()
@@ -350,7 +358,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           },
           reactions: {
             refused: (to) => {
-              const status = saving[`reaction ${String('comment' in to ? to.comment : null)}`]
+              const status = Object.entries(saving).find(([place, one]) => place.startsWith(reaction(to)) && one?.state === 'refused')?.[1]
               return status?.state === 'refused' ? status.says : undefined
             },
             onIssue: true, all: [...near.map((one) => ({ ...one, words: [] })), ...emoji],
@@ -360,10 +368,10 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
                 if (mark.comment !== ('comment' in to ? to.comment : null)) continue
                 groups.set(mark.emoji, [...(groups.get(mark.emoji) ?? []), mark.by])
               }
-              return Array.from(groups, ([emoji, by]) => ({ emoji, by, mine: by.includes('owner') }))
+              return Array.from(groups, ([emoji, by]) => ({ emoji, by: by.map(called), mine: by.includes('owner'), isGoing: isOnItsWay(writing, reaction(to) + emoji) }))
             },
-            onReact: (to, mark) => { react(to, mark, true) },
-            onTakeBack: (to, mark) => { react(to, mark, false) },
+            onReact: (to, mark, then) => { react(to, mark, true, then) },
+            onTakeBack: (to, mark, then) => { react(to, mark, false, then) },
           },
           snooze: {
             snoozed: snoozed.get(id) ?? null,

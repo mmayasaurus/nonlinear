@@ -247,7 +247,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // A team shows who checks the work of each of its projects that isn't in the trash.
         "project.put_back" | "project.trash" => (
-            &[Part::Trash, Part::Projects, Part::Brain, Part::Teams],
+            &[
+                Part::Trash,
+                Part::Projects,
+                Part::Brain,
+                Part::Teams,
+                Part::Snooze,
+            ],
             Others::None,
         ),
         // Whoever is limited to it can work nowhere.
@@ -265,7 +271,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Fields, Part::Trash], Others::OfField)
         }
         "issue.own" => (&[], Others::None),
-        "issue.snooze" | "issue.woke" => (&[Part::Inbox, Part::Asks], Others::None),
+        "issue.snooze" | "issue.woke" => (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None),
         "owner.favorites" => (&[Part::Views], Others::None),
         "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
@@ -281,7 +287,7 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
         "claim.end" | "claim.start" => &[Part::Crew],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
-        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],
+        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain, Part::Snooze],
         _ => &[],
     }
 }
@@ -486,6 +492,13 @@ impl Others {
                  UNION
                  SELECT issue_id FROM issue_owners
                  WHERE crew_id IN (SELECT value FROM json_each(?1))
+                 UNION
+                 SELECT issue_id FROM reactions WHERE taken_back_at IS NULL
+                   AND author IN (SELECT 'crew:' || value FROM json_each(?1))
+                 UNION
+                 SELECT v.issue_id FROM issue_fields v JOIN own_fields f ON f.id=v.field_id
+                 WHERE v.value IS NOT NULL AND (v.author IN (SELECT 'crew:' || value FROM json_each(?1))
+                   OR (json_extract(f.kind, '$') = 'person' AND v.value IN (SELECT CAST(value AS TEXT) FROM json_each(?1))))
                  UNION
                  SELECT id FROM issues
                  WHERE created_by IN (SELECT 'crew:' || value FROM json_each(?1))"

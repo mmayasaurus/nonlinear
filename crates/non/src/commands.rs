@@ -625,7 +625,11 @@ impl Ready {
                         limit,
                     })
                 };
-                let narrowed = view.is_some() || team.is_some() || area.is_some() || *mine;
+                let narrowed = !field.is_empty()
+                    || view.is_some()
+                    || team.is_some()
+                    || area.is_some()
+                    || *mine;
                 self.look_at_some(
                     command,
                     (*limit, all),

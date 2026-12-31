@@ -1589,22 +1589,94 @@ fn what_would_go_along_has_to_be_chosen_too() {
         .store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                name: "By date".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+                team: None,
+                project: Some(project),
+            },
+        )
+        .unwrap();
+    let draft = format!("draft.saved-{view}.view-name");
+    common::keep(&b, &draft, json!({"text":"By week","from":"By date"})).unwrap();
+    trash(&b, TrashKind::View, view);
     trash(&b, TrashKind::Fact, fact);
     trash(&b, TrashKind::Project, project);
     assert_eq!(
         try_it(&[(TrashKind::Issue, &along)]),
         "TST-3 went to the trash with the project \"Win\". Choose that one, and all of it goes."
     );
-    assert!(try_it(&[(TrashKind::Project, &project)]).contains(": fact number 1. It is"));
-    empty(
-        &b,
-        &[(TrashKind::Project, &project), (TrashKind::Fact, &fact)],
+    assert!(
+        try_it(&[(TrashKind::Project, &project), (TrashKind::View, &view)])
+            .contains(": fact number 1. It is")
     );
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::View, &view.to_string())
+            .is_err()
+    );
+    let these = shown(
+        &b.store,
+        &these(&[
+            (TrashKind::Project, &project),
+            (TrashKind::Fact, &fact),
+            (TrashKind::View, &view),
+        ]),
+    );
+    let CoreError::Unsent { shown: anyway, .. } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!("The draft should need confirmation");
+    };
+    b.store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed { these, anyway },
+        )
+        .unwrap();
+    assert!(b.store.drafts_named(&[draft]).unwrap().is_empty());
     assert_eq!(titles(&b), ["Went before"]);
     put_back(&b, TrashKind::Issue, &before);
     assert_eq!(row(&b, &before).project, None);
     let line = &b.store.history(Some(&before), None, 2).unwrap()[1];
     assert_eq!((&*line.what, line.can_undo), ("issue.project", false));
+
+    let (field, _) = b
+        .store
+        .save_field(
+            &owner_ctx(),
+            nonlinear_wire::OwnField {
+                id: 0,
+                revision: 0,
+                team: Some("TST".into()),
+                name: "Size".into(),
+                kind: nonlinear_wire::FieldKind::Text,
+                choices: vec![],
+                agents_may_set: false,
+                position: 1,
+            },
+        )
+        .unwrap();
+    trash(&b, TrashKind::OwnField, field);
+    trash(&b, TrashKind::Team, "TST");
+    assert!(
+        b.store
+            .put_back(&owner_ctx(), TrashKind::OwnField, &field.to_string())
+            .is_err()
+    );
+    try_it(&[(TrashKind::Team, &"TST")]);
+    empty(
+        &b,
+        &[(TrashKind::Team, &"TST"), (TrashKind::OwnField, &field)],
+    );
 }
 
 /// A word that nobody uses, as somebody writes it and as it can be looked for: SQLite's index
@@ -2032,8 +2104,13 @@ fn every_column_with_a_text_is_thought_of() {
     change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
     b.store.sign_off(&a.ctx()).unwrap();
     let branch = b.store.view_issue(&id).unwrap().branch_name;
-    let (view, _) = b
-        .store
+    let team = basics(&b)
+        .teams
+        .iter()
+        .find(|t| t.prefix == "TST")
+        .unwrap()
+        .id;
+    b.store
         .save_view(
             &owner_ctx(),
             nonlinear_wire::SavedView {
@@ -2043,7 +2120,7 @@ fn every_column_with_a_text_is_thought_of() {
                 icon: "list".into(),
                 view: json!({"v":2,"filter":[]}),
                 table: json!({}),
-                team: None,
+                team: Some(team),
                 project: None,
             },
         )
@@ -2101,8 +2178,6 @@ fn every_column_with_a_text_is_thought_of() {
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
-    trash(&b, TrashKind::View, view);
-    empty(&b, &[(TrashKind::View, &view)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

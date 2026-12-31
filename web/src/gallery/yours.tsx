@@ -91,6 +91,7 @@ function useNumbers(first: number) {
 
 /** A reaction that waits for its answer. */
 interface Reacting {
+  then: () => void
   to: string
   emoji: string
   /** It is being added. Otherwise it is being taken back. */
@@ -114,7 +115,7 @@ function OnIssue() {
     /** To all that wait, or if none does to what is named. */
     refuseReaction: (says: string, about?: string) => { refuse(reacting, says, about) },
     reactionLands: () => {
-      for (const { to, emoji: one, isNew } of reacting) settle(to, one, isNew)
+      for (const { to, emoji: one, isNew, then } of reacting) { settle(to, one, isNew); then() }
       setReacting([])
     },
     dropField: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
@@ -131,7 +132,7 @@ function OnIssue() {
     setNoes((now) => ({ ...now, ...Object.fromEntries(names.map((name) => [name, says])) }))
   }
   /** One goes to the server, and waits there as long as `save` says. */
-  const react = (to: ReactsTo, one: string, isNew: boolean) => {
+  const react = (to: ReactsTo, one: string, isNew: boolean, then: () => void) => {
     const name = nameOf(to)
     setNoes((now) => ({ ...now, [name]: undefined }))
     setMarks((now) => {
@@ -139,8 +140,8 @@ function OnIssue() {
       const its = { emoji: one, isGoing: true }
       return { ...now, [name]: isNew ? [...others, its] : (now[name] ?? []).map((mark) => (mark.emoji === one ? its : mark)) }
     })
-    const sent = { to: name, emoji: one, isNew }
-    if (how === 'yes') settle(name, one, isNew)
+    const sent = { to: name, emoji: one, isNew, then }
+    if (how === 'yes') { settle(name, one, isNew); then() }
     else if (how === 'refused') refuse([sent], FULL)
     else setReacting((now) => [...now, sent])
   }
@@ -163,13 +164,13 @@ function OnIssue() {
       all: emoji,
       of: (to) => marks[nameOf(to)] ?? [],
       refused: (to) => noes[nameOf(to)],
-      onReact: (to, one) => {
+      onReact: (to, one, then) => {
         note('react', to, one)
-        react(to, one, true)
+        react(to, one, true, then)
       },
-      onTakeBack: (to, one) => {
+      onTakeBack: (to, one, then) => {
         note('take back', to, one)
-        react(to, one, false)
+        react(to, one, false, then)
       },
     },
     starts: { on: starts, onChange: (was, to) => { note('starts', was, to); does('starts_on', () => { setStarts(to) }) } },
@@ -364,7 +365,7 @@ function WithFavorites() {
         title={
           <span className="yours-title">
             Needs me today
-            <FavoriteStar name="Needs me today" isOn={isStarred} off={off} onChange={(isOn) => { send('star', isOn); setStarred(isOn) }} />
+            <FavoriteStar isOn={isStarred} off={off} onChange={(isOn) => { send('star', isOn); setStarred(isOn) }} />
           </span>
         }
       />

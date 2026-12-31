@@ -164,6 +164,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
     };
     let shown = |part| {
         match part {
+            Part::Snooze => format!("{:?}", b.store.snoozed().unwrap()),
             Part::Fields => format!("{:?}", b.store.fields(None).unwrap()),
             Part::Views => format!(
                 "{:?} {:?}",

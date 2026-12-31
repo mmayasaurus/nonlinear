@@ -258,8 +258,10 @@ impl Binned {
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
             // Never by its name: that is made of the owner's words.
-            TrashKind::View => "name, NULL, NULL, NULL, NULL, emptied_at",
-            TrashKind::OwnField => "name, NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::View => {
+                "name, NULL, project_id, iif(project_id IS NULL, team_id, NULL), NULL, emptied_at"
+            }
+            TrashKind::OwnField => "name, NULL, NULL, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
