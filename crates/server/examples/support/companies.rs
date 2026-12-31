@@ -60,7 +60,32 @@ fn reply(uri: &Uri, body: &Value) -> Response {
         "refused" => return (StatusCode::UNAUTHORIZED, json(json!({"error":{"message":KEY}}))).into_response(),
         _ => {}
     }
-    let events = if path.ends_with("/responses") {
+    let events = if model == "at-limit" {
+        if path.ends_with("/messages") {
+            // No updated usage. The byte estimate must still stop before the next event.
+            vec![
+                json!({"type":"message_start","message":{"usage":{"input_tokens":7,"output_tokens":0}}}),
+                json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello".repeat(4000)}}),
+                json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"Too late"}}),
+                json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                json!({"type":"message_stop"}),
+            ]
+        } else if path.ends_with("/responses") {
+            vec![
+                json!({"type":"response.output_text.delta","delta":"Hello"}),
+                json!({"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}),
+            ]
+        } else {
+            if body.get("max_tokens").is_some() {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            vec![
+                json!({"choices":[{"delta":{"content":"Hello"}}]}),
+                json!({"choices":[],"usage":{"completion_tokens":5000}}),
+                json!({"choices":[{"delta":{"content":"Too late"},"finish_reason":"stop"}]}),
+            ]
+        }
+    } else if path.ends_with("/responses") {
         vec![
             json!({"type":"response.output_text.delta","delta":"Hello"}),
             json!({"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":7,"output_tokens":2,"cost_in_usd_ticks":30000000}}}),

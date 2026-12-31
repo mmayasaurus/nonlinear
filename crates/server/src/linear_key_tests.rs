@@ -278,7 +278,7 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
                 assert_eq!(body["provider"]["only"], json!(["host-a"]));
                 assert_eq!(body["provider"]["data_collection"], "deny");
             }
-            record.lock().unwrap().push(path.to_owned());
+            record.lock().unwrap().push((path.to_owned(), body.clone()));
         }
     })
     .await;
@@ -318,15 +318,33 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
         "/v1/chat/completions",
     ];
     assert_eq!(paths.len(), ALL.len());
-    for (row, path) in ALL.iter().zip(paths) {
+    let other = ALL.iter().find(|row| row.host.is_empty()).unwrap();
+    let limited = [
+        (other, "/v1/messages", "messages"),
+        (other, "/v1/responses", "responses"),
+        (other, "/v1/chat/completions", "chat"),
+    ];
+    for (row, path, form) in ALL
+        .iter()
+        .zip(paths)
+        .map(|(r, p)| (r, p, ""))
+        .chain(limited)
+    {
         let service = row.host.is_empty().then(|| {
             json!({"address":"http://127.0.0.1:9000/v1","form":"chat","needs_key":true,"price":null})
         });
         let hosts = row
             .strict_hosts
             .map(|_| json!({"which":"keep_nothing","only":[],"order":[],"allow_fallbacks":true}));
-        let settings = json!({"company":row.id,"name":"Personal","service":service,"hosts":hosts,"retry_seconds":0,
+        let mut settings = json!({"company":row.id,"name":"Personal","service":service,"hosts":hosts,"retry_seconds":0,
             "limits":{"day":"no","month":"no","month_day":31}});
+        if !form.is_empty() {
+            settings["limits"]["day"] = json!({"cents":1});
+            settings["limits"]["month"] = json!({"cents":2});
+            settings["service"]["form"] = json!(form);
+            let input = if form == "responses" { 2_000_000 } else { 0 };
+            settings["service"]["price"] = json!({"input":input,"output":2_000_000});
+        }
         let id = ok(json!({"save_company_key":{"settings":settings}}))
             .await
             .as_i64()
@@ -345,7 +363,9 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
                 ok(json!({"key_models":{"id":id,"refresh":false}})).await
             );
         }
-        let models: &[&str] = if row.host.is_empty() {
+        let models: &[&str] = if !form.is_empty() {
+            &["at-limit"]
+        } else if row.host.is_empty() {
             &["plain", "broken", "stop", "refused", "busy", "forget"]
         } else {
             &["model-a"]
@@ -387,8 +407,49 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
             })
             .await
             .unwrap();
-            assert_eq!(*sent.lock().unwrap(), [path]);
-            sent.lock().unwrap().clear();
+            let requests = std::mem::take(&mut *sent.lock().unwrap());
+            assert!(requests.iter().all(|(sent, _)| sent == path));
+            let field = if path.ends_with("/responses") {
+                "max_output_tokens"
+            } else {
+                "max_tokens"
+            };
+            if name == "at-limit" {
+                let mut original = requests[0].1.clone();
+                let ceiling = original.as_object_mut().unwrap().remove(field).unwrap();
+                let input = if form == "responses" {
+                    original.to_string().len().div_ceil(4)
+                } else {
+                    0
+                };
+                assert_eq!(ceiling, 5000 - input, "{form}");
+                if form == "chat" {
+                    assert_eq!(requests.len(), 2);
+                    assert!(requests[1].1.get(field).is_none());
+                } else {
+                    assert_eq!(requests.len(), 1);
+                }
+                assert_eq!(message["state"], "stopped", "{message}");
+                if form == "messages" {
+                    assert_eq!(message["words"].as_str().unwrap().len(), 20_000);
+                    assert_eq!(message["bill"]["cost"]["estimated"], 10_000);
+                } else {
+                    assert_eq!(message["words"], "Hello", "{form} {message}");
+                }
+                let page = ok(json!({"chats":{"open":{"chat":chat,"before":null}}})).await;
+                assert_eq!(
+                    page["said"].as_array().unwrap().last().unwrap()["words"],
+                    "This reply stopped at your daily limit. Change the limit to continue."
+                );
+                continue;
+            }
+            assert_eq!(requests.len(), 1);
+            assert!(requests[0].1.get("max_completion_tokens").is_none());
+            if path.ends_with("/messages") {
+                assert_eq!(requests[0].1[field], 32_000);
+            } else {
+                assert!(requests[0].1.get(field).is_none());
+            }
             if matches!(name, "busy" | "refused") {
                 assert!(message["state"]["failed"].is_string(), "{message}");
                 assert!(message["bill"].is_null());

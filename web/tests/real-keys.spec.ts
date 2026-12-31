@@ -105,11 +105,12 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
   await modelsDialog.getByRole('textbox', { name: 'Search models or type a model ID' }).fill('metered')
   await modelsDialog.getByRole('button', { name: 'Start chat' }).click()
 
-  // First message streams an answer and records $1.20 cost (passing the $1.00 daily limit).
+  // The service ignores the ceiling and reports the full charge after its last word.
   await expect(page.getByText('Costs real money.')).toBeVisible()
   await chatField(page).fill('First metered question')
   await button(page, 'Send').click()
   await expect(said(page).getByText('Hello from the local stand-in.')).toBeVisible()
+  await expect(page.getByText('This reply stopped at your daily limit. Change the limit to continue.')).toBeVisible()
   await expect(page.locator('.said-bill')).toContainText('$1.20')
   await expect(page.getByText(/\$1\.20 spent in this chat/)).toBeVisible()
 
