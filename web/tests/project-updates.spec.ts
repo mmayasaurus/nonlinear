@@ -177,9 +177,9 @@ test('if the draft is published elsewhere while the owner writes, their words ar
   await words(page).fill('My own words.')
   await others(page, { draft: null })
   await expect(page.getByText('This draft was published. Your edits aren’t in it, but they’re still here.')).toBeVisible()
+  await expect(button(page, 'Publish')).toBeDisabled()
+  // Right after a change the page takes no press.
   await page.waitForTimeout(500)
-  await enter(page, 'Publish')
-  expect(await called(page)).toEqual([])
   await enter(page, 'Use them for the next update')
   await expect(words(page)).toBeFocused()
   await health(page, 'On track').click()
