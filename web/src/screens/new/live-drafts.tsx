@@ -3,6 +3,7 @@ import { useAllDrafts, useAnswer, useBasics, useStore } from '../../store/hooks.
 import type { Store } from '../../store/store.ts'
 import { BY_CHATS, LIST_OP } from '../chats/props.ts'
 import { pageHref } from '../find/leads.ts'
+import { keyOf } from '../house-rules/who.tsx'
 import { copyLater } from '../copying.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -45,9 +46,13 @@ export function LiveDrafts() {
     const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
     const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
     const isRule = /^rule-\d+$/.test(about)
-    const isGone = missing || (isRule && rules?.rules.some(({ id }) => about === `rule-${String(id)}`) === false) || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
+    const rule = isRule ? rules?.rules.find(({ id }) => about === `rule-${String(id)}`) : undefined
+    const isGone = missing || (isRule && rules && !rule) || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
+    // A specific rule only shows under a recipient it already has.
+    const first = rule?.is_for[0]
+    const destination = first && first !== 'everybody' && said.at ? { ...said.at, choices: { for: keyOf(first) } } : said.at
     const isNew = idOfNew(about) !== undefined
-    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(said.at, isBuilt)
+    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(destination, isBuilt)
     return {
       id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],

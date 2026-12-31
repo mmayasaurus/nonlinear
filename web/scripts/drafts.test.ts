@@ -9,6 +9,7 @@ import { INSTRUCTIONS, NAME as CHAT_NAME, WORDS, lineDraft } from '../src/screen
 import { agentDraft, WRITTEN } from '../src/screens/crew/agent-draft.ts'
 import { WORDS as RULE_WORDS } from '../src/screens/house-rules/composer.tsx'
 import { draftOf } from '../src/screens/house-rules/house-rules.tsx'
+import { WHOM } from '../src/screens/house-rules/who.tsx'
 import { newLine, placeOf } from '../src/screens/issue/props.ts'
 import { emptyDraft } from '../src/screens/new/draft.ts'
 import { aboutNew, parts } from '../src/screens/new/kept.ts'
@@ -44,7 +45,7 @@ const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>
   'screens/initiatives/screen.tsx': { abouts: ['initiative-0', 'initiative-3'], fields: ['name', 'goal', 'parent', 'projects'] },
   'gallery/rooms.tsx': roomDrafts,
   'screens/rooms/live.tsx': roomDrafts,
-  'screens/house-rules/house-rules.tsx': { abouts: [draftOf(0), draftOf(7)], fields: [RULE_WORDS] },
+  'screens/house-rules/house-rules.tsx': { abouts: [draftOf(0), draftOf(7)], fields: [RULE_WORDS, WHOM] },
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },
   'screens/rules/live.tsx': { abouts: ['rules-1-schedule'], fields: ['new', '7'] },
 }

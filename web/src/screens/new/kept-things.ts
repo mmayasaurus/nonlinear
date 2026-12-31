@@ -2,6 +2,7 @@ import { nameOfChange } from '../../store/named.ts'
 import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
+import { namedOf, readWhom, WHOM } from '../house-rules/who.tsx'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
@@ -33,6 +34,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
+  if (/^rule-(new|\d+)$/.test(about)) return 'words'
   if (about.startsWith('initiative-')) return 'initiative'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
@@ -218,6 +220,8 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
   if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
   if (/^rule-(new|\d+)$/.test(about)) {
+    const forWhom = readWhom(textOf(WHOM)).map((key) => namedOf(key, known).name)
+    const words = [textOf('words'), forWhom.length ? `For: ${forWhom.join(', ')}` : ''].filter(Boolean).join('\n')
     return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
   }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {

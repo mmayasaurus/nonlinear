@@ -13,6 +13,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
+import { useLast } from '../../store/hooks.tsx'
 import type { TriageNeed } from '../../wire/TriageNeed.ts'
 import type { TriageRule } from '../../wire/TriageRule.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -84,7 +85,7 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
     setLast(to)
     send('set', async () => { await onChange(to, now) }, undefined, true)
   }
-  return { now, last, set, no: <Refused what="Not changed.">{problem}</Refused> }
+  return { now, set, no: <Refused what="Not changed.">{problem}</Refused> }
 }
 
 const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
@@ -234,11 +235,13 @@ const weeks = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: id === 1 ? '1 we
 const weekdays = [0, 1, 2, 3, 4, 5, 6].map((id) => ({ id, name: weekdayName(id) }))
 
 export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
-  const { now, last, set, no } = useSet(of)
+  const { now, set, no } = useSet(of)
+  // Off is stored as null. Remember the last settings shown, including changes from another window.
+  const lastOn = useLast(now.on ? now : undefined)
   return (
     <SettingsLine name="Cycles" beside={<AboutCycles />}>
       <div role="group" aria-label="Cycles">
-        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...last, on } : { on }) }} /></Row>
+        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }} /></Row>
         {now.on && (
           <OnlyWhileOn row>{(back) => (<>
             <span>Each one takes</span>

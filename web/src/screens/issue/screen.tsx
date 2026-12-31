@@ -11,7 +11,7 @@ import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { PlanFacts } from './plan-facts.tsx'
 import { cycleChoices } from '../issues/choices.tsx'
-import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
@@ -74,14 +74,6 @@ function IssueTabs({ id, code }: { id: string; code: boolean }) {
 export function IssueScreen({ issue: id = '' }: ScreenProps) {
   const name = useSameIssue(id)
   return <OneIssue key={name} id={id} name={name} />
-}
-
-/** The last answer there was, while the next one is on its way: what an issue has is asked for
-    anew once it has another ID, and nothing goes away meanwhile. */
-function useLast<T>(now: T): T {
-  const [last, setLast] = useState(now)
-  if (now !== undefined && now !== last) setLast(now)
-  return now ?? last
 }
 
 function OneIssue({ id, name }: { id: string; name: string }) {
