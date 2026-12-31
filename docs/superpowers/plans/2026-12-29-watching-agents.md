@@ -79,6 +79,20 @@
 | Gemini CLI | Its page about hooks names no sign of helpers or of commands | | |
 | Anything else that Nonlinear or `non run` started | Children observed under a verified launcher, by `Process` (number and beginning). A surviving child stays on the list. A run that predates this server has no verified launcher. | Nothing: nobody kept what it printed | Only a verified child. Ask the window to stop that one command. |
 
+### Every agent beside the chat that started it *(asked for on 2026-12-31)*
+
+*The owner, with a picture of Claude's own window: the main chat with the orchestrator stays open, at the right stands the list of its agents, a press shows that agent's conversation there, and Back leads to the list. Tabs above for several main conversations, each with its own agents.*
+
+**What is there already:** tabs above for conversations (12a), a panel that belongs to each conversation and changes with the tab (11/6b), and in it the helpers of an agent, opened and closed with Back (Task 7). What follows joins them for an orchestrator.
+
+1. **One list for both kinds.** An *agent* that Nonlinear started for the orchestrator (6b) has a conversation of its own, so its line opens that conversation in the panel, **with a text field**. A *helper* that an AI program started inside itself is only to read, because its program takes no words for it from outside. "Write to agent-a about it" puts the cursor into the main chat. The line says which of the two it is.
+2. **Four groups, in this order:** *Needs you*, *Working*, *Waiting*, *Finished* (folded, with its number). **A line that waits says what for** ("Waits for a free place", "Waits for TST-12"), and the time beside it counts only its work. In the picture above, five lines of eleven only waited for a place and looked as if they had worked for four hours.
+3. **Three ways to look, picked at the head of the panel and kept for each conversation:** **List**; *Side by side*, with the main chat at the left and up to four agents beside it, by the places of 12a; *Who started whom*, which is only offered when a helper has helpers. In a narrow window there is only the list.
+4. **"Open as a tab"** in each line's menu. Agents never open tabs by themselves, or one goal would fill the row. A main conversation's tab has a dot when one of its agents needs you, and its tooltip says how many work.
+5. **The goal stays above the list,** as drawn in `LeadChat`: its progress, "Open the plan" and "Pause".
+
+**Built with:** Task 9 here (List, both kinds, groups, waiting), 6b's driver (it says why something waits), 12b's Task 14 (Side by side). Tests: `an_agent_opens_with_a_text_field_and_a_helper_without`, `what_waits_says_what_for_and_counts_no_time`, `the_panel_changes_with_the_tab`, `back_leads_to_the_line_it_came_from`, `a_dot_only_for_what_needs_the_owner`.
+
 ### What can be set
 
 The first choice is in bold. A number can be any other number, or "No limit". What is about websites stands on the page Rules, in "Browser and websites", as drawn, for every agent, a project or one agent; the nearest counts. A stricter choice holds at once, and a freer one is said yes to in the pane. Whoever builds one brings its row for the table of stage 13. **The last column names the task that makes the first choice work. Every row on Rules, and every other choice, comes with Task 3b,** so Task 4 waits for no page.
