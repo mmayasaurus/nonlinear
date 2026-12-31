@@ -19,7 +19,7 @@ from board import link
 from chats import SMALL, UL, edge, grid_, has, panes, step, tool
 from daily import DOWN, page
 from keys import rad
-from kit import AV, POP, PRIM, SEC, Page, dialog, kbd, main, menuline, newest, pagehead, sidebar, tick, veil, wave
+from kit import AV, POP, PRIM, SEC, Page, dialog, kbd, main, menuline, newest, pagehead, sidebar, veil, wave
 from needs_you import TICKS, realtick
 from rooms import LEAD, said
 from routing import card, column, far, fold
@@ -101,7 +101,7 @@ def project(p, on, inner, small=False, mode="Light"):
     head = pagehead(f"Settings of {project_name}", on, tabs, pin_menu(p))
     body = head + column(inner, small, wide=860)
     return window(f"{project_name} · {on}", p, sidebar(p, project_name, small),
-                  [(p.ic("display", 17), project_name, True)], body, small, mode)
+                  [(p.ic("display", 17), project_name, True)], body, small, mode, extra_css=TICKS)
 
 
 def ProjectWho(small=False, mode="Light"):
@@ -112,13 +112,14 @@ def ProjectWho(small=False, mode="Light"):
     for label, count in choices:
         on = label == "Its team"
         text = (
-            f'<span role="radio" aria-checked="{str(on).lower()}" style="display: flex; align-items: center; '
+            f'<span role="radio" aria-checked="{str(on).lower()}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; '
             f'gap: 10px; flex: 1; font-weight: {600 if on else 500}">{people._radio_dot(on)}{label}</span>'
             f'<span style="{SMALL}; {MUT}">{count} {"person" if count == 1 else "people"}</span>'
         )
         rows.append(teams.row(text, 34 if small else 44, not rows,
                               "background: var(--soft); --ko: var(--soft)" if on else ""))
-    audience = people._sec_title("Who can see it", top_m=0) + card(rows, "Who can see it")
+    audience = people._sec_title("Who can see it", top_m=0) + card(rows, "Who can see it").replace(
+        "<ul ", '<ul role="radiogroup" ', 1)
     rows = []
     for name, right in [("Design", "Can comment"), ("Tomas", "Can change"), ("Emeka", "Can look")]:
         team = name == "Design"
@@ -134,7 +135,7 @@ def ProjectWho(small=False, mode="Light"):
     members = people._sec_title("On this project", top_m=12 if small else 24) + card(rows, "On this project")
     private = (
         f'<label style="display: flex; gap: 9px; align-items: center; margin-top: {12 if small else 20}px; '
-        f'font-weight: 600">{tick(p, False)}Conversations with agents, too</label>'
+        f'font-weight: 600">{realtick(p, False)}Conversations with agents, too</label>'
         f'<p style="margin: 3px 0 0 25px; {SMALL}; {MUT}">Your conversations stay yours unless you share them.</p>'
     )
     return project(p, "People", audience + members + private, small, mode)
@@ -427,8 +428,16 @@ def pinned_side(p, small=False, context=False, drag=False, menus=False, saved_la
 
     def with_menu(row, menu):
         row = row.replace('style="', f'style="{here}; ', 1)
-        more = f'<span style="margin-left: auto; display: flex">{p.ic("more", 16)}</span>'
-        return f'<div style="position: relative">{row.removesuffix("</a>")}{more}</a>{menu}</div>'
+        # A button of its own beside the link: a press on it opens the menu and leads nowhere.
+        name = re.sub(r"<[^>]+>", " ", row).split("  ")
+        name = next(part.strip() for part in name if part.strip())
+        more = (
+            f'<button aria-label="More for {name}" aria-haspopup="menu" aria-expanded="true" '
+            f'style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; padding: 0; '
+            f'border: 0; background: none; color: inherit">{p.ic("more", 16)}</button>'
+        )
+        room = '<span style="flex: none; width: 16px"></span></a>'
+        return f'<div style="position: relative">{row.removesuffix("</a>")}{room}{more}{menu}</div>'
 
     # Keep the window controls and the foot. The owner has hidden All issues.
     start = places.index('<a href="WaitingAsk.dc.html"')
@@ -707,7 +716,7 @@ def BringOtherAi():
         )
         look = "background: var(--soft); --ko: var(--soft)" if selected else ""
         sources.append(teams.row(item, 48, not sources, look).replace(
-            "<li ", f'<li role="radio" aria-checked="{str(selected).lower()}" ', 1))
+            "<li ", f'<li role="radio" aria-checked="{str(selected).lower()}" tabindex="{0 if selected else -1}" ', 1))
     source = people._sec_title("From", top_m=0) + card(sources, "From").replace("<ul ", '<ul role="radiogroup" ', 1)
 
     rows = []
