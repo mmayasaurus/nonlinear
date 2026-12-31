@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Words } from './long-words.tsx'
 import './settings.css'
@@ -42,7 +42,7 @@ export function Settings({ intro, label, children, foot, place }: SettingsProps)
 interface SettingsLineProps {
   /** How it is, as a mark. The words beside it say it too. */
   mark?: ReactNode
-  name: string
+  name: string | ReactElement
   /** For a line that can go away: `useNextLine` around the list gives the focus to the next one by
       this. */
   id?: string
@@ -69,7 +69,7 @@ export function SettingsLine({ mark, name, id, beside, state, tone = 'mut', chil
       {mark !== undefined && <span className="settings-mark">{mark}</span>}
       <div className="settings-words">
         <h2>
-          <Words>{name}</Words>
+          {typeof name === 'string' ? <Words>{name}</Words> : name}
           {beside !== undefined && <> <AnyWords inRow>{beside}</AnyWords></>}
         </h2>
         {state !== undefined && (

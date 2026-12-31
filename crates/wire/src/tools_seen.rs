@@ -92,8 +92,9 @@ pub struct ToolPair {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ToolQuestion {
     pub pair: ToolPair,
-    pub first: SeenOn,
-    pub second: SeenOn,
+    // A saved answer can outlive either tool. Never retain names to fill the gap.
+    pub first: Option<SeenOn>,
+    pub second: Option<SeenOn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

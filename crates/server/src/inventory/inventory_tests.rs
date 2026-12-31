@@ -323,7 +323,16 @@ fn reviewing_a_guide_reports_risks_without_returning_words_or_following_links() 
     );
     put(&root, "SKILL.md", &guide);
     put(&root, "scripts/sample.sh", "echo private");
-    put(&root, "notes.md", &format!("one\n{marker}\n"));
+    put(
+        &root,
+        "notes.md",
+        &format!("one\n{marker}\n\u{e0061}\u{e0062}"),
+    );
+    put(
+        &root,
+        "flag.md",
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}\t",
+    );
     put(&root, "nested/mcp_oauth_tokens.json", &marker);
     put(home.path(), "outside", &marker);
     symlink("../outside", root.join("linked")).unwrap();
@@ -337,6 +346,8 @@ fn reviewing_a_guide_reports_risks_without_returning_words_or_following_links() 
             .unwrap()
     };
     assert_eq!(file("notes.md").key_lines, [2]);
+    assert!(file("notes.md").concerns.contains(&Concern::HiddenLetters));
+    assert!(!file("flag.md").concerns.contains(&Concern::HiddenLetters));
     assert_eq!(file("SKILL.md").key_lines, [10]);
     assert!(look.files.iter().any(|f| f.name.is_none()
         && f.bytes.is_none()

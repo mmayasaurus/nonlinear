@@ -10,7 +10,7 @@ const first: SeenOn = {
 }
 const second: SeenOn = { ...first, account: 2, at: { program: { file: 'read-notes' } }, has_secret: false }
 
-export function ToolsInSettings() {
+export function ToolsInSettings({ isEmpty = false }: { isEmpty?: boolean }) {
   const [tab, setTab] = useState<'tools' | 'skills'>('tools')
   const [at, setAt] = useState(() => Date.now())
   const [same, setSame] = useState<boolean | null>(null)
@@ -29,9 +29,9 @@ export function ToolsInSettings() {
   if (!same) inventory.rows.push({ id: 'b', name: second.name, kind: 'tool', on: [second], missing: [0, 1, 3, 4] })
   return (
     <ToolsPage
-      inventory={inventory} accountsHref="/crew/accounts" tab={tab} onTab={setTab} off={undefined} problem={undefined}
+      inventory={isEmpty ? { at, accounts: [], rows: [], questions: [] } : inventory} accountsHref="/crew/accounts" tab={tab} onTab={setTab} off={undefined} problem={undefined}
       checking={false} onCheck={() => { setAt(Date.now()) }}
-      answers={(pair) => <Answers pair={pair} refused={undefined} saving={false} off={undefined} onAnswer={setSame} />}
+      answers={({ pair }) => <Answers pair={pair} refused={undefined} saving={false} off={undefined} onAnswer={setSame} />}
     />
   )
 }

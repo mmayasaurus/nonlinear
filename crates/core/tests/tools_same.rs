@@ -62,17 +62,23 @@ fn only_the_owner_can_join_two_destinations_and_undo_restores_the_question() {
         same: None,
     };
     let agent = bench.agent("agent-a", "Codex");
-    assert!(store.same_tool(&agent.ctx(), &change, true).is_err());
-    let events = store.same_tool(&owner_ctx(), &change, true).unwrap();
-    assert!(store.same_tool(&owner_ctx(), &change, false).is_err());
+    assert!(store.same_tool(&agent.ctx(), &change, Some(true)).is_err());
+    let events = store.same_tool(&owner_ctx(), &change, Some(true)).unwrap();
+    assert!(store.same_tool(&owner_ctx(), &change, Some(false)).is_err());
     let answers = store.tool_answers().unwrap();
     assert_eq!(rows(&seen, &accounts, &answers).0.len(), 1);
     store.undo(&owner_ctx(), events[0], None).unwrap();
     assert!(store.tool_answers().unwrap().is_empty());
-    store.same_tool(&owner_ctx(), &change, false).unwrap();
+    store.same_tool(&owner_ctx(), &change, Some(false)).unwrap();
     let (list, pairs) = rows(&seen, &accounts, &store.tool_answers().unwrap());
     assert_eq!(list.len(), 2);
     assert_eq!(pairs[0].pair.same, Some(false));
+    let (_, saved) = rows(&seen[..2], &accounts, &store.tool_answers().unwrap());
+    assert!(saved[0].second.is_none());
+    let cleared = store.same_tool(&owner_ctx(), &saved[0].pair, None).unwrap();
+    assert!(store.tool_answers().unwrap().is_empty());
+    store.undo(&owner_ctx(), cleared[0], None).unwrap();
+    assert_eq!(store.tool_answers().unwrap(), [saved[0].pair.clone()]);
 }
 
 #[test]

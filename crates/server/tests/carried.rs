@@ -4450,7 +4450,7 @@ async fn which_account_and_which_hooks() {
     assert_eq!(before.rows.len(), 2);
     let change = WindowOp::SameTool {
         pair: before.questions[0].pair.clone(),
-        same: true,
+        same: Some(true),
     };
     let events: Vec<i64> = ask(&s, &window, Op::Window(change)).await;
     assert_eq!(events.len(), 1);

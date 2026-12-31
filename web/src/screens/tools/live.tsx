@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
+import { useSentIt } from '../../parts/hanging.ts'
 import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { ToolPair } from '../../wire/ToolPair.ts'
 import { CrewScreen } from '../crew/head.tsx'
@@ -35,21 +36,31 @@ export function LiveTools() {
     <ToolsPage
       inventory={answer} accountsHref={accounts} tab={tab} onTab={setTab} off={off}
       checking={asking} onCheck={check} problem={problem}
-      answers={(pair) => <LiveAnswers pair={pair} />}
+      answers={(question) => <LiveAnswers pair={question.pair} missing={!question.first || !question.second} />}
     />
   )
 }
 
-function LiveAnswers({ pair }: { pair: ToolPair }) {
+function LiveAnswers({ pair, missing }: { pair: ToolPair; missing: boolean }) {
   const undoing = useUndoing()
-  const { send, refused, isSaving } = useSend(undoing.sent)
+  const { send, refused, isSaving, forget } = useSend(undoing.sent)
+  const sent = useSentIt(isSaving)
+  const [from, setFrom] = useState(pair.same)
+  const stale = refused !== undefined && from !== pair.same
+  const letGo = useEffectEvent(forget)
+  useEffect(() => {
+    if (stale) letGo()
+  }, [stale])
   const off = useNotNow()
   return (
     <Answers
-      pair={pair} refused={refused} saving={isSaving} off={off}
+      pair={pair} missing={missing} refused={stale ? undefined : refused} saving={isSaving} off={off} isOwn={sent.isOwn}
       onAnswer={(same) => {
+        setFrom(pair.same)
+        sent.sent()
         send({ window: { same_tool: { pair, same } } }, (events) => {
-          undoing.changed(same ? 'Grouped the two tools.' : 'Kept the tools separate.', events ?? [], [])
+          if (pair.same === null || same === null) sent.taken()
+          undoing.changed(same === null ? 'Cleared your answer.' : same ? 'Grouped the two tools.' : 'Kept the tools separate.', events ?? [], [])
         })
       }}
     />

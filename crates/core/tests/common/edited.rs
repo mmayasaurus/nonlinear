@@ -508,7 +508,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         same: None,
     };
     says(
-        &|| drop(b.store.same_tool(&owner(), &pair, true).unwrap()),
+        &|| drop(b.store.same_tool(&owner(), &pair, Some(true)).unwrap()),
         &[("owner", "owner.tools", "No answer", "Same tool")],
     );
     let field = OwnField {

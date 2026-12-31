@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use nonlinear_core::{code, look_through::keys_only};
-use nonlinear_wire::{is_hidden, is_readable_line};
+use nonlinear_wire::{hides_in, is_plain, is_readable_line};
 use saphyr_parser::{Event, Parser};
 use zeroize::Zeroizing;
 
@@ -62,7 +62,7 @@ pub fn look_into(folder: &Path) -> Result<SkillLook, &'static str> {
         name: Some(GUIDE.into()),
         ..SkillFile::default()
     };
-    if let Some(text) = guide.read(&root, GUIDE) {
+    if let Some(text) = guide.read(&root, GUIDE, LARGE) {
         check_guide(&text, expected, &mut guide.concerns)?;
     } else if !guide.concerns.contains(&Concern::Large) {
         return Err("Choose a folder with its own SKILL.md file saved as UTF-8 text.");
@@ -71,12 +71,22 @@ pub fn look_into(folder: &Path) -> Result<SkillLook, &'static str> {
     let mut files = vec![guide];
     // Pending folders cost a name, not an open file descriptor each.
     let mut pending = vec![String::new()];
-    while let Some(prefix) = pending.pop() {
+    // Count directories too, including empty ones. Stop while listing a huge
+    // directory, before sorting or examining the rest of its children.
+    let mut left = MANY - 1;
+    let mut many_files = false;
+    'walk: while let Some(prefix) = pending.pop() {
         let dir = root.below(Path::new(&prefix)).map_err(|_| UNREAD)?;
-        for (name, kind) in dir.entries(true).map_err(|_| UNREAD)? {
+        let limit = left + 1 + usize::from(prefix.is_empty());
+        for (name, kind) in dir.entries(true, limit).map_err(|_| UNREAD)? {
             if prefix.is_empty() && name == GUIDE {
                 continue;
             }
+            if left == 0 {
+                many_files = true;
+                break 'walk;
+            }
+            left -= 1;
             let path = format!("{prefix}{name}");
             let mut file = SkillFile {
                 name: (is_readable_line(&path) && keys_only(&path).is_empty())
@@ -100,7 +110,7 @@ pub fn look_into(folder: &Path) -> Result<SkillLook, &'static str> {
                 pending.push(format!("{path}/"));
                 continue;
             } else if kind.is_file() {
-                drop(file.read(&dir, &name));
+                drop(file.read(&dir, &name, LARGE.saturating_sub(bytes)));
             } else {
                 file.concerns.insert(Concern::NotRead);
             }
@@ -109,14 +119,14 @@ pub fn look_into(folder: &Path) -> Result<SkillLook, &'static str> {
         }
     }
     Ok(SkillLook {
-        many_files: files.len() > MANY,
+        many_files,
         large: bytes > LARGE,
         files,
     })
 }
 
 impl SkillFile {
-    fn read(&mut self, dir: &Folder, name: &str) -> Option<Zeroizing<String>> {
+    fn read(&mut self, dir: &Folder, name: &str, remaining: u64) -> Option<Zeroizing<String>> {
         let Some((file, info)) = dir
             .file(name)
             .ok()
@@ -135,12 +145,13 @@ impl SkillFile {
         {
             self.concerns.insert(Concern::Program);
         }
-        if info.len() > LARGE {
+        if info.len() > remaining {
             self.concerns.insert(Concern::Large);
+            self.concerns.insert(Concern::NotRead);
             return None;
         }
         let mut text = Zeroizing::new(String::new());
-        if file.take(LARGE + 1).read_to_string(&mut text).is_err() || text.contains('\0') {
+        if file.take(info.len() + 1).read_to_string(&mut text).is_err() || text.contains('\0') {
             self.concerns.insert(Concern::Binary);
             return None;
         }
@@ -151,7 +162,9 @@ impl SkillFile {
         if text.starts_with("#!") {
             self.concerns.insert(Concern::Program);
         }
-        if text.chars().any(is_hidden) {
+        if text.lines().any(|line| {
+            !is_plain(line) && hides_in(line).into_iter().any(|(c, odd)| odd && c != '\t')
+        }) {
             self.concerns.insert(Concern::HiddenLetters);
         }
         let mut at = 0;

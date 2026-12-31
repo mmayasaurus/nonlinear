@@ -147,8 +147,8 @@ pub fn rows(
                             other: b.mark.clone(),
                             same: None,
                         },
-                        first: a.on.clone(),
-                        second: b.on.clone(),
+                        first: Some(a.on.clone()),
+                        second: Some(b.on.clone()),
                     });
                 }
                 break;
@@ -158,16 +158,11 @@ pub fn rows(
     }
     // An answer must remain editable even when it made the question go away.
     for pair in answers {
-        if let (Some(first), Some(second)) = (
-            by_mark.get(pair.one.as_str()),
-            by_mark.get(pair.other.as_str()),
-        ) {
-            questions.push(ToolQuestion {
-                pair: pair.clone(),
-                first: first.on.clone(),
-                second: second.on.clone(),
-            });
-        }
+        questions.push(ToolQuestion {
+            pair: pair.clone(),
+            first: by_mark.get(pair.one.as_str()).map(|s| s.on.clone()),
+            second: by_mark.get(pair.other.as_str()).map(|s| s.on.clone()),
+        });
     }
     for row in &mut list {
         if row.on.iter().all(|on| on.in_folder) {
@@ -194,17 +189,22 @@ impl Store {
         self.read(read)
     }
 
-    pub fn same_tool(&self, ctx: &Ctx, pair: &ToolPair, same: bool) -> Result<Vec<i64>, CoreError> {
+    pub fn same_tool(
+        &self,
+        ctx: &Ctx,
+        pair: &ToolPair,
+        same: Option<bool>,
+    ) -> Result<Vec<i64>, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can group tools.".into(),
             ));
         }
         self.write(ctx, "same_tool", &(pair, same), |tx| {
-            if pair.same == Some(same) {
+            if pair.same == same {
                 return Ok(Vec::new());
             }
-            set(tx, pair, Some(same))?;
+            set(tx, pair, same)?;
             Ok(vec![newest_event(tx.conn)?])
         })
     }
@@ -238,7 +238,7 @@ fn set(tx: &Tx, pair: &ToolPair, same: Option<bool>) -> Result<(), CoreError> {
         .position(|p| p.one == pair.one && p.other == pair.other);
     if current.and_then(|i| all[i].same) != pair.same {
         return Err(CoreError::Invalid(
-            "Your answer changed in another window. Check the tools again.".into(),
+            "Your answer changed. Check the tools and try again.".into(),
         ));
     }
     if let Some(i) = current {

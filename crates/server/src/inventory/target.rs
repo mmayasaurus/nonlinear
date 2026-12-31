@@ -38,9 +38,10 @@ fn without_keys(text: &str) -> Option<Zeroizing<String>> {
 }
 
 pub(super) fn displayable(name: &str) -> bool {
-    !name.trim().is_empty()
+    name.chars().nth(120).is_none()
+        && !name.trim().is_empty()
         && is_readable_line(name)
-        && !name.contains(['/', '\\', '?', '#', '=', ':'])
+        && !name.contains(['/', '\\', '?', '#', '=', ':', '·'])
         && !name
             .split_once('@')
             .is_some_and(|(_, host)| host.contains('.'))
@@ -89,6 +90,9 @@ pub(super) struct Target {
 
 impl Target {
     pub fn address(text: &str) -> Option<Self> {
+        if text.contains("${") {
+            return None;
+        }
         let uri = text.parse::<Uri>().ok()?;
         let original_host = uri.host()?;
         let hidden_host = without_keys(original_host);
@@ -182,7 +186,9 @@ impl Arguments {
                 && (!name.contains('/') || name.starts_with('@'))
             {
                 let version = version.filter(|v| {
-                    !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    !v.is_empty()
+                        && v.len() <= 40
+                        && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
                 });
                 self.package = Some((mark(&["package", name]), version.map(str::to_owned)));
                 self.package_hash.update(mark(&["package", name]));
@@ -241,10 +247,14 @@ impl<'de> Deserialize<'de> for Command {
     }
 }
 
-impl<'de> Deserialize<'de> for Target {
+// Keep an invalid address distinct from a missing one. In particular it
+// mustn't cause a command on the same entry to be used as a fallback.
+pub(super) struct Address(pub Option<Target>);
+
+impl<'de> Deserialize<'de> for Address {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Self::address(&Zeroizing::new(String::deserialize(d)?))
-            .ok_or_else(|| serde::de::Error::custom("Unknown tool address."))
+        let text = Zeroizing::new(String::deserialize(d)?);
+        Ok(Self(Target::address(&text)))
     }
 }
 
@@ -252,7 +262,7 @@ impl<'de> Deserialize<'de> for Target {
 #[serde(default)]
 pub(super) struct Tool {
     #[serde(alias = "serverUrl", alias = "httpUrl")]
-    pub url: Option<Target>,
+    pub url: Option<Address>,
     pub command: Option<Command>,
     pub args: Arguments,
     pub enabled: Option<bool>,
@@ -275,7 +285,7 @@ pub(super) struct Tool {
 impl Tool {
     pub fn target(self) -> Option<Target> {
         let mut target = match (self.url, self.command) {
-            (Some(url), None) => url,
+            (Some(Address(url)), None) => url?,
             (None, Some(command)) => {
                 let is_package = matches!(command.file.as_deref(), Some("npx" | "uvx" | "bunx"));
                 let package = self.args.package.filter(|_| is_package);

@@ -62,7 +62,11 @@ impl Folder {
         &self.1
     }
 
-    pub(super) fn entries(&self, hidden: bool) -> io::Result<Vec<(String, FileType)>> {
+    pub(super) fn entries(
+        &self,
+        hidden: bool,
+        limit: usize,
+    ) -> io::Result<Vec<(String, FileType)>> {
         let mut found = Vec::new();
         for entry in Dir::read_from(&self.0)? {
             let entry = entry?;
@@ -73,16 +77,25 @@ impl Folder {
             if matches!(name, "." | "..") || (!hidden && name.starts_with('.')) {
                 continue;
             }
-            let info = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)?;
-            found.push((name.to_owned(), FileType::from_raw_mode(info.st_mode)));
+            let kind = match statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(info) => FileType::from_raw_mode(info.st_mode),
+                Err(rustix::io::Errno::NOENT) => FileType::Unknown,
+                Err(e) => return Err(e.into()),
+            };
+            found.push((name.to_owned(), kind));
+            if found.len() == limit {
+                break;
+            }
         }
         found.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(found)
     }
 
     pub(super) fn folders(&self) -> io::Result<(Vec<String>, bool)> {
-        let entries = self.entries(false)?;
-        let incomplete = entries.iter().any(|(_, kind)| kind.is_symlink());
+        let entries = self.entries(false, usize::MAX)?;
+        let incomplete = entries
+            .iter()
+            .any(|(_, kind)| kind.is_symlink() || *kind == FileType::Unknown);
         let folders = entries
             .into_iter()
             .filter(|(_, kind)| kind.is_dir())

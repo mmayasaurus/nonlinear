@@ -509,7 +509,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
                 other: "b".repeat(64),
                 same: None,
             },
-            same: false,
+            same: Some(false),
         },
     ]);
     ops

@@ -3,7 +3,7 @@
 //! tables, or a key under a headers table as a tool.
 use super::{
     List,
-    target::{Command, Target, mark},
+    target::{Address, Command, Target, mark},
 };
 use std::path::Path;
 use zeroize::Zeroizing;
@@ -60,32 +60,18 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
             skill = false;
             let section = line.strip_prefix('[')?.strip_suffix(']')?;
             if section.starts_with('[') {
-                let name = section.strip_prefix('[')?.strip_suffix(']')?;
-                if name.starts_with("mcp_servers") || name.starts_with("plugins") {
+                table = parts(section.strip_prefix('[')?.strip_suffix(']')?)?;
+                skill = table == ["skills", "config"];
+                if !skill && relevant(&table) {
                     return None;
                 }
-                skill = parts(name)? == ["skills", "config"];
                 if skill {
                     options.switches.push(SkillSwitch::default());
                 }
-                table.clear();
                 continue;
             }
             table = parts(section)?;
-            if let [group, name, ..] = table.as_slice() {
-                match group.as_str() {
-                    "mcp_servers" => {
-                        let tool = list.mcp_servers.entry(name.clone()).or_default();
-                        if table.len() > 2 {
-                            tool.secret = true;
-                        }
-                    }
-                    "plugins" => {
-                        list.enabled_plugins.entry(name.clone()).or_insert(true);
-                    }
-                    _ => {}
-                }
-            }
+            register(&table, &mut list);
             continue;
         }
         let (key, value) = line.split_once('=')?;
@@ -102,7 +88,22 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
                 value.push_str(part);
             }
         }
-        let key = key.trim();
+        // A dotted key selects the same table as a header. Parse quoted
+        // components first: a dot inside a quoted name belongs to that name.
+        let mut parts = parts(key)?;
+        let field = parts.pop()?;
+        let key = field.as_str();
+        let full;
+        let table = if parts.is_empty() {
+            &table
+        } else {
+            if skill {
+                return None;
+            }
+            full = [table.as_slice(), &parts].concat();
+            register(&full, &mut list);
+            &full
+        };
         if skill {
             let current = options.switches.last_mut()?;
             match key {
@@ -125,17 +126,13 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
                 }
                 ("skills", "paths") => options.other_skills = true,
                 ("plugins", "paths") => options.other_plugins = true,
-                ("mcp_servers", _) => return None,
+                ("mcp_servers" | "compat", _) | ("skills", "config") => return None,
+                ("plugins", _) if value.starts_with('{') => return None,
                 _ => {}
             }
         }
         let [group, name] = table.as_slice() else {
-            if table.is_empty()
-                && matches!(
-                    key.trim().split('.').next(),
-                    Some("mcp_servers" | "plugins")
-                )
-            {
+            if table.is_empty() && matches!(key, "mcp_servers" | "plugins" | "compat" | "skills") {
                 return None;
             }
             continue;
@@ -161,7 +158,7 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
         match key {
             "enabled" => tool.enabled = Some(value.parse().ok()?),
             "disabled" => tool.disabled = value.parse().ok()?,
-            "url" => tool.url = Some(Target::address(&Zeroizing::new(string(&value)?))?),
+            "url" => tool.url = Some(Address(Target::address(&Zeroizing::new(string(&value)?)))),
             "command" => tool.command = Some(Command::new(&Zeroizing::new(string(&value)?))),
             "args" => array(&value, |arg| tool.args.push(arg))?,
             "env"
@@ -181,6 +178,30 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
         return None;
     }
     Some((list, options))
+}
+
+fn relevant(table: &[String]) -> bool {
+    matches!(
+        table.first().map(String::as_str),
+        Some("mcp_servers" | "plugins" | "compat" | "skills")
+    )
+}
+
+fn register(table: &[String], list: &mut List) {
+    if let [group, name, ..] = table {
+        match group.as_str() {
+            "mcp_servers" => {
+                let tool = list.mcp_servers.entry(name.clone()).or_default();
+                if table.len() > 2 {
+                    tool.secret = true;
+                }
+            }
+            "plugins" => {
+                list.enabled_plugins.entry(name.clone()).or_insert(true);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn array(value: &str, mut each: impl FnMut(&str)) -> Option<()> {

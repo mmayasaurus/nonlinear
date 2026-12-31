@@ -2,4 +2,4 @@
 import type { SeenOn } from "./SeenOn.ts";
 import type { ToolPair } from "./ToolPair.ts";
 
-export type ToolQuestion = { pair: ToolPair, first: SeenOn, second: SeenOn, };
+export type ToolQuestion = { pair: ToolPair, first: SeenOn | null, second: SeenOn | null, };

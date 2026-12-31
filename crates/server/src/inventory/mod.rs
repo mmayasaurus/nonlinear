@@ -211,6 +211,11 @@ impl Look<'_> {
                 }
             } else {
                 self.unknown(&[SeenKind::Skill]);
+                if program == Grok
+                    && (!self.options.skip_claude_tools || !self.options.skip_cursor_tools)
+                {
+                    self.unknown(&[SeenKind::Tool]);
+                }
             }
         }
     }
@@ -333,38 +338,56 @@ impl Look<'_> {
         true
     }
 
+    // Only absence of the list itself means an empty list. Once it is open,
+    // a missing entry means we couldn't see the whole list this time.
+    fn folders(
+        &mut self,
+        root: &Folder,
+        path: &str,
+        kinds: &[SeenKind],
+    ) -> Option<(Folder, Vec<String>)> {
+        let dir = match root.below(Path::new(path)) {
+            Ok(dir) => dir,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+            Err(_) => {
+                self.unknown(kinds);
+                return None;
+            }
+        };
+        let Ok((names, incomplete)) = dir.folders() else {
+            self.unknown(kinds);
+            return None;
+        };
+        if incomplete {
+            self.unknown(kinds);
+        }
+        Some((dir, names))
+    }
+
     fn skills(&mut self, root: &Folder, path: &str, plugin: Option<&str>, enabled: bool) {
-        let result = (|| -> io::Result<()> {
-            let dir = root.below(Path::new(path))?;
-            let (names, incomplete) = dir.folders()?;
-            if incomplete {
-                self.unknown(&[SeenKind::Skill]);
-            }
-            for name in names {
-                match dir
-                    .below(Path::new(&name))
-                    .and_then(|f| f.has_file("SKILL.md"))
-                {
-                    Ok(true) => {
-                        let at = if path == ".agents/skills" {
-                            SeenWhere::SharedFolder
-                        } else {
-                            SeenWhere::Folder
-                        };
-                        let on = enabled
-                            && self
-                                .options
-                                .skill_enabled(&name, &dir.path().join(&name).join("SKILL.md"));
-                        self.named(SeenKind::Skill, &name, plugin, on, at);
-                    }
-                    Ok(false) => {}
-                    Err(_) => self.unknown(&[SeenKind::Skill]),
+        let Some((dir, names)) = self.folders(root, path, &[SeenKind::Skill]) else {
+            return;
+        };
+        for name in names {
+            match dir
+                .below(Path::new(&name))
+                .and_then(|f| f.has_file("SKILL.md"))
+            {
+                Ok(true) => {
+                    let at = if path == ".agents/skills" {
+                        SeenWhere::SharedFolder
+                    } else {
+                        SeenWhere::Folder
+                    };
+                    let on = enabled
+                        && self
+                            .options
+                            .skill_enabled(&name, &dir.path().join(&name).join("SKILL.md"));
+                    self.named(SeenKind::Skill, &name, plugin, on, at);
                 }
+                Ok(false) => {}
+                Err(_) => self.unknown(&[SeenKind::Skill]),
             }
-            Ok(())
-        })();
-        if result.is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
-            self.unknown(&[SeenKind::Skill]);
         }
     }
 
@@ -398,15 +421,13 @@ impl Look<'_> {
     }
 
     fn plugin_folders(&mut self, root: &Folder) {
-        let result = (|| -> io::Result<()> {
-            let dir = root.below(Path::new("plugins"))?;
-            let (names, incomplete) = dir.folders()?;
-            if incomplete {
-                self.unknown(&[SeenKind::PlugIn, SeenKind::Tool, SeenKind::Skill]);
-            }
-            for name in names {
+        let kinds = &[SeenKind::PlugIn, SeenKind::Tool, SeenKind::Skill];
+        let Some((dir, names)) = self.folders(root, "plugins", kinds) else {
+            return;
+        };
+        for name in names {
+            let installed = (|| -> io::Result<_> {
                 let folder = dir.below(Path::new(&name))?;
-                let on = !self.options.off_plugins.contains(&name);
                 let mut installed = folder.has_file("plugin.json")?;
                 if !installed && self.program == AiProgram::Antigravity {
                     installed = match folder.below(Path::new(".antigravity-plugin")) {
@@ -415,14 +436,16 @@ impl Look<'_> {
                         Err(e) => return Err(e),
                     };
                 }
-                if installed && self.named(SeenKind::PlugIn, &name, None, on, SeenWhere::Folder) {
-                    self.contents(&folder, &name, on);
-                }
+                Ok((folder, installed))
+            })();
+            let Ok((folder, installed)) = installed else {
+                self.unknown(kinds);
+                continue;
+            };
+            let on = !self.options.off_plugins.contains(&name);
+            if installed && self.named(SeenKind::PlugIn, &name, None, on, SeenWhere::Folder) {
+                self.contents(&folder, &name, on);
             }
-            Ok(())
-        })();
-        if result.is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
-            self.unknown(&[SeenKind::PlugIn, SeenKind::Tool, SeenKind::Skill]);
         }
     }
 

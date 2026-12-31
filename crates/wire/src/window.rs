@@ -769,7 +769,9 @@ pub enum WindowOp {
     /// Change a previous answer only if it is still the one shown.
     SameTool {
         pair: crate::ToolPair,
-        same: bool,
+        // Only an explicit null clears the saved answer.
+        #[serde(deserialize_with = "Option::deserialize")]
+        same: Option<bool>,
     },
 }
 
