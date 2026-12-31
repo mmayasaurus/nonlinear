@@ -18,7 +18,7 @@ Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command
 - Use the settings beside the message box to adjust effort and instructions. Choose `button:Go on with another model…` to switch models during a chat.
 - Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Continue` or `button:Ask again`.
 - Use `button:Arrange`, `key:command` or `key:fill-page` to work in tabs, side by side, in floating panes or in separate windows.
-- Search with `button:All chats`. Open a chat’s menu to `button:Rename` it, `button:Make an issue from this` or `button:Move to the trash`. Press `key:undo` or restore it from [Trash](guide:trash).
+- Search with `button:All chats`. Open a chat’s menu to `button:Rename` it, `button:Make an issue from this` or `button:Move to Trash`. Press `key:undo` or restore it from [Trash](guide:trash).
 - Each chat starts with its sidebar closed. Choose `button:Show sidebar` or press `key:sidebar`. Each chat keeps its tabs, their order and the sidebar width.
 - Open **Changes** to inspect an issue’s work folder. Choose `button:Quote in chat` on a changed file or selected lines. The quote appears above your draft. Select a sent quote to return to the code.
 - If a file might contain passwords or keys, check the destination before you confirm the quote.

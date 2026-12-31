@@ -7,7 +7,7 @@ gallery: []
 checked: 2026-12-30 36f887d6f6
 tried: not yet
 ---
-Snooze an issue to hide it from My issues, Waiting on you, and your Inbox. Agents can still work on it if its status allows it. In Triage, snoozed issues appear under **Deferred**.
+Snooze an issue to hide it from My issues, Waiting on you, and your Inbox. Agents can still work on it if its status allows it. In Triage, snoozed issues appear under **Snoozed**.
 
 ## Steps
 

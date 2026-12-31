@@ -9,8 +9,20 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 impl Store {
-    pub fn templates(&self, team: Option<&str>) -> Result<Vec<IssueTemplate>, CoreError> {
-        self.read(|conn| list(conn, team.map(|s| team_id(conn, s)).transpose()?, None))
+    pub fn templates(
+        &self,
+        actor: Actor,
+        team: Option<&str>,
+    ) -> Result<Vec<IssueTemplate>, CoreError> {
+        self.read(|conn| {
+            crate::teams::listed(
+                conn,
+                actor,
+                team,
+                |team| list(conn, team, None),
+                |row| row.team.as_deref(),
+            )
+        })
     }
 
     pub fn save_template(

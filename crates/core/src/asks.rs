@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
-use crate::access::find_to_change;
+use crate::access::{find_to_change, in_the_team};
 use crate::brain;
 use crate::crew::{SHIFTS, Spot};
 use crate::error::given_back;
@@ -692,7 +692,22 @@ fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
         .ok_or_else(|| no_question(ask))?;
     question.choices = serde_json::from_str(&choices)?;
     if let Some(issue) = issue {
-        question.issue = Some(find_to_change(tx, &issue_name(conn, issue)?)?);
+        let name = issue_name(conn, issue)?;
+        if let Actor::Crew(crew) = tx.ctx.actor
+            && question.crew != Some(crew)
+        {
+            let (found, live) = crate::issues::known_issue(conn, &name)?;
+            if !live {
+                return Err(no_question(ask));
+            }
+            match in_the_team(tx, &found) {
+                Err(CoreError::StandDown { .. }) => return Err(no_question(ask)),
+                result => result?,
+            }
+            question.issue = Some(found);
+        } else {
+            question.issue = Some(find_to_change(tx, &name)?);
+        }
     }
     if question.unheard {
         // Whoever asked it has to have heard that itself. For anybody else it is enough that
@@ -768,7 +783,10 @@ fn meant(tx: &Tx, given: &str, crew: i64) -> Result<Question, CoreError> {
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
         return find(tx, given.parse().map_err(|_| no_question(given))?);
     }
-    let issue = find_to_change(tx, given)?;
+    let (issue, live) = crate::issues::known_issue(tx.conn, given)?;
+    if !live && let Some(ended) = crate::claims::ended_in_the_trash(tx, &issue)? {
+        return Err(ended);
+    }
     let name = &issue.name;
     let mut statement = tx.conn.prepare(
         "SELECT id, closed_at IS NULL FROM asks
@@ -777,8 +795,21 @@ fn meant(tx: &Tx, given: &str, crew: i64) -> Result<Question, CoreError> {
     let own: Vec<(i64, bool)> = statement
         .query_map([issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    // An asker can still report its own answer after changing teams. Never
+    // list the team's other questions to help it choose one.
+    if let [(only, true)] = own.as_slice() {
+        return find(tx, *only);
+    }
+    if !crate::access::in_team_or_holds(tx.conn, crew, &issue)? {
+        let id = crate::issues::shown_id(given).unwrap_or_else(|| given.into());
+        return Err(CoreError::NotFound(format!("There is no issue {id}.")));
+    }
+    if !live {
+        return Err(CoreError::NotFound(crate::issues::why_hidden(
+            tx.conn, issue.id, name,
+        )?));
+    }
     let why = match own.as_slice() {
-        [(only, true)] => return find(tx, *only),
         [] => format!("You haven't asked a question on {name}."),
         [(only, false)] => {
             format!("Your question on {name}, number {only}, is already answered.")

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { restAfter, type Sending } from '../../parts/drafts.ts'
+import { CODE_QUOTES_DRAFT } from '../../parts/side-tabs/code-quote.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { useAnswer, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
@@ -37,7 +39,8 @@ import type { KeptPage } from './keeping.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { OwnWindow } from './own-window.tsx'
-import { BY_CHATS, LIST_OP, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
+import { readPage } from './layout.ts'
+import { BY_CHATS, LIST_OP, WORDS, type ChatDoes, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 import { chatName, modelOf, type ChatAccount } from './words.ts'
 
 // Live Chats screens connected to the Nonlinear store:
@@ -566,10 +569,11 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     if (isWriting) onWritingStart()
   }, [isWriting])
 
-  if (!page) {
+  if (!page || isGone) {
     if (isGone) {
       return (
         <div className="chat-elsewhere">
+          <ChatDraft chat={chat} />
           <Empty
             icon="comment"
             title="This chat isn’t here"
@@ -580,7 +584,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
               </>
             }
           >
-            It may be in the trash, or there is no chat with this number.
+            It may be in Trash, or there is no chat with this number.
           </Empty>
         </div>
       )
@@ -717,7 +721,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     onTrash: () => {
       const name = chatName(page.chat)
       trashSend.send({ owner: { trash: [{ kind: 'chat', id: String(chat) }] } }, (events) => {
-        undoing.changed(`“${name}” is in the trash.`, events ?? [], [])
+        undoing.changed(`“${name}” is in Trash.`, events ?? [], [])
         onTrashed?.()
       })
     },
@@ -755,6 +759,13 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   )
 }
 
+function ChatDraft({ chat }: { chat: number }) {
+  const writing = useDrafts(`chat-${String(chat)}`)
+  return <YouWereWriting {...writing} gone={(name) =>
+    name === PICKS || name === CODE_QUOTES_DRAFT ? null : name === WORDS ? `in chat ${String(chat)}, which is no longer available` : 'in the settings of a chat that’s no longer available'
+  } />
+}
+
 // ---------------------------------------------------------------- Main screen (`/chats`)
 
 export function ChatsScreen() {
@@ -784,6 +795,15 @@ export function ChatsScreen() {
     const extra = Object.values(pendingNew.rows).filter(({ id }) => !known.has(id))
     return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats] }
   }, [listAnswer, pendingNew.rows])
+
+  // ManyChats removes a missing tab before its own gone screen can show the draft.
+  const missing = useMemo(() => {
+    if (!listAnswer) return []
+    const known = new Set(list.chats.map(({ id }) => id))
+    return readPage(kept.page).page.tabs.filter((id) => !known.has(id))
+  }, [list, listAnswer, kept.page])
+  const { answer: trashList } = useAnswer(missing.length ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const lost = missing.filter((id) => trashList?.items.some((item) => item.kind === 'chat' && item.id === String(id)))
 
   // Search inside "All chats".
   const [typed, setTyped] = useState('')
@@ -819,6 +839,7 @@ export function ChatsScreen() {
 
   return (
     <>
+    {lost.length > 0 && <div className="chat-lost">{lost.map((chat) => <ChatDraft key={chat} chat={chat} />)}</div>}
     <ManyChats
       ref={many}
       list={list}

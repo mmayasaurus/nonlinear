@@ -9,6 +9,7 @@ import type { Answered } from '../../store/store.ts'
 import type { InSettings } from '../../wire/InSettings.ts'
 import type { TriageRule } from '../../wire/TriageRule.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useSnoozed } from '../yours/live-snooze.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
@@ -27,14 +28,22 @@ function useTriage() {
   return useAnswer({ triage: { team: null } }, { anyIssue: true, parts: ['teams', 'crew', 'labels', 'projects'] })
 }
 
+// Only a deadline crossing changes the clock snapshot, even with many issues.
+function useLastEnded(times: (number | null | undefined)[]) {
+  return useClock((now) => times.reduce<number>((last, time) =>
+    time != null && time <= now && time > last ? time : last, 0))
+}
+
 export function useTriageCount() {
+  const snoozed = useSnoozed()
+  const ended = useLastEnded(Array.from(snoozed.values(), ({ until }) => until))
   const today = useClock(dayAt)
   const store = useStore()
-  const last = useRef(today)
+  const last = useRef({ today, ended })
   useEffect(() => {
-    if (last.current !== today) askAgain(store, { window: 'numbers' })
-    last.current = today
-  }, [store, today])
+    if (last.current.today !== today || ended > last.current.ended) askAgain(store, { window: 'numbers' })
+    last.current = { today, ended }
+  }, [store, today, ended])
   return useAnswer({ window: 'numbers' }, { anyIssue: true, parts: ['inbox', 'teams', 'trash'] }).answer?.triage
 }
 
@@ -62,6 +71,7 @@ export function LiveTriage() {
   const onEdit = useSaidEdit()
   const [sent, setSent] = useState<Record<string, SentAnswer>>({})
   const { answer, problem, at } = useTriage()
+  const ended = useLastEnded(answer?.waiting.map(({ away }) => away?.until_ms) ?? [])
   // An unrelated refresh can arrive before the verdict, even for a snoozed issue.
   const remaining = Object.entries(sent).filter(([id, one]) => one.refused
     ? answer?.waiting.some((row) => row.issue.id === id)
@@ -70,7 +80,7 @@ export function LiveTriage() {
   if (!answer) return <Screen title="Triage">{problem ? <Problem>{problem}</Problem> : <p role="status">Loading Triage…</p>}</Screen>
   const waiting = answer.waiting.map(({ issue, found_at, away }) => ({
     ...issue, labels: store.row(issue.id)?.labels ?? [], found_at, suggestions: [],
-    away: away?.until && away.until <= today ? null : away,
+    away: (away?.until && away.until <= today) || (away?.until_ms !== undefined && away.until_ms <= ended) ? null : away,
   }))
   const teams = known.teams.flatMap((team) => {
     const rule = answer.rules[team.prefix]

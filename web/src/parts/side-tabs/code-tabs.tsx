@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../button.tsx'
 import { Empty } from '../empty.tsx'
 import { Words } from '../long-words.tsx'
 import { Picker } from '../picker.tsx'
-import { useBasics, useIssue, useCalledNow, useRow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useIssue, useCalledNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
 import type { CodeChange } from '../../wire/CodeChange.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { byCrew, CREW } from '../../screens/crew/live-asks.ts'
+import { useOlder } from '../../screens/history/titles.ts'
 import type { Side } from '../../screens/code/changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type FileQuoteRequest } from '../../screens/code/code.tsx'
 import { first, inOrder } from '../../screens/code/files.ts'
@@ -66,7 +69,6 @@ export interface LiveChangesTabProps {
 export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuote }: LiveChangesTabProps) {
   const [followIn, setFollowIn] = useState<HTMLDivElement | null>(null)
   const rows = useRows()
-  const visibleIds = useMemo(() => new Set(rows.map((row) => row.id)), [rows])
   const calledTabIssue = useCalledNow(tab.issue ?? '')
   const calledContextIssue = useCalledNow(
     context.mode === 'issue'
@@ -83,6 +85,9 @@ export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuot
         ? { mode: 'agent', agentName: context.agentName, currentIssueId: calledContextIssue || context.currentIssueId }
         : context
 
+  // Finished issues age out of the window's rows, but their rooms and quotes remain.
+  const older = useOlder([calledTabIssue, calledContextIssue].filter(Boolean))
+  const visibleIds = useMemo(() => new Set([...rows.map((row) => row.id), ...older.rows.keys()]), [rows, older])
   const pinned = Boolean(tab.pinned)
   const effectiveIssue = resolveChangesIssue({
     context: resolvedContext,
@@ -130,6 +135,8 @@ export function LiveChangesTab({ tab, context, onUpdateTab, onOpenOwnTab, onQuot
   )
 
   if (effectiveIssue === undefined) {
+    if (older.problem) return <Empty icon="code" title="Can’t show changes">{older.problem}</Empty>
+    if (older.isLoading) return <p className="sfile-loading">Loading issue…</p>
     return (
       <div className="sfile-pane">
         <Empty icon="code" title="No changes yet">
@@ -172,53 +179,72 @@ function PickedChangesTab({
     const filtered = projectId === undefined ? rows : rows.filter((row) => row.project === projectId)
     return [...filtered]
       .sort((a, b) => Number(b.claim !== null) - Number(a.claim !== null) || b.updated_at - a.updated_at)
-      .slice(0, 30)
   }, [rows, projectId])
 
-  const candidateKey = candidates.map((row) => row.id).sort().join(',')
-  const [withFolders, setWithFolders] = useState<{ key: string; ids: readonly string[]; problem?: string }>({ key: '', ids: [] })
-
+  const { answer: crew } = useAnswer(CREW, byCrew)
+  const data = useWhichData()
+  // A row stays the same object until it changes. A live claim can also change folders
+  // when its session moves, without a change to the issue.
+  const checked = useRef(new WeakMap<IssueRow, { data: number; crew: typeof crew; hasFolder: boolean; problem?: string }>())
+  const [results, setResults] = useState(new Map<string, { hasFolder: boolean; problem?: string }>())
   useEffect(() => {
-    if (!candidateKey) return
     let active = true
-    Promise.all(candidateKey.split(',').map((id) =>
-      store.call({ window: { code_folders: { id } } }).then((folders) => folders.length > 0 ? id : null),
-    )).then((results) => {
-      if (active) setWithFolders({ key: candidateKey, ids: results.filter((id) => id !== null) })
-    }, (error: unknown) => {
-      if (active) setWithFolders({ key: candidateKey, ids: [], problem: error instanceof Error ? error.message : 'Reopen this tab to try again.' })
+    const cache = checked.current
+    const check = async () => {
+      const found = new Map<string, { hasFolder: boolean; problem?: string }>()
+      const waiting = candidates.filter((row) => {
+        const last = cache.get(row)
+        if (!last || last.data !== data || (row.claim && last.crew !== crew) || last.problem) return true
+        found.set(row.id, last)
+        return false
+      })
+      for (let at = 0; at < waiting.length; at += 4) {
+        const batch = waiting.slice(at, at + 4)
+        const answers = await Promise.allSettled(batch.map(({ id }) => store.call({ window: { code_folders: { id } } })))
+        if (!active) return
+        answers.forEach((answer, index) => {
+          const row = batch[index]
+          if (!row) return
+          const result = answer.status === 'fulfilled'
+            ? { hasFolder: answer.value.length > 0 }
+            : { hasFolder: false, problem: answer.reason instanceof Error ? answer.reason.message : 'Reopen Changes to try again.' }
+          cache.set(row, { data, crew, ...result })
+          found.set(row.id, result)
+        })
+        if (at % 100 === 0 && at + 4 < waiting.length) setResults(new Map(found))
+      }
+      setResults(found)
+    }
+    check().catch((error: unknown) => {
+      if (!active) return
+      const problem = error instanceof Error ? error.message : 'Reopen Changes to try again.'
+      setResults(new Map(candidates.map(({ id }) => [id, { hasFolder: false, problem }])))
     })
     return () => { active = false }
-  }, [store, candidateKey])
+  }, [store, candidates, crew, data])
 
-  const isChecking = candidates.length > 0 && withFolders.key !== candidateKey
-  const availableRows = useMemo(() => {
-    const allowed = new Set(withFolders.ids)
-    return candidates.filter((row) => allowed.has(row.id))
-  }, [candidates, withFolders.ids])
+  const isChecking = candidates.some(({ id }) => !results.has(id))
+  const availableRows = candidates.filter(({ id }) => results.get(id)?.hasFolder)
+  const errors = candidates.flatMap(({ id }) => {
+    const problem = results.get(id)?.problem
+    return problem ? [<p key={id} className="sfile-loading"><Words>{`${id}: ${problem}`}</Words></p>] : []
+  })
+  const problems = errors.length > 0 && <div role="alert" className="scode-problems">{errors}</div>
 
   const activeIssue =
     selectedIssue && availableRows.some((row) => row.id === selectedIssue)
       ? selectedIssue
       : availableRows[0]?.id
 
-  if (isChecking && activeIssue === undefined) {
+  if (!activeIssue) {
     return (
       <div className="sfile-pane">
-        <p className="sfile-loading">Checking work folders…</p>
-      </div>
-    )
-  }
-
-  if (candidateKey === withFolders.key && withFolders.problem) {
-    return <Empty icon="folder" title="Couldn’t check work folders">{withFolders.problem}</Empty>
-  }
-  if (availableRows.length === 0) {
-    return (
-      <div className="sfile-pane">
-        <Empty icon="code" title="No work folders yet">
-          Changes appear here once an agent starts working on an issue in a Git folder.
-        </Empty>
+        {problems}
+        {isChecking ? <p className="sfile-loading">Checking work folders…</p> : !problems && (
+          <Empty icon="code" title="No work folders yet">
+            Changes appear here once an agent starts working on an issue in a Git folder.
+          </Empty>
+        )}
       </div>
     )
   }
@@ -238,14 +264,13 @@ function PickedChangesTab({
             name: `${row.id} · ${asOneLine(row.title)}`,
             note: row.claim ? `Claimed by ${row.claim.crew}` : undefined,
           }))}
-          value={activeIssue ?? null}
+          value={activeIssue}
           onChange={onPickIssue}
         />
         <div ref={setFollowIn} className="scode-follow" />
       </div>
-      {activeIssue && (
-        <IssueChangesBody followIn={followIn} issueId={activeIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
-      )}
+      {problems}
+      <IssueChangesBody followIn={followIn} issueId={activeIssue} onOpenOwnTab={onOpenOwnTab} onQuote={onQuote} />
     </div>
   )
 }
@@ -399,17 +424,11 @@ export interface LiveDiffTabProps {
     for an issue that isn't visible to the current user. */
 export function LiveDiffTab({ tab, agentName, onQuote }: LiveDiffTabProps) {
   const calledId = useCalledNow(tab.issue)
-  const row = useRow(calledId)
-  if (!row) {
-    return (
-      <div className="sfile-pane">
-        <Empty icon="file" title="Can’t show this file">
-          <Words>{`${tab.issue} isn’t available here.`}</Words>
-        </Empty>
-      </div>
-    )
-  }
-  return <IssueChangesBody key={tab.id} issueId={row.id} tab={tab} agentName={agentName} onQuote={onQuote} />
+  const { issue, problem } = useIssue(calledId)
+  if (!issue) return problem
+    ? <Empty icon="file" title="Can’t show this file">{problem}</Empty>
+    : <p className="sfile-loading">Loading file…</p>
+  return <IssueChangesBody key={tab.id} issueId={issue.id} tab={tab} agentName={agentName} onQuote={onQuote} />
 }
 
 // ---------- Gallery / pure wrappers (no store) ----------

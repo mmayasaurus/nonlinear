@@ -161,6 +161,7 @@ export interface CrewNow extends Pick<CrewView, 'name' | 'portrait'> {
 
 /** Where everything leads: pages of the window. */
 export interface To {
+  room?: string
   issue: (id: string) => string
   /** Without a version it is the newest. */
   file: (id: number, version: number | null) => string

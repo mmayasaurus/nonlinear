@@ -1904,7 +1904,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         )
     });
     seen.insert(lines[0].1.clone());
-    let id = b.store.templates(None).unwrap()[0].id.to_string();
+    let id = b.store.templates(Actor::Owner, None).unwrap()[0]
+        .id
+        .to_string();
     let lines = said(b, || {
         b.store
             .trash(&owner_ctx(), TrashKind::Template, &id)

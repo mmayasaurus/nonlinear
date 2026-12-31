@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useAllDrafts, useAnswer, useBasics, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
+import { BY_CHATS, LIST_OP } from '../chats/props.ts'
 import { pageHref } from '../find/leads.ts'
 import { copyLater } from '../copying.ts'
 import { useIsBuilt } from '../shell/around.ts'
@@ -29,7 +30,12 @@ export function LiveDrafts() {
   const isStill = typeof basics.copy === 'object' && 'backup' in basics.copy
 
   const things = keptThings(all).filter((thing) => !isLeftOut(thing, now.creating, now.unsure))
-  const gone = useGone(things.flatMap(({ about }) => (isIssue(about) ? [about] : [])))
+  const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
+  // The chat list only includes the most recent chats. Check older ones individually.
+  const gone = useGone(things.flatMap(({ about }) => {
+    if (isIssue(about)) return [about]
+    return /^chat-\d+$/.test(about) && chats && !chats.chats.some(({ id }) => about === `chat-${String(id)}`) ? [about] : []
+  }))
   const drafts = things.map((thing): DraftOnPage => {
     const { id, about, at } = thing
     const said = saidOf(thing, basics, now.begins, welcome)
@@ -42,7 +48,7 @@ export function LiveDrafts() {
       id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
-      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
+      gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
       onOpen: to === undefined ? undefined : () => {
         if (isNew) its.openDraft(id)
         go.to(to)
@@ -72,13 +78,16 @@ function destinationOf(at: Said['at'], isBuilt: (address: string, page?: string)
   return query === '' ? path : `${path}?${query}`
 }
 
-/** Which of these issues are gone. The window has the open ones by itself, and asks about the
-    others. */
+const askFor = (id: string) => id.startsWith('chat-')
+  ? { window: { chats: { open: { chat: Number(id.slice(5)), before: null } } } }
+  : { view: { id } }
+
+/** Which older issues and chats are gone. */
 function useGone(issues: readonly string[]): readonly string[] {
   const store = useStore()
   const unknown = JSON.stringify([...new Set(issues)].filter((id) => store.row(id) === undefined))
   useEffect(() => {
-    const ends = (JSON.parse(unknown) as string[]).map((id) => store.watch({ view: { id } }, { issues: [id] }))
+    const ends = (JSON.parse(unknown) as string[]).map((id) => store.watch(askFor(id), id.startsWith('chat-') ? BY_CHATS : { issues: [id] }))
     return () => {
       for (const end of ends) end()
     }
@@ -91,4 +100,4 @@ function useGone(issues: readonly string[]): readonly string[] {
   }, [store, unknown]))
 }
 
-const goneOf = (store: Store, ids: readonly string[]) => ids.filter((id) => store.answered({ view: { id } }).isGone)
+const goneOf = (store: Store, ids: readonly string[]) => ids.filter((id) => store.answered(askFor(id)).isGone)

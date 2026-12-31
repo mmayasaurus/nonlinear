@@ -12,10 +12,15 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
 impl Store {
-    pub fn fields(&self, team: Option<&str>) -> Result<Vec<OwnField>, CoreError> {
+    pub fn fields(&self, actor: Actor, team: Option<&str>) -> Result<Vec<OwnField>, CoreError> {
         self.read(|conn| {
-            let team = team.map(|t| crate::teams::team_id(conn, t)).transpose()?;
-            definitions(conn, team)
+            crate::teams::listed(
+                conn,
+                actor,
+                team,
+                |team| definitions(conn, team),
+                |row| row.team.as_deref(),
+            )
         })
     }
 

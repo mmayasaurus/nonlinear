@@ -1,5 +1,10 @@
 /* "Rooms": the list, what was said, who is there, and the line to write in. */
 @layer screens {
+  .room-lost {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+  }
   .rooms-screen {
     flex: 1;
     min-width: 0;

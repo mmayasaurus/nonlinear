@@ -5,7 +5,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
-import { useSending } from '../panes/sending.tsx'
+import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { Article } from './article.tsx'
 import { WikiHome, type WikiHomeProps } from './home.tsx'
@@ -295,10 +295,10 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
     ...writing.drafts,
     ...Object.fromEntries(Object.entries({ name, text }).flatMap(([where, one]) => (one.isWritten ? [[where, { from: '', text: one.value }]] : []))),
   }
-  const write = (where: string, words: string) => {
+  const write = (where: string, words: string, from: string) => {
     const field = fieldOf(where)
     if (field) field.onChange(words)
-    else writing.write(where, words)
+    else writing.write(where, words, from)
   }
   const throwAway = (where: string) => {
     const field = fieldOf(where)
@@ -307,13 +307,12 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
   }
   // Here, and not in the page: its Undo stays when somebody else puts the page in the trash.
   const drop = useThrowAway({ drafts: written, write, throwAway, between: (where) => (where === 'name' ? ' ' : '\n\n') })
-  if (page === undefined) return <p className="docs-waits" aria-busy="true">Opening the page…</p>
+  if (page === undefined) return opened.problem ? <Problem>{opened.problem}</Problem> : <p className="docs-waits" aria-busy="true">Opening the page…</p>
   if (page === null) {
     return (
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
-          canDrop={(where) => !where.startsWith('text-')}
           gone={(where) => (where === 'name' ? 'the name of a page that isn’t there any more' : where === 'text' ? 'in a page that isn’t there any more' : 'about a page that isn’t there any more')}
           write={write}
           throwAway={throwAway}

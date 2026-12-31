@@ -1225,7 +1225,7 @@ expect "tampered brotli dictionary bytes are not skipped" 1 "bin/server: https:/
 # I1: binary noise from adjacent literals and 2-letter bare hosts is ignored,
 # while real TLDs, reserved names, localhost, IPs, and unknown TLDs in source still count.
 addr_repo
-printf '\x00http://keys.json\x00http://keys.json/pullsrepositories/repos/bearerat=This\x00http://bearer.DS_Store._.non-save-a\x00http://bearersrc.len()\x00http://git.//usr/bin/git\x00JT.ai\x00first.api-iGET--hostnamegithub.com\x00' \
+printf '\x00http://keys.json\x00http://keys.json/pullsrepositories/repos/bearerat=This\x00http://bearer.DS_Store._.non-save-a\x00http://bearersrc.len()\x00http://git.//usr/bin/git\x00JT.ai\x00or undo a change.Example:\x00Use that one instead.AI\x00first.api-iGET--hostnamegithub.com\x00' \
   >>"$repo/bin/server"
 check_addr "${all_targets[@]}"
 expect "binary non-TLD scheme noise and short bare names are ignored" 0

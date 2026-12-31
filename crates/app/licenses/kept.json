@@ -95,5 +95,10 @@
     "file": "react-compiler-runtime.txt",
     "from": "https://github.com/facebook/react/blob/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE",
     "packages": ["react-compiler-runtime 1.0.0"]
+  },
+  {
+    "file": "format.txt",
+    "from": "https://github.com/samsonjs/format/blob/949c2fc3e2c6afe8947ce4b89ba200298b0ab78e/License.md",
+    "packages": ["format 0.2.2"]
   }
 ]

@@ -32,6 +32,21 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
             .unwrap()
             .is_empty()
     );
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Plans"))
+        .unwrap();
+    let refused = |number| {
+        s.add_canvas(
+            &away.ctx(),
+            NewCanvas {
+                of: CanvasOf::Project(number),
+                title: "Sketch".into(),
+            },
+        )
+        .unwrap_err()
+        .to_string()
+    };
+    assert_eq!(refused(project), refused(project + 1));
     let view = |at| s.canvas(Actor::Owner, id, at).unwrap();
     let first = s
         .draw(
@@ -113,9 +128,11 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
         ),
     )
     .unwrap();
+    let news = s.canvas_news(Actor::ReadOnly, Some(id), Some(0)).unwrap();
+    assert_eq!(news.canvas, Some(id));
     let pin = json!({"canvas":{"canvas":id,"spot":{
-        "change":1, "mark":{"point":{"x":5,"y":5}},
-        "on":[{"thing":1,"within":{"x":0.5,"y":0.5,"w":0,"h":0}}]
+        "change":1, "mark":{"point":{"x":10,"y":5}},
+        "on":[{"thing":1,"within":{"x":1,"y":0.5,"w":0,"h":0}}]
     }}});
     let note = s
         .add_note(
@@ -135,13 +152,15 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
             .unwrap()
             .remove(0)
     };
+    // Moved and turned by a quarter. The spot at the right edge is at the lower one now.
+    let turned = json!({"x":40,"angle":std::f64::consts::FRAC_PI_2});
     s.draw(
         &a.ctx(),
-        drawing(id, 1, json!([{"change":{"thing":"#1","to":{"x":40}}}])),
+        drawing(id, 1, json!([{"change":{"thing":"#1","to":turned}}])),
     )
     .unwrap();
     let PinnedTo::Canvas { spot, .. } = thread().pin;
-    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 5. });
+    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
     s.answer_note(&a.ctx(), note, "Done.", true, Some("2"))
         .unwrap();
     assert_eq!(thread().state, NoteState::Did);
@@ -150,7 +169,7 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
         .unwrap();
     assert_eq!(thread().found, Found::Lost);
     let PinnedTo::Canvas { spot, .. } = thread().pin;
-    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 5. });
+    assert_eq!(spot.mark, CanvasMark::Point { x: 45., y: 10. });
     s.canvas_undo(&a.ctx(), id, None, None).unwrap();
     assert_eq!(thread().found, Found::Sure);
 }

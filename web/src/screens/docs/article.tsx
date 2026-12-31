@@ -79,7 +79,7 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { onLeaveOut, page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
+  const { onLeaveOut, page, name, text, isSaving, about, problem: notLoaded, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
   const { id, owner, checked, here, beside, left_out: leftOut, needs_work: needsWork } = page
   const what = note ? 'note' : 'page'
   // Only what is still there: the owner can have written in one of the places since.
@@ -274,7 +274,6 @@ export function Article(props: ArticleProps) {
             )}
             <YouWereWriting
               drafts={writing.drafts}
-              canDrop={(where) => !where.startsWith('text-')}
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
@@ -365,7 +364,7 @@ export function Article(props: ArticleProps) {
       </article>
       {isAboutOpen && (
         <About
-          {...{ page, about, crew, ownerName, faceOf, what, onVersions, off }}
+          {...{ page, about, notLoaded, crew, ownerName, faceOf, what, onVersions, off }}
           onShare={() => {
             setSharing(true)
           }}

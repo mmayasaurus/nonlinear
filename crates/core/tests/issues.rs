@@ -350,7 +350,7 @@ fn a_template_copies_the_work_without_bypassing_triage() {
     b.store
         .trash(&owner_ctx(), TrashKind::Template, &form.id.to_string())
         .unwrap();
-    assert!(b.store.templates(None).unwrap().is_empty());
+    assert!(b.store.templates(Actor::Owner, None).unwrap().is_empty());
     let trash = b.store.trashed().unwrap();
     let item = trash
         .items
@@ -368,7 +368,7 @@ fn a_template_copies_the_work_without_bypassing_triage() {
     b.store
         .put_back(&owner_ctx(), TrashKind::Template, &form.id.to_string())
         .unwrap();
-    assert_eq!(b.store.templates(None).unwrap(), [changed]);
+    assert_eq!(b.store.templates(Actor::Owner, None).unwrap(), [changed]);
 }
 
 #[test]

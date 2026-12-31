@@ -345,6 +345,21 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         assert!(words.starts_with(begins), "{words}");
         assert!(words.matches(". ").count() == 1, "{words}");
     }
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Hidden"))
+        .unwrap();
+    common::bin::trash(&b, nonlinear_core::TrashKind::Project, project);
+    for id in [project, project + 1] {
+        let edit = Edit {
+            what: What::Project(id),
+            changes: vec![],
+        };
+        assert!(matches!(
+            b.store.edit(&a.ctx(), &[edit]),
+            Err(CoreError::Forbidden(_))
+        ));
+    }
     let find = |what: What, field| {
         let edits = [edit(what, field, json!("x"), json!("y"))];
         nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &edits)).to_string()
