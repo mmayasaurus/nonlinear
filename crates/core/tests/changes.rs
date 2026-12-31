@@ -2199,6 +2199,9 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .publish_update(&owner(), shop, Some(draft), fine, "The door opens.")
             .unwrap();
     });
+    configure(json!(null), settings.clone());
+    b.clock.sleep(8 * 86_400_000);
+    record(&|| b.store.tick().unwrap());
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

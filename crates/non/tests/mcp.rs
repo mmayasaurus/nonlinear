@@ -163,20 +163,23 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 512, "{size}");
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    // Keep the existing budget and count the room, template, custom field and reaction tools separately.
+    // Keep the existing budget. Tools that few agents use are counted beside it.
     let (mut size, mut rooms, mut extra) = (0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
-            Some("fields" | "set" | "react" | "templates" | "rules") => extra += length,
+            Some(
+                "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
+                | "update",
+            ) => extra += length,
             _ => size += length,
         }
     }
     assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
-    assert!(extra <= 1_000, "{extra}");
+    assert!(extra <= 1_400, "{extra}");
 }
 
 #[test]

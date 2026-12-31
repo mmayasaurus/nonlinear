@@ -71,7 +71,7 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await dialog.getByRole('button', { name: 'Save initiative' }).click()
   await expect(page.getByRole('button', { name: 'First goal', exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('link', { name: 'First project' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Roadmap' }).getByRole('link', { name: 'First project' })).toBeVisible()
   const [from] = (await nonlinear.call('roadmap')).initiatives
   if (!from) throw new Error('No saved initiative.')
   expect(from.projects).toHaveLength(1)
@@ -545,6 +545,7 @@ test.describe('projects', () => {
     const page = await openWindow({ path: '/mine', mayComplain: true })
     await page.getByRole('link', { name: 'Look and feel' }).click()
     await expect(heading(page, 'Look and feel')).toBeVisible()
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
     await expect(page.locator(`[data-issue="${own}"]`)).toBeVisible()
     await expect(page.locator('[data-issue]')).toHaveCount(1)
     await page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).click()

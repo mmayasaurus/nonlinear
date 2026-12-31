@@ -21,6 +21,8 @@ test('a rule is written, changed, switched off, thrown away and brought back, an
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(every).toContainText('Explain every new word')
   expect(await told()).toContain('> Explain every new word')
+  // The words are in the form already before the list has them.
+  await expect(every.getByRole('button', { name: 'Edit rule: Explain every new word' })).toBeVisible()
 
   await every.getByRole('switch').press('Space')
   await expect.poll(told).toBe('')

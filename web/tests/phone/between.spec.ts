@@ -157,10 +157,11 @@ test.describe('with a finger', () => {
 
   test('a second tap where the sheet’s ground has come up doesn’t close it, a later one does', async ({ page }) => {
     await page.clock.install()
-    const said = await open(page, 'PhoneList')
+    const said = await open(page, 'PhoneIssue')
     await page.clock.pauseAt(Date.now() + 60_000)
-    const at = await middle(button(page, 'Filter'))
-    const sheet = page.getByRole('dialog', { name: 'Filter' })
+    // Its sheet is low and leaves the button free.
+    const at = await middle(button(page, 'Issue actions'))
+    const sheet = page.getByRole('dialog')
     await page.touchscreen.tap(at.x, at.y)
     await expect(sheet).toBeVisible()
     // Too late for a double tap, and too early to have seen what lies there now.

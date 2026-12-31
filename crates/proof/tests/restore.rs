@@ -327,6 +327,19 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     store
         .save_milestone(&owner_ctx(), None, &milestone, None)
         .unwrap();
+    let cycles = json!({"what":{"team":"TST"},"changes":[{"field":"cycles","from":null,
+        "to":{"weeks":1,"weekday":1,"ahead":2,"carry":true}}]});
+    store
+        .edit(&owner_ctx(), &[serde_json::from_value(cycles).unwrap()])
+        .unwrap();
+    let goal = nonlinear_wire::Initiative {
+        id: 0,
+        name: "A goal".into(),
+        goal: "To be there again".into(),
+        parent: None,
+        projects: vec![project],
+    };
+    store.save_initiative(&owner_ctx(), None, &goal).unwrap();
     let fine = nonlinear_wire::ProjectHealth::OnTrack;
     store
         .publish_update(&owner_ctx(), project, None, fine, "Going well.")

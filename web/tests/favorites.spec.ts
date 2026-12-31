@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
 import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, ZONE } from './yours.ts'
 
-test.use({ timezoneId: ZONE })
+// All favorites have to be in sight: whatever is below the edge can't be dragged to.
+test.use({ timezoneId: ZONE, viewport: { width: 1280, height: 900 } })
 
 const list = (page: Page) => page.getByRole('grid', { name: 'Favorites' })
 const line = (page: Page, key: string) => list(page).locator(`[data-key="${key}"]`)
