@@ -275,6 +275,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::ProjectCourse { .. }) => ("project course", Shows),
         Op::Window(WindowOp::ProjectDay { .. }) => ("project day", Shows),
+        Op::Window(WindowOp::ProjectUpdates { .. }) => ("project updates", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
@@ -1346,9 +1347,10 @@ impl Asked<'_> {
             Op::ProjectPlan { project } => value(store.project_plan(ctx, &project)),
             Op::DraftUpdate {
                 project,
+                over,
                 health,
                 text,
-            } => value(store.draft_update(ctx, &project, health, &text)),
+            } => value(store.draft_update(ctx, &project, over, health, &text)),
             Op::Folders => crate::docs_folders::list(self.app, ctx, self.caller == Caller::Window),
             Op::Folder { name, path, offset } => {
                 crate::docs_folders::for_agent(self.app, ctx, &name, path, offset)

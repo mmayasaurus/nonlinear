@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { dayInWords } from '../../parts/ago.tsx'
 import { later } from '../../parts/days.ts'
 import { toast } from '../../parts/toast.tsx'
@@ -9,6 +9,7 @@ import type { Op } from '../../wire/Op.ts'
 import type { ProjectPlan } from '../../wire/ProjectPlan.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { SavedMilestone } from '../../wire/SavedMilestone.ts'
+import type { UpdatesPage } from '../../wire/UpdatesPage.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useToday } from '../brain/today.ts'
 import { copyLater } from '../copying.ts'
@@ -28,6 +29,7 @@ import { plannedOf, updateOf } from './from-server.ts'
 import { flowOf, paceOf } from './pace.ts'
 import { Overview, type ProjectDays } from './overview.tsx'
 import { Updates, type WrittenUpdate } from './updates.tsx'
+import type { PlanWay } from './ways.tsx'
 
 const PAGE = '/project/:project/:page?'
 const ways = ['overview', 'updates'] as const
@@ -42,8 +44,10 @@ export function LivePlan({ project }: { project: ProjectView }) {
 function Asked({ project }: { project: ProjectView }) {
   // An issue that moves changes a count, and whoever waits for this project can be another one.
   const { answer, problem } = useAnswer({ project_plan: { project: String(project.id) } }, { parts: ['projects', 'crew', 'trash'], anyIssue: true })
+  const [way, onWay] = useChoice<'overview' | 'goal' | 'updates'>('way', 'overview', ways)
   if (!answer) return <Problem>{problem}</Problem>
-  return <Shown plan={answer} />
+  // Each view says itself what was refused there. If somebody has gone to the other one by then, the window does.
+  return <Shown key={way} plan={answer} way={way} onWay={onWay} />
 }
 
 /** After so many whole weeks a day is named on which it could be finished, in every project. 0 is never: without a
@@ -52,7 +56,7 @@ const isWeeks = (value: JsonValue): value is number => typeof value === 'number'
 
 const formOf = ({ id, project, name, note, due_on, due_by }: Milestone): MilestoneForm => ({ id, project, name, note, due_on, due_by })
 
-function Shown({ plan }: { plan: ProjectPlan }) {
+function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (way: PlanWay) => void }) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -70,7 +74,6 @@ function Shown({ plan }: { plan: ProjectPlan }) {
   const drafts = useDrafts(about)
   const unsaved = useUnsaved(what)
   const [view] = useKeptView(about)
-  const [way, onWay] = useChoice<'overview' | 'goal' | 'updates'>('way', 'overview', ways)
   const [behind, setBehind] = useState<Behind | null>(null)
   const isRunning = project.state !== 'planned'
   const { answer: course, problem: noCourse } = useAnswer(way === 'overview' && isRunning ? { window: { project_course: { project: project.id } } } : undefined, { parts: ['projects', 'trash'], anyIssue: true })
@@ -79,15 +82,33 @@ function Shown({ plan }: { plan: ProjectPlan }) {
 
   const writing: DraftsOver = { ...drafts, writeOver: (name, text, shown) => { store.write(about, name, text, shown) } }
   const others = plan.others.map(plannedOf)
-  const updates = plan.updates.map(updateOf)
+  /** Those that came when somebody asked for older ones, with those that were there then. */
+  const [older, setOlder] = useState<UpdatesPage>()
+  const all = [...plan.updates.updates, ...(older?.updates ?? []).filter(({ id }) => !plan.updates.updates.some((one) => one.id === id))]
+  const updates = all.map(updateOf)
   const [update = null] = updates
+  const oldest = all.at(-1)?.id
+  const hasOlder = (older ?? plan.updates).more && oldest !== undefined
+  const onOlder = async () => {
+    if (oldest === undefined) return
+    const page = await store.call({ window: { project_updates: { project: project.id, before: oldest } } })
+    setOlder({ updates: [...all, ...page.updates], more: page.more })
+  }
 
-  const onShowIssues: OnShowIssues = (issues, title) => { setBehind({ issues, title, isOpen: true }) }
+  /** The last number that was pressed. An answer to an earlier press, or to one on a page that is gone, shows nothing. */
+  const pressed = useRef(0)
+  useEffect(() => () => { pressed.current += 1 }, [])
+  const onShowIssues: OnShowIssues = (issues, title) => {
+    pressed.current += 1
+    setBehind({ issues, title, isOpen: true })
+  }
   /** The issues behind a number stand in the list of the project, with the filter that the number goes by. */
   const onShow: OnShow = (of, which, day) => {
     if (day !== null && day !== today) {
       const title = `${{ all: 'In all', begun: 'Begun', done: 'Done', not_begun: 'Not begun', open: 'Open' }[which]} on ${dayInWords(day, today, 'plain')}`
-      store.call({ window: { project_day: { project: project.id, day, which } } }).then((issues) => { onShowIssues(issues, title) }, (why: unknown) => {
+      const press = (pressed.current += 1)
+      store.call({ window: { project_day: { project: project.id, day, which } } }).then((issues) => { if (press === pressed.current) onShowIssues(issues, title) }, (why: unknown) => {
+        if (press !== pressed.current) return
         toast({ text: 'Couldn’t load those issues.', note: why instanceof Error ? why.message : String(why), wrong: true })
       })
       return
@@ -134,7 +155,8 @@ function Shown({ plan }: { plan: ProjectPlan }) {
           draft={plan.draft}
           since={plan.since}
           earlier={updates}
-          onKeep={({ health, text }) => say({ draft_update: { project: String(project.id), health, text } }, () => { toast({ text: 'Saved the draft.' }) })}
+          onOlder={hasOlder ? onOlder : undefined}
+          onKeep={({ draft, health, text }) => say({ draft_update: { project: String(project.id), over: draft, health, text } }, () => { toast({ text: 'Saved the draft.' }) })}
           onCopy={(markdown) => { copyLater('the update', Promise.resolve(markdown)) }}
         />
       ) : (
@@ -150,8 +172,9 @@ function Shown({ plan }: { plan: ProjectPlan }) {
           projectHref={(id) => addressOf(PAGE, { project: id })}
           roomHref={isBuilt(PAGE) ? addressOf(PAGE, { project: project.id, page: 'room' }) : undefined}
           onWriteUpdate={() => { onWay('updates') }}
-          // Without an answer the page says how it stands now.
-          course={!isRunning || noCourse !== undefined ? undefined : course ? { flow: flowOf(course), pace: paceOf(course, weeks, today), needs: sayAfter } : null}
+          // Without any answer the page says how it stands now.
+          course={!isRunning ? undefined : course ? { flow: flowOf(course), pace: paceOf(course, weeks, today), needs: sayAfter } : noCourse === undefined ? null : undefined}
+          noCourse={noCourse}
           sayAfter={sayAfter}
           onSayAfter={(to) => { setWeeks(to ?? 0) }}
           onSaveMilestone={(to, from) => {

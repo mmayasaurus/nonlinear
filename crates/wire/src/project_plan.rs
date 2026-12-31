@@ -110,6 +110,8 @@ pub struct UpdateFacts {
     /// This and the next say how it was at the end, and not what happened on the way.
     pub stuck: Vec<String>,
     pub waits_for_owner: Vec<String>,
+    /// So many issues were counted, too, that whoever asks may not see. Always zero for the owner.
+    pub unseen: u32,
 }
 
 /// A milestone whose day had gone by when an update was published.
@@ -138,10 +140,20 @@ pub struct ProjectUpdate {
     pub at: Ms,
 }
 
+/// Some of those that are out, the newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UpdatesPage {
+    pub updates: Vec<ProjectUpdate>,
+    /// There are older ones.
+    pub more: bool,
+}
+
 /// One that waits for the owner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct UpdateDraft {
+    /// The number of these words. It is another one each time somebody writes them anew.
     pub id: i64,
     pub health: ProjectHealth,
     pub text: String,
@@ -167,6 +179,8 @@ pub struct PlannedProject {
     pub said: Option<HealthSaid>,
     /// The numbers of the projects that this one waits for. Not those in the trash.
     pub waits_for: Vec<i64>,
+    /// So many more that whoever asks may not see. Always zero for the owner.
+    pub waits_for_unseen: u32,
 }
 
 /// The overview of a project.
@@ -174,10 +188,10 @@ pub struct PlannedProject {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ProjectPlan {
     pub planned: PlannedProject,
-    /// The other projects of its team.
+    /// The other projects of its team, and those of another team that it waits for or that wait for it.
     pub others: Vec<PlannedProject>,
-    /// Those that are out, the newest first, 50 at most.
-    pub updates: Vec<ProjectUpdate>,
+    /// The newest that are out.
+    pub updates: UpdatesPage,
     pub draft: Option<UpdateDraft>,
     /// What was counted since the last one.
     pub since: UpdateFacts,

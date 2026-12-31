@@ -4,6 +4,7 @@ import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
+import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { isLimited } from '../crew/agent-draft.ts'
 import { labelInFull, pickedLabels } from '../issues/edits.ts'
@@ -168,7 +169,7 @@ export function withTemplate(draft: IssueDraft, one: IssueTemplate, known: Pick<
 }
 
 /** As the server takes it. All of it goes with this one call: nothing has to follow. */
-export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): NewIssue {
+export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[], projects: readonly Pick<ProjectView, 'id' | 'milestones'>[]): NewIssue {
   const picked = pickedLabels(labels, draft.labels)
   return {
     team: draft.team,
@@ -180,7 +181,8 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     priority: draft.priority,
     ...(draft.cycle && { cycle: draft.cycle }),
     project: draft.project,
-    ...(draft.project !== null && draft.milestone !== undefined && { milestone: draft.milestone }),
+    // One that went to Trash since doesn't show in the form any more, so it isn't sent either.
+    ...(projects.find(({ id }) => id === draft.project)?.milestones?.some(({ id }) => id === draft.milestone) && { milestone: draft.milestone }),
     parent: draft.parent,
     labels: labels
       .filter(({ id }) => picked.includes(id))

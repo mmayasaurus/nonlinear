@@ -249,15 +249,7 @@ pub(crate) fn set(
             }
             ("project_id", to.clone())
         }
-        Field::Milestone => {
-            // What a change is taken back to can be one of the project before. It shows again
-            // once the issue is back there.
-            if let (Some(milestone), Purpose::Change) = (to.as_i64(), purpose) {
-                let project = issue.column(tx.conn, "project_id")?.as_i64();
-                crate::milestones::fits_issue(tx.conn, milestone, project, &issue.name)?;
-            }
-            ("milestone_id", to.clone())
-        }
+        Field::Milestone => return set_milestone(tx, issue, rule, to.as_i64(), purpose),
         Field::Touches => {
             let (before, after) = (now(tx.conn, issue, field)?, to.clone());
             if before != after {
@@ -483,6 +475,51 @@ fn set_parent(
         // Both of them count what is below them.
         .note("parent", before, after)
         .field(Field::Parent, shows, now(tx.conn, issue, Field::Parent)?)
+        .save(tx, rule.event)
+}
+
+/// As with a parent, there may be one that doesn't show: that of the project before, or one in the trash. Whoever
+/// says that there should be none doesn't see it, and the way back keeps it.
+fn set_milestone(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    to: Option<i64>,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    let shows = now(tx.conn, issue, Field::Milestone)?;
+    let to = match (to, purpose) {
+        // What a change is taken back to can be one of the project before, too.
+        (Some(_), Purpose::TakeBack { .. }) => to,
+        (Some(milestone), Purpose::Change) => {
+            let project = issue.column(tx.conn, "project_id")?.as_i64();
+            crate::milestones::fits_issue(tx.conn, milestone, project, &issue.name)?;
+            to
+        }
+        (None, Purpose::Change) if shows.is_null() => return Ok(()),
+        (None, Purpose::Change) => None,
+        // The one that didn't show before that, unless it was removed for good.
+        (None, Purpose::TakeBack { event, .. }) => tx.conn.query_row(
+            "SELECT (SELECT id FROM milestones WHERE id = before ->> 'milestone' AND emptied_at IS NULL)
+             FROM events WHERE id = ?1",
+            [event],
+            |r| r.get(0),
+        )?,
+    };
+    let (before, after) = (issue.column(tx.conn, "milestone_id")?, json!(to));
+    if before == after {
+        return Ok(());
+    }
+    issue.store(tx, "milestone_id", &after)?;
+    touch(tx, issue.id)?;
+    issue
+        .said()
+        .note("milestone", before, after)
+        .field(
+            Field::Milestone,
+            shows,
+            now(tx.conn, issue, Field::Milestone)?,
+        )
         .save(tx, rule.event)
 }
 

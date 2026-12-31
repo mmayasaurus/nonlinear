@@ -26,6 +26,11 @@ export function endOfMonth(day: string): string {
   return lastOf(parseDate(day)).toString()
 }
 
+/** The next Sunday, and on a Sunday the day itself. */
+export function sunday(day: string): string {
+  return later(day, { days: 6 - getDayOfWeek(parseDate(day), 'en-US', 'mon') })
+}
+
 /** The end of its week: the next Friday, and on a Friday the day itself. */
 export function friday(day: string): string {
   const sinceSaturday = getDayOfWeek(parseDate(day), 'en-US', 'sat')

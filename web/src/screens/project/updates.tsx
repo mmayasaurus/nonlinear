@@ -49,6 +49,8 @@ export interface UpdatesProps {
   since: Facts | null
   /** Those that are out, the newest first. */
   earlier: readonly ProjectUpdate[]
+  /** Brings some that are older than those, and gives back what ends once they are there. Nothing if there are none. */
+  onOlder?: (() => Promise<unknown>) | undefined
   /** How often one is asked for. Without it nobody asks. */
   every?: UpdateEvery | undefined
   /** What the owner is writing here, under `update` and `update health`. */
@@ -76,7 +78,7 @@ export function Updates(props: UpdatesProps) {
 }
 
 function Inside(props: UpdatesProps) {
-  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, every, writing, onCopy, onEvery, onShowIssues, off } = props
+  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, onOlder, every, writing, onCopy, onEvery, onShowIssues, off } = props
   const [isNarrow, watch] = useNarrow(SMALL)
   const [last] = earlier
   const behind = lateSteps(steps, today)
@@ -193,9 +195,10 @@ function Inside(props: UpdatesProps) {
               <h3>Earlier updates</h3>
               <ul>
                 {earlier.map((one) => (
-                  <li key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update of ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button></li>
+                  <li key={one.id} data-key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update of ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button></li>
                 ))}
               </ul>
+              {onOlder && <Older onOlder={onOlder} off={off} />}
             </section>
           )}
         </aside>
@@ -206,6 +209,22 @@ function Inside(props: UpdatesProps) {
         </Dialog>
       )}
     </>
+  )
+}
+
+function Older({ onOlder, off }: { onOlder: () => Promise<unknown>; off: string | undefined }) {
+  const [isLoading, setLoading] = useState(false)
+  const [refused, setRefused] = useState<string>()
+  return (
+    // With the oldest one the button goes, and the last line has the focus.
+    <WhileHere returnTo={(section) => section.querySelector<HTMLElement>('li:last-child button')}>
+      <Button size="small" look="quiet" off={off} isPending={isLoading} onPress={() => {
+        setLoading(true)
+        setRefused(undefined)
+        onOlder().catch((why: unknown) => { setRefused(why instanceof Error && why.message ? why.message : 'Try again.') }).finally(() => { setLoading(false) })
+      }}>Show earlier updates</Button>
+      <Refused what="Couldn’t load earlier updates.">{refused}</Refused>
+    </WhileHere>
   )
 }
 

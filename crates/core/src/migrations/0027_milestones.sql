@@ -11,6 +11,13 @@ CREATE INDEX project_milestones ON milestones(project_id, position);
 ALTER TABLE issues ADD COLUMN milestone_id INTEGER REFERENCES milestones;
 CREATE INDEX issues_by_milestone ON issues(milestone_id) WHERE milestone_id IS NOT NULL;
 
+-- So many of its issues were removed for good. They are in no graph any more, and nothing else says that they
+-- were there: their history has no words left.
+ALTER TABLE projects ADD COLUMN emptied INTEGER NOT NULL DEFAULT 0;
+
+-- How far each project is, without reading its issues: they have long texts.
+CREATE INDEX issues_by_progress ON issues(project_id, status_id, team_id) WHERE trashed_at IS NULL;
+
 -- then_id waits for first_id.
 CREATE TABLE project_links(first_id INTEGER NOT NULL REFERENCES projects, then_id INTEGER NOT NULL REFERENCES projects,
   PRIMARY KEY(then_id, first_id), CHECK(first_id <> then_id)) STRICT;
@@ -20,4 +27,5 @@ CREATE INDEX project_links_first ON project_links(first_id);
 CREATE INDEX milestone_trashings ON events(kind) WHERE kind = 'milestone.trash';
 
 -- Which issues were once in a project: how it stood on an earlier day counts them too.
-CREATE INDEX project_moves ON events(kind) WHERE kind IN ('issue.project','issue.team');
+CREATE INDEX project_moves ON events(coalesce(before -> 'fields' ->> 'project', before ->> 'project'))
+  WHERE kind IN ('issue.project','issue.team');

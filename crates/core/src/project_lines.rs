@@ -18,7 +18,8 @@ impl Store {
             let mut statement = conn.prepare(&format!(
                 "SELECT projects.id, teams.prefix, projects.name, state,
                      (SELECT count(*) FROM issues JOIN statuses s ON s.id = status_id
-                      WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open}),
+                      WHERE project_id = projects.id AND issues.trashed_at IS NULL
+                        AND issues.team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL) AND {open}),
                      EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=projects.id),
                      (SELECT health FROM updates WHERE project_id = projects.id AND state = 'out'
                       ORDER BY id DESC LIMIT 1)

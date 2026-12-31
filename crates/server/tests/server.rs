@@ -562,7 +562,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         // The one that the calls of the agents left there.
         OwnerOp::PublishUpdate {
             project: 1,
-            draft: Some(1),
+            draft: None,
             health: nonlinear_wire::ProjectHealth::OnTrack,
             text: "It goes on.".into(),
         },
@@ -1258,6 +1258,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (
             Op::DraftUpdate {
                 project: "1".into(),
+                over: None,
                 health: nonlinear_wire::ProjectHealth::AtRisk,
                 text: "It waits.".into(),
             },
@@ -1595,6 +1596,9 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
                 .find(|item| item.kind == these[0].kind)
                 .unwrap()
                 .event;
+        }
+        if let OwnerOp::PublishUpdate { draft, .. } = &mut op {
+            *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
@@ -3957,6 +3961,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::WaitingOnYou
         | WindowOp::ProjectCourse { .. }
         | WindowOp::ProjectDay { .. }
+        | WindowOp::ProjectUpdates { .. }
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }

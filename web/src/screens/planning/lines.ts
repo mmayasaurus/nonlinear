@@ -1,5 +1,5 @@
 import { dayInWords } from '../../parts/ago.tsx'
-import { daysTo, later } from '../../parts/days.ts'
+import { daysTo, later, sunday } from '../../parts/days.ts'
 import type { GraphColumn, GraphLine } from '../../parts/graph.tsx'
 import { number } from '../../parts/number.ts'
 import type { Flow, NoPace, Pace, Sum, Which } from './made-of.ts'
@@ -46,11 +46,11 @@ export interface Around {
   all: number
 }
 
-/** The first day on which enough whole weeks have gone by, if none of them is left out from now
-    on. The week that runs now is the next one that counts. */
+/** The first day on which enough whole weeks have gone by, if none of them is left out from now on. A week ends with
+    its Sunday, and counts from the day after that. The days before the first Sunday are no whole week. */
 export function readOn({ first, needs, today }: Pick<Around, 'first' | 'needs' | 'today'>, weeks: number): string {
-  const begun = Math.floor(daysTo(today, first) / 7)
-  return later(first, { weeks: begun + Math.max(1, needs - weeks) })
+  const begins = [sunday(first), later(sunday(today), { weeks: -1 })].sort().at(-1) ?? today
+  return later(begins, { weeks: Math.max(1, needs - weeks), days: 1 })
 }
 
 const were = (count: number) => `${number(count)} ${count === 1 ? 'was' : 'were'}`
@@ -71,6 +71,7 @@ export function whenFinished(pace: Pace | NoPace, around: Around): { before: str
   }
   if ('more_comes_than_goes' in pace) {
     const { weeks, added, done } = pace.more_comes_than_goes
+    if (added.length === 0 && done.length === 0) return none(`Nothing was added or finished in the last ${weeksOf(weeks)}.`)
     const said = `In the last ${weeksOf(weeks)} ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
     return none(added.length === done.length ? 'Work is added as fast as it’s completed.' : 'Work is added faster than it’s completed.', ` ${said} At this rate, the work won’t finish.`)
   }

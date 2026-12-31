@@ -339,6 +339,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   waiting_on_you: WaitingOnYou
   project_course: import('../wire/ProjectCourse.ts').ProjectCourse
   project_day: string[]
+  project_updates: import('../wire/UpdatesPage.ts').UpdatesPage
   named_in: NamedIn[]
   history: HistoryLine[]
   pauses: PauseView[]
@@ -688,6 +689,7 @@ const windowKinds = {
   waiting_on_you: 'looks',
   project_course: 'looks',
   project_day: 'looks',
+  project_updates: 'looks',
   named_in: 'looks',
   history: 'looks',
   pauses: 'looks',

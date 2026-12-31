@@ -8,8 +8,9 @@ import { endOfMonth } from '../../parts/days.ts'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
-import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { number } from '../../parts/number.ts'
@@ -17,7 +18,10 @@ import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { MilestoneForm } from '../../wire/MilestoneForm.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { Goes } from '../goes.tsx'
 import type { DueBy, Milestone } from '../planning/made-of.ts'
 import { Progress, type OnShow } from '../planning/pieces.tsx'
@@ -36,7 +40,7 @@ export interface MilestonesProps {
   onShow: OnShow
   /** The drafts of the project: what is begun of a new milestone, and of a change of one. */
   writing: Drafting
-  /** Saves a milestone, or a new one without `from`. `from` is what stood there when the writing began. */
+  /** Saves a milestone, or a new one without `from`. `from` is what stands there now, as whoever saves has seen it. */
   onSave: (to: Written, from: Milestone | null) => Promise<unknown>
   /** `before`: the one that it stands before now. `null`: it is the last one. */
   onMove: (milestone: Milestone, before: number | null) => Promise<unknown>
@@ -89,8 +93,18 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
     </Goes>
   )
   const close = () => { setOpen(null) }
+  const there = new Set(milestones.map(({ id }) => id))
   return (
     <>
+      <YouWereWriting
+        drafts={writing.drafts}
+        write={writing.write}
+        throwAway={writing.throwAway}
+        gone={(name) => {
+          const [, id, place] = /^milestone (\d+) (name|note)$/.exec(name) ?? []
+          return id === undefined || there.has(Number(id)) ? null : `in the ${place === 'name' ? 'name' : 'note'} of a milestone that is in Trash or was removed`
+        }}
+      />
       <div className="course-head">
         <h2>Milestones</h2>
         {milestones.length > 0 && <span className="plan-quiet">{number(milestones.filter(isFinished).length)} of {number(milestones.length)} finished</span>}
@@ -151,6 +165,16 @@ function Row({ one, today, isHere, onShow, onTrash, onEdit, writing, off }: Mile
 
 const precisions: readonly { id: DueBy; name: string }[] = [{ id: 'day', name: 'Day' }, { id: 'month', name: 'Month' }, { id: 'quarter', name: 'Quarter' }, { id: 'year', name: 'Year' }]
 
+/** What stands there now, of all that differs from what was written here. */
+function savedWords({ name, note, due_on, due_by }: Milestone, others: readonly (typeof places)[number][], today: string): string {
+  const day = due_on === null ? 'no due date' : `due ${dueWords(due_on, due_by, today)}`
+  return listed([
+    ...(others.includes('name') ? [`the name “${name}”`] : []),
+    ...(others.includes('note') ? [note === '' ? 'no note' : `the note “${note}”`] : []),
+    ...(others.includes('due_on') || others.includes('due_by') ? [day] : []),
+  ])
+}
+
 /** The last day of the time that is meant. */
 function endOf(day: string, by: DueBy): string {
   if (by === 'day') return day
@@ -161,16 +185,30 @@ function endOf(day: string, by: DueBy): string {
 
 /** What a new milestone is written in, or another one is changed in. It stands where the milestone does. */
 function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }: MilestonesProps & { from: Milestone | null; onClose: () => void; returnTo: ReturnTo }) {
-  // It only goes because somebody here closed it, or because the milestone went to Trash.
-  const box = useGoesAway<HTMLElement>(returnTo, () => true)
-  const id = from?.id ?? null
   const [isSaving, setSaving] = useState(false)
+  const sent = useSentIt(isSaving)
+  /** Whoever closes it here does that themselves. The milestone can also go to Trash in another window. */
+  const isClosed = useRef(false)
+  const box = useGoesAway<HTMLElement>(returnTo, () => isClosed.current || sent.isOwn())
+  const id = from?.id ?? null
   const [refused, setRefused] = useState<string>()
   const shown = { name: from?.name ?? '', note: from?.note ?? '', due_on: from?.due_on ?? '', due_by: from?.due_by ?? 'day' }
   const now = (place: keyof typeof shown) => textOf(writing, placeOf(id, place), shown[place])
   const [name, note, due] = [now('name'), now('note'), now('due_on')]
   const by = [...precisions.map((one) => one.id), 'half' as const].find((one) => one === now('due_by')) ?? 'day'
+  /** What another window has changed since the writing here began. Only saving on purpose replaces that. */
+  const others = from === null || isSaving ? [] : places.filter((place) => {
+    const draft = writing.drafts[placeOf(id, place)]
+    return draft !== undefined && draft.from !== shown[place] && draft.text !== shown[place]
+  })
+  const hasConflict = others.length > 0
+  const { begins, isStill } = useRestsForNewWords(hasConflict ? JSON.stringify(shown) : '')
+  const close = () => {
+    isClosed.current = true
+    onClose()
+  }
   const write = (place: keyof typeof shown, text: string, isPicked = false) => {
+    sent.typed()
     setRefused(undefined)
     writing.write(placeOf(id, place), text, shown[place], isPicked ? 'choice' : 'words')
   }
@@ -179,14 +217,14 @@ function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }
     if (isSaving || off !== undefined || name.trim() === '') return
     setSaving(true)
     setRefused(undefined)
-    const sent = { name, note, due_on: due, due_by: by }
-    // What stood there when the writing began, so that a change by somebody else in between isn't written over.
-    const was = (place: keyof typeof shown) => writing.drafts[placeOf(id, place)]?.from ?? shown[place]
-    const before = from && { ...from, name: was('name'), note: was('note'), due_on: was('due_on') === '' ? null : was('due_on') }
-    onSave({ name: name.trim(), note: note.trim(), due_on: due === '' ? null : due, due_by: due === '' ? 'day' : by }, before).then(() => {
-      for (const place of places) writing.putAway(placeOf(id, place), sent[place])
+    sent.sent()
+    const written = { name, note, due_on: due, due_by: by }
+    // The server refuses it if somebody changes it in this moment. What they changed before is said below.
+    onSave({ name: name.trim(), note: note.trim(), due_on: due === '' ? null : due, due_by: due === '' ? 'day' : by }, from).then(() => {
+      sent.taken()
+      for (const place of places) writing.putAway(placeOf(id, place), written[place])
       setSaving(false)
-      onClose()
+      close()
     }, (why: unknown) => {
       setSaving(false)
       setRefused(why instanceof Error && why.message ? why.message : 'Couldn’t save.')
@@ -195,7 +233,7 @@ function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }
   const cancel = () => {
     if (isSaving) return
     drop()
-    onClose()
+    close()
   }
   return (
     <section
@@ -206,9 +244,9 @@ function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }
       onKeyDown={(event) => {
         // The list around it has keys of its own, and none of them is meant here.
         event.stopPropagation()
-        // Esc leaves it. What was written stays a draft.
-        if (event.key === 'Escape') onClose()
-        else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) save()
+        // Esc leaves it. What was written stays a draft. While it is on its way the form stays: a no is said here.
+        if (event.key === 'Escape') { if (!isSaving) close() }
+        else if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { if (!hasConflict) save() }
         else return
         event.preventDefault()
       }}
@@ -239,9 +277,17 @@ function MilestoneForms({ from, today, writing, onSave, onClose, returnTo, off }
         )}
         <span className="step-form-ends">
           <Button size="medium" onPress={cancel}>Cancel</Button>
-          <Button size="medium" look="primary" off={off} isPending={isSaving} isDisabled={name.trim() === ''} onPress={save}>{from ? 'Save' : 'Add milestone'}</Button>
+          <Button size="medium" look="primary" off={off} isPending={isSaving} isDisabled={name.trim() === ''} onPressStart={begins} onPress={() => { if (isStill()) save() }}>
+            {hasConflict ? 'Replace it with mine' : from ? 'Save' : 'Add milestone'}
+          </Button>
         </span>
       </div>
+      {from && hasConflict && (
+        <WhileHere className="step-form-conflict" returnTo={(form) => form.querySelector('input')}>
+          <p role="alert">This milestone changed in another window. It now says: <Words>{savedWords(from, others, today)}</Words></p>
+          <Button size="small" onPressStart={begins} onPress={() => { if (isStill()) drop() }}>Use the saved version</Button>
+        </WhileHere>
+      )}
       <Refused what="Not saved." isKept>{refused}</Refused>
     </section>
   )

@@ -523,7 +523,7 @@ export class NewIssues {
     }
     const sent: Sent = isSame ? earlier : {
       id, texts, another, request: crypto.randomUUID(),
-      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? []), anyway, ...(draft.template !== undefined && { template: draft.template }) } } },
+      op: { owner: { file_issue: { issue: toNewIssue(draft, this.#store.basics()?.labels ?? [], this.#store.basics()?.projects ?? []), anyway, ...(draft.template !== undefined && { template: draft.template }) } } },
     }
     sent.another = another
     sent.isAgain = isSame

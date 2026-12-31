@@ -546,6 +546,8 @@ test.describe('projects', () => {
     await page.getByRole('link', { name: 'Look and feel' }).click()
     await expect(heading(page, 'Look and feel')).toBeVisible()
     await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    // It opens with its plan. Its issues are the tab beside that.
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
     await expect(page.locator(`[data-issue="${own}"]`)).toBeVisible()
     await expect(page.locator('[data-issue]')).toHaveCount(1)
     await page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).click()

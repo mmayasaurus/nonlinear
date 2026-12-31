@@ -9,12 +9,13 @@ use std::collections::HashMap;
 
 use nonlinear_wire::{
     HealthSaid, LateMilestone, Milestone, PlannedProject, ProjectHealth, ProjectPlan,
-    ProjectUpdate, UpdateDraft, UpdateFacts, name_key,
+    ProjectUpdate, UpdateDraft, UpdateFacts, UpdatesPage, name_key,
 };
-use rusqlite::{Connection, OptionalExtension, Params, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::access::{visible_names, visible_projects};
 use crate::sizes::{LONG, SHORTER, at_most};
 use crate::store::newest_event;
 use crate::things::Thing;
@@ -26,8 +27,8 @@ use crate::{
 /// How `Counted` is written. Whoever changes it takes the next number and still reads this one.
 const FORM: i64 = 1;
 
-/// How many updates the overview brings.
-const SHOWN: u32 = 50;
+/// How many updates come at once. The older ones come when somebody asks for them.
+const SHOWN: usize = 20;
 
 /// What is kept of a count: the numbers of issues and milestones, and no word.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -57,47 +58,67 @@ impl Store {
     /// The overview of a project, by its number or its name. An agent sees those of its teams.
     pub fn project_plan(&self, ctx: &Ctx, project: &str) -> Result<ProjectPlan, CoreError> {
         self.read(|conn| {
-            let one = find(conn, ctx, project)?;
-            let planned = planned_projects(conn)?;
-            let team = one.team.clone();
-            let (mut mine, others): (Vec<_>, Vec<_>) = planned
-                .into_iter()
-                .filter(|other| other.project.team == team)
-                .partition(|other| other.project.id == one.id);
+            let actor = ctx.actor;
+            let all = visible_projects(conn, actor)?;
+            let one = find(&all, project)?;
+            let mut query = conn.prepare(
+                "SELECT iif(then_id = ?1, first_id, then_id) FROM project_links WHERE ?1 IN (first_id, then_id)",
+            )?;
+            // The owner works across teams, so one of another team shows here once one of the two waits for the
+            // other. Otherwise nobody could take that off again.
+            let tied: Vec<i64> = query
+                .query_map([one.id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let near = all
+                .iter()
+                .filter(|other| other.team == one.team || tied.contains(&other.id));
+            let (mut mine, others): (Vec<_>, Vec<_>) =
+                planned_projects(conn, &all, near.cloned().collect())?
+                    .into_iter()
+                    .partition(|other| other.project.id == one.id);
             let planned = mine.pop().ok_or_else(|| {
                 CoreError::Internal(format!("The project number {} isn't on its list.", one.id))
             })?;
             let since = last_count(conn, one.id)?;
+            let since = count(conn, one.id, since, self.now(), &planned.milestones)?;
             Ok(ProjectPlan {
-                updates: updates(conn, one.id)?,
-                draft: draft(conn, one.id)?,
-                since: named(
-                    conn,
-                    &count(conn, one.id, since, self.now(), &planned.milestones)?,
-                )?,
+                updates: updates(conn, actor, one.id, None)?,
+                draft: draft(conn, actor, one.id)?,
+                since: named(&since, &visible_names(conn, actor, &since.issues())?),
                 planned,
                 others,
             })
         })
     }
 
-    /// Writes the draft of an update, or writes it anew. Gives back its number.
+    /// Those that came out before that one, the newest first.
+    pub fn project_updates(&self, project: i64, before: i64) -> Result<UpdatesPage, CoreError> {
+        self.read(|conn| updates(conn, Actor::Owner, project, Some(before)))
+    }
+
+    /// Writes the draft of an update, or writes it anew. Gives back its number, which is another one each time:
+    /// so nobody saves over words that they haven't seen, or publishes them. `over` is the one that the owner
+    /// began with. An agent writes over another agent's, and the history keeps those words.
     pub fn draft_update(
         &self,
         ctx: &Ctx,
         project: &str,
+        over: Option<i64>,
         health: ProjectHealth,
         text: &str,
     ) -> Result<i64, CoreError> {
         fits(text)?;
-        self.write(ctx, "draft_update", &(project, health, text), |tx| {
-            let project = find(tx.conn, tx.ctx, project)?;
+        self.write(ctx, "draft_update", &(project, over, health, text), |tx| {
+            let project = find(&visible_projects(tx.conn, tx.ctx.actor)?, project)?.id;
+            if tx.ctx.actor == Actor::Owner && number_of_draft(tx.conn, project)? != over {
+                return Err(another_draft());
+            }
             let was: Option<(i64, String, String, String)> = tx
                 .conn
                 .query_row(
                     "SELECT id, health, text, drafted_by FROM updates
                      WHERE project_id = ?1 AND state = 'draft'",
-                    [project.id],
+                    [project],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
@@ -126,26 +147,27 @@ impl Store {
                     tx.conn.execute(
                         "INSERT INTO updates(project_id, state, health, text, drafted_by, at)
                          VALUES(?1, 'draft', ?2, ?3, ?4, ?5)",
-                        params![project.id, word, text, author, tx.now],
+                        params![project, word, text, author, tx.now],
                     )?;
                     tx.conn.last_insert_rowid()
                 }
             };
             // The history keeps the words of a draft that another one takes the place of.
-            let side = |health: &str, text: &str| json!({ "project": project.id, "update": id, "health": health, "text": text });
+            let side = |health: &str, text: &str| json!({ "project": project, "update": id, "health": health, "text": text });
             tx.event(
                 "update.draft",
                 None,
                 was.map_or(Value::Null, |(_, health, text, _)| side(&health, &text)),
                 side(&word, text),
             )?;
-            // What was done since a draft was written is counted from here.
+            // What was done since a draft was written is counted from here. It is the number of these words, too.
+            let written = newest_event(tx.conn)?;
             tx.conn.execute(
                 "UPDATE updates SET upto = ?2 WHERE id = ?1",
-                (id, newest_event(tx.conn)?),
+                (id, written),
             )?;
             inbox::tell(tx, InboxKind::UpdateDrafted, inbox::About::default())?;
-            Ok(id)
+            Ok(written)
         })
     }
 
@@ -168,27 +190,25 @@ impl Store {
         fits(text)?;
         self.write(ctx, "publish_update", &(project, draft, health, text), |tx| {
             Thing::find(tx.conn, &What::Project(project))?;
-            let there: Option<(i64, String)> = tx
+            if number_of_draft(tx.conn, project)? != draft {
+                return Err(another_draft());
+            }
+            let there: Option<i64> = tx
                 .conn
                 .query_row(
-                    "SELECT id, drafted_by FROM updates WHERE project_id = ?1 AND state = 'draft'",
+                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft'",
                     [project],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| r.get(0),
                 )
                 .optional()?;
-            if there.as_ref().map(|(id, _)| *id) != draft {
-                return Err(CoreError::Invalid(
-                    "The draft changed while you were writing. Review it and try again.".into(),
-                ));
-            }
             let since = last_count(tx.conn, project)?;
-            let milestones = crate::milestones::list(tx.conn, Some(project))?;
+            let milestones = crate::milestones::list(tx.conn, &[project])?;
             let counted = count(tx.conn, project, since, tx.now, &milestones)?;
             let upto = newest_event(tx.conn)?;
             let facts = serde_json::to_string(&counted)?;
             let word = word_of(health);
             let id = match there {
-                Some((id, _)) => {
+                Some(id) => {
                     tx.conn.execute(
                         "UPDATE updates SET state = 'out', health = ?2, text = ?3, facts = ?4,
                              facts_form = ?5, upto = ?6, published_by = 'owner', at = ?7
@@ -229,6 +249,16 @@ fn fits(text: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The event that wrote the draft that is there now.
+fn number_of_draft(conn: &Connection, project: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft'";
+    Ok(conn.query_row(sql, [project], |r| r.get(0)).optional()?)
+}
+
+fn another_draft() -> CoreError {
+    CoreError::Invalid("The draft changed while you were writing. Review it and try again.".into())
+}
+
 /// As it is stored.
 fn word_of(health: ProjectHealth) -> String {
     json!(health).as_str().unwrap_or_default().to_owned()
@@ -238,40 +268,20 @@ pub(crate) fn health_of(word: String) -> Result<ProjectHealth, CoreError> {
     Ok(serde_json::from_value(json!(word))?)
 }
 
-/// A project by its number or its name. An agent finds those of the teams that it works in.
-fn find(conn: &Connection, ctx: &Ctx, named: &str) -> Result<ProjectView, CoreError> {
+/// A project by its number or its name, among those that somebody may see.
+fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, CoreError> {
     let named = named.trim();
-    let crew = match ctx.actor {
-        Actor::Crew(id) => Some(id),
-        _ => None,
-    };
-    let mut found = Vec::new();
-    for one in crate::rows::projects(conn)? {
-        if one.id.to_string() != named && name_key(&one.name) != name_key(named) {
-            continue;
-        }
-        let of = Thing::find(conn, &What::Project(one.id))?;
-        let may = match crew {
-            Some(crew) => conn.query_row(
-                "SELECT NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
-                     OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND (team_id = ?2
-                         OR team_id IN (SELECT team_id FROM project_teams WHERE project_id = ?3)))",
-                params![crew, of.team, one.id],
-                |r| r.get(0),
-            )?,
-            None => true,
-        };
-        if may {
-            found.push(one);
-        }
-    }
+    let found: Vec<&ProjectView> = all
+        .iter()
+        .filter(|one| one.id.to_string() == named || name_key(&one.name) == name_key(named))
+        .collect();
     // A number is never a guess, even if another project is called like that.
-    if let Some(i) = found.iter().position(|one| one.id.to_string() == named) {
-        return Ok(found.swap_remove(i));
+    if let Some(one) = found.iter().find(|one| one.id.to_string() == named) {
+        return Ok(one);
     }
-    match found.len() {
-        1 => Ok(found.remove(0)),
-        0 => Err(CoreError::NotFound(format!(
+    match found[..] {
+        [one] => Ok(one),
+        [] => Err(CoreError::NotFound(format!(
             "There is no project “{}” in your teams. Run non projects to see them.",
             given_back(named)
         ))),
@@ -288,30 +298,38 @@ fn find(conn: &Connection, ctx: &Ctx, named: &str) -> Result<ProjectView, CoreEr
     }
 }
 
-/// Every project that isn't in the trash, with what is counted of it.
-pub(crate) fn planned_projects(conn: &Connection) -> Result<Vec<PlannedProject>, CoreError> {
+/// Some projects with what is counted of them. `all`: those that whoever asks may see.
+fn planned_projects(
+    conn: &Connection,
+    all: &[ProjectView],
+    these: Vec<ProjectView>,
+) -> Result<Vec<PlannedProject>, CoreError> {
+    let ids: Vec<i64> = these.iter().map(|one| one.id).collect();
     let mut milestones: HashMap<i64, Vec<Milestone>> = HashMap::new();
-    for one in crate::milestones::list(conn, None)? {
+    for one in crate::milestones::list(conn, &ids)? {
         milestones.entry(one.project).or_default().push(one);
     }
+    let ids = json!(ids).to_string();
     let mut counts: HashMap<i64, [u32; 3]> = HashMap::new();
     let mut query = conn.prepare(
         "SELECT i.project_id, count(*), count(iif(s.kind IN ('progress','review','needs_check'), 1, NULL)),
              count(iif(s.kind = 'done', 1, NULL))
-         FROM issues i JOIN statuses s ON s.id = i.status_id
-         WHERE i.project_id IS NOT NULL AND i.trashed_at IS NULL AND s.kind NOT IN ('canceled','duplicate')
+         FROM json_each(?1) these CROSS JOIN issues i ON i.project_id = these.value
+         JOIN statuses s ON s.id = i.status_id JOIN teams t ON t.id = i.team_id
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND s.kind NOT IN ('canceled','duplicate')
          GROUP BY i.project_id",
     )?;
-    let mut rows = query.query([])?;
+    let mut rows = query.query([&ids])?;
     while let Some(r) = rows.next()? {
         counts.insert(r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?]);
     }
     let mut said: HashMap<i64, HealthSaid> = HashMap::new();
     let mut query = conn.prepare(
         "SELECT project_id, health, published_by, at FROM updates
-         WHERE id IN (SELECT max(id) FROM updates WHERE state = 'out' GROUP BY project_id)",
+         WHERE id IN (SELECT max(id) FROM updates WHERE state = 'out'
+             AND project_id IN (SELECT value FROM json_each(?1)) GROUP BY project_id)",
     )?;
-    let mut rows = query.query([])?;
+    let mut rows = query.query([&ids])?;
     while let Some(r) = rows.next()? {
         said.insert(
             r.get(0)?,
@@ -322,19 +340,23 @@ pub(crate) fn planned_projects(conn: &Connection) -> Result<Vec<PlannedProject>,
             },
         );
     }
-    crate::rows::projects(conn)?
+    these
         .into_iter()
         .map(|project| {
             let id = project.id;
-            let [all, begun, done] = counts.remove(&id).unwrap_or_default();
+            let [in_all, begun, done] = counts.remove(&id).unwrap_or_default();
+            let (seen, unseen): (Vec<_>, Vec<_>) = crate::milestones::waits_for(conn, id)?
+                .into_iter()
+                .partition(|first| all.iter().any(|one| one.id == *first));
             Ok(PlannedProject {
                 outside: crate::imported::from_outside(conn, "project", id)?,
                 milestones: milestones.remove(&id).unwrap_or_default(),
-                all,
+                all: in_all,
                 begun,
                 done,
                 said: said.remove(&id),
-                waits_for: crate::milestones::waits_for(conn, id)?,
+                waits_for_unseen: u32::try_from(unseen.len()).unwrap_or(u32::MAX),
+                waits_for: seen,
                 project,
             })
         })
@@ -375,35 +397,16 @@ fn count(
             (0, first.unwrap_or(now))
         }
     };
-    let ids =
-        |sql: &str, values: &dyn Fn(&mut rusqlite::Statement) -> rusqlite::Result<Vec<i64>>| {
-            let mut statement = conn.prepare_cached(sql)?;
-            Ok::<_, CoreError>(values(&mut statement)?)
-        };
-    let happened = |condition: &str| -> Result<Vec<i64>, CoreError> {
-        ids(
-            &format!(
-                "SELECT DISTINCT i.id FROM issues i JOIN statuses s ON s.id = i.status_id
-                 JOIN events e ON e.issue_id = i.id AND e.id > ?2
-                 WHERE i.project_id = ?1 AND i.trashed_at IS NULL AND {condition} ORDER BY i.id"
-            ),
-            &|statement| all(statement, (project, after)),
-        )
+    let now_so = |condition: &str, value: Value| {
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT i.id FROM issues i JOIN teams t ON t.id = i.team_id
+             WHERE i.project_id = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
+             ORDER BY i.id"
+        ))?;
+        let all = statement.query_map(params![project, value.to_string()], |r| r.get(0))?;
+        Ok::<Vec<i64>, CoreError>(all.collect::<Result<_, _>>()?)
     };
-    let changed_to = |kinds: &str| {
-        happened(&format!(
-            "s.kind IN ({kinds}) AND e.kind = 'issue.status' AND e.after ->> 'kind' IN ({kinds})"
-        ))
-    };
-    let to_check = inbox::to_check(conn, true)?;
-    let mut waits_for_owner = ids(
-        "SELECT i.id FROM issues i WHERE i.project_id = ?1 AND i.trashed_at IS NULL
-             AND (i.id IN (SELECT value FROM json_each(?2))
-                  OR EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL))
-         ORDER BY i.id",
-        &|statement| all(statement, (project, json!(to_check).to_string())),
-    )?;
-    waits_for_owner.dedup();
+    let [done, added, canceled, sent_back] = happened(conn, project, after)?;
     let today = crate::days::day_of(now, &jiff::tz::TimeZone::system()).map(|day| day.to_string());
     let late = milestones
         .iter()
@@ -425,53 +428,103 @@ fn count(
     Ok(Counted {
         from,
         to: now,
-        done: changed_to("'done'")?,
-        added: happened(
-            "(e.kind = 'issue.create' OR e.kind = 'issue.project'
-                 AND e.after -> 'fields' ->> 'project' = i.project_id)",
+        done,
+        added,
+        canceled,
+        sent_back,
+        stuck: now_so("i.stuck_reason IS NOT NULL AND ?2 = 'null'", Value::Null)?,
+        waits_for_owner: now_so(
+            "(i.id IN (SELECT value FROM json_each(?2))
+                 OR EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL))",
+            json!(inbox::to_check(conn, true)?),
         )?,
-        canceled: changed_to("'canceled', 'duplicate'")?,
-        sent_back: happened("e.kind = 'check.fail'")?,
-        stuck: ids(
-            "SELECT i.id FROM issues i WHERE i.project_id = ?1 AND i.trashed_at IS NULL
-                 AND i.stuck_reason IS NOT NULL ORDER BY i.id",
-            &|statement| all(statement, [project]),
-        )?,
-        waits_for_owner,
         late,
     })
 }
 
-fn all(statement: &mut rusqlite::Statement, values: impl Params) -> rusqlite::Result<Vec<i64>> {
-    statement.query_map(values, |r| r.get(0))?.collect()
-}
-
-/// The same with the IDs that the issues have today.
-fn named(conn: &Connection, counted: &Counted) -> Result<UpdateFacts, CoreError> {
-    let names = |ids: &[i64]| -> Result<Vec<String>, CoreError> {
-        ids.iter()
-            .map(|id| crate::issues::issue_name(conn, *id))
-            .collect()
+/// The issues that were done, added, canceled and sent back after an event. One that goes from one status for
+/// done to another was done before, and counts there.
+fn happened(conn: &Connection, project: i64, after: i64) -> Result<[Vec<i64>; 4], CoreError> {
+    let came_to = |kinds: &str| {
+        format!(
+            "max(CASE WHEN e.kind = 'issue.status' AND s.kind IN ({kinds})
+                 THEN e.after ->> 'kind' IN ({kinds}) AND coalesce(e.before ->> 'kind', '') NOT IN ({kinds}) ELSE 0 END)"
+        )
     };
-    Ok(UpdateFacts {
-        from: counted.from,
-        to: counted.to,
-        done: names(&counted.done)?,
-        added: names(&counted.added)?,
-        canceled: names(&counted.canceled)?,
-        sent_back: names(&counted.sent_back)?,
-        stuck: names(&counted.stuck)?,
-        waits_for_owner: names(&counted.waits_for_owner)?,
-    })
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT i.id, {},
+             max(CASE e.kind WHEN 'issue.create' THEN 1
+                 WHEN 'issue.project' THEN e.after -> 'fields' ->> 'project' IS i.project_id ELSE 0 END),
+             {}, max(e.kind = 'check.fail')
+         FROM issues i JOIN statuses s ON s.id = i.status_id JOIN teams t ON t.id = i.team_id
+         JOIN events e ON e.issue_id = i.id AND e.id > ?2
+         WHERE i.project_id = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND e.kind IN ('issue.status','issue.create','issue.project','check.fail')
+         GROUP BY i.id ORDER BY i.id",
+        came_to("'done'"),
+        came_to("'canceled','duplicate'")
+    ))?;
+    let mut rows = query.query((project, after))?;
+    let mut all: [Vec<i64>; 4] = Default::default();
+    while let Some(r) = rows.next()? {
+        for (i, ids) in all.iter_mut().enumerate() {
+            if r.get::<_, Option<bool>>(i + 1)? == Some(true) {
+                ids.push(r.get(0)?);
+            }
+        }
+    }
+    Ok(all)
 }
 
-fn updates(conn: &Connection, project: i64) -> Result<Vec<ProjectUpdate>, CoreError> {
+impl Counted {
+    fn issues(&self) -> Vec<i64> {
+        let lists = [
+            &self.done,
+            &self.added,
+            &self.canceled,
+            &self.sent_back,
+            &self.stuck,
+            &self.waits_for_owner,
+        ];
+        let mut all: Vec<i64> = lists.into_iter().flatten().copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+}
+
+/// The same with the IDs that the issues have today. `names`: of those that whoever asks may see.
+fn named(counted: &Counted, names: &HashMap<i64, String>) -> UpdateFacts {
+    let of = |ids: &[i64]| ids.iter().filter_map(|id| names.get(id).cloned()).collect();
+    let all = counted.issues();
+    let unseen = all.iter().filter(|id| !names.contains_key(id)).count();
+    UpdateFacts {
+        // The clock can have been set back in between.
+        from: counted.from.min(counted.to),
+        to: counted.to,
+        done: of(&counted.done),
+        added: of(&counted.added),
+        canceled: of(&counted.canceled),
+        sent_back: of(&counted.sent_back),
+        stuck: of(&counted.stuck),
+        waits_for_owner: of(&counted.waits_for_owner),
+        unseen: u32::try_from(unseen).unwrap_or(u32::MAX),
+    }
+}
+
+fn updates(
+    conn: &Connection,
+    actor: Actor,
+    project: i64,
+    before: Option<i64>,
+) -> Result<UpdatesPage, CoreError> {
     let mut query = conn.prepare_cached(
         "SELECT id, health, text, facts, facts_form, drafted_by, published_by, at FROM updates
-         WHERE project_id = ?1 AND state = 'out' ORDER BY id DESC LIMIT ?2",
+         WHERE project_id = ?1 AND state = 'out' AND id < ?2 ORDER BY id DESC LIMIT ?3",
     )?;
-    let mut rows = query.query((project, SHOWN))?;
-    let mut updates = Vec::new();
+    let limit = i64::try_from(SHOWN + 1).unwrap_or(i64::MAX);
+    let mut rows = query.query((project, before.unwrap_or(i64::MAX), limit))?;
+    let mut found: Vec<(ProjectUpdate, Counted)> = Vec::new();
     while let Some(r) = rows.next()? {
         // One that a later version wrote says nothing here, rather than something wrong.
         let counted: Counted = match r.get::<_, Option<i64>>(4)? {
@@ -499,48 +552,57 @@ fn updates(conn: &Connection, project: i64) -> Result<Vec<ProjectUpdate>, CoreEr
                 });
             }
         }
-        updates.push(ProjectUpdate {
+        let update = ProjectUpdate {
             id: r.get(0)?,
             health: health_of(r.get(1)?)?,
             text: r.get(2)?,
-            facts: named(conn, &counted)?,
+            facts: UpdateFacts::default(),
             late,
             drafted_by: shown(conn, r.get(5)?)?,
             published_by: shown(conn, r.get(6)?)?,
             at: r.get(7)?,
-        });
+        };
+        found.push((update, counted));
     }
-    Ok(updates)
+    let more = found.len() > SHOWN;
+    let issues: Vec<i64> = found
+        .iter()
+        .flat_map(|(_, counted)| counted.issues())
+        .collect();
+    let names = visible_names(conn, actor, &issues)?;
+    let with_facts = |(update, counted): (ProjectUpdate, Counted)| ProjectUpdate {
+        facts: named(&counted, &names),
+        ..update
+    };
+    Ok(UpdatesPage {
+        updates: found.into_iter().take(SHOWN).map(with_facts).collect(),
+        more,
+    })
 }
 
-fn draft(conn: &Connection, project: i64) -> Result<Option<UpdateDraft>, CoreError> {
-    type Row = (i64, String, String, String, Ms, i64);
+fn draft(conn: &Connection, actor: Actor, project: i64) -> Result<Option<UpdateDraft>, CoreError> {
+    type Row = (String, String, String, Ms, i64);
     let found: Option<Row> = conn
         .query_row(
-            "SELECT id, health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft'",
+            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft'",
             [project],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
-            },
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
-    let Some((id, health, text, by, at, event)) = found else {
+    let Some((health, text, by, at, written)) = found else {
         return Ok(None);
     };
-    let since = count(conn, project, Some((event, at)), at, &[])?;
+    let [done, ..] = happened(conn, project, written)?;
+    let names = visible_names(conn, actor, &done)?;
     Ok(Some(UpdateDraft {
-        id,
+        id: written,
         health: health_of(health)?,
         text,
         drafted_by: shown(conn, by)?,
         at,
-        done_since: named(conn, &since)?.done,
+        done_since: done
+            .iter()
+            .filter_map(|id| names.get(id).cloned())
+            .collect(),
     }))
 }

@@ -1030,6 +1030,12 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
+        "UPDATE projects SET emptied = emptied + (SELECT count(*) FROM issues WHERE project_id = projects.id
+             AND id IN (SELECT value FROM json_each(:these)))
+         WHERE id IN (SELECT project_id FROM issues WHERE id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
         "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
              starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,

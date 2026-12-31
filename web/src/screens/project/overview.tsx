@@ -7,6 +7,7 @@ import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { Problem } from '../panes/sending.tsx'
 import type { Writing } from '../panes/store.ts'
 import { Course, TableButton, WhenFinished } from '../planning/course.tsx'
 import { SayAfter } from '../planning/say-after.tsx'
@@ -28,7 +29,7 @@ export type ProjectDays = Pick<PlannedProject['project'], 'starts_on' | 'due_on'
 
 export interface OverviewProps {
   planned: PlannedProject
-  /** The other projects of its team. */
+  /** The other projects of its team, and those of another team that it waits for or that wait for it. */
   others: readonly PlannedProject[]
   crew: readonly CrewView[]
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
@@ -37,6 +38,8 @@ export interface OverviewProps {
       long as that isn't `sayAfter`, no day is named. Without it nobody counts from day to day, and only how it
       stands now shows. */
   course?: { flow: Flow; pace: Pace | NoPace; needs: number | null } | null | undefined
+  /** Why the numbers of the weeks couldn't be loaded just now. Those that are there are the last ones. */
+  noCourse?: string | undefined
   /** So many whole weeks it takes before a day is named. `null`: never. */
   sayAfter: number | null
   onSayAfter: (weeks: number | null) => void
@@ -101,7 +104,7 @@ function Inside(props: OverviewProps) {
           {early && <WaitsNote key={early.other.project.id} {...{ planned, today, onShift, onWaitsFor, off }} overlap={early} returnTo={() => list.current} />}
           <Goal goal={project.goal} outside={planned.outside === true} writing={props.goal} isSaving={props.isGoalSaving} off={off} />
           {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} returnTo={() => list.current} />}
-          {isNarrow && update && <UpdateInShort update={update} whole={whole} />}
+          {isNarrow && (props.waiting ?? update) && <UpdateInShort update={update} draft={props.waiting?.draft} whole={whole} />}
           <section ref={list} tabIndex={-1} aria-label="Milestones">
             <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, isPlanned, onShow, off }} writing={props.writing} />
             {isPlanned && waits.length > 0 && (
@@ -111,7 +114,7 @@ function Inside(props: OverviewProps) {
             )}
           </section>
           {props.course === undefined
-            ? <InAll planned={planned} onShow={onShow} off={off} />
+            ? <><InAll planned={planned} onShow={onShow} off={off} /><Problem>{props.noCourse && `Couldn’t load the weekly numbers. ${props.noCourse}`}</Problem></>
             : !isPlanned && <WeekByWeek {...props} course={props.course} isNarrow={isNarrow} steps={list} />}
         </div>
         <aside aria-label="About the project" className="overview-side">
@@ -145,7 +148,7 @@ function InAll({ planned: { project: { id, name }, all, begun, done }, onShow, o
 }
 
 /** The graph, when it is finished if it goes on like this, and what can be set or opened there. */
-function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { course: NonNullable<OverviewProps['course']> | null; isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
+function WeekByWeek({ planned: { project }, today, course, noCourse, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { course: NonNullable<OverviewProps['course']> | null; isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
   const week = useRef<HTMLElement>(null)
   const back = () => week.current ?? steps.current
   const [asTable, setAsTable] = useState(false)
@@ -164,6 +167,7 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
         <h2>Issues, week by week</h2>
         {hasIssues && <TableButton asTable={asTable} onChange={setAsTable} />}
       </div>
+      <Problem>{noCourse && `Couldn’t update these numbers. ${noCourse}`}</Problem>
       {!course ? <Counting off={off} /> : !hasIssues ? (
         <p className="plan-quiet">Add an issue to see weekly progress here.</p>
       ) : (

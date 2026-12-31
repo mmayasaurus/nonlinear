@@ -219,7 +219,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
         }}>Skip next issue</Button>}
         {form && clock && <Button off={off ?? (conflict ? 'Review the new schedule first.' : undefined)} isPending={filing.isSaving} onPress={() => {
           const { after } = withTemplate(emptyDraft('', { team: team.prefix, project: null }), form, known)
-          const issue = toNewIssue(after, known.labels)
+          const issue = toNewIssue(after, known.labels, known.projects)
           if (owner) issue.owners = [owner]
           if (clock.due_after_days !== null) issue.due_on = later(today, { days: clock.due_after_days })
           filing.send({ owner: { file_issue: { issue, template: form.id, anyway: true } } }, (made) => {

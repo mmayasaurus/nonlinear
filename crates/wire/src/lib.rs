@@ -128,7 +128,7 @@ pub use server_file::{
     everyday_folder, hex,
 };
 pub use shell::for_a_shell;
-pub use show::{Show, counted, size, size_down};
+pub use show::{Show, counted, not_seen, size, size_down};
 pub use shown::{
     hides_in, is_plain, is_readable_line, line_shown, stripped, text_shown, write_json,
 };
