@@ -38,12 +38,13 @@ export const useNotedField: typeof useField = (what, field, shown, draftName) =>
 
 /** `edit` of the store for issues, where a message says what was changed, with its "Undo". What was
     refused is said by the window, with the server's own words. */
-export function useSaidEdit(): (edits: Edit[]) => Promise<number[]> {
+export function useSaidEdit(): (edits: Edit[], then?: () => void) => Promise<number[]> {
   const store = useStore()
   const basics = useBasics()
   const undoing = useUndoing()
-  return (edits) => {
+  return (edits, then) => {
     const answer = store.edit(edits, (events, saved) => {
+      then?.()
       const about = store.basics() ?? basics
       undoing.changed(`${nameOfChange({ edit: [...saved] }, about, store.calledNow)} was changed.`, events, saved.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])))
     })

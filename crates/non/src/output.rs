@@ -3,7 +3,7 @@
 //! them gets to a terminal or an agent as it is.
 
 use std::fs::File;
-use std::io::{self, BufWriter, ErrorKind, Write};
+use std::io::{self, BufWriter, ErrorKind, IsTerminal, Write};
 use std::os::fd::AsFd;
 
 use nix::unistd::dup2_stdout;
@@ -23,6 +23,8 @@ pub(crate) enum To {
 pub(crate) enum What<'a> {
     /// In text, `�` stands for a character that could hide something.
     Text(&'a str),
+    /// Redirection saves the exact Markdown. A terminal still gets safe text.
+    Markdown(&'a str),
     /// In JSON it is written as an escape, so nothing is lost.
     Json(&'a Value),
 }
@@ -61,7 +63,8 @@ pub(crate) fn print(to: To, what: What) -> Printed {
 fn write(to: impl Write, what: What) -> io::Result<()> {
     let mut to = BufWriter::new(to);
     match what {
-        What::Text(text) => {
+        What::Markdown(text) if !io::stdout().is_terminal() => to.write_all(text.as_bytes())?,
+        What::Markdown(text) | What::Text(text) => {
             // The step itself is in `wire`, where the window's copy of an issue has it too.
             for line in text.strip_suffix('\n').unwrap_or(text).split('\n') {
                 to.write_all(line_shown(line).as_bytes())?;

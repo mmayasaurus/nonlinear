@@ -37,7 +37,7 @@ impl App {
 }
 
 pub(crate) fn everyday_only() -> Refusal {
-    Refusal::forbidden("Use the everyday window for that. Nothing was changed.")
+    Refusal::forbidden("Use your regular Nonlinear window. Nothing changed.")
 }
 
 fn problem() -> CoreError {
@@ -60,7 +60,7 @@ fn expect_since(
 ) -> Result<(), Refusal> {
     if note.map(|n| n.since) != since {
         return Err(Refusal::invalid(
-            "The practice copy has changed. Look at it again before you decide.",
+            "The practice copy changed. Review it again before deciding.",
         ));
     }
     Ok(())
@@ -209,7 +209,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
         expect_since(current.as_ref(), Some(since))?;
         if app.practice.running() {
             return Err(Refusal::invalid(
-                "Practice is being filled. Stop the copy first.",
+                "Data is being copied into Practice. Stop the transfer first.",
             ));
         }
     }
@@ -218,7 +218,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
             return Ok(Value::Null);
         }
         return Err(Refusal::invalid(
-            "There is no practice copy. Fill it first in Preferences.",
+            "Create a practice copy in Preferences first.",
         ));
     };
     match op {
@@ -226,7 +226,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
         WindowOp::PracticeOpen => {
             if open.is_some() {
                 return Err(Refusal::invalid(
-                    "Practice is open already. Use its window.",
+                    "Practice is already open. Use its window.",
                 ));
             }
             let copy = CopyKind::Practice {

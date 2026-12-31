@@ -13,6 +13,7 @@ export function articleFor(address: string, page: string | undefined, all: reado
 export interface Hit {
   article: Article
   why: string
+  otherName?: true
 }
 
 // Look for the words people read, not the names of links or the marks of Markdown.
@@ -44,9 +45,9 @@ export function findArticles(all: readonly Article[], typed: string, { inBody = 
   const needle = normalize(typed)
   if (!needle) return []
   const words = needle.split(' ')
-  const ranked: (Hit & { rank: number })[] = []
+  const ranked: { rank: number; hit: Hit }[] = []
   for (const article of all) {
-    const hit = (rank: number, why: string) => ranked.push({ article, why, rank })
+    const hit = (rank: number, why: string) => ranked.push({ rank, hit: { article, why } })
     if (matches(article.title, words)) {
       hit(normalize(article.title).startsWith(needle) ? 0 : 1, 'In the title')
       continue
@@ -58,14 +59,14 @@ export function findArticles(all: readonly Article[], typed: string, { inBody = 
     const { first, headings, rest } = wordsOf(article)
     const heading = headings.find((one) => matches(one, words))
     if (word) hit(2, `Matches “${word}”`)
-    else if (other) hit(3, `Called “${other}” in other apps`)
-    else if (matches(terms, words)) hit(4, 'In the title and search words')
+    else if (other) ranked.push({ rank: 3, hit: { article, why: `Called “${other}” in other apps`, otherName: true } })
+    else if (matches(terms, words)) hit(4, 'In the title and keywords')
     else if (heading) hit(5, `In “${heading}”`)
-    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the title, search words and headings')
+    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the title, keywords, and headings')
     else if (inBody) {
       if (matches(terms + ' ' + first, words)) hit(7, 'In the first paragraph')
       else if (matches([terms, first, rest].join(' '), words)) hit(8, 'In the article')
     }
   }
-  return ranked.sort((a, b) => a.rank - b.rank).map(({ article, why }) => ({ article, why }))
+  return ranked.sort((a, b) => a.rank - b.rank).map(({ hit }) => hit)
 }

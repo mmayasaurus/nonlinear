@@ -6,7 +6,7 @@ import type { PullMark } from "./PullMark.ts";
 /**
  * As much of an issue as a list or a card shows.
  */
-export type IssueRow = { 
+export type IssueRow = { fields?: Record<string, string | number | boolean | number[]>, 
 /**
  * Such as `ABC-12`.
  */
@@ -63,7 +63,15 @@ pulls: Array<PullMark>,
 /**
  * How many pull requests it has, with those that aren't in `pulls`.
  */
-pulls_in_all: number, 
+pulls_in_all: number, starts_on: string | null, 
+/**
+ * When the first claim to work on this issue began.
+ */
+began_at: number | null, 
+/**
+ * All blockers outside the trash, including finished issues.
+ */
+blocked_by: Array<string>, 
 /**
  * Such as `2026-12-31`. Whoever shows the row says whether that is over:
  * it changes at midnight, when nothing else does.

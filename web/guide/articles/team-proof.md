@@ -15,6 +15,6 @@ This screen sets what proof is required before a team’s issues count as **Done
 ## Good to know
 
 - The top section picks a proof level (**Checks**, **Another agent**, or **You**) for **Docs**, **Chores**, **Bugs**, **Features**, **Everything else**, and any custom issue type that already has a proof rule.
-- Below that, **Who checks an agent’s work** controls what **Another agent** means: **Another kind of model** (the default), **Any other agent**, **Only me**, or **Nobody**.
-- **Something else for a project or a type of work** lets you override who checks for a single project, a single issue type, or a type inside a project—the nearest rule wins.
+- Below that, **Who checks an agent’s work** controls what **Another agent** means: **Different model if available** (the default), **Any other agent**, **Only me**, or **No review**.
+- **Exceptions by project or work type** lets you override who checks for a single project, a single issue type, or a type inside a project—the nearest rule wins.
 - Issues with the label **I want to see it** always require your own check, regardless of the rules here. See [What counts as done, and who checks it](guide:proof).

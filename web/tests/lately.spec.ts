@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Asks } from './nonlinear.ts'
 
-// "Lately" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
+// "Recent" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
 // across windows, persisted in lately.json, and never written in a read-only backup copy.
 
 const asks = (title: string): NewIssue => ({
@@ -13,7 +13,7 @@ const asks = (title: string): NewIssue => ({
 })
 const file = (call: Asks['call'], title: string) => call({ create: { issue: asks(title), anyway: true } })
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu' })
-const latelyGroup = (page: Page) => menu(page).getByRole('group', { name: 'Lately' })
+const latelyGroup = (page: Page) => menu(page).getByRole('group', { name: 'Recent' })
 const at = (page: Page) => new URL(page.url())
 
 test('⌘K shows up to 8 places opened lately with live names, shares them across windows, and ignores quick pass-throughs', { tag: '@clock' }, async ({ browser, nonlinear, openWindow }) => {
@@ -22,13 +22,18 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   const trashed = await file(nonlinear.call, 'Sweep the shed')
   const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Autumn yarn', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
 
+  const doc = await nonlinear.call({ new_page: { name: 'Draft notes', text: '', project: null, parent: null, private: false } })
+  const [view] = await nonlinear.call({ owner: { save_view: {
+    id: 0, revision: 0, team: null, project: null, name: 'Review queue', icon: 'list', view: { v: 2, filter: [], layout: 'table' }, table: {},
+  } } })
+
   // Seed enough places so we exceed 8 once we stay on our own pages too.
   for (const addr of [
     '/history',
     '/trash',
     '/drafts',
-    '/usage/work',
-    '/preferences/backups',
+    `/docs?doc=${String(doc)}`,
+    `/view/${String(view)}`,
     `/project/${String(project)}`,
     `/issue/${trashed}`,
     '/team/TST/issues?view=list',
@@ -54,6 +59,8 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   const items = latelyGroup(page).getByRole('menuitem')
   await expect(items).toHaveCount(8)
   await expect(items.first()).toContainText(`${first}, Dye the wool`)
+  await expect(latelyGroup(page)).toContainText('Draft notes')
+  await expect(latelyGroup(page)).toContainText('Review queue')
   await expect(latelyGroup(page)).not.toContainText(second)
   await expect(latelyGroup(page)).not.toContainText('Inbox')
 
@@ -67,6 +74,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'name', from: 'Autumn yarn', to: 'Winter yarn' }] }] })
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: trashed }] } })
 
+  await nonlinear.call({ owner: { change_page: { page: doc, change: { rename: { from: 'Draft notes', name: 'Final notes' } } } } })
   // A second window shares the list, shows the live names, and omits what is in the trash.
   const other = await openWindow({ path: '/waiting', mayComplain: true })
   await expect(other.getByRole('heading', { name: 'Waiting on you', level: 1 })).toBeVisible()
@@ -74,6 +82,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await expect(latelyGroup(other)).toContainText(`${second}, Card the fleece`)
   await expect(latelyGroup(other)).toContainText(`${first}, Dye the blue wool`)
   await expect(latelyGroup(other)).toContainText('Winter yarn')
+  await expect(latelyGroup(other)).toContainText('Final notes')
   await expect(latelyGroup(other)).not.toContainText('Sweep the shed')
   await other.keyboard.press('Escape')
 

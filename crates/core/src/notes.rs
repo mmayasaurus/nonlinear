@@ -1,13 +1,16 @@
 //! One thread regardless of what it is pinned to. The pin decides who can see
 //! it, where it is now and what to do when its subject disappears.
 use nonlinear_wire::{
-    CanvasNews, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf, PinnedTo,
+    AskOpinions, CanvasNews, NewNote, NoteReply, NoteSeen, NoteState, NoteView, NotesOf, PinnedTo,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::sizes::{NEWS, WHOLE, at_most};
 use crate::{Actor, CoreError, Ctx, Store, Tx, canvas, claims, people, views::shown};
+
+/// So many can be asked for at once.
+const OPINIONS: usize = 10;
 
 fn words(body: &str) -> Result<(), CoreError> {
     if crate::chat_says::says_nothing(body) {
@@ -20,6 +23,20 @@ fn missing() -> CoreError {
     CoreError::NotFound("This note isn’t available. Check the list of notes.".into())
 }
 
+pub(crate) fn member(
+    conn: &Connection,
+    place: &canvas::Canvas,
+    name: &str,
+) -> Result<people::Person, CoreError> {
+    let person = people::person(conn, &json!(name))?.can_be_chosen()?;
+    if let Some(id) = person.crew
+        && !claims::may_work_in(conn, id, place.team)?
+    {
+        return Err(CoreError::Invalid("Choose a member of this team.".into()));
+    }
+    Ok(person)
+}
+
 fn recipient(
     conn: &Connection,
     place: &canvas::Canvas,
@@ -28,12 +45,7 @@ fn recipient(
     author: &str,
 ) -> Result<Option<String>, CoreError> {
     if let Some(name) = explicit {
-        let person = people::person(conn, &json!(name))?.can_be_chosen()?;
-        if let Some(id) = person.crew
-            && !claims::may_work_in(conn, id, place.team)?
-        {
-            return Err(CoreError::Invalid("Choose someone on this team.".into()));
-        }
+        let person = member(conn, place, name)?;
         return Ok(Some(
             person.crew.map_or(Actor::Owner, Actor::Crew).author()?,
         ));
@@ -79,24 +91,19 @@ fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<canvas::Canvas
     canvas::get(conn, actor, canvas)
 }
 
-/// The issue that was made of a note, unless that is in the trash by now.
-fn issue_of(conn: &Connection, note: i64) -> Result<Option<String>, CoreError> {
+/// The issue that was made of a note, for whoever may see it.
+fn issue_of(conn: &Connection, actor: Actor, note: i64) -> Result<Option<String>, CoreError> {
     let made: Option<i64> = conn
-        .prepare_cached(
-            "SELECT i.id FROM notes n JOIN issues i ON i.id=n.made_issue
-             WHERE n.id=?1 AND i.trashed_at IS NULL",
-        )?
-        .query_row([note], |r| r.get(0))
-        .optional()?;
-    made.map(|id| crate::issues::issue_name(conn, id))
-        .transpose()
+        .prepare_cached("SELECT made_issue FROM notes WHERE id=?1")?
+        .query_row([note], |r| r.get(0))?;
+    crate::access::visible_issue_id(conn, actor, made)
 }
 
 pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
     let place = place_of(tx.conn, tx.ctx.actor, note)?;
-    if let Some(there) = issue_of(tx.conn, note)? {
+    if let Some(there) = issue_of(tx.conn, Actor::Owner, note)? {
         return Err(CoreError::Invalid(format!(
-            "Note {note} is already issue {there}. Add to that one instead."
+            "Note {note} already has an issue. Add your changes to {there}."
         )));
     }
     tx.conn
@@ -109,40 +116,133 @@ pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
     )
 }
 
+/// Writes a note for this author, or for nobody.
+pub(crate) fn add_for(
+    tx: &Tx,
+    place: &canvas::Canvas,
+    pin: &PinnedTo,
+    body: &str,
+    who: Option<&str>,
+) -> Result<i64, CoreError> {
+    words(body)?;
+    let canvas = place.row.id;
+    tx.conn.execute(
+        "INSERT INTO notes(issue_id,project_id,pin_kind,pin_ref,pin,body,author,for_who,state,at)
+        VALUES(?1,?2,'canvas',?3,?4,?5,?6,?7,'open',?8)",
+        params![
+            place.issue,
+            place.project.filter(|_| place.issue.is_none()),
+            canvas,
+            serde_json::to_string(pin)?,
+            body,
+            tx.ctx.actor.author()?,
+            who,
+            tx.now
+        ],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Note(id), body)?;
+    tx.event(
+        "note.add",
+        place.issue,
+        Value::Null,
+        json!({"note":id,"canvas":canvas}),
+    )?;
+    Ok(id)
+}
+
 impl Store {
+    /// Whether an agent may fetch this picture: it belongs to a canvas or a note that it may read.
+    pub fn is_on_a_canvas(&self, actor: Actor, sha: &str) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT DISTINCT f.canvas_id FROM canvas_files f LEFT JOIN notes n ON n.id=f.note_id
+                WHERE f.sha=?1 AND n.trashed_at IS NULL",
+            )?;
+            let mut rows = statement.query([sha.to_ascii_lowercase()])?;
+            while let Some(row) = rows.next()? {
+                match canvas::get(conn, actor, row.get(0)?) {
+                    Ok(_) => return Ok(true),
+                    Err(CoreError::NotFound(_)) => continue,
+                    Err(err) => return Err(err),
+                }
+            }
+            Ok(false)
+        })
+    }
+
+    /// Asks several agents about one screen, each in a note of its own. All of them or none: whoever asks
+    /// again after a no would else ask some of them twice.
+    pub fn ask_opinions(&self, ctx: &Ctx, ask: AskOpinions) -> Result<Vec<i64>, CoreError> {
+        let picture = ask.picture.as_deref();
+        let checked = picture.map(|sha| self.checked(sha));
+        let hashes: Vec<_> = picture.into_iter().collect();
+        self.write_naming(ctx, "ask_opinions", &ask, &hashes, |tx| {
+            if ctx.actor != Actor::Owner {
+                return Err(CoreError::Forbidden("Only the owner can do this.".into()));
+            }
+            if ask.asks.is_empty() || ask.asks.len() > OPINIONS {
+                return Err(CoreError::Invalid(format!(
+                    "Ask for 1 to {OPINIONS} opinions at a time."
+                )));
+            }
+            let place = canvas::get(tx.conn, ctx.actor, ask.canvas)?;
+            let mut spot = ask.spot.clone();
+            canvas::spots::check(tx.conn, &place, &mut spot)?;
+            let pin = PinnedTo::Canvas {
+                canvas: ask.canvas,
+                spot,
+            };
+            let mut notes = Vec::new();
+            for one in &ask.asks {
+                let who = member(tx.conn, &place, &one.who)?;
+                let who = who.crew.map_or(Actor::Owner, Actor::Crew).author()?;
+                let id = add_for(tx, &place, &pin, &one.text, Some(&who))?;
+                if let Some(sha) = picture {
+                    tx.conn
+                        .execute("UPDATE notes SET picture=?1 WHERE id=?2", params![sha, id])?;
+                }
+                notes.push(id);
+            }
+            if let (Some(sha), Some(checked)) = (picture, checked) {
+                let (_, size) = crate::files::whole_file(tx.conn, self.dir(), sha, checked)?;
+                for id in &notes {
+                    self.keep_canvas_file(tx, ask.canvas, *id, sha, Ok(Some(size)))?;
+                }
+            }
+            Ok(notes)
+        })
+    }
+
     pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError> {
-        let hashes: Vec<_> = new.picture.as_deref().into_iter().collect();
-        let checked = new.picture.as_deref().map(|sha| self.checked(sha));
+        let hashes: Vec<_> = [&new.picture, &new.plain]
+            .into_iter()
+            .filter_map(Option::as_deref)
+            .collect();
+        let checked: Vec<_> = hashes.iter().map(|sha| self.checked(sha)).collect();
         self.write_naming(ctx, "add_note", &new, &hashes, |tx| {
-            words(&new.body)?;
             let author = ctx.actor.author()?;
-            let PinnedTo::Canvas { canvas, spot } = &new.pin;
-            let place = canvas::get(tx.conn, ctx.actor, *canvas)?;
+            let mut pin = new.pin.clone();
+            let PinnedTo::Canvas { canvas, spot } = &mut pin;
+            let canvas = *canvas;
+            let place = canvas::get(tx.conn, ctx.actor, canvas)?;
             let made_by = canvas::spots::check(tx.conn, &place, spot)?;
             let who = recipient(tx.conn, &place, new.for_who.as_deref(), made_by, &author)?;
-            tx.conn.execute(
-                "INSERT INTO notes(issue_id,project_id,pin_kind,pin_ref,pin,picture,body,author,for_who,state,at)
-                VALUES(?1,?2,'canvas',?3,?4,?5,?6,?7,?8,'open',?9)",
-                params![
-                    place.issue,
-                    place.project.filter(|_| place.issue.is_none()),
-                    canvas,
-                    serde_json::to_string(&new.pin)?,
-                    new.picture,
-                    new.body,
-                    author,
-                    who,
-                    tx.now
-                ],
-            )?;
-            let id = tx.conn.last_insert_rowid();
-            if let (Some(sha), Some(check)) = (&new.picture, checked) {
+            let id = add_for(tx, &place, &pin, &new.body, who.as_deref())?;
+            if !hashes.is_empty() {
                 if ctx.actor != Actor::Owner {
-                    return Err(CoreError::Forbidden("Only the window can attach a picture to a note.".into()));
+                    return Err(CoreError::Forbidden(
+                        "Open the canvas in Nonlinear to attach a picture to a note.".into(),
+                    ));
                 }
-                self.keep_canvas_file(tx, *canvas, id, sha, check)?;
+                tx.conn.execute(
+                    "UPDATE notes SET picture=?1,plain=?2 WHERE id=?3",
+                    params![new.picture, new.plain, id],
+                )?;
+                for (sha, check) in hashes.iter().zip(checked) {
+                    self.keep_canvas_file(tx, canvas, id, sha, check)?;
+                }
             }
-            tx.event("note.add", place.issue, Value::Null, json!({"note":id,"canvas":canvas}))?;
             Ok(id)
         })
     }
@@ -162,7 +262,7 @@ impl Store {
                 NotesOf::For(name) => who = Some(people::person(conn, &json!(name))?.crew.map_or(Actor::Owner, Actor::Crew).author()?),
             }
             let mut stmt = conn.prepare(
-                "SELECT id,pin,state,body,author,at,for_who,picture FROM notes WHERE trashed_at IS NULL
+                "SELECT id,pin,state,body,author,at,for_who,picture,plain FROM notes WHERE trashed_at IS NULL
                 AND (?1 IS NULL OR (pin_kind='canvas' AND pin_ref=?1)) AND (?2 IS NULL OR issue_id=?2) AND (?3 IS NULL OR for_who=?3) ORDER BY id",
             )?;
             let mut rows = stmt.query(params![canvas, issue, who])?;
@@ -175,8 +275,11 @@ impl Store {
                     Err(err) => return Err(err),
                 }
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
-                let found = match &mut pin {
-                    PinnedTo::Canvas { canvas, spot } => canvas::spots::locate(conn, *canvas, spot)?,
+                let (found, to_fill) = match &mut pin {
+                    PinnedTo::Canvas { canvas, spot } => {
+                        let found = canvas::spots::locate(conn, *canvas, spot)?;
+                        (found, canvas::to_fill(conn, *canvas, spot)?)
+                    }
                 };
                 let state = match r.get::<_, String>(2)?.as_str() {
                     "settled" => NoteState::Settled,
@@ -193,9 +296,11 @@ impl Store {
                     at: r.get(5)?,
                     for_who: r.get::<_, Option<String>>(6)?.map(|s| shown(conn, s)).transpose()?,
                     picture: r.get(7)?,
+                    plain: r.get(8)?,
+                    to_fill,
                     replies: vec![],
                     seen_by: vec![],
-                    issue: issue_of(conn, id)?,
+                    issue: issue_of(conn, actor, id)?,
                 };
                 let mut stmt = conn.prepare_cached("SELECT id,author,body,change_ref,at FROM note_replies WHERE note_id=?1 AND trashed_at IS NULL ORDER BY id")?;
                 let mut replies = stmt.query([id])?;
@@ -245,6 +350,7 @@ impl Store {
             )?;
             let id = tx.conn.last_insert_rowid();
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
+            crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
             tx.event("note.answer", place.issue, Value::Null, json!({"note":note,"reply":id,"canvas":place.row.id}))?;
             Ok(id)
         })
@@ -302,7 +408,7 @@ impl Store {
             let Some(after) = after else { return Ok(news) };
             let mut stmt = conn.prepare(
                 "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1
-                AND kind IN ('canvas.change','note.add','note.answer','note.settle') AND actor<>?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
+                AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor<>?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
                 AND after ->> 'canvas' IS NOT NULL ORDER BY id",
             )?;
             let mut rows = stmt.query(params![after, actor.author()?, canvas])?;

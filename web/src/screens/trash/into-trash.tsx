@@ -40,7 +40,7 @@ export function IntoTrash(props: IntoTrashProps) {
   if (before && before.held.length > 0 && before.kind !== 'label') return <Held {...{ name, crew, hrefOf, onClose }} held={before.held} />
   return (
     <Dialog
-      title={`Put ${name} in the trash?`}
+      title={`Move ${name} to Trash?`}
       sub={before && goesAlong(before).length > 0 ? (before.kind === 'label' ? 'It comes off these:' : 'This goes with it:') : undefined}
       width={500}
       isOpen
@@ -49,12 +49,12 @@ export function IntoTrash(props: IntoTrashProps) {
       actions={
         <>
           <Button onPress={onClose}>{isSaving ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={!before} isPending={isSaving} off={off} onPress={onYes}>Put it in the trash</Button>
+          <Button look="primary" isDisabled={!before} isPending={isSaving} off={off} onPress={onYes}>Move to Trash</Button>
         </>
       }
     >
       <div className="into-trash">
-        {before ? <Along before={before} /> : <p role="status">{problem ?? 'Looking what goes with it…'}</p>}
+        {before ? <Along before={before} /> : <p role="status">{problem ?? 'Checking which items will move together…'}</p>}
         {refused !== undefined && <Refused what="Nothing was changed.">{refused}</Refused>}
       </div>
     </Dialog>
@@ -63,13 +63,15 @@ export function IntoTrash(props: IntoTrashProps) {
 
 /** Each thing that goes along: its icon, how many, and what they are. */
 function goesAlong({ kind, holds }: BeforeTrash): [IconName, number, string][] {
-  const { open_issues: open, finished_issues: finished, projects, files, facts, labels } = holds
+  const { open_issues: open, finished_issues: finished, projects, pages, files, facts, labels } = holds
   const issues = open + finished
   const some = (count: number, one: string, several = `${one}s`) => (count === 1 ? one : several)
   const howFar = open === 0 ? 'finished' : finished === 0 ? 'open' : `${String(open)} open, ${String(finished)} finished`
   const all: [IconName, number, string][] = [
+    ['text', pages, some(pages, kind === 'page' ? 'subpage' : 'page')],
     ['folder', projects, some(projects, 'project')],
     ['mine', issues, `${some(issues, 'issue')}: ${howFar}`],
+    ['comment', holds.messages, some(holds.messages, 'room message')],
     ['file', files, `${some(files, 'file')} on them`],
     ['tag', labels, some(labels, 'label')],
     ['brain', facts, facts === 1 ? 'decision, rule or thing that an agent learned' : 'decisions, rules and things that agents learned'],
@@ -95,8 +97,10 @@ function Along({ before }: { before: BeforeTrash }) {
       )}
       <p>
         {kind === 'label'
-          ? `${along.length === 0 ? 'Nothing has it. ' : ''}You can put it back at any time, until you empty the trash. Then ${along.length === 0 ? 'it is there again' : 'they all have it again'}.`
-          : 'Nobody is working on it now. You can put all of it back at any time, until you empty the trash.'}
+          ? along.length === 0
+            ? 'No issues or projects use this label. You can restore it until you empty Trash.'
+            : 'You can restore this label until you empty Trash. Restoring it puts it back on the issues and projects listed above.'
+          : 'No one is working on it now. You can restore everything until you empty Trash.'}
       </p>
       {decisions.length > 0 && (
         <p>{`${counted(decisions.length, 'decision')} of yours ${decisions.length === 1 ? 'stays' : 'stay'} in the shared brain, because others go by ${decisions.length === 1 ? 'it' : 'them'}.`}</p>
@@ -112,7 +116,7 @@ function Held({ name, held, crew, hrefOf, onClose }: Pick<IntoTrashProps, 'name'
   const who = [...new Set(held.map((one) => one.crew))]
   return (
     <Dialog
-      title={`${name} can’t go to the trash now`}
+      title={`Can’t move ${name} to Trash yet`}
       sub={`${who.length === 1 ? listed(who) : `${String(who.length)} agents`} ${who.length === 1 ? 'is' : 'are'} working in it. Wait until ${who.length === 1 ? 'that is' : 'they are'} done, or end ${held.length === 1 ? 'that claim' : 'their claims'} first.`}
       width={560}
       isOpen

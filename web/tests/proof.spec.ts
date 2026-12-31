@@ -102,13 +102,14 @@ test('“Waiting on you” asks for no more after many answers than after the fi
 })
 
 /** Goes on with Tab until this has the focus, as somebody does who has no mouse. */
-async function tabTo(page: Page, to: Locator, most = 45) {
+async function tabTo(page: Page, to: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
+  const most = 45
   await expect(to).toBeVisible()
   for (let i = 0; i < most; i++) {
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(key)
     if (await to.evaluate((one) => one === document.activeElement)) return
   }
-  throw new Error(`Tab doesn’t get to ${String(to)} within ${String(most)} presses`)
+  throw new Error(`${key} doesn’t get to ${String(to)} within ${String(most)} presses`)
 }
 const link = (page: Page, name: string | RegExp) => page.getByRole('link', { name })
 const press = async (page: Page, ...keys: string[]) => { for (const key of keys) await page.keyboard.press(key) }
@@ -182,19 +183,19 @@ test.describe('from start to end with the keyboard alone', () => {
 
     await tabTo(page, heading(page, 'Winter socks').getByRole('button'))
     await press(page, 'Enter')
-    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
-    await page.keyboard.type('Sett')
+    await expect(page.getByRole('menuitem', { name: 'Project settings', exact: true })).toBeVisible()
+    await page.keyboard.type('Proj')
     await press(page, 'Enter')
-    await expect(heading(page, 'Settings of Winter socks')).toBeVisible()
+    await expect(heading(page, 'Winter socks settings')).toBeVisible()
     await tabTo(page, page.getByRole('radio', { name: 'Planned' }))
     await press(page, 'ArrowRight', 'Space')
     await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).projects.map(({ state }) => state)).toEqual(['started'])
 
     await tabTo(page, button(page, /go to another team$/))
     await press(page, 'Enter')
-    await page.keyboard.type('Sett')
+    await page.keyboard.type('Team')
     await press(page, 'Enter')
-    await expect(heading(page, 'Settings of Test')).toBeVisible()
+    await expect(heading(page, 'Test settings')).toBeVisible()
     await tabTo(page, field(page, 'Name'))
     await press(page, toEndOfLine)
     await page.keyboard.type(' kitchen')
@@ -212,7 +213,8 @@ test.describe('from start to end with the keyboard alone', () => {
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(1)
     await agent.call({ edit: [{ what: { issue: id }, changes: [{ field: 'priority', from: 0, to: 2 }] }] })
 
-    await tabTo(page, part(page, 'Activity').getByRole('link', { name: 'Show the history' }))
+    // The history link comes before the comment box in Activity.
+    await tabTo(page, part(page, 'Activity').getByRole('link', { name: 'Show history' }), 'Shift+Tab')
     await press(page, 'Enter')
     await expect(heading(page, 'History')).toBeVisible()
     await tabTo(page, button(page, /^Undo.*priority/))
@@ -228,7 +230,7 @@ test.describe('from start to end with the keyboard alone', () => {
     await expect(page.getByRole('menuitem', { name: /^Drafts/ }).first()).toBeVisible()
     await press(page, 'Enter')
     await expect(heading(page, 'Drafts')).toBeVisible()
-    await tabTo(page, button(page, /^Go on writing/))
+    await tabTo(page, button(page, /^Resume draft/))
     await press(page, 'Enter')
     await expect.poll(() => pathOf(page)).toBe(`/issue/${id}`)
     await expect(field(page, 'Comment')).toHaveValue('The vat is')

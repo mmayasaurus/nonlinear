@@ -264,7 +264,7 @@ test('leaving while the server is away closes the field and says where the words
   expect(cell.drafts.write).toHaveBeenCalledWith('TST-14', 'own 2', '9', '6')
   expect(cell.drafts.putAway).not.toHaveBeenCalled()
   expect(captured.toasts).toMatchObject([{ stays: true }])
-  expect(captured.toasts[0]?.note).toContain('kept as a draft')
+  expect(captured.toasts[0]?.note).toContain('Your draft is still available.')
 })
 
 test('leaving an unfinished address keeps the draft and the advice until dismissed', () => {
@@ -275,7 +275,7 @@ test('leaving an unfinished address keeps the draft and the advice until dismiss
   expect(cell.drafts.putAway).not.toHaveBeenCalled()
   expect(captured.toasts).toMatchObject([{
     text: 'Write a whole address, such as https://example.com.',
-    note: 'Link of TST-14. Not saved yet. Your words are kept as a draft.',
+    note: 'Link of TST-14. Not saved yet. Your draft is still available.',
     stays: true,
   }])
 })
@@ -301,7 +301,7 @@ for (const [title, off] of [['', undefined], ['   ', undefined], ['', 'Not while
     expect(cell.onSave).not.toHaveBeenCalled()
     expect(cell.drafts.of()).toBeUndefined()
     expect(captured.toasts).toEqual([{
-      text: 'A title needs at least one word.', note: 'The title of TST-14 is unchanged.', wrong: true,
+      text: 'Enter an issue title.', note: 'The title of TST-14 is unchanged.', wrong: true,
     }])
   })
 }
@@ -327,9 +327,9 @@ for (const [text, off] of [['9', undefined], ['many', undefined], ['9', 'Not whi
     await Promise.resolve()
     expect(captured.toasts).toMatchObject([text === 'many' ? {
       text: 'Write a number, such as 4 or 2.5.',
-      note: 'Hours saved of TST-14. Not saved yet. Your words are kept as a draft.',
+      note: 'Hours saved of TST-14. Not saved yet. Your draft is still available.',
       stays: true,
-    } : { text: 'What you wrote in Hours saved of TST-14 wasn’t saved.', stays: true }])
+    } : { text: 'Couldn’t save Hours saved for TST-14.', stays: true }])
     expect(cell.onSave).not.toHaveBeenCalled()
     expect(cell.onClose).not.toHaveBeenCalled()
     expect(cell.drafts.of()?.text).toBe(text)

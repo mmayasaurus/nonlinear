@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { CanvasServer } from '../src/gallery/canvas-server.ts'
 import type { Sync } from '../src/screens/canvas/sync.ts'
+import type { ProjectLook } from '../src/wire/ProjectLook.ts'
 import { undo } from './keys.ts'
 import { expectNoBarriers } from './gallery.ts'
 
 /** What the gallery page of the canvas keeps for the tests, see `src/gallery/canvas.tsx`. */
 declare global {
-  var canvased: { server: CanvasServer; sync: Sync; setOff: (off: string | undefined) => void }
+  var canvased: { server: CanvasServer; sync: Sync; setOff: (off: string | undefined) => void; setLook: (look: ProjectLook | null) => void }
 }
 
 test.use({ viewport: { width: 1194, height: 826 } })
@@ -123,7 +124,9 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect.poll(() => page.evaluate(() => window.canvased.server.notes.map(({ body, pin, picture }) => [body, pin.canvas.spot.on.length, picture !== null]))).toEqual([['Say more here.', 1, true]])
   // What is ours. Excalidraw's own menus have names that axe doesn't like.
   await expectNoBarriers(page, '.canvas-side')
-  await page.getByRole('radio', { name: 'Things' }).click()
+  // The window rests for a moment after the note has gone.
+  await page.waitForTimeout(500)
+  await page.locator('.canvas-side-head').getByText('Things', { exact: true }).first().click()
   await page.getByRole('row', { name: /First step/ }).focus()
   await page.keyboard.press('Backspace')
   await expect.poll(async () => (await x())?.[2]).toBe(true)
@@ -298,4 +301,26 @@ test('a picture is touched up in its place, its original stays, and a saved draw
   await expect.poll(async () => (await kept()).length).toBe(2)
   await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible()
   expect(said.filter((one) => !one.includes('style-src'))).toEqual([])
+})
+
+test('an agent draws first while somebody describes what they’d like: the words go on beside the canvas', async ({ page }) => {
+  const said = await open(page, { has: 'empty' })
+  await page.getByRole('textbox', { name: 'What would you like to see?' }).pressSequentially('Two big bu')
+  await page.evaluate(() => { window.canvased.server.save('agent-a', 0, 'Added a box', [{ add: { type: 'rectangle', id: 'a', x: 300, y: 100, width: 160, height: 80 } }]) })
+  const message = page.getByRole('textbox', { name: 'Message', exact: true })
+  await expect(message).toHaveValue('Two big bu')
+  await expect(message).toBeFocused()
+  expect(said).toEqual([])
+})
+
+test('the name can be written right after “Rename” in the menu, and its field stays', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'More', exact: true }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Rename' }).press('Enter')
+  const name = page.getByRole('textbox', { name: 'Canvas name' })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(name).toBeFocused()
+  await name.fill('Lock screen')
+  await expect(name).toHaveValue('Lock screen')
+  await expect(name).toBeFocused()
 })

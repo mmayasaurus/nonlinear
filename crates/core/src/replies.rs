@@ -31,7 +31,10 @@ impl Store {
     /// A reply can be forgotten after seven days. A change stays in the history
     /// with the request that made it, even after the trash is emptied.
     pub fn request_changed_nothing(&self, crew: i64, request: Uuid) -> Result<bool, CoreError> {
-        let actor = Actor::Crew(crew);
+        self.nothing_saved_by(Actor::Crew(crew), request)
+    }
+
+    pub fn nothing_saved_by(&self, actor: Actor, request: Uuid) -> Result<bool, CoreError> {
         self.read(|conn| {
             crate::crew::still_here(conn, actor)?;
             Ok(conn.query_row(

@@ -29,8 +29,8 @@ fn no_call_is_there_twice_and_each_refusal_says_something() {
 /// that one back" if that one has no Undo there either.
 #[test]
 fn what_came_along_leads_where_the_history_has_a_way() {
-    let place = "Use the newest entry for this join.";
-    let says = |not_offered, refused, event| {
+    let place = "Use the newest entry for this merge.";
+    let says = |not_offered, refused: Option<&'static str>, event| {
         let verdict = Verdict {
             ways: vec![(1, Way::Joined), (2, Way::None)],
             issues: 1,
@@ -38,10 +38,10 @@ fn what_came_along_leads_where_the_history_has_a_way() {
             of_the_crew: false,
             check_in_trash: None,
             not_offered,
-            refused,
+            refused: refused.map(super::Refusal::Other),
         };
         (
-            why_not_in_history(Some(&verdict), event).map(str::to_owned),
+            why_not_in_history(Some(&verdict), event).map(|(why, _)| why.to_owned()),
             verdict.why_not(event).map(str::to_owned),
         )
     };

@@ -136,7 +136,7 @@ pub fn agent_in(b: &Bench, name: &str, teams: &[&str]) -> Agent {
 /// The words of a refusal of something that makes no sense.
 pub fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result {
-        Err(CoreError::Invalid(message)) => message,
+        Err(CoreError::Invalid(message) | CoreError::InvalidField { message, .. }) => message,
         other => panic!("not refused as invalid: {other:?}"),
     }
 }
@@ -321,6 +321,7 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         ),
         (Field::Priority, json!(0), json!(2)),
         (Field::Estimate, json!(null), json!(2.5)),
+        (Field::StartsOn, json!(null), json!("2026-12-01")),
         (Field::DueOn, json!(null), json!("2026-12-31")),
         (Field::Project, json!(null), json!(1)),
         (Field::Parent, json!(null), json!("TST-2")),
@@ -338,6 +339,14 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         (Field::NotStuck, json!("No idea."), json!(null)),
     ];
     (b, a, cases)
+}
+
+/// Custom fields have their own history format and edit cases in yours.rs.
+pub fn issue_fields() -> (Bench, Agent, Vec<Field>) {
+    let (b, a, cases) = every_field_of_an_issue();
+    let mut fields: Vec<_> = cases.into_iter().map(|case| case.0).collect();
+    fields.push(Field::Own);
+    (b, a, fields)
 }
 
 /// Everything about everything, as it is stored, without the history and what only says
@@ -402,10 +411,21 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("import_removed", &[], "source,kind,id"),
         ("import_marks", &[], "source,kind,of"),
         ("comments", &[], "id"),
+        ("messages", &[], "id"),
         ("attachments", &[], "id"),
         ("attachment_versions", &[], "id"),
         // When a brief last held a line, and whose, is noted by looking at one.
         ("brain", &["last_used_at", "last_used_by"], "id"),
+        ("pages", &[], "id"),
+        ("page_links", &[], "page_id, name"),
+        (
+            "text_page_links",
+            &[],
+            "issue_id, comment_id, message_id, note_id, reply_id, name",
+        ),
+        ("page_versions", &[], "page_id, version"),
+        ("page_texts", &[], "sha"),
+        ("page_beside", &[], "id"),
         ("canvases", &["change_no"], "id"),
         // How far a chat has it is nobody's decision.
         (
@@ -416,6 +436,10 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("notes", &[], "id"),
         ("note_replies", &[], "id"),
         ("note_seen", &[], "note_id, who"),
+        ("templates", &[], "id"),
+        ("looks", &[], "id"),
+        ("fonts", &[], "id"),
+        ("font_files", &[], "id"),
         ("chats", &[], "id"),
         ("chat_said", &[], "id"),
         ("chat_files", &[], "id"),
@@ -428,6 +452,19 @@ pub fn all_there_is(b: &Bench) -> Value {
     ] {
         all[name] = table(name, &columns(name, without), order);
     }
+    // Undoing creation leaves the view or field in Trash. Clearing a value leaves its row.
+    for name in ["saved_views", "own_fields"] {
+        all[name] = table(
+            &format!("{name} WHERE trashed_at IS NULL"),
+            &columns(name, &["revision"]),
+            "id",
+        );
+    }
+    all["issue_fields"] = table(
+        "issue_fields WHERE value IS NOT NULL",
+        &columns("issue_fields", &[]),
+        "issue_id, field_id",
+    );
     // Undo saves a new revision of the same shapes.
     all["shapes"] = table(
         "canvas_things WHERE gone=0",

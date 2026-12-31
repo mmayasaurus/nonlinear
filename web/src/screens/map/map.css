@@ -13,6 +13,22 @@
   .map .issues-place {
     position: relative;
     border-top: 1px solid var(--line);
+
+    &:has(> .issues-strip) {
+      flex-direction: row;
+    }
+    .issues-strip {
+      display: flex;
+      flex-direction: column;
+      flex-basis: min(320px, 45%);
+    }
+    .map-beside {
+      margin: 0;
+      padding: 12px 18px 6px;
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 600;
+    }
   }
   .map .issues-empty {
     align-items: center;
@@ -128,6 +144,9 @@
       padding: 8px 11px;
       border: 2px solid var(--acc);
     }
+    &[data-circle] {
+      border: 1.5px solid var(--stuck);
+    }
     &[data-hidden] {
       background: var(--panel);
       --ko: var(--panel);
@@ -188,6 +207,17 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
+  .map-box-circle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--stuck);
+    font-weight: 600;
+  }
+  .map-box-begin {
+    color: var(--done);
+    font-weight: 600;
   }
 
   /* Only while a line is drawn, and then all of a box takes it. */
@@ -398,6 +428,17 @@
     align-items: center;
     gap: 11px;
     margin-top: 11px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .map-note-fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 11px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
     color: var(--mut);
     font-size: 13px;
   }

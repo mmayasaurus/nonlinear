@@ -4,24 +4,17 @@ import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 
-// What the pages of the rooms and of the crew at work are made of, until the core has it. These
-// are the forms that the plan names (docs/superpowers/plans/2026-12-26-stage-5-rooms-and-crew.md,
-// Tasks 2 to 11b), as ts-rs would write them out. Whoever connects the pages puts the types of
-// `web/src/wire/` in here, and nothing else changes. Where a form has more than the plan says,
-// a comment says "not in the plan".
-//
-// Three names stand for something else in `wire/` already: `Shift` (one session of a program),
-// `Became` (what became of an issue) and `Holds`. So these have others here.
+import type { Name } from '../../wire/Name.ts'
+import type { RoomId } from '../../wire/RoomId.ts'
+import type { SaidId } from '../../wire/SaidId.ts'
+export type { Name, RoomId, SaidId }
+export type { RoomView } from '../../wire/RoomView.ts'
 
+// The drawings include states that aren't available in the live room yet.
 /** UTC milliseconds. */
 export type Ms = number
 
 // ---------- Rooms ----------
-
-export type RoomId = 'everyone' | { project: number } | { issue: string } | { one: number } | { pair: [number, number] }
-export type SaidId = { comment: number } | { message: number }
-/** Whom a message is for. `holder` is whoever has the issue once they are told. */
-export type Name = { crew: number } | 'holder' | 'everybody' | 'owner'
 
 /** What is sent. `room` says where. */
 export interface Say {
@@ -67,6 +60,7 @@ export interface SaidView {
   answers: SaidId | null
   names: NamedView[]
   files: AttachmentView[]
+  readBy?: Map<number, Ms>
   became: MadeOf[]
   /** Who settled the talk that this began, and when. */
   settled: [string, Ms] | null
@@ -76,17 +70,10 @@ export interface SaidView {
 /** What a room shows, in the order of time. */
 export type Line = { said: SaidView } | { asks: AskView } | { handoff: Handoff }
 
-export interface RoomView {
-  room: RoomId
-  /** `Everyone`, the name of a project, `TST-21, the import`, or the two names. */
-  name: string
-  new: number
-  last_at: Ms | null
-  open_names: number
-}
-
 /** A page of a room, the oldest line first. */
 export interface RoomPage {
+  unread?: [SaidId, number] | null
+  participants?: number[]
   lines: Line[]
   /** There are older ones. */
   more: boolean
@@ -152,7 +139,7 @@ export interface PauseView {
   name: string
   by: string
   at: Ms
-  /** `null`: until the owner says "Go on". */
+  /** `null`: until the owner says "Continue". */
   until: Ms | null
 }
 

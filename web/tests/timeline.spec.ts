@@ -131,13 +131,13 @@ test('⌥ and an arrow move it by a day, with ⇧ only its end, and VoiceOver he
   await agent(page, { issue: 'TST-14' }, 'due_on', null)
   await line(page, 'TST-14').focus()
   await page.keyboard.press('Alt+ArrowRight')
-  await expect(status(page)).toHaveText('It has no date there that can be moved.')
+  await expect(status(page)).toHaveText('There’s no date to move.')
 })
 
 for (const [what, field, to, words] of [
-  ['finishes', 'status', DONE, 'TST-15 was finished meanwhile, so nothing was moved.'],
-  ['gives other dates to', 'due_on', '2027-01-08', 'Somebody else changed the dates of TST-15 meanwhile, so nothing was moved.'],
-  ['changes the start of', 'starts_on', '2026-12-25', 'Somebody else changed the dates of TST-15 meanwhile, so nothing was moved.'],
+  ['finishes', 'status', DONE, 'TST-15 is now closed. Nothing moved.'],
+  ['gives other dates to', 'due_on', '2027-01-08', 'The dates changed for TST-15. Nothing moved.'],
+  ['changes the start of', 'starts_on', '2026-12-25', 'The dates changed for TST-15. Nothing moved.'],
 ] as const) {
   test(`an issue that an agent ${what} while it is dragged is named, and nothing moves`, async ({ page }) => {
     await open(page)
@@ -154,7 +154,7 @@ test('an issue that an agent begins while its mark is dragged is named, and noth
   await hold(page, bar(page, 'TST-36'), -150)
   await agent(page, { issue: 'TST-36' }, 'began_at', new Date(2026, 11, 26, 12).getTime())
   await page.mouse.up()
-  await expect(message(page)).toContainText('Somebody else changed the dates of TST-36 meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('The dates changed for TST-36. Nothing moved.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -163,13 +163,13 @@ test('a project that is finished, canceled or put in the trash while dragged is 
   await hold(page, bar(page, 'project 1'), 50)
   await agent(page, { project: 1 }, 'state', 'completed')
   await page.mouse.up()
-  await expect(message(page)).toContainText('Claims and status was finished meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('Claims and status is now closed. Nothing moved.')
   await agent(page, { project: 1 }, 'state', 'started')
   await expect(beside(page, 'project 1')).toContainText('Until January 3')
   await hold(page, bar(page, 'project 1'), 50)
   await agent(page, { project: 1 }, 'state', 'canceled')
   await page.mouse.up()
-  await expect(message(page)).toContainText('Claims and status was canceled meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('Claims and status was canceled. Nothing moved.')
   await agent(page, { project: 1 }, 'state', 'started')
   await expect(beside(page, 'project 1')).toContainText('Until January 3')
   await hold(page, bar(page, 'project 1'), 50)
@@ -178,7 +178,7 @@ test('a project that is finished, canceled or put in the trash while dragged is 
   })
   await expect(bar(page, 'project 1')).toHaveCount(0)
   // Before the pointer is let go: what comes up under it then may keep the release to itself.
-  await expect(message(page)).toContainText('Claims and status isn’t here any more, so nothing was moved.')
+  await expect(message(page)).toContainText('Claims and status is no longer available. Nothing moved.')
   await page.mouse.up()
   expect(await sent(page)).toEqual([])
 })
@@ -188,12 +188,12 @@ test('a project’s bar moves only the project, and says how many of its issues 
   // December 14 to January 3.
   await drag(page, bar(page, 'project 1'), 50)
   expect(await sent(page)).toEqual([['project 1 due_on 2027-01-08', 'project 1 starts_on 2026-12-19']])
-  await expect(status(page)).toHaveText('Claims and status: December 19 to January 8. 1 issue of Claims and status lies outside of its dates now.')
-  await expect(message(page)).toContainText('1 issue of Claims and status lies outside of its dates now.')
+  await expect(status(page)).toHaveText('Claims and status: December 19 to January 8. 1 issue falls outside the dates for Claims and status.')
+  await expect(message(page)).toContainText('1 issue falls outside the dates for Claims and status.')
   await hold(page, end(page, 'project 1'), 30)
   await agent(page, { project: 1 }, 'due_on', '2027-01-20')
   await page.mouse.up()
-  await expect(message(page)).toContainText('Somebody else changed the dates of Claims and status meanwhile, so nothing was moved.')
+  await expect(message(page)).toContainText('The dates changed for Claims and status. Nothing moved.')
   expect(await sent(page)).toHaveLength(1)
 })
 
@@ -203,7 +203,7 @@ test('projects fold by a press and by Enter, and stay folded', async ({ page }) 
   await line(page, 'project 1').getByText('Claims and status').click()
   await expect(line(page, 'TST-15')).toHaveCount(0)
   await expect(line(page, 'project 1')).toHaveAttribute('aria-label', 'Claims and status, December 14 to January 3, 23 issues, 1 of them late, folded')
-  await page.getByRole('button', { name: 'The month after' }).click()
+  await page.getByRole('button', { name: 'Next month' }).click()
   await agent(page, { issue: 'TST-15' }, 'due_on', '2027-01-02')
   await expect(line(page, 'project 1')).toHaveAttribute('aria-label', /folded$/)
   await expect(line(page, 'TST-15')).toHaveCount(0)
@@ -241,9 +241,12 @@ test('those without dates are counted under their project, and a press shows the
   await open(page)
   const button = page.getByRole('button', { name: '9 without dates' })
   await button.click()
-  await expect(page.getByRole('menuitem')).toHaveCount(9)
+  const dialog = page.getByRole('dialog', { name: '9 issues without dates' })
+  await expect(dialog.locator('.timeline-loose-row')).toHaveCount(9)
   await expectNoBarriers(page, '.pop')
-  await page.getByRole('menuitem', { name: /Quiet hours$/ }).click()
+  await dialog.getByPlaceholder('Search issues').fill('Quiet')
+  await expect(dialog.locator('.timeline-loose-row')).toHaveCount(1)
+  await dialog.getByRole('button', { name: /Quiet hours/ }).click()
   expect(await page.evaluate(() => window.plan.opened)).toEqual(['TST-44'])
 })
 
@@ -251,7 +254,7 @@ test('the arrows at the top turn by a month, and Today leads back', async ({ pag
   await open(page)
   const name = page.getByRole('heading', { level: 2 })
   await expect(name).toHaveText('December to February')
-  await page.getByRole('button', { name: 'The month after' }).click()
+  await page.getByRole('button', { name: 'Next month' }).click()
   await expect(name).toHaveText('January to March')
   await expect(page.locator('.timeline-head strong').first()).toHaveText('January 2027')
   await page.getByRole('button', { name: 'Today' }).click()
@@ -298,7 +301,7 @@ test('while the server is away nothing can be moved', async ({ page }) => {
   await expect(end(page, 'TST-15')).toHaveCount(0)
   await line(page, 'TST-15').focus()
   await page.keyboard.press('Alt+ArrowRight')
-  await expect(message(page)).toContainText('Not while Nonlinear doesn’t answer')
+  await expect(message(page)).toContainText('Unavailable while Nonlinear isn’t responding')
   expect(await sent(page)).toEqual([])
 })
 
@@ -307,10 +310,10 @@ test('if the server stops answering while a bar or its end is dragged, nothing m
   let count = 0
   for (const what of [bar, end]) {
     await hold(page, what(page, 'TST-15'), 40)
-    await page.evaluate(() => { window.plan.give({ off: 'Not while Nonlinear doesn’t answer' }) })
+    await page.evaluate(() => { window.plan.give({ off: 'Unavailable while Nonlinear isn’t responding' }) })
     await page.mouse.up()
     count++
-    await expect(message(page).getByText('Not while Nonlinear doesn’t answer')).toHaveCount(count)
+    await expect(message(page).getByText('Unavailable while Nonlinear isn’t responding')).toHaveCount(count)
     await expect(beside(page, 'TST-15')).toContainText('agent-b')
     expect(await sent(page)).toEqual([])
     await page.evaluate(() => { window.plan.give({ off: null }) })
@@ -438,7 +441,7 @@ test('at the stop it is said why the end goes no further', async ({ page }) => {
   await agent(page, { issue: 'TST-15' }, 'due_on', '2026-12-23')
   await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, December 23, 3 days late$/)
   await line(page, 'TST-15').focus()
-  await pressUntil(page, 'Alt+Shift+ArrowLeft', 'TST-15 ends on the day it begins, so its end can’t go back any further.')
+  await pressUntil(page, 'Alt+Shift+ArrowLeft', 'TST-15 starts and ends on the same day. Move the start date first.')
   expect(await sent(page)).toEqual([])
 })
 
@@ -450,7 +453,7 @@ test('an issue that is due before it starts says so, and an end that would still
   await expect(beside(page, 'TST-15')).toHaveText('Due December 31, before it starts on January 10')
   await expect(line(page, 'TST-15')).toHaveAttribute('aria-label', /, due December 31, before it starts on January 10$/)
   await line(page, 'TST-15').focus()
-  await pressUntil(page, 'Alt+Shift+ArrowRight', 'TST-15 would be due January 1, before it starts on January 10, so nothing was moved.')
+  await pressUntil(page, 'Alt+Shift+ArrowRight', 'TST-15 would be due January 1, before it starts on January 10. Nothing moved.')
   expect(await sent(page)).toEqual([])
   // As a whole it moves to where both fit.
   await page.keyboard.press('Alt+ArrowRight')
@@ -461,7 +464,7 @@ test('an issue that is due before it starts says so, and an end that would still
 test('week, month and quarter: the day in the middle stays, and a step goes as far as its name says', async ({ page }) => {
   const said = await open(page)
   const name = page.getByRole('heading', { level: 2 })
-  const zoom = page.getByRole('radiogroup', { name: 'How much shows at once' })
+  const zoom = page.getByRole('radiogroup', { name: 'Date range' })
   const pixels = async () => Math.round((await bar(page, 'TST-15').boundingBox())?.width ?? 0)
   const lines = page.locator('.timeline-rules > span:not(.timeline-now-line)')
   expect(await pixels()).toBe(60)
@@ -478,14 +481,14 @@ test('week, month and quarter: the day in the middle stays, and a step goes as f
   await page.getByRole('button', { name: 'Today' }).click()
   await expect(name).toHaveText('December to June')
   await expect(lines).toHaveCount(7)
-  await page.getByRole('button', { name: 'The quarter after' }).click()
+  await page.getByRole('button', { name: 'Next quarter' }).click()
   await expect(name).toHaveText('March to September')
   await page.getByRole('button', { name: 'Today' }).click()
   await zoom.getByRole('radio', { name: 'Week' }).click()
   await page.getByRole('button', { name: 'Today' }).click()
   await expect.poll(pixels).toBe(192)
   await expect(page.locator('.timeline-head strong').nth(1)).toHaveText('December 20')
-  await page.getByRole('button', { name: 'The week after' }).click()
+  await page.getByRole('button', { name: 'Next week' }).click()
   await expect(page.locator('.timeline-head strong').nth(1)).toHaveText('December 27')
   expect(said).toEqual([])
 })
@@ -550,10 +553,10 @@ test('a beginning that nobody planned has a dashed, pale bar, and words', async 
 
 test('while nothing has a date the page says so, and hands on who wants to give one', async ({ page }) => {
   await open(page, { undated: '1' })
-  await expect(page.getByRole('heading', { name: 'Nothing to draw yet' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No dates yet' })).toBeVisible()
   await expect(page.locator('.timeline-line')).toHaveCount(0)
   await expectNoBarriers(page)
-  await page.getByRole('button', { name: 'Give a project its dates…' }).click()
+  await page.getByRole('button', { name: 'Set project dates…' }).click()
   await expect(message(page)).toContainText('This would ask for a project and its dates')
   await agent(page, { project: 1 }, 'due_on', '2027-01-20')
   await expect(bar(page, 'project 1')).toBeVisible()
@@ -630,21 +633,22 @@ test('Enter on the line of those without dates opens them too, and Esc comes bac
   const line = page.getByRole('row', { name: '9 issues without dates' })
   await line.focus()
   await page.keyboard.press('Enter')
-  const menu = page.getByRole('menu', { name: /^9 without dates/ })
-  await expect(menu).toBeVisible()
-  await expect(menu.getByRole('menuitem')).toHaveCount(9)
-  await expect(menu).toBeFocused()
+  const dialog = page.getByRole('dialog', { name: '9 issues without dates' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.timeline-loose-row')).toHaveCount(9)
+  await expect(dialog.getByPlaceholder('Search issues')).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(menu).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
   await expect.poll(() => line.evaluate((one) => one.contains(document.activeElement))).toBe(true)
 })
 
 test('“9 without dates” goes while its list is open: the next line has the focus', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: '9 without dates' }).click()
-  await expect(page.getByRole('menu')).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: '9 issues without dates' })
+  await expect(dialog).toBeVisible()
   await page.evaluate(() => { window.plan.give({ rows: window.plan.rows.filter(({ due_on }) => due_on !== null) }) })
-  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('timeline-line'))).toBe(true)
 })
 

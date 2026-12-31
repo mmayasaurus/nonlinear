@@ -55,13 +55,13 @@ export function PlanChanged({ goal, pieces, at, changes, same, lead, face, crew,
           }
           actions={
             <>
-              <Button isPending={isLeaving} isDisabled={isLooking} off={off} onPress={onLeave}>Leave it as it was</Button>
-              <Button look="primary" icon="list" isPending={isLooking} isDisabled={isLeaving} off={off} onPress={onLook}>Look at it and start</Button>
+              <Button isPending={isLeaving} isDisabled={isLooking} off={off} onPress={onLeave}>Keep approved plan</Button>
+              <Button look="primary" icon="list" isPending={isLooking} isDisabled={isLeaving} off={off} onPress={onLook}>Review and start</Button>
             </>
           }
         >
-          <p><strong>{count === 1 ? 'This change waits for your yes.' : `These ${String(count)} changes wait for your yes.`}</strong></p>
-          <p>{isHeld ? 'Until then the plan stays the one that you said yes to.' : `What you said yes to goes on without ${count === 1 ? 'it' : 'them'}.`}</p>
+          <p><strong>{count === 1 ? 'This change needs your approval.' : `These ${String(count)} changes need your approval.`}</strong></p>
+          <p>{isHeld ? 'Until then, the plan you approved stays in effect.' : `Your approved plan continues without ${count === 1 ? 'this change' : 'these changes'}.`}</p>
         </Bar>
       }
     >
@@ -70,8 +70,8 @@ export function PlanChanged({ goal, pieces, at, changes, same, lead, face, crew,
       </SheetHead>
       <Held {...{ goal, saving }} />
       <section className="lead-changes">
-        <h3>New since your yes <small>{`${String(count)} ${count === 1 ? 'change' : 'changes'}`}</small></h3>
-        <ul ref={list} aria-label="New since your yes">
+        <h3>Changed since approval <small>{`${String(count)} ${count === 1 ? 'change' : 'changes'}`}</small></h3>
+        <ul ref={list} aria-label="Changed since approval">
           {changes.map((change) => <Change key={change.key} {...{ change, crew, lead, face }} />)}
         </ul>
       </section>

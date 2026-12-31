@@ -116,8 +116,8 @@ async fn pass_on(app: &App, body: &mut Body, to: mpsc::Sender<Piece>) -> Result<
 
 fn too_large(max: u64) -> Refusal {
     Refusal::too_large(format!(
-        "That file is too big, so nothing was saved. A file can be {} at most. Make it \
-         smaller, or attach only the part that matters.",
+        "The file exceeds the {} limit. Nothing was saved. Reduce its size or attach only the part \
+         you need.",
         nonlinear_wire::size_down(max)
     ))
 }
@@ -179,7 +179,7 @@ pub(crate) async fn fetch(
     let find = move || {
         // It may have waited since its key was looked at.
         store.still_here(caller.actor())?;
-        if caller != Caller::Window {
+        if caller != Caller::Window && !store.is_on_a_canvas(caller.actor(), &sha)? {
             store.outside_chats(&sha, None)?;
         }
         open(&store.blob_for(caller.actor(), &sha, as_it_is)?.path)

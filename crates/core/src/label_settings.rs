@@ -535,13 +535,13 @@ pub(crate) fn comes_back(
             });
         if same_outside {
             return Err(CoreError::Invalid(format!(
-                "There is another label with that name by now, so label number {id} can't come \
-                 back. Give that one another name first, or put it into the trash."
+                "Another label now uses that name. To restore label {id}, rename the other label \
+                 or move it to Trash first."
             )));
         }
         return Err(CoreError::Invalid(format!(
-            "There is another label \"{written}\" by now, so this one can't come back. Give that \
-             one another name first, or put it into the trash."
+            "Another label now uses the name \"{written}\". To restore this label, rename the \
+             other one or move it to Trash first."
         )));
     }
     if own_look(group.as_deref(), &name) {
@@ -580,8 +580,8 @@ pub(crate) fn comes_back(
             format!("the group \"{group}\"")
         };
         return Err(CoreError::Invalid(format!(
-            "{who} of {in_group} by now, and that allows only one, so nothing was \
-             put back. Let the group allow more than one first, or take the other label off."
+            "{who} of {in_group} by now, and that allows only one, so nothing was restored. Let \
+             the group allow more than one first, or take the other label off."
         )));
     }
     let said = said.note("itself", json!(own), json!(pick_one));
@@ -668,13 +668,13 @@ pub(crate) fn one_of_each_group(conn: &Connection, team: i64, on: On) -> Result<
     if group_is_outside(conn, Some(team), group)? {
         return Err(CoreError::Invalid(format!(
             "{} has more than one label of a group that by now allows only one, \
-             so nothing was put back. Let the group allow more than one first.",
+             so nothing was restored. Let the group allow more than one first.",
             on.called(conn)?
         )));
     }
     Err(CoreError::Invalid(format!(
         "{} has more than one label of the group \"{group}\", and by now that allows only one, \
-         so nothing was put back. Let the group allow more than one first.",
+         so nothing was restored. Let the group allow more than one first.",
         on.called(conn)?
     )))
 }
@@ -889,7 +889,7 @@ pub(crate) fn is_in_that_group(
             format!("The group \"{then}\"")
         };
         return Err(CoreError::Invalid(format!(
-            "{called} has no labels any more, so this can't be taken back. What \
+            "{called} has no labels any more, so this can't be undone. What \
              another group allows is set at any label that is in it."
         )));
     }
@@ -899,7 +899,7 @@ pub(crate) fn is_in_that_group(
         format!("the group \"{then}\"")
     };
     Err(CoreError::Invalid(format!(
-        "{} isn't in {called} any more, so this can't be taken back. What that group \
+        "{} isn't in {called} any more, so this can't be undone. What that group \
          allows is set at any label that is in it.",
         begin(&label.name)
     )))

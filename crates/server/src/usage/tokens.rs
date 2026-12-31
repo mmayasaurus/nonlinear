@@ -1,7 +1,7 @@
 //! Reads the session files of the AI programs on this Mac, and counts what their models read and
-//! wrote. Nothing in these files is changed, and nothing of them leaves this but numbers, the
-//! names of models and those of runs: no word of a conversation, and no path, also not in an
-//! error. That is why nothing here says which file something is about.
+//! wrote. Counting only returns numbers and the names of models and runs. It never returns
+//! a path or conversation text, even in an error. Only a separate request from the window
+//! for an open helper reads its words. Neither changes a file.
 //!
 //! Each time only what is new is read. How far that went is saved together with what was
 //! counted, so it doesn't matter when it is cut off.
@@ -72,19 +72,20 @@ impl Source {
     /// folder.
     pub fn all(places: &Places, accounts: &[Account]) -> Vec<Source> {
         let homes = |account: &Account| -> Vec<PathBuf> {
+            let facts = account.program.facts();
+            if facts.sessions.is_empty() {
+                return Vec::new();
+            }
             if let Some(own) = places.folder_of(account) {
                 return vec![own];
             }
             let elsewhere = places.usual_folder(account.program).map(Path::to_owned);
-            let usual = |name| places.home.join(name);
-            match account.program {
-                AiProgram::Claude => vec![elsewhere.unwrap_or_else(|| usual(".claude"))],
-                AiProgram::Codex => {
-                    let usual = usual(".codex");
-                    let elsewhere = elsewhere.filter(|folder| !is_same(folder, &usual));
-                    elsewhere.into_iter().chain([usual]).collect()
-                }
-                AiProgram::Antigravity => Vec::new(),
+            let usual = places.home.join(facts.home);
+            if account.program == AiProgram::Codex {
+                let elsewhere = elsewhere.filter(|folder| !is_same(folder, &usual));
+                elsewhere.into_iter().chain([usual]).collect()
+            } else {
+                vec![elsewhere.unwrap_or(usual)]
             }
         };
         let of = |account: &Account| {
@@ -101,11 +102,7 @@ impl Source {
     /// The folders that are read, for telling the owner before they turn counting on. None if
     /// Nonlinear doesn't know this program's session files.
     pub fn folders(&self) -> Vec<PathBuf> {
-        let folders: &[&str] = match self.program {
-            AiProgram::Claude => &["projects"],
-            AiProgram::Codex => &["sessions", "archived_sessions"],
-            AiProgram::Antigravity => &[],
-        };
+        let folders = self.program.facts().sessions;
         folders.iter().map(|name| self.home.join(name)).collect()
     }
 }
@@ -856,3 +853,85 @@ fn hash(of: &str, path: &Path) -> String {
 #[cfg(test)]
 #[path = "tokens_tests.rs"]
 mod tokens_tests;
+
+/// Only for an open line in the window. Look in the same account and session folders
+/// as counting does. Compare names from the directory, never open a path from a hook.
+pub(crate) fn helper_text(
+    places: &Places,
+    accounts: &[Account],
+    account: Option<&str>,
+    run: &str,
+    helper: &str,
+    limit: usize,
+) -> Option<(String, bool)> {
+    use rustix::fs::{Dir, Mode, OFlags, open, openat};
+    if !nonlinear_core::is_a_runs_name(run) || !nonlinear_core::is_a_runs_name(helper) {
+        return None;
+    }
+    let program = AiProgram::Claude;
+    let usual = program.word();
+    let account = match account {
+        None => None,
+        Some(key) if key == usual => None,
+        Some(key) => Some(key.strip_prefix(usual)?.strip_prefix('/')?.parse().ok()?),
+    };
+    let source = Source::all(places, accounts)
+        .into_iter()
+        .find(|s| s.program == program && s.account == account)?;
+    let wanted = format!("agent-{helper}.jsonl");
+    let folder = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let read = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let mut found = None;
+    for path in source.folders() {
+        let root = open(path, folder, Mode::empty()).ok()?;
+        for project in Dir::read_from(&root).ok()?.flatten() {
+            let name = project.file_name();
+            if matches!(name.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            let Ok(dir) = openat(&root, name, folder, Mode::empty()) else {
+                continue;
+            };
+            let Some(session) = Dir::read_from(&dir)
+                .ok()?
+                .flatten()
+                .find(|e| e.file_name().to_bytes() == run.as_bytes())
+            else {
+                continue;
+            };
+            let Ok(dir) = openat(dir, session.file_name(), folder, Mode::empty()) else {
+                continue;
+            };
+            let Ok(dir) = openat(dir, "subagents", folder, Mode::empty()) else {
+                continue;
+            };
+            for entry in Dir::read_from(&dir).ok()?.flatten() {
+                let name = entry.file_name();
+                if name.to_bytes() != wanted.as_bytes() {
+                    continue;
+                }
+                let file = File::from(openat(&dir, name, read, Mode::empty()).ok()?);
+                let about = file.metadata().ok()?;
+                if !about.is_file() || about.nlink() != 1 || found.is_some() {
+                    return None;
+                }
+                found = Some(file);
+            }
+        }
+    }
+    // A single answer can be longer than the window keeps. Start at the end and
+    // look further back if it began before that, up to the usage reader’s limit.
+    let file = found?;
+    let length = file.metadata().ok()?.len();
+    let mut most = u64::try_from(limit).ok()? * 2;
+    loop {
+        let from = length.saturating_sub(most);
+        let mut bytes = vec![0; usize::try_from(length - from).ok()?];
+        file.read_exact_at(&mut bytes, from).ok()?;
+        let answer = super::claude::helper_words(&bytes, from > 0);
+        if from == 0 || most == LINE || answer.is_some() {
+            return answer;
+        }
+        most = (most * 4).min(LINE);
+    }
+}

@@ -3,7 +3,7 @@ import type { FactView } from '../../wire/FactView.ts'
 import { lineOf } from './line.ts'
 
 const fact = (more: Partial<FactView>): FactView => ({
-  id: 7, kind: 'decision', text: 'Yes.', author: 'owner', at: 1, source: null, project: 1, team: 'TST', asked: null, reported: false,
+  id: 7, outside: false, kind: 'decision', text: 'Yes.', author: 'owner', at: 1, source: null, project: 1, team: 'TST', asked: null, reported: false,
   checked_at: null, checked_by: null, check_again_on: null, last_used_at: null, last_used_by: null, ...more,
 })
 const hrefOf = (issue: string) => (issue === 'TST-1' ? '/issue/TST-1' : undefined)

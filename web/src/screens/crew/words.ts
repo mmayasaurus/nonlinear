@@ -1,5 +1,6 @@
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import programs from '../../wire/programs.json' with { type: 'json' }
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import { flagKind } from '../../icons/marks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -29,7 +30,7 @@ export interface Doing {
     opened this one by hand. Nonlinear can't end that, so it says so until it has stopped. */
 export function doingNow(work: AgentWork, isOnShift: boolean, isAskedToStop = false): Doing {
   if (!isOnShift) return { word: 'Not on shift', words: 'Not on shift', color: 'mut' }
-  if (isAskedToStop) return { word: 'Asked to stop', words: 'Asked to stop', color: 'prog' }
+  if (isAskedToStop) return { word: 'Stop requested', words: 'Stop requested', color: 'prog' }
   const flagged = (kind: string) => work.has.find(({ flags }) => flags.some((flag) => flagKind(flag) === kind))
   const on = (word: string, row: IssueRow, color: Color) => ({ word, words: `${word} on ${row.id}`, color })
   const stuck = flagged('stuck')
@@ -62,10 +63,10 @@ export function nameTrouble(
   const held = has(crew)
   if (held) return `${held.name} is in the crew already. Choose another name.`
   const away = has(retired)
-  if (away) return `${away.name} is retired. Bring it back, or choose another name.`
+  if (away) return `${away.name} is retired. Reactivate this agent or choose another name.`
   if (same === 'owner' || same === 'system') return 'Nonlinear uses this name itself. Choose another name.'
   // Counted as the server does.
-  if (Array.from(name.trim()).length > LONGEST) return `A name can have ${String(LONGEST)} letters at most.`
+  if (Array.from(name.trim()).length > LONGEST) return `Use up to ${String(LONGEST)} letters.`
   return undefined
 }
 
@@ -75,11 +76,9 @@ export function asWord(name: string): string {
 }
 
 /** What a program is called, the command that starts it, and whose sign-in it opens. */
-export const programs: Record<AiProgram, { name: string; command: string; maker: string }> = {
-  claude: { name: 'Claude', command: 'claude', maker: 'Anthropic' },
-  codex: { name: 'Codex', command: 'codex', maker: 'OpenAI' },
-  antigravity: { name: 'Antigravity', command: 'agy', maker: 'Google' },
-}
+export { programs }
+export const programIds = Object.keys(programs) as AiProgram[]
+export const untried = 'Not tried yet. It may not work.'
 
 const small = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 /** Small numbers as words, as one writes them in a sentence. */

@@ -1,0 +1,66 @@
+case "$1" in
+  --version) echo "codex-cli 0.172.0"; exit ;;
+  login) echo "Logged in using ChatGPT" >&2; exit ;;
+  app-server) ;;
+  *) exit 2 ;;
+esac
+exec /usr/bin/python3 -I -u -c '
+import json, os, pathlib, sys, uuid
+home = pathlib.Path.home()
+assert os.getenv("ANTHROPIC_CONFIG_DIR") == "/var/empty"
+assert not any(os.getenv(key) for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"))
+def tell(method, **params):
+    print(json.dumps(dict(method=method, params=params)))
+def reply(**result):
+    print(json.dumps(dict(id=request["id"], result=result)))
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request["method"]
+    p = request.get("params", {})
+    if method == "initialize":
+        assert p["clientInfo"]["name"] == "nonlinear"
+        reply(userAgent="test")
+    elif method == "initialized":
+        pass
+    elif method == "account/read":
+        key = (home / "key").exists()
+        reply(account=dict(type="apiKey" if key else "chatgpt", planType="plus"), requiresOpenaiAuth=True)
+    elif method == "account/rateLimits/read":
+        full = (home / "full").exists()
+        reply(ordinaryUsageAllowed=not full, rateLimits=dict(primary=dict(
+            windowDurationMins=300, usedPercent=100 if full else 36, resetsAt=2200000000)))
+    elif method == "model/list":
+        model = dict(model="model-1", hidden=False, defaultReasoningEffort="low",
+            supportedReasoningEfforts=[dict(reasoningEffort=x) for x in ["ultra","low","persistent","high"]],
+            serviceTiers=[dict(id="fast"),dict(id="ultrafast")])
+        reply(data=[dict(model, hidden=True, model="hidden"), model], nextCursor=None)
+    elif method == "config/read":
+        reply(config=dict(mcp_servers={"test.one":{}, "two":{}}))
+    elif method in ("thread/start", "thread/resume"):
+        c = p["config"]
+        assert c["mcp_servers"] == {"test.one":{"enabled":False},"two":{"enabled":False}}
+        assert c["notify"] == [] and c["web_search"] == "disabled" and not c["developer_instructions"]
+        assert all(c["features."+x] is False for x in ("hooks","plugins","shell_tool","sleep_tool","unified_exec","apps"))
+        assert p["approvalPolicy"] == "never" and p["sandbox"] == "read-only"
+        if method == "thread/start":
+            assert p["environments"] == p["runtimeWorkspaceRoots"] == p["dynamicTools"] == []
+        thread = p.get("threadId", str(uuid.uuid4()))
+        reply(thread=dict(id=thread), model=p["model"], modelProvider="openai", sandbox=dict(type="readOnly"),
+              approvalPolicy="never", instructionSources=[])
+    elif method == "turn/start":
+        assert p["environments"] == p["runtimeWorkspaceRoots"] == [] and p["approvalPolicy"] == "never"
+        assert p["serviceTierForTurn"] == "default"
+        with (home / "sent").open("a") as f: print(os.getpid(), file=f)
+        ids = dict(threadId=p["threadId"],turnId=str(request["id"]))
+        reply(turn=dict(id=ids["turnId"],status="inProgress",items=[]))
+        item = dict(type="configuration_update", reasoning=dict(effort="low"))
+        if p["input"][0]["text"] == "unsafe": item["other"] = True
+        tell("rawResponseItem/completed", item=item, **ids)
+        tell("item/agentMessage/delta", delta="reply", itemId="1", **ids)
+        tell("item/completed", item=dict(id="1",type="agentMessage",text="reply"), **ids)
+        tell("turn/completed",threadId=p["threadId"],turn=dict(id=ids["turnId"],status="completed"))
+    elif method == "turn/interrupt":
+        reply()
+    else:
+        sys.exit(2)
+'

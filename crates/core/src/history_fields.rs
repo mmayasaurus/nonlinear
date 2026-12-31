@@ -64,7 +64,7 @@ pub(crate) fn field_words(
         Field::Project => match value.as_i64() {
             Some(id) => one(
                 conn,
-                "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+                "SELECT iif(emptied_at IS NULL, name, 'a project that was permanently removed')
                  FROM projects WHERE id = ?1",
                 id,
             )?,
@@ -86,6 +86,20 @@ pub(crate) fn field_words(
                 .flatten()
                 .map(to)
                 .collect();
+            (!all.is_empty()).then(|| all.join(", "))
+        }
+        Field::Look => {
+            let text = |one: &Value, key: &str| one[key].as_str().unwrap_or_default().to_owned();
+            let mut all = Vec::new();
+            for color in value["colors"].as_array().into_iter().flatten() {
+                let [name, light, dark] = ["name", "light", "dark"].map(|key| text(color, key));
+                all.push(format!("{name} {light} / {dark}"));
+            }
+            for kind in ["fonts", "sizes", "corners"] {
+                for one in value[kind].as_array().into_iter().flatten() {
+                    all.push(format!("{} {}", text(one, "name"), text(one, "value")));
+                }
+            }
             (!all.is_empty()).then(|| all.join(", "))
         }
         Field::Touches | Field::Repos => list(value),
@@ -116,7 +130,7 @@ pub(crate) fn field_words(
         Field::WhoChecks => who_checks_words(conn, value)?,
         Field::PickOne => either("One label at most", "Any number of labels"),
         // The status has its name beside it, and a place in a column says nothing.
-        Field::Status | Field::Order => None,
+        Field::Own | Field::Status | Field::Order => None,
     })
 }
 
@@ -130,7 +144,7 @@ fn who_checks_words(conn: &Connection, line: &Value) -> Result<Option<String>, C
     let project = match line["project"].as_i64() {
         Some(id) => one(
             conn,
-            "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+            "SELECT iif(emptied_at IS NULL, name, 'a project that was permanently removed')
              FROM projects WHERE id = ?1",
             id,
         )?,

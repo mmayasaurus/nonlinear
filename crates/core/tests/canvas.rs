@@ -32,6 +32,21 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
             .unwrap()
             .is_empty()
     );
+    let screen = json!({"canvas":id,"name":"Screen","html":"<p>Screen</p>"});
+    assert!(
+        s.put_screen(&away.ctx(), serde_json::from_value(screen).unwrap())
+            .is_err()
+    );
+    let note = json!({"pin":{"canvas":{"canvas":id,"spot":{"change":0,"mark":{"point":{"x":5,"y":5}},"on":[]}}},"body":"Keep this."});
+    assert!(
+        s.add_note(&away.ctx(), serde_json::from_value(note).unwrap())
+            .is_err()
+    );
+    let ask = json!({"canvas":id,"text":"Draw it.","who":["agent-b"],"size":[390,844]});
+    assert!(
+        s.ask_screens(&owner_ctx(), serde_json::from_value(ask).unwrap())
+            .is_err()
+    );
     let view = |at| s.canvas(Actor::Owner, id, at).unwrap();
     let first = s
         .draw(
@@ -59,6 +74,7 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
         .is_err()
     );
     let moved = |x| json!([{"change":{"thing":"Box","to":{"x":x}}}]);
+    assert!(s.draw(&away.ctx(), drawing(id, 1, moved(10))).is_err());
     s.draw(&a.ctx(), drawing(id, 1, moved(10))).unwrap();
     let second = view(None);
     assert!(
@@ -200,6 +216,9 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
         drawing(id, 1, json!([{"remove":{"thing":"pic"}}])),
     )
     .unwrap();
+    let screen = json!({"canvas":id,"name":"Screen","html":"<p>Hi</p>"});
+    s.put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
+        .unwrap();
     s.add_note(&owner_ctx(),serde_json::from_value(json!({"pin":{"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":"A note","picture":picture})).unwrap()).unwrap();
     b.pass(2 * 86400000);
     s.forget_unattached().unwrap();
@@ -249,6 +268,7 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
             "canvas_files",
             "canvas_links",
             "canvas_changes",
+            "canvas_screens",
             "canvas_things",
             "note_replies",
         ] {
@@ -279,6 +299,7 @@ fn a_repeated_name_or_caption_cannot_move_a_pin_with_certainty() {
             w: 1.,
             h: 1.,
         },
+        hidden: false,
     };
     let old = part("form/footer/1");
     let parts = [
@@ -322,7 +343,10 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert!(set(&agent, &none, &pick).is_err());
     let gone = json!({"thing":9,"name":"Nothing","why":""});
     assert!(set(&owner, &none, &gone).is_err());
+    let newest = s.newest().unwrap().event;
     let events = set(&owner, &none, &pick).unwrap();
+    let news = s.canvas_news(a.ctx().actor, Some(id), Some(newest));
+    assert_eq!(news.unwrap().canvas, Some(id));
     let row = || s.canvases(Actor::Owner, of.clone()).unwrap().remove(0);
     assert_eq!(row().picked.unwrap().thing, 1);
     assert_eq!(row().who, ["agent-a", "owner"]);
@@ -335,6 +359,267 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert_eq!(row().picked, None);
     s.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!(row().picked.unwrap().why, "Easy to hit.");
+    // It becomes one issue, and still knows which one after it was picked anew.
+    let new = || serde_json::from_value(json!({"title":"Build it","team":"TST"})).unwrap();
+    // An unknown field must stop the whole filing, leaving the design available.
+    let mut invalid: nonlinear_wire::NewIssue = new();
+    invalid.fields.push("Missing=yes".into());
+    assert!(s.pick_to_issue(&owner_ctx(), id, 1, invalid, true).is_err());
+    assert_eq!(row().picked_issue, None);
+    let filed = s.pick_to_issue(&owner_ctx(), id, 1, new(), true).unwrap();
+    let back = s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(row().picked_issue, None);
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(row().picked_issue, Some(filed.id));
+    assert!(s.pick_to_issue(&owner_ctx(), id, 1, new(), true).is_err());
+    // An agent that was retired while it waited isn't there anymore.
+    let Actor::Crew(crew) = a.ctx().actor else {
+        panic!("An agent is one of the crew.")
+    };
+    let sees = || s.who_of_these_sees(id, &[crew]).unwrap();
+    assert_eq!(sees(), ["agent-a"]);
+    common::bin::trash(&b, nonlinear_wire::TrashKind::Crew, crew);
+    assert_eq!(sees(), [""; 0]);
+}
+
+#[test]
+fn a_note_names_its_issue_only_to_those_who_may_see_it() {
+    use nonlinear_wire::{NotesOf, TrashKind};
+    let b = Bench::quick();
+    let a = common::edits::agent_in(&b, "agent-a", &["TST"]);
+    let s = &b.store;
+    s.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (canvas, note) = common::bin::annotated(&b, &b.issue("Sketch"));
+    let new = |title: &str, team: &str| {
+        serde_json::from_value(json!({"title":title,"team":team})).unwrap()
+    };
+    let named = |actor| {
+        s.notes(actor, NotesOf::Canvas(canvas)).unwrap()[0]
+            .issue
+            .clone()
+    };
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let mut outside: nonlinear_wire::NewIssue = new("Elsewhere", "OTH");
+    outside.outside = true;
+    let made = s.note_to_issue(&owner_ctx(), note, outside, true).unwrap();
+    assert!(made.in_triage);
+    assert_eq!(named(Actor::Owner), Some(made.id));
+    assert!(s.triage(&a.ctx(), None).unwrap().waiting.is_empty());
+    assert_eq!(named(a.ctx().actor), None);
+    // With its team in the trash there is no such issue, and the note can become another one.
+    s.trash(&owner_ctx(), TrashKind::Team, "OTH").unwrap();
+    assert_eq!(named(Actor::Owner), None);
+    let again = s.note_to_issue(&owner_ctx(), note, new("Here", "TST"), true);
+    assert_eq!(named(a.ctx().actor), Some(again.unwrap().id));
+}
+
+#[test]
+fn a_new_version_keeps_the_place_the_number_and_the_notes() {
+    use nonlinear_wire::{AskScreens, Found, NotesOf, PartTo, PinnedTo, PutScreen};
+    let b = Bench::quick();
+    let (a, other) = (b.agent("agent-a", "test"), b.agent("agent-b", "test"));
+    let s = &b.store;
+    let of = CanvasOf::Issue(b.issue("Sketch"));
+    let title = "Lock screen".into();
+    let id = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let put = |ctx: &nonlinear_core::Ctx, name: &str, html: &str, seen: Option<i64>| {
+        let new = json!({"canvas":id,"name":name,"html":html,"seen":seen});
+        s.put_screen(ctx, serde_json::from_value::<PutScreen>(new).unwrap())
+    };
+    let view = || s.canvas(Actor::Owner, id, None).unwrap();
+    let html = |n: &str| s.screen_view(Actor::Owner, id, n, None, None).unwrap().html;
+
+    let first = put(
+        &a.ctx(),
+        "Two buttons",
+        "<button data-name=keep>Keep</button><p>No</p>",
+        None,
+    )
+    .unwrap();
+    assert_eq!((first.thing, first.version), (1, 1));
+    let next = put(
+        &other.ctx(),
+        "Swipe",
+        "<p>Swipe</p><script>no()</script>",
+        None,
+    )
+    .unwrap();
+    assert_eq!(next.left_out, ["1 script"]);
+    let things = view().things;
+    // Beside it and never on top.
+    assert_eq!(
+        (things[0].body["x"].clone(), things[1].body["x"].clone()),
+        (json!(0.0), json!(470.0))
+    );
+
+    // The owner takes hold of the frame, and an agent's version comes before it is let go.
+    let pin = json!({"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":5,"y":5}},"on":[
+        {"thing":1,"within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":null,"id":null,"role":"","text":"","path":"0"}}]}}});
+    let note = json!({"pin":pin,"body":"Taller.","for_who":null,"picture":null});
+    let note = s
+        .add_note(&owner_ctx(), serde_json::from_value(note).unwrap())
+        .unwrap();
+    let mut held = things[0].body.clone();
+    held["x"] = json!(30);
+    let two = put(
+        &a.ctx(),
+        "two buttons",
+        "<main><p>No</p><button data-name=keep>Yes</button></main>",
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (two.thing, two.version, &*two.notes),
+        (1, 2, &[(note, Found::Sure)][..])
+    );
+    // Whatever a window says there, no screen is lost by it, and none is taken from elsewhere.
+    held["customData"]["screen"]["id"] = json!(2);
+    s.draw(&owner_ctx(), drawing(id, 2, json!([{"whole":held}])))
+        .unwrap();
+    let now = &view().things[0];
+    let screen = now.screen.clone().unwrap();
+    assert_eq!(
+        (now.body["x"].clone(), screen.version, screen.by),
+        (json!(30), 2, Some("agent-a".into()))
+    );
+    assert!(html("#1").contains("Yes"));
+    let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+    let PinnedTo::Canvas { spot, .. } = &notes[0].pin;
+    let part = spot.on[0].part.as_ref().unwrap();
+    assert_eq!(
+        (&*part.path, &*part.called(), notes[0].for_who.as_deref()),
+        ("0/1", "button \"keep\"", Some("agent-a"))
+    );
+
+    // A copy is a screen of its own by the same designer, and a small change of the owner's isn't lost to an
+    // agent that hasn't seen it.
+    let mut copy = view().things[0].body.clone();
+    (copy["id"], copy["name"]) = (json!("copy"), json!("Copy"));
+    s.draw(
+        &owner_ctx(),
+        drawing(id, two.change + 1, json!([{"whole":copy}])),
+    )
+    .unwrap();
+    let mark = view().things[2].screen.clone().unwrap();
+    assert_eq!((mark.version, mark.by.as_deref()), (1, Some("agent-a")));
+    let to = |to| json!({"canvas":id,"thing":3,"version":1,"part":"keep","to":to});
+    let change =
+        |one: serde_json::Value| s.change_part(&owner_ctx(), serde_json::from_value(one).unwrap());
+    let by_hand = change(to(json!(PartTo::Text("Sure".into())))).unwrap();
+    assert_eq!(by_hand.version, 2);
+    // It is still the agent's design.
+    assert_eq!(
+        view().things[2].screen.clone().unwrap().by.as_deref(),
+        Some("agent-a")
+    );
+    assert!(html("Copy").contains("Sure") && html("#1").contains("Yes"));
+    assert!(
+        change(to(json!(PartTo::Hidden(true)))).is_err(),
+        "it has a newer version"
+    );
+    assert!(matches!(
+        put(&a.ctx(), "Copy", "<p>Mine</p>", Some(two.change)),
+        Err(CoreError::Changed { .. })
+    ));
+    put(&a.ctx(), "Copy", "<p>Mine</p>", Some(by_hand.change)).unwrap();
+    s.canvas_undo(&a.ctx(), id, None, None).unwrap();
+    assert!(html("Copy").contains("Sure"));
+    let again = put(&a.ctx(), "Copy", "<p>Mine</p>", Some(by_hand.change)).unwrap();
+    // The number of a version that was undone isn't given out again.
+    assert_eq!(again.version, 4);
+    s.screen_back(&owner_ctx(), id, 3, 1).unwrap();
+    assert!(html("Copy").contains("Yes"));
+    s.screen_back(&owner_ctx(), id, 3, 2).unwrap();
+    assert!(html("Copy").contains("Sure"));
+
+    // Each version that is asked for waits for its own agent.
+    let ask = json!({"canvas":id,"text":"Calmer.","who":["agent-a","agent-b","agent-a"],"size":[390,844]});
+    let asked = s
+        .ask_screens(
+            &owner_ctx(),
+            serde_json::from_value::<AskScreens>(ask).unwrap(),
+        )
+        .unwrap();
+    assert_eq!((&*asked.things, asked.notes.len()), (&[4, 5, 6][..], 2));
+    let fills = |n: usize| {
+        s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap()[n]
+            .to_fill
+            .clone()
+    };
+    assert_eq!((fills(1), fills(2)), (vec![4, 6], vec![5]));
+    // An agent goes on from there, so it stays, whichever way somebody tries.
+    let last = view().changes.last().unwrap().clone();
+    assert!(last.stays);
+    assert!(s.canvas_undo(&owner_ctx(), id, Some(last.n), None).is_err());
+    // Opinions are asked of all or of none.
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Overview".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let asks = |who: [&str; 2]| {
+        let asks = who.map(|who| json!({"who":who,"text":"Does this fit [[Overview]]?"}));
+        let spot = json!({"change":last.n,"mark":{"box":{"x":0,"y":0,"w":390,"h":844}},"on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1}}]});
+        serde_json::from_value(json!({"canvas":id,"spot":spot,"asks":asks})).unwrap()
+    };
+    let count = || s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap().len();
+    let before = count();
+    assert!(
+        s.ask_opinions(&owner_ctx(), asks(["agent-a", "nobody"]))
+            .is_err()
+    );
+    assert_eq!(count(), before);
+    let notes = s
+        .ask_opinions(&owner_ctx(), asks(["agent-a", "agent-b"]))
+        .unwrap();
+    assert_eq!((notes.len(), count()), (2, before + 2));
+    for note in notes {
+        assert_eq!(
+            s.text_page_links(&owner_ctx(), nonlinear_wire::PageSource::Note(note))
+                .unwrap(),
+            [("Overview".into(), page)]
+        );
+    }
+    assert!(put(&other.ctx(), "#4", "<p>Mine</p>", None).is_err());
+    let filled = put(&a.ctx(), "#4", "<p>Mine</p>", None).unwrap();
+    assert_eq!((filled.thing, fills(1)), (4, vec![6]));
+
+    // The owner pastes a screen on another canvas, and it is all there. No agent can name one.
+    let of = CanvasOf::Issue(b.issue("Another"));
+    let title = "Second".into();
+    let there = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let mut pasted = view().things[0].body.clone();
+    pasted["id"] = json!("pasted");
+    s.draw(&owner_ctx(), drawing(there, 0, json!([{"whole":pasted}])))
+        .unwrap();
+    let copy = s
+        .screen_view(Actor::Owner, there, "#1", None, None)
+        .unwrap();
+    assert_eq!((copy.version, copy.html), (1, html("#1")));
+    // One whose canvas is gone for good says so.
+    let mut lost = pasted.clone();
+    (lost["id"], lost["name"]) = (json!("lost"), json!("Lost"));
+    lost["customData"]["screen"]["id"] = json!(9999);
+    s.draw(&owner_ctx(), drawing(there, 1, json!([{"whole":lost}])))
+        .unwrap();
+    let lost = &s.canvas(Actor::Owner, there, None).unwrap().things[1];
+    assert_eq!(
+        (&lost.screen, &lost.body["customData"]),
+        (&None, &json!({"gone":true}))
+    );
+    let stolen = json!({"type":"frame","x":0,"y":0,"customData":pasted["customData"]});
+    assert!(
+        s.draw(&a.ctx(), drawing(there, 2, json!([{"add":stolen}])))
+            .is_err()
+    );
 }
 
 #[test]

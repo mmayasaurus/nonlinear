@@ -57,7 +57,7 @@ const DAY = 24 * HOUR
 const now = Date.now()
 const today = dayAt(now)
 const asked = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const awayAtFirst = asked.has('away') ? AWAY : undefined
 
 const crew: CrewView[] = (
@@ -103,7 +103,7 @@ const asks: AskView[] = [
     issue: 'TST-6', crew: 'agent-a', asked_at: now - 30 * MIN, answered_at: now - 20 * MIN, reported_by: 'agent-a',
     question: 'OK to remove 3 finished worktrees?', answer: 'Yes, remove them.', reason: 'All of it is merged, and they take 4 GB.',
   }),
-  ask(2, { question: 'The last backup didn’t work. Free up some space on the disk.', asked_at: now - 5 * HOUR, answered_at: now - 4 * HOUR, answer: 'This works again.' }),
+  ask(2, { question: "The last backup didn't work. Free up disk space. Check that you can write to the \"backups\" folder in Nonlinear's data folder and change its contents.", asked_at: now - 5 * HOUR, answered_at: now - 4 * HOUR, answer: 'This works again.' }),
   ask(34, {
     issue: 'TST-34', crew: 'agent-d', asked_at: now - 7 * HOUR, answered_at: now - 6 * HOUR,
     question: 'May two labels become one of ours?', answer: 'Yes, if the name is the same.',
@@ -145,7 +145,7 @@ const yesterday = new Date(now).setDate(new Date(now).getDate() - 1)
 const check: IssueView = {
   status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
   id: 'TST-6', team: 'TST', title: titles['TST-6'] ?? '', description: '', type: 'feature', area: null, status: 'Needs a check',
-  status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
+  status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, starts_on: null, began_at: null, due_on: null, project: 1,
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, waiting_check_by: null, outside: false, handoffs: [], asks: [], waiting: false,
   who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
@@ -348,7 +348,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
         actions: (
           <>
             <Button look="primary" off={off}>Choose another folder…</Button>
-            <Button href="#backups">Look at the backups</Button>
+            <Button href="#backups">View backups</Button>
           </>
         ),
         note: 'This goes away by itself once the folder can be reached. If you close it and nothing changes, it comes back after a day.',
@@ -457,7 +457,7 @@ const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and f
 const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
   parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0,
-  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, status_since: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
+  starts_on: null, began_at: null, blocked_by: [], due_on: null, order: n, outside: false, created_at: now - 9 * DAY, status_since: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
 })
 const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false, ends_at: now + 28 * MIN })
 const late = dayOf(now - 2 * DAY)
@@ -792,7 +792,7 @@ function TeamNewNow() {
   const { store, off } = useMade((op) => {
     const likeOp = inner(op, 'add_team_like') as { prefix?: string; name?: string; like?: string } | undefined
     if (likeOp?.name !== undefined) {
-      if (state === 'refused') return 'A team with that prefix is in the trash.'
+      if (state === 'refused') return 'A team with that prefix is in Trash.'
       const label = `${likeOp.name} (${likeOp.prefix ?? ''})`
       lastLike.current = likeOp.like
       setMade((all) => [...all, label])
@@ -800,7 +800,7 @@ function TeamNewNow() {
     }
     const addOp = inner(op, 'add_team') as { prefix?: string; name?: string } | undefined
     if (addOp?.name !== undefined) {
-      if (state === 'refused') return 'A team with that prefix is in the trash.'
+      if (state === 'refused') return 'A team with that prefix is in Trash.'
       const label = `${addOp.name} (${addOp.prefix ?? ''})`
       lastLike.current = undefined
       setMade((all) => [...all, label])
@@ -884,7 +884,7 @@ function useRefusedSend() {
   const made = use(Made)
   if (!made) throw new Error('Needs Made context')
   const base = made.store.useSend()
-  return base.refused === undefined ? { ...base, refused: 'A team with that prefix is in the trash.' } : base
+  return base.refused === undefined ? { ...base, refused: 'A team with that prefix is in Trash.' } : base
 }
 function SwitchNow() {
   const [team, setTeam] = useState('TST')
@@ -936,7 +936,7 @@ function ProofNow() {
       if (field !== 'who_checks' || !seen || !wanted) return 'This page of the gallery only knows the two settings for proof.'
       // As the server does it: what somebody saw has to be what is there.
       if (JSON.stringify(lineNow(team.who_checks, wanted)) !== JSON.stringify(seen)) {
-        return 'The team TST has another setting for who checks by now, so nothing was saved. Look at what is there now, then decide.'
+        return 'The team TST now has a different setting for who checks. Nothing was saved. Review the current value before deciding.'
       }
       setTeam((before) => ({ ...before, who_checks: withLine(before.who_checks, wanted, projectNames) }))
     }

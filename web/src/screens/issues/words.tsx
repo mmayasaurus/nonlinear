@@ -43,7 +43,7 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
     case 'status': return { title: of.name ?? statusName(of.kind), mark: <StatusMark kind={of.kind} size={size} silent /> }
     case 'who':
       return of.crew === null
-        ? { title: 'Nobody has it', mark: <Icon name="nobody" size={size} /> }
+        ? { title: 'Unclaimed', mark: <Icon name="nobody" size={size} /> }
         : { title: whoName(of.crew), mark: <Face name={of.crew} known={known} size={size + 2} /> }
     case 'project': {
       const project = known.projects.find(({ id }) => id === of.project)
@@ -57,6 +57,7 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
         mark: of.label === null ? <Icon name="tag" size={size} /> : <LabelDot color={label?.color} />,
       }
     }
+    case 'own': return { title: of.name, mark: <Icon name="list" size={size} /> }
     case 'area': return { title: of.area ?? 'No area', mark: <Icon name="folder" size={size} /> }
     case 'parent': return { title: of.parent === null ? 'Not a part of another issue' : `Part of ${of.parent}`, mark: <Icon name="shape" size={size} /> }
     case 'nothing': return { title: 'All issues', mark: <Icon name="list" size={size} /> }
@@ -92,15 +93,15 @@ export function flagSaid(kind: FlagKind, row: IssueRow): string {
 export function flagWhy(kind: FlagKind, row: IssueRow, today: string): string {
   const who = row.claim ? whoName(row.claim.crew) : null
   switch (kind) {
-    case 'stuck': return who === null ? 'Open it to read why.' : `${who} has it. Open it to read why.`
-    case 'waiting_on_you': return 'Somebody asks you something. Open it to answer.'
-    case 'needs_your_check': return 'Its work is finished. Only you can accept it.'
-    case 'needs_owner': return 'It is in review, and nobody has it.'
-    case 'running_quiet': return `${who ?? 'Its agent'} may still be running, but nothing has moved since.`
-    case 'blocked': return `First ${listed(others(row, kind))} has to be finished.`
+    case 'stuck': return who === null ? 'Open the issue to see why it’s stuck.' : `Open the issue to see why ${who} is stuck.`
+    case 'waiting_on_you': return 'Open the issue to answer a question.'
+    case 'needs_your_check': return 'Review the work. Only you can accept it.'
+    case 'needs_owner': return 'This issue is in review and unclaimed.'
+    case 'running_quiet': return `${who ?? 'The agent'} may still be running. No recent activity.`
+    case 'blocked': return `Finish ${listed(others(row, kind))} first.`
     case 'same_files': return `Work on ${listed(others(row, kind))} touches the same files.`
-    case 'overdue': return `It was due on ${dayInWords(row.due_on ?? '', today, 'plain')}.`
-    case 'flagged': return 'You put this on it.'
+    case 'overdue': return `Due on ${dayInWords(row.due_on ?? '', today, 'plain')}.`
+    case 'flagged': return 'You flagged this issue.'
   }
 }
 
@@ -131,7 +132,7 @@ export function rowSaid(row: IssueRow, known: Known, today: string, snoozed?: Sn
     snoozed && `snoozed ${untilWords(snoozed.until, new Date(`${today}T12:00`).getTime()).long}`,
     row.priority > 0 ? `${priorityName(row.priority)} priority` : null,
     ...flags.map((kind) => flagSaid(kind, row)),
-    row.claim && `${whoName(row.claim.crew)} ${row.claim.kind === 'check' ? 'checks it' : 'has it'}`,
+    row.claim && `${row.claim.kind === 'check' ? 'Being checked by' : 'Claimed by'} ${whoName(row.claim.crew)}`,
     waits && !snoozed && waitedSaid(row, today).replace('In', 'in'),
   ].filter(Boolean).join(', ')
 }

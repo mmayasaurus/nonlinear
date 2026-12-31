@@ -44,12 +44,12 @@ impl Refusal {
     pub(crate) fn too_slow() -> Refusal {
         Refusal::new(
             StatusCode::REQUEST_TIMEOUT,
-            "Nothing more arrived for a while, so nothing was done. Send it again.",
+            "The transfer timed out. Nothing changed. Send the request again.",
         )
     }
 
     pub(crate) fn cut_off() -> Refusal {
-        Refusal::invalid("Not all of it arrived, so nothing was done. Send it again.")
+        Refusal::invalid("The request was incomplete. Nothing changed. Send it again.")
     }
 
     /// The data folder, its database or the log of that isn't what it was, so
@@ -158,6 +158,10 @@ impl From<CoreError> for Refusal {
                 nothing_done: false,
             },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
+            CoreError::HiddenIssue { id, message } => Refusal {
+                detail: json!({ "issue": id }),
+                ..Refusal::new(StatusCode::NOT_FOUND, message)
+            },
             CoreError::DamagedFile(message) => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
@@ -165,9 +169,17 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "damaged": true }),
                 nothing_done: false,
             },
-            CoreError::Invalid(message) | CoreError::CantUse { message, .. } => {
-                Refusal::invalid(message)
-            }
+            CoreError::SignOnRequired(message) => Refusal {
+                detail: json!({ "sign_on_required": true }),
+                ..Refusal::invalid(message)
+            },
+            CoreError::InvalidField { field, message } => Refusal {
+                detail: json!({ "invalid_field": field }),
+                ..Refusal::invalid(message)
+            },
+            CoreError::Invalid(message)
+            | CoreError::NotFolder { message, .. }
+            | CoreError::CantUse { message, .. } => Refusal::invalid(message),
             CoreError::AccountFolderGone(message) => Refusal {
                 detail: json!({ "account_folder_gone": true }),
                 ..Refusal::invalid(message)
@@ -182,7 +194,7 @@ impl From<CoreError> for Refusal {
                 detail: json!({"crew_gone":true}),
                 ..unknown_key(Source::Program)
             },
-            CoreError::Internal(message) => {
+            CoreError::Internal(message) | CoreError::InternalAfterRestore(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)
             }
             CoreError::Stopping | CoreError::GoingBack => {

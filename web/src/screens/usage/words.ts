@@ -21,7 +21,7 @@ export function bigInWords(n: number): string {
 
 /** "62% used". It says 100 only when it is, and 0 only when nothing is used. */
 export function percent(used: number | null): string {
-  if (!isNumber(used)) return 'Not known'
+  if (!isNumber(used)) return 'Unknown'
   if (used > 0 && used < 1) return 'Under 1%'
   return `${String(shown(used))}%`
 }
@@ -165,7 +165,7 @@ export function headline(accounts: readonly PlanAccount[], now: Ms): Headline {
   if (first === undefined) {
     if (roomy > 0) return { look: 'done', first: roomy === 1 ? 'Your plan has room.' : 'Your plans have room.', rest: '' }
     const isAsking = kind('asking').length > 0
-    return { look: 'mut', first: isAsking ? 'Asking how much is left.' : 'Nobody can say how much is left.', rest: '' }
+    return { look: 'mut', first: isAsking ? 'Asking how much is left.' : 'Remaining usage unknown.', rest: '' }
   }
   const rest = others.length === 0 && roomy > 0 ? ['The others have room.'] : others.slice(0, 2)
   const more = others.length - 2
@@ -181,8 +181,8 @@ export function tooEarly(accounts: readonly PlanAccount[], now: Ms): string {
   if (times.length === 0 || times.length < accounts.length) return ''
   const again = atTime(Math.min(...times), now)
   return accounts.length === 1
-    ? `It was asked a moment ago. It can be asked again ${again}`
-    : `They were asked a moment ago. The first of them can be asked again ${again}`
+    ? `You can refresh this account ${again}.`
+    : `You can refresh the first available account ${again}.`
 }
 
 const steps = [1, 2, 2.5, 5, 10]

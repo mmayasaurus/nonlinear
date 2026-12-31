@@ -1,6 +1,6 @@
 import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { IconButton } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -9,6 +9,12 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { addQuoteToDraft, composeWithQuotes, mayHoldPasswords, readQuotesDraft, removeSentQuotesFromDraft } from '../../parts/side-tabs/code-quote.ts'
+import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
+import { companyOfChat } from '../../parts/side-tabs/live-chat-sidebar.tsx'
+import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
+import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
+import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
@@ -17,6 +23,7 @@ import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
+import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
@@ -26,7 +33,7 @@ import { OtherModel } from './pick.tsx'
 import { NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
-import { NOT_KEPT, paidSays, Tune } from './tune.tsx'
+import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting } from './words.ts'
@@ -48,13 +55,14 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
+function One({ page, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const [isNaming, setNaming] = useState(false)
+  const [pendingSecret, setPendingSecret] = useState<SidebarQuotePayload | null>(null)
   /** Esc ended the naming, and with it this no of the server. */
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
@@ -67,9 +75,11 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   // The field comes once the menu has given the focus back.
   const begun = useRef('')
   const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
-  const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
+  const place = placeName(chat.place, accounts, about?.runs, companyKeys?.keys)
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const words = textOf(writing, WORDS)
+  const quotes = opens === 'sees' ? readQuotesDraft(writing) : []
+  const along = composeWithQuotes(quotes, words)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
@@ -98,29 +108,64 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
   /** Nothing has answered here yet, so it stands in the middle. */
   const isFirstStart = chat.state === 'starts' && !moreOfChat?.line && !said.some(({ by }) => by === 'model')
+  const company = sidebar?.company ?? companyOfChat(chat.place, about?.runs, companyKeys)
 
-  return (
-    <section
-      ref={section}
-      className="chat"
-      aria-label={`Chat: ${name}`}
-      data-chat={chat.id}
-      data-now={isNow || undefined}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        event.preventDefault()
-        event.dataTransfer.dropEffect = off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
-      }}
-      onDrop={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        // Or the web view would leave the page and open the file.
-        event.preventDefault()
-        // What hangs on this chat, as a small window does, isn't the chat.
-        if (inSmallWindow(event.target)) return
-        const { files: dropped, folders } = taken(event.dataTransfer)
-        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
-      }}
-    >
+  const pickModel = (one: ModelView) => {
+    if (opens === 'goes_on') other.want(one)
+    else if (opens === 'too') does.onAskToo?.(one, null, () => undefined)
+    else if (opens === 'sees') does.onAskToo?.(one, { words: along, files: files.map(({ key }) => key) }, () => {
+      writing.takeOut(WORDS, words)
+      removeSentQuotesFromDraft(writing, quotes)
+    })
+  }
+
+  const handleQuote = (payload: SidebarQuotePayload) => {
+    if (mayHoldPasswords(payload.path, payload.code, payload.serverFlagged)) {
+      setPendingSecret(payload)
+    } else {
+      addQuoteToDraft(writing, payload)
+    }
+  }
+
+  const handleOpenQuote = sidebar
+    ? (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
+        const issue = quote.issue ?? sidebar.quoteIssue
+        if (!issue) return
+        sidebar.controller.open({
+          kind: 'diff',
+          issue,
+          folder: quote.folder,
+          path: quote.path,
+          lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
+        })
+      }
+    : undefined
+
+  const defaultOverview = sidebar && (
+    <div className="stabs-overview">
+      <div className="stabs-chat-overview">
+        <div className="stabs-chat-meta">
+          <Icon {...placeIcon(chat.place, about?.runs)} size={20} />
+          <span>
+            <strong><Words>{chat.model}</Words></strong>
+            <small><Words>{place}</Words></small>
+          </span>
+        </div>
+        <div>
+          <h2>Follow code beside this chat</h2>
+          <p>Open a Changes tab to inspect an issue’s work folder and quote lines into your messages.</p>
+        </div>
+        <div>
+          <Button size="snug" icon="code" onPress={() => { sidebar.controller.open({ kind: 'changes' }) }}>
+            Open Changes tab
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+
+  const talkColumn = (
+    <div className="chat-main">
       <header className="chat-head">
         <Icon {...placeIcon(chat.place, about?.runs)} size={17} />
         {isNaming ? (
@@ -143,10 +188,17 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             <h2 className="chat-name">
               <Title lines={1}>{name}</Title>
             </h2>
-            {place !== undefined && <span className="chat-place" data-away={isAway || undefined}>· <Words>{place}</Words>{isAway && ' · No answer'}</span>}
+            <span className="chat-place" data-away={isAway || undefined}>· <Words>{place}</Words>{isAway && ' · No answer'}</span>
           </>
         )}
         <span className="chat-panes">
+          {sidebar && (
+            <SidebarToggle
+              isOpen={sidebar.controller.state.open}
+              runningCount={sidebar.runningCount}
+              onToggle={() => { sidebar.controller.toggle() }}
+            />
+          )}
           {panes}
           <Menu
             label={`More about ${name}`}
@@ -169,7 +221,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
-            <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>
+            {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
             <MenuRule />
@@ -197,6 +249,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === last}
                 pictureOf={pictureOf}
+                onOpenQuote={handleOpenQuote}
               />
             ))}
           </ol>
@@ -205,7 +258,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
             <AllOff value={off}>
               <Trouble
-                {...{ page, accounts, model, moreOfChat, saving, does }}
+                {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }}
                 returnTo={field}
                 more={about}
                 onOther={() => { setOpens('goes_on') }}
@@ -228,12 +281,14 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}
-          notNow={whyNoSending(page, about)}
+          notNow={whyNoSending(page, about, companyKeys)}
           noPictures={about?.pictures === false}
-          onAskOther={() => { setOpens('sees') }}
+          textOnly={textOnly}
+          onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
+          onOpenQuote={handleOpenQuote}
           tune={
             <Tune
-              {...{ page, tuner, model, accounts, writing, saving, does }}
+              {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
               more={about}
               isOpen={opens === 'tune'}
               onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
@@ -243,12 +298,72 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           }
           foot={
             <>
-              <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />
+              {'key' in chat.place ? (
+                <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
+              ) : (
+                <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
+              )}
+              {'account' in chat.place && <LeftOf page={page} accounts={accounts} />}
               {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
             </>
           }
         />
       </AllOff>
+    </div>
+  )
+
+  return (
+    <section
+      ref={section}
+      className="chat"
+      aria-label={`Chat: ${name}`}
+      data-chat={chat.id}
+      data-now={isNow || undefined}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = !textOnly && off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        // Or the web view would leave the page and open the file.
+        event.preventDefault()
+        // What hangs on this chat, as a small window does, isn't the chat.
+        if (textOnly || inSmallWindow(event.target)) return
+        const { files: dropped, folders } = taken(event.dataTransfer)
+        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
+      }}
+    >
+      {sidebar ? (
+        <SideLayout
+          controller={sidebar.controller}
+          defaultWidth={sidebar.defaultWidth}
+          isActiveSurface={sidebar.isActiveSurface ?? isNow}
+          supportsTasks={sidebar.supportsTasks}
+          availableFiles={sidebar.availableFiles}
+          renderTab={(tab) => sidebar.renderTab(tab, {
+            onQuote: handleQuote,
+            onOpenOwnTab: (issue, folder, change) => {
+              sidebar.controller.open({ kind: 'diff', issue, folder, path: change.path, was: change.was })
+            },
+            defaultOverview,
+          })}
+        >
+          {talkColumn}
+        </SideLayout>
+      ) : (
+        talkColumn
+      )}
+
+      <SecretQuoteDialog
+        filePath={pendingSecret?.path ?? null}
+        company={company}
+        onCancel={() => { setPendingSecret(null) }}
+        onConfirm={() => {
+          if (pendingSecret) addQuoteToDraft(writing, pendingSecret)
+          setPendingSecret(null)
+        }}
+      />
 
       {opens === 'fine' && model && (
         <Fine
@@ -266,16 +381,24 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, more }}
+          {...{ models, accounts, companyKeys, keyPrices, more, isLoading }}
           off={off ?? whyNotNow}
-          {...(opens === 'sees' && { along: goAlong(words, files) })}
+          {...(opens === 'sees' && { along: goAlong(along, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
           isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
+          onBrowseKeyModels={
+            onBrowseKeyModels
+              ? (row) => {
+                  setOpens(null)
+                  onBrowseKeyModels(row, pickModel)
+                }
+              : undefined
+          }
+          onManageKeys={onManageKeys}
+          onAddKey={onAddKey}
           onPick={(one) => {
-            if (opens === 'goes_on') other.want(one)
-            else if (opens === 'too') does.onAskToo(one, null, () => undefined)
-            else does.onAskToo(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+            pickModel(one)
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}

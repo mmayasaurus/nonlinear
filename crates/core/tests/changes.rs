@@ -29,7 +29,7 @@ use nonlinear_core::{
     QUIET, ReadLines, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What,
     WhichAccount,
 };
-use nonlinear_wire::Place;
+use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings, Place};
 use proptest::prelude::*;
 use serde_json::json;
 use tempfile::TempDir;
@@ -349,7 +349,8 @@ fn changes_name_each_issue_once() {
         say(&two);
         b.store.stuck(&owner_ctx(), &two, Some("Why?")).unwrap();
     });
-    assert_eq!(many, with_inbox(&[&one, &two]));
+    let with_rooms = |ids: &[&str]| (only(ids).0, vec![Part::Inbox, Part::Rooms]);
+    assert_eq!(many, with_rooms(&[&one, &two]));
     // Both ends.
     assert_eq!(
         after(&b, || relate(&two, "related", &one)),
@@ -358,7 +359,7 @@ fn changes_name_each_issue_once() {
     // A claim that ends by itself.
     // Whoever came on shift by itself is there only while it has something, so the crew is
     // named with it.
-    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox]);
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox, Part::Rooms]);
     let claimed = after(&b, || claim(&b, &a, &one));
     assert_eq!(claimed, with_the_crew(&[&one]));
     assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
@@ -368,12 +369,12 @@ fn changes_name_each_issue_once() {
     below.parent = Some(one.clone());
     let mut child = String::new();
     let made = after(&b, || child = create(&b, below));
-    assert_eq!(made, only(&[&one, &child]));
+    assert_eq!(made, with_inbox(&[&one, &child]));
     assert_eq!(
         after(&b, || set(&child, "done")),
-        with_inbox(&[&one, &child])
+        with_rooms(&[&one, &child])
     );
-    assert_eq!(after(&b, || say(&child)), only(&[&child]));
+    assert_eq!(after(&b, || say(&child)), with_rooms(&[&child]));
     // Once this one is finished, that one is free.
     assert_eq!(
         after(&b, || relate(&two, "blocks", &one)),
@@ -381,9 +382,9 @@ fn changes_name_each_issue_once() {
     );
     assert_eq!(
         after(&b, || set(&two, "canceled")),
-        with_inbox(&[&one, &two])
+        with_rooms(&[&one, &two])
     );
-    assert_eq!(after(&b, || set(&one, "review")), with_inbox(&[&one]));
+    assert_eq!(after(&b, || set(&one, "review")), with_rooms(&[&one]));
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
@@ -394,7 +395,7 @@ fn changes_name_each_issue_once() {
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
     assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
-    assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
+    assert_eq!(after(&b, || say(&nobodys)), with_rooms(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
     let owns = format!(
@@ -412,6 +413,7 @@ fn changes_name_each_issue_once() {
         Part::Crew,
         Part::Names,
         Part::Brain,
+        Part::Pages,
         Part::Asks,
         Part::Inbox,
         Part::Trash,
@@ -545,18 +547,20 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     assert_eq!((all.issues.len(), all.too_many), (500, false));
     // By number, not by letter.
     assert_eq!(all.issues[..3], ["TST-1", "TST-2", "TST-3"]);
-    assert_eq!(all.parts, [Part::Teams; 0]);
+    let comments = [Part::Inbox, Part::Rooms];
+    let from_start = [Part::Teams, Part::Inbox, Part::Rooms];
+    assert_eq!(all.parts, comments);
     // From the very beginning, and from before that.
     for at in [0, -1] {
         assert_eq!(since(&b, at).issues.len(), 500);
-        assert_eq!(since(&b, at).parts, [Part::Teams]);
+        assert_eq!(since(&b, at).parts, from_start);
     }
     assert_eq!(since(&b, all.at - 1).issues, ["TST-500"]);
 
     // One more is too many, but which parts changed is still said.
     b.issue("One more");
-    assert_eq!(everything(since(&b, at)), []);
-    assert_eq!(everything(since(&b, 0)), [Part::Teams]);
+    assert_eq!(everything(since(&b, at)), comments);
+    assert_eq!(everything(since(&b, 0)), from_start);
     assert_eq!(since(&b, at + 1).issues.len(), 500);
     // One that only came along counts as well.
     let mut below = new_issue("Below the first");
@@ -565,7 +569,7 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     create(&b, below);
     assert_eq!(since(&b, before).issues, ["TST-1", "TST-502"]);
     assert_eq!(since(&b, at + 3).issues.len(), 500);
-    assert_eq!(everything(since(&b, at + 2)), []);
+    assert_eq!(everything(since(&b, at + 2)), comments);
 
     // A number that isn't there yet is from other data: a backup was restored.
     assert_eq!(everything(since(&b, newest_event(&b) + 1)), Part::ALL);
@@ -1119,6 +1123,17 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("owner", "note.issue", "", "Note 1"),
         ],
     );
+    says(
+        &|| {
+            let new = serde_json::from_value(json!({"title": "From a design", "team": "TST"}));
+            let filed = b.store.pick_to_issue(&owner(), 1, 1, new.unwrap(), true);
+            filed.unwrap();
+        },
+        &[
+            ("owner", "issue.create", "", "From a design"),
+            ("owner", "canvas.issue", "", "Canvas 1"),
+        ],
+    );
     for (kind, name, title) in [
         (TrashKind::Note, "note", "Note 1"),
         (TrashKind::Canvas, "canvas", "Canvas 1"),
@@ -1132,6 +1147,46 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             &[("owner", &format!("{name}.put_back"), "", title)],
         );
     }
+
+    // A private message leaves a number in the history, never its text.
+    let message = nonlinear_core::Say {
+        room: nonlinear_core::RoomId::One(id(0)),
+        text: "A private message".into(),
+        names: vec![],
+        answers: None,
+        files: vec![],
+    };
+    says(
+        &|| done(b.store.say(&owner(), &message).unwrap()),
+        &[("owner", "room.say", "", "Message m1")],
+    );
+    says(
+        &|| {
+            let notice = b.store.notice_for(id(0)).unwrap().unwrap();
+            b.store.told(id(0), &notice).unwrap();
+        },
+        &[("system", "room.told", "", "agent-a")],
+    );
+    says(
+        &|| done(b.store.read_new(&ctx(0)).unwrap()),
+        &[("agent-a", "room.read", "", "1 message")],
+    );
+    says(
+        &|| b.store.trash(&owner(), TrashKind::Message, "1").unwrap(),
+        &[("owner", "message.trash", "Message m1", "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Message, "1").unwrap(),
+        &[("owner", "message.put_back", "", "Message m1")],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one, false).unwrap(),
+        &[("owner", "room.list", "", one)],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one, true).unwrap(),
+        &[("owner", "room.hide", "", one)],
+    );
     let file = |name: &str| {
         let (sha, _) = b.store.save_blob(&owner(), name.as_bytes()).unwrap();
         b.store.attach(&ctx(0), two, name, &sha).unwrap().id
@@ -1273,7 +1328,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             "owner",
             "check.wait",
             "Waiting for the owner",
-            "Check taken back",
+            "Check undone",
         )],
     );
     // A finished issue isn't stuck.
@@ -1507,6 +1562,60 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("system", "requests.forget", "", &replies),
         ],
     );
+    let settings = KeySettings {
+        name: "Personal".into(),
+        company: "service".into(),
+        limits: KeyLimits {
+            day: KeyLimit::No,
+            month: KeyLimit::No,
+            month_day: 1,
+        },
+        service: None,
+        hosts: None,
+        retry_seconds: None,
+    };
+    let changed = [("owner", "company_key.change", "", "API key 1")];
+    says(
+        &|| {
+            done(
+                b.store
+                    .save_company_key(&owner(), None, &settings, None)
+                    .unwrap(),
+            )
+        },
+        &changed,
+    );
+    let seen_at = b.store.company_key(1).unwrap().row.changed_at;
+    says(
+        &|| {
+            b.store
+                .company_key_state(&owner(), 1, seen_at, false, None, None)
+                .unwrap()
+        },
+        &changed,
+    );
+    says(
+        &|| {
+            b.store
+                .limit_all_keys(&owner(), KeyLimit::Cents(100), 0)
+                .unwrap()
+        },
+        &[(
+            "owner",
+            "company_key.limit",
+            "",
+            "Monthly limit for all API keys",
+        )],
+    );
+    says(
+        &|| done(b.store.pick_key_model(&owner(), 1, "model-a").unwrap()),
+        &[(
+            "owner",
+            "company_key.pick",
+            "",
+            "Selected a model for API key 1",
+        )],
+    );
     // Chats with AI models. Each line has the number of the chat, and no word of it.
     let new = nonlinear_core::NewChat {
         place: nonlinear_core::ChatPlace::Account {
@@ -1596,6 +1705,72 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "chat.put_back", "", it)],
     );
 
+    // Two windows start with the same paragraph. Each answer must reach the other.
+    let page = std::cell::Cell::new(0);
+    let notes = nonlinear_wire::NewPage {
+        name: "Notes".into(),
+        text: "First".into(),
+        ..Default::default()
+    };
+    says(
+        &|| page.set(b.store.new_page(&owner(), &notes).unwrap()),
+        &[("owner", "page.new", "", "Notes")],
+    );
+    let page = page.get();
+    let change_page = |change| b.store.change_page(&owner(), page, &change).unwrap();
+    says(
+        &|| {
+            change_page(nonlinear_wire::PageAction::Rename {
+                from: "Notes".into(),
+                name: "Plan".into(),
+            })
+        },
+        &[("owner", "page.change", "Notes", "Plan")],
+    );
+    for text in ["Second", "Third"] {
+        let w = nonlinear_wire::WritePage {
+            page,
+            start: Some("First".into()),
+            text: text.into(),
+            ..Default::default()
+        };
+        says(
+            &|| done(b.store.write_page(&owner(), &w).unwrap()),
+            &[("owner", "page.version", "", "Plan")],
+        );
+    }
+    let view = b.store.page(&owner(), page, None).unwrap();
+    says(
+        &|| {
+            change_page(nonlinear_wire::PageAction::Settle {
+                id: view.beside[0].id,
+                from: view.sha.clone(),
+                how: nonlinear_wire::Settle::Leave,
+            })
+        },
+        &[("owner", "page.settle", "", "Plan")],
+    );
+    says(
+        &|| b.store.page_wrong(&owner(), page, "Check dates").unwrap(),
+        &[("owner", "page.wrong", "", "Plan")],
+    );
+    says(
+        &|| {
+            b.store
+                .check_page(&owner(), page, None, "Checked dates")
+                .unwrap()
+        },
+        &[("owner", "page.check", "", "Plan")],
+    );
+    says(
+        &|| trash(b, TrashKind::Page, page),
+        &[("owner", "page.trash", "Plan", "")],
+    );
+    says(
+        &|| put_back(b, TrashKind::Page, page),
+        &[("owner", "page.put_back", "", "Plan")],
+    );
+
     // The owner's own models, by their numbers.
     let model = nonlinear_core::NewMacModel {
         engine: 1,
@@ -1635,6 +1810,20 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 
+    for (kind, name, called) in [
+        (TrashKind::Look, ["look.trash", "look.put_back"], "Ours"),
+        (TrashKind::Font, ["font.trash", "font.put_back"], "Round"),
+    ] {
+        says(
+            &|| b.store.trash(&owner(), kind, "1").unwrap(),
+            &[("owner", name[0], called, "")],
+        );
+        says(
+            &|| b.store.put_back(&owner(), kind, "1").unwrap(),
+            &[("owner", name[1], "", called)],
+        );
+    }
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();
@@ -1652,6 +1841,104 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
+    let rule = nonlinear_wire::TriageRule {
+        needs: vec![],
+        agents_wait: true,
+        sorted_by: None,
+    };
+    let lines = said(b, || {
+        drop(
+            b.store
+                .set_triage_rule(
+                    &owner_ctx(),
+                    "TST",
+                    &rule,
+                    &nonlinear_wire::TriageRule {
+                        needs: vec![],
+                        agents_wait: false,
+                        sorted_by: None,
+                    },
+                )
+                .unwrap(),
+        )
+    });
+    assert_eq!(lines[0].1, "team.triage");
+    seen.insert(lines[0].1.clone());
+    seed(
+        b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let waiting = b.issue("Waiting");
+    b.store
+        .set_status(&owner_ctx(), &waiting, "triage")
+        .unwrap();
+    let lines = said(b, || {
+        drop(
+            b.store
+                .judge(
+                    &owner_ctx(),
+                    &[waiting],
+                    &nonlinear_wire::TriageAnswer::PutAway {
+                        until_ms: None,
+                        until: None,
+                        from: None,
+                    },
+                )
+                .unwrap(),
+        )
+    });
+    assert_eq!(lines[0].3.as_deref(), Some("Until the next update"));
+    seen.insert(lines[0].1.clone());
+
+    let agent = Ctx {
+        actor: Actor::Crew(1),
+        session: None,
+        request_id: None,
+    };
+    let mut new = new_issue("Question in Triage");
+    new.outside = true;
+    let id = b.store.create_issue(&agent, new, true).unwrap();
+    b.store
+        .judge(
+            &owner(),
+            &[id],
+            &nonlinear_wire::TriageAnswer::AskBack {
+                question: "Which day?".into(),
+                from: None,
+            },
+        )
+        .unwrap();
+    let notice = b.store.notice_for(1).unwrap().unwrap();
+    assert!(notice.line.contains("Which day?"));
+    let lines = said(b, || b.store.told(1, &notice).unwrap());
+    assert_eq!(lines[0].1, "triage.told");
+    seen.insert(lines[0].1.clone());
+    let template = nonlinear_wire::IssueTemplate {
+        name: "Bug".into(),
+        ..Default::default()
+    };
+    let lines = said(b, || {
+        drop(
+            b.store
+                .save_template(&owner_ctx(), None, &template)
+                .unwrap(),
+        )
+    });
+    seen.insert(lines[0].1.clone());
+    let id = b.store.templates(None).unwrap()[0].id.to_string();
+    let lines = said(b, || {
+        b.store
+            .trash(&owner_ctx(), TrashKind::Template, &id)
+            .unwrap()
+    });
+    seen.insert(lines[0].1.clone());
+    let lines = said(b, || {
+        b.store
+            .put_back(&owner_ctx(), TrashKind::Template, &id)
+            .unwrap()
+    });
+    seen.insert(lines[0].1.clone());
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
@@ -1934,7 +2221,7 @@ fn the_names_of_files_and_branches_are_outside_text_too() {
         .iter()
         .find(|line| line.what == "comment.add")
         .unwrap();
-    let shown = "I saw it. (a file that is in the trash)";
+    let shown = "I saw it. (a file that is in Trash)";
     assert_eq!(comment.after.as_deref(), Some(shown));
     assert!(!comment.outside);
 }

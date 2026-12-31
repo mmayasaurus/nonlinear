@@ -173,7 +173,7 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         let told = notices(&store, PUT_BACK);
         assert_eq!(told.len(), 1, "{told:?}");
         for part in [
-            "The last thing in it is from ",
+            "The latest change was ",
             "What was done after that isn't here.",
             "retired",
             "can mean another issue",
@@ -385,8 +385,9 @@ fn the_notice_says_what_the_backup_brought_back() {
         told[0]
     );
     assert!(
-        told[0]
-            .contains("What you removed from the trash for good after the backup is there again."),
+        told[0].contains(
+            "Items you permanently removed from Trash after this backup have been restored."
+        ),
         "{}",
         told[0]
     );

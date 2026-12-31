@@ -29,6 +29,9 @@ use crate::output::{Printed, To, What, as_text, print};
 use crate::place;
 use crate::words::{asked_for_a_handoff, failed, hint, not_there_yet, started, there_at_last};
 
+#[path = "hook_tasks.rs"]
+mod hook_tasks;
+
 /// What the programs call it by.
 pub(crate) const NAME: &str = nonlinear_wire::HOOK;
 
@@ -78,7 +81,7 @@ pub(crate) fn run(given: &[OsString]) -> u8 {
         } else {
             None
         };
-        work(Program::given(&given), agent.as_deref(), most)
+        work(crate::hooks::given(&given), agent.as_deref(), most)
     });
     0
 }
@@ -124,10 +127,17 @@ struct Event {
     effort: Value,
     /// Only if it is about a helper that the agent started in its own program.
     agent_id: Value,
+    agent_type: Value,
+    last_assistant_message: Value,
+    tool_name: Value,
+    tool_input: Value,
+    tool_response: Value,
     /// What Grok Build calls the event. Beside it stands the same event, and most of the
     /// rest, as Claude Code writes them. Claude Code and Codex have no such field.
     #[serde(rename = "hookEventName")]
     groks_event_name: Value,
+    #[serde(rename = "sessionId")]
+    groks_session: Value,
 }
 
 /// What is made of it.
@@ -220,11 +230,29 @@ impl Event {
 fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option<()> {
     let began = Instant::now();
     let event = Event::read(io::stdin().lock());
-    let (event, program) = (event?, program?);
-    if event.is_from_grok(|name| env::var_os(name)) {
+    let (mut event, program) = (event?, program?);
+    if program == Program::Grok {
+        if event.session_id.is_null() {
+            event.session_id = event.groks_session.take();
+        }
+        if event.hook_event_name.is_null() {
+            let name = event.groks_event_name.as_str()?;
+            event.hook_event_name = json!(match name {
+                "session_start" => "SessionStart",
+                "session_end" => "SessionEnd",
+                "stop" => "Stop",
+                _ => name,
+            });
+        }
+    } else if event.is_from_grok(|name| env::var_os(name)) {
         return None;
     }
+    if program == Program::Kimi && event.agent_id == "main" {
+        event.agent_id = Value::Null;
+    }
     let Said { report, heard } = event.said()?;
+    // Only count an answer as heard when we know how the program delivers it.
+    let heard = heard && matches!(program, Program::Claude | Program::Codex);
     // The name that this place says, if it says one, and the folder that says it.
     let folder = event.folder()?;
     let (named, folder) = match whose(agent, folder.clone(), program) {
@@ -234,7 +262,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
-    let mut place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    let mut place = place::of_a_hook(&folder, program.word(), own).ok()?;
     place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
@@ -248,7 +276,10 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // Before anything is asked, so that a server that doesn't answer is waited for as
     // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
     // often than this whose they are.
-    if report == Report::Working && !once(heard).is_due(EVERY) {
+    let tasks = event.tasks(program);
+    let due = report != Report::Working || once(heard).is_due(EVERY);
+    // A sign of life can wait. A new helper, its end or a whole list cannot.
+    if !due && tasks.is_none() {
         return None;
     }
     if report == Report::Ended {
@@ -261,6 +292,9 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // the run is nobody's.
     client.sign_in(None, Duration::ZERO).ok()?;
     let names = by_its_run(&mut client, &place)?;
+    if !due && names.is_empty() {
+        return None;
+    }
     let mut report = report;
     // The words for a run that has waited for a yes, and what notes that it does.
     let mut at_last = None;
@@ -305,6 +339,16 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     while client.sign_in(Some(name), Duration::ZERO).ok()? != SignedIn::Crew {
         name = others.next()?;
     }
+    // Send even sixty tasks in one call. An older server can still take the
+    // ordinary report, and the deadline above covers both.
+    if let Some(tasks) = tasks
+        && !names.is_empty()
+    {
+        let _ = client.call_with_notice(&place, Op::Runs(tasks), Duration::ZERO, false);
+    }
+    if !due {
+        return None;
+    }
     // After a clear the start has a new name. If only commands named the agents
     // here, that start cannot find them. Leave their shifts for the next command,
     // as at an ordinary end. A wrapper keeps its own name.
@@ -337,6 +381,9 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
         }
         Ok(reply) => {
             let Reported { known, issues } = shaped(&reply.ok)?;
+            let notice = reply
+                .notice
+                .filter(|n| report != Report::Stopping || n.rooms.is_empty() || n.from_owner);
             // The notice is for another run of the same agent then.
             if !known || !heard {
                 return None;
@@ -358,12 +405,18 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
                     Some(started(&current, &issues))
                 }
                 Report::Stopping if !issues.is_empty() => Some(asked_for_a_handoff(&issues)),
-                // A notice by itself is no reason to go on, which uses some of the
-                // owner's plan. It comes with the next thing that is said.
+                // Only the owner's first delivery can ask for another turn.
+                Report::Stopping
+                    if notice
+                        .as_ref()
+                        .is_some_and(|n| n.from_owner && n.rooms.iter().any(|id| *id > 0)) =>
+                {
+                    None
+                }
                 Report::Stopping => return None,
                 _ => None,
             };
-            (text, reply.notice)
+            (text, notice)
         }
         Err(error) => (Some(refused(error, report)?), None),
     };
@@ -389,7 +442,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
 /// Hands a text to the agent, in the form of its program.
 fn say(program: Program, event: &Event, text: &str) -> Option<Printed> {
     let event = event.hook_event_name.as_str()?;
-    let answer = program.answer(event, &as_text(text));
+    let answer = answer(program, event, &as_text(text));
     Some(print(To::Output, What::Json(&answer)))
 }
 
@@ -527,7 +580,9 @@ fn real(folder: &Path) -> Option<PathBuf> {
 /// Nothing if it was given a folder that nobody else can find by this, or if there may be one
 /// that hooks don't get to see.
 fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Option<SettingsOf> {
-    let name = program.ai().folder_variable()?;
+    let Some(name) = program.folder_variable() else {
+        return Some(SettingsOf::Usual);
+    };
     match variable(name).filter(|folder| !folder.is_empty()) {
         None if program == Program::Claude && variable(SCRUB).is_some_and(|it| is_on(&it)) => None,
         None => Some(SettingsOf::Usual),
@@ -559,15 +614,13 @@ fn refused(error: ClientError, report: Report) -> Option<String> {
     Some(failed.text())
 }
 
-impl Program {
-    /// A text in the form in which this program hands it to its agent.
-    fn answer(self, event: &str, text: &str) -> Value {
-        match (self, event) {
-            (Program::Codex, "Stop") => json!({ "decision": "block", "reason": text }),
-            _ => json!({
-                "hookSpecificOutput": { "hookEventName": event, "additionalContext": text },
-            }),
-        }
+/// A text in the form in which this program hands it to its agent.
+fn answer(program: Program, event: &str, text: &str) -> Value {
+    match (program, event) {
+        (Program::Codex, "Stop") => json!({ "decision": "block", "reason": text }),
+        _ => json!({
+            "hookSpecificOutput": { "hookEventName": event, "additionalContext": text },
+        }),
     }
 }
 

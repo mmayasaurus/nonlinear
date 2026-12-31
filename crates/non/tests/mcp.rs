@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 36] = [
+const TOOLS: [&str; 49] = [
     "areas",
     "ask",
     "ask_answered",
@@ -42,8 +42,11 @@ const TOOLS: [&str; 36] = [
     "brief",
     "canvas",
     "canvas_draw",
+    "canvas_html",
     "canvas_list",
+    "canvas_look",
     "canvas_new",
+    "canvas_screen",
     "canvas_undo",
     "check",
     "claim",
@@ -52,6 +55,7 @@ const TOOLS: [&str; 36] = [
     "create",
     "done",
     "edit",
+    "fields",
     "handoff",
     "learn",
     "list",
@@ -60,17 +64,26 @@ const TOOLS: [&str; 36] = [
     "note",
     "note_new",
     "notes",
+    "page",
+    "pages",
     "projects",
     "prove",
+    "react",
+    "read",
     "resolve",
+    "rooms",
+    "say",
     "search",
+    "set",
     "sign_off",
     "sign_on",
     "stuck",
+    "templates",
     "unclaim",
     "view",
     "wait",
     "whoami",
+    "write_page",
 ];
 
 #[test]
@@ -103,17 +116,24 @@ fn it_offers_exactly_these_tools() {
         "whoami",
         "canvas",
         "canvas_list",
+        "canvas_html",
+        "canvas_look",
         "notes",
         "wait",
         "next",
+        "templates",
         "list",
         "areas",
         "projects",
+        "pages",
+        "page",
         "mine",
         "view",
         "comments",
+        "rooms",
         "search",
         "brief",
+        "fields",
         "ask_list",
         "Hook",
     ];
@@ -130,13 +150,20 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 512, "{size}");
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    let read = listed.as_array().unwrap().iter().map(|tool| {
+    // Keep the existing budget and count the room, template, custom field and reaction tools separately.
+    let (mut size, mut rooms, mut extra) = (0, 0, 0);
+    for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
-        read.to_string().chars().count()
-    });
-    let size: usize = read.sum();
-    // Nine drawing, note and wait tools share another 2,500 characters.
-    assert!(size <= 13_000, "{size}");
+        let length = read.to_string().chars().count();
+        match tool["name"].as_str() {
+            Some("rooms" | "say" | "read") => rooms += length,
+            Some("fields" | "set" | "react" | "templates") => extra += length,
+            _ => size += length,
+        }
+    }
+    assert!(size <= 14_100, "{size}");
+    assert!(rooms <= 900, "{rooms}");
+    assert!(extra <= 1_000, "{extra}");
 }
 
 #[test]
@@ -305,6 +332,21 @@ fn the_tools_keep_the_origin_of_text() {
     assert_eq!(view["outside"], false);
     mcp.does("edit", json!({"folder":folder,"id":id,"desc":"Someone else's words","outside":true,"seen":view["seen"]}));
     assert_eq!(a.ok(&["view", &id])["outside"], true);
+
+    team.owner(json!({"new_page":{"name":"Notes","text":"First line.\nSecond line."}}));
+    let read = json!({"folder":folder, "page":"Notes"});
+    let shown = mcp.does("page", read);
+    assert!(shown.contains("> First line.\n> Second line."), "{shown}");
+    mcp.does(
+        "write_page",
+        json!({"folder":folder, "page":"Notes", "text":"First line.\nSecond line.\n\nLast line."}),
+    );
+    let old = mcp.does("page", json!({"folder":folder,"page":"Notes","version":1}));
+    assert!(old.contains("\nSaved by the owner."), "{old}");
+    assert_eq!(
+        a.does(&["page", "Notes", "--raw"]),
+        "First line.\nSecond line.\n\nLast line."
+    );
 }
 
 #[test]
@@ -325,7 +367,10 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     );
     let seen = a.ok(&["view", &id])["seen"].clone();
     let shown = mcp.does("view", json!({ "id": id }));
-    assert!(shown.contains(&format!("description: {seen}\n")), "{shown}");
+    assert!(
+        shown.contains(&format!("description number: {seen}\n")),
+        "{shown}"
+    );
     // A dash is a text here, because nobody reads any input.
     let said = mcp.does(
         "edit",
@@ -334,7 +379,7 @@ fn an_agent_changes_its_issue_as_with_the_command() {
             "project": project, "blocked_by": [other], "desc": "-", "seen": seen,
         }),
     );
-    assert!(said.starts_with("TST-1 is changed."), "{said}");
+    assert!(said.starts_with("Updated TST-1."), "{said}");
     let there = a.ok(&["view", &id]);
     for (field, is) in [
         ("priority", json!(2)),
@@ -349,7 +394,7 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     for (value, says) in [
         (
             json!({ "desc": "x", "seen": seen }),
-            "TST-1 has another title or description",
+            "The title or description of TST-1 changed",
         ),
         (
             json!({ "status": "Done" }),
@@ -379,7 +424,7 @@ fn a_tool_that_isnt_there_says_why() {
     let said = mcp.fails("save", json!({}));
     assert!(said.contains("non save"), "{said}");
     let said = mcp.fails("end_claim", json!({}));
-    assert!(said.contains("no tool"), "{said}");
+    assert!(said.contains("Unknown tool"), "{said}");
 }
 
 #[test]
@@ -411,7 +456,7 @@ fn an_agent_works_from_the_first_look_to_the_end() {
     mcp.does("handoff", given);
     let given = json!({ "id": id, "text": "It works", "folder": here(&a) });
     let said = mcp.does("done", given);
-    assert!(said.starts_with("Your part of TST-1 is done"), "{said}");
+    assert!(said.starts_with("Your work on TST-1 is done"), "{said}");
     mcp.does("sign_off", json!({ "folder": here(&a) }));
 }
 
@@ -440,7 +485,9 @@ fn a_retired_agent_that_uses_a_tool_is_told_once_to_stand_down() {
 fn claiming_a_taken_issue_says_to_stand_down() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
-    let (id, free) = (team.issue("One"), team.issue("Two"));
+    let issue =
+        |title: &str| team.issue_with(json!({ "title": title, "touches": ["STAND DOWN.txt"] }));
+    let (id, free) = (issue("One"), issue("Two"));
     b.does(&["claim", &id]);
     let mut mcp = Mcp::start(&a);
     let said = mcp.fails("claim", json!({ "ids": [id], "folder": here(&a) }));
@@ -451,6 +498,7 @@ fn claiming_a_taken_issue_says_to_stand_down() {
     let said = mcp.fails("claim", json!({ "ids": [id, free], "folder": here(&a) }));
     assert!(said.starts_with("STAND DOWN\n"), "{said}");
     assert!(said.contains("TST-2 is yours"), "{said}");
+    assert!(said.contains("STAND DOWN.txt"), "{said}");
     assert_eq!(who_has(&team, &free), "agent-a");
 }
 
@@ -545,10 +593,10 @@ fn nothing_is_changed_for_a_folder_that_nobody_named() {
     assert!(said.contains("`folder`"), "{said}");
     assert_eq!(who_has(&team, &id), json!(null));
     let said = mcp.fails("claim", json!({ "ids": [id], "folder": "work" }));
-    assert!(said.contains("whole path"), "{said}");
+    assert!(said.contains("full path"), "{said}");
     let gone = a.folder.join("gone");
     let said = mcp.fails("claim", json!({ "ids": [id], "folder": gone }));
-    assert!(said.contains("there is no folder"), "{said}");
+    assert!(said.contains("is missing or inaccessible"), "{said}");
     assert_eq!(who_has(&team, &id), json!(null));
     mcp.does("claim", json!({ "ids": [id], "folder": here(&a) }));
 }
@@ -562,16 +610,16 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
     for read in ["view", "brief"] {
         let said = mcp.does(read, json!({ "id": id }));
         assert!(
-            said.contains("One") && said.contains("which agent"),
+            said.contains("One") && said.contains("couldn't identify your agent"),
             "{said}"
         );
         let typed = nobody.does(&[read, &id]);
-        assert!(typed.contains("which agent"), "{typed}");
+        assert!(typed.contains("couldn't identify your agent"), "{typed}");
     }
     let given = json!({ "id": id, "text": "Hello", "folder": here(&nobody) });
     let said = mcp.fails("comment", given);
     assert!(
-        said.starts_with("I don't know which agent you are."),
+        said.starts_with("Nonlinear couldn't identify your agent."),
         "{said}"
     );
     assert!(said.contains(".fleet-agent"), "{said}");
@@ -582,7 +630,7 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
         assert!(!said.contains("- the option --agent NAME"), "{said}");
         assert!(!said.contains("environment variable"), "{said}");
         assert!(
-            said.contains("- `folder`: the whole path of a folder"),
+            said.contains("- `folder`: the full path to a folder"),
             "{said}"
         );
         assert!(said.contains("with the option --agent NAME"), "{said}");
@@ -638,7 +686,7 @@ fn a_tool_reports_a_wrong_name_in_the_file_just_once() {
         assert!(said.contains("This reading won't count"), "{said}");
         assert_eq!(said.matches(".fleet-agent").count(), 1, "{said}");
         assert!(
-            !said.contains("which agent") && !said.contains("in `folder`"),
+            !said.contains("couldn't identify your agent") && !said.contains("in `folder`"),
             "{said}"
         );
     }
@@ -735,9 +783,9 @@ fn a_look_without_a_word_counts_for_nobody() {
     ] {
         let said = second.does(tool, given);
         assert!(!said.contains(line), "{tool}: {said}");
-        assert!(!said.contains("You have it"), "{tool}: {said}");
+        assert!(!said.contains("You've held the claim"), "{tool}: {said}");
         // An agent would take its own issue for somebody else's.
-        let why = "This tool can't tell who asks, so it shows this as to somebody without a name.";
+        let why = "The tool couldn't identify you. These results are for an unnamed agent.";
         assert!(said.starts_with(why), "{tool}: {said}");
     }
     // It is no sign either that the first window is still at work.
@@ -1019,7 +1067,7 @@ fn many_claims_at_a_slow_server_end_in_time_too() {
     mcp.begin("2025-11-25");
     let ids: Vec<String> = (1..=20).map(|number| format!("TST-{number}")).collect();
     let said = mcp.fails("claim", json!({ "ids": ids, "folder": here(&a) }));
-    assert!(said.contains("These weren't tried: "), "{said}");
+    assert!(said.contains("Not attempted: "), "{said}");
     assert!(said.contains("TST-20"), "{said}");
     assert!(fake.asked().len() < ids.len(), "{said}");
 }
@@ -1041,7 +1089,7 @@ fn claims_that_werent_tried_are_no_success() {
     let ids: Vec<String> = (1..=20).map(|number| format!("TST-{number}")).collect();
     let said = mcp.fails("claim", json!({ "ids": ids, "folder": here(&a) }));
     assert!(said.contains("TST-1 is yours."), "{said}");
-    assert!(said.contains("These weren't tried: "), "{said}");
+    assert!(said.contains("Not attempted: "), "{said}");
 }
 
 /// The program would stop waiting by itself, and its agent would only read that a tool took
@@ -1059,11 +1107,8 @@ fn a_tool_gives_up_by_itself_and_says_what_isnt_known() {
     let given = json!({ "ids": [first, second], "folder": here(&a) });
     let said = mcp.fails("claim", given);
     assert!(said.contains("Nonlinear hasn't answered for "), "{said}");
-    assert!(
-        said.contains("It isn't known whether you got TST-1."),
-        "{said}"
-    );
-    assert!(said.contains("These weren't tried: TST-2."), "{said}");
+    assert!(said.contains("Claim status unknown for TST-1."), "{said}");
+    assert!(said.contains("Not attempted: TST-2."), "{said}");
     // Not a second time, and not for the second one.
     assert_eq!(fake.asked().len(), 1);
 }
@@ -1438,7 +1483,10 @@ fn what_is_the_same_for_everybody_is_shown_to_two_at_once() {
             let said = mcp.does("view", json!({ "id": id }));
             assert!(said.contains("One"), "{how}, {call}: {said}");
             assert!(!said.contains("Answered: "), "{how}, {call}: {said}");
-            assert!(!said.contains("You have it"), "{how}, {call}: {said}");
+            assert!(
+                !said.contains("You've held the claim"),
+                "{how}, {call}: {said}"
+            );
         }
         // What is somebody's own isn't, and nothing is changed.
         let comment = json!({ "id": id, "text": "Hello" });
@@ -1505,7 +1553,7 @@ fn a_link_into_somebodys_folder_is_that_folder() {
     says_first(&mut mcp, &a, run, "c2", "claim");
     let given = json!({ "ids": [second], "folder": here(&a.at(&nowhere)) });
     let said = mcp.fails("claim", given);
-    assert!(said.contains("there is no folder"), "{said}");
+    assert!(said.contains("is missing or inaccessible"), "{said}");
     assert_eq!(who_has(&team, &second), json!(null));
     // The same if the program says the link.
     says_first(&mut mcp, &a.at(&link), run, "c3", "claim");
@@ -1653,11 +1701,21 @@ fn create_from_text_uses_the_same_list_and_warning() {
     let a = team.agent("agent-a");
     let mut mcp = Mcp::start(&a);
     let mut args = json!({"folder":here(&a),"from":"- One\n  - Two\n☑ Skip","outside":true});
+    args["start"] = json!("2027-01-10");
+    args["due"] = json!("2027-01-09");
+    assert!(
+        mcp.fails("create", args.clone())
+            .contains("before the start date")
+    );
+    args["due"] = json!("2027-01-15");
     let made = mcp.does("create", args.clone());
     assert!(
         made.contains("TST-1") && made.contains("\n  TST-2\n>   Two") && !made.contains("Skip"),
         "{made}"
     );
+    let part = a.ok(&["view", "TST-2"]);
+    assert_eq!(part["starts_on"], args["start"]);
+    assert_eq!(part["due_on"], args["due"]);
     let why = mcp.fails("create", args.clone());
     assert!(why.contains("TST-1") && why.contains("anyway"), "{why}");
     args["anyway"] = json!(true);

@@ -15,7 +15,7 @@ This screen collects every issue across all your teams that you own, flagged for
 
 ## Good to know
 
-- Open issues appear in three groups: **You own**, **Flagged by you**, and **Filed by you**. Each issue stands once, in the first group that fits it.
-- **Done in the last 2 weeks** shows issues you owned, flagged, or filed that finished recently, newest first.
+- Open issues appear in three groups: **Owned by you**, **Flagged by you**, and **Created by you**. Each issue stands once, in the first group that fits it.
+- **Completed in the last 2 weeks** shows issues you owned, flagged, or filed that finished recently, newest first.
 - Focus a row to press `key:status`, `key:priority`, `key:label`, or `key:owner`, or select several rows with `key:select` or `key:select-all` to change, flag, move, or trash them from the bar at the bottom.
 - Use `button:Filter` at the top right to narrow this list, or press `button:New issue` to file one. To switch to a board view or change display options, open `screen:/team/:team/issues`.

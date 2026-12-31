@@ -7,6 +7,9 @@ Read these before you change anything. The project owner is "the owner".
 - **No service of the makers.** Nothing may count on a service that only the
   makers have. Every new web address or host name in a program needs its line
   and reason in `docs/addresses.txt`.
+- **Drawings first.** The layout of nearly every screen is approved and stands in
+  `docs/mockups/`. `where.md` there says which drawing shows what and what is built.
+  Look before you build or change a screen, and build what is drawn.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
@@ -46,8 +49,9 @@ Read these before you change anything. The project owner is "the owner".
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **The table files** in `crates/core/src/migrations/` never change once they are in `main`: the
   owner's real work is built with them, and a start refuses a database that other files built,
-  before it writes anything. Every change is a new numbered file. In the same pull request it gets
-  its line in `FROZEN` in `crates/core/src/shape.rs`, as its last commit, and the test
+  before it writes anything. Every change is a new numbered file. Add its number to
+  `read_names` in `crates/core/src/backup_needs.rs` after checking `file_tables`.
+  In the same pull request it gets its line in `FROZEN` in `crates/core/src/shape.rs`, as its last commit, and the test
   `a_frozen_table_file_never_changes` holds it from then on. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
   all of that is looked at before anything is saved. It has to keep the highest number that the
   table ever gave out, or an old number comes to mean something new: a table made anew counts on
@@ -95,7 +99,8 @@ Read these before you change anything. The project owner is "the owner".
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
-  and whose brief it was, readings of usage (how much of an AI plan is used,
+  and whose brief it was, and which full version of a page a shift last read
+  so its next edit can be merged, readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
   going back, which process it is that `non run` started, how long each of the
@@ -118,7 +123,9 @@ Read these before you change anything. The project owner is "the owner".
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
-  has none, the name of a key there, that it took a message of a chat to send it, what an AI
+  has none, the name of a key there, the models a provider offers and the estimated
+  and reported cost of each request, cached shapes for drawing a canvas,
+  that it took a message of a chat to send it, what an AI
   program calls its own copy of a chat, which model answers there, and with which model a
   run worked and how hard it thought), and
   the words of an answer in a chat as they come, at most twice a second for all
@@ -152,6 +159,7 @@ Read these before you change anything. The project owner is "the owner".
   `crates/server/src/gh.rs`: three addresses, only for looking.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
+- For screen text, command help and the guide, follow [How Nonlinear talks](docs/how-the-app-talks.md).
 - Checks never run on the owner's Mac as a GitHub runner. Agents may build and
   test there.
 - Each task is one branch, one worktree and one pull request. The pull request
@@ -248,8 +256,8 @@ a busy computer, not for a mistake that comes and goes: `main` and the night try
 they find gets its cause looked for.
 
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
-gets a full round on Macs every four hours, with workspace clippy and the whole Rust suite (`checks`),
-the whole browser suite (`e2e (1)`, `e2e (2)`), the finished app and its clippy checks (`app`), and just
+gets a full round on Macs every eight hours, with workspace clippy and the whole Rust suite (`checks`),
+the whole browser suite (`e2e (1)` to `e2e (4)`, two at a time), the finished app and its clippy checks (`app`), and just
 the real windows in `mac`. It takes three Macs at most, so two are left for pull requests. "Run
 workflow" at the workflow "CI" does that for any branch at once. A red round on `main` comes before
 everything else.
@@ -419,6 +427,11 @@ nowhere else: in no file, database, log, answer or message.
   folder the account has.
 
 ## The owner's AI programs
+
+- `running.rs` and `running/processes.rs` report commands already running.
+  `RunningKind::Command` names a task. Only `crates/wire/src/process.rs` asks
+  the Mac's `/bin/ps` for the process tree and start times, so a reused process
+  number can't identify the wrong task.
 
 - Only the finished app looks at them. A server knows the places that `Settings::places`
   gives it, and none by itself. `Places::of_this_mac` is the only code that finds the real
@@ -1072,9 +1085,17 @@ A walk opens on the Mac only, for now: on a phone there is no room for its steps
 - Name a color or a font by its job: `var(--mut)`, `var(--font-head)`. The colors are
   in `web/src/theme/themes.css`, the fonts in `web/src/theme/fonts.css`. `check`
   refuses any other way.
-- The server writes the owner's theme and font into `<html>`, so that no other colors flash up
-  first. It writes only names that it knows. So a new theme or font goes into
-  `crates/server/src/look.rs` too, and a test says so if you forget it.
+- **How the window looks is one value,** `Look` in `crates/wire/src/looks.rs`: the preference `look`,
+  kept with `set_look`, which checks it and can be taken back. `ChosenLook` around the window wears
+  it (`web/src/screens/appearance/`), so read it with `useChosenLook()` and never by its parts. What
+  a page only tries on goes through `useTryOn()`.
+- The server writes the owner's theme, font, icons and row height into `<html>`, and their own
+  colors into `/assets/look.css`, so that no other colors flash up first. It writes only names that
+  it knows. So a new theme, font or icon set goes into `crates/server/src/look.rs` too, and a test
+  says so if you forget it. The colors that are worked out come from the window, in `Look::paint`:
+  the server can't work them out.
+- **A font of the owner's own** is `own-12` to the page and never its own name. `web/src/theme/own-fonts.ts`
+  loads it from bytes, because no style sheet can send the window's key.
 - What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
   themes go by it, and so does what mends a person's own colors. If you put words or marks on a
   ground where none stood before, or mix two colors, add a rule there. Otherwise nobody
@@ -1345,6 +1366,21 @@ When you build a screen:
   ID it would take the place of the first one. Where a canvas can be sent is one list, `useDestinations` in
   `places.tsx`. `goesAlong` in `along.ts` is all that a chat needs of the canvases that belong to it, and
   `pictureOfScreen` in `screen-picture.ts` answers for the picture of a working screen.
+- **A screen that is HTML** is such a `frame` too. Its body names a line of `canvas_screens`
+  (`customData.screen`), and only `crates/core/src/canvas/screens.rs` changes that name: whatever a window
+  sends there, the thing keeps its own, or a drag would bring an old version back. The page goes by
+  `CanvasThing::screen`. **What an agent wrote never runs.** It is cleaned by `canvas/html.rs`, with
+  `canvas/css.rs` for its styles, before it is saved, and it stands in a frame without scripts at `/frame`,
+  which has a policy of its own. The window cleans nothing by itself. A page that is too deep or has too many
+  parts is refused before it is read, or one page could hold up everybody who writes. The frames lie below
+  Excalidraw's canvas, so no press ever reaches what is in them: `frames.ts` asks the page inside which part
+  is below the pointer. A part goes by its path, counted by elements from the body, in the core and in the
+  window alike. Only the window knows where a part is, and only the core (`find_again`) which one it is in
+  another version. The look of a project is a field of the project (`Field::Look`).
+  Every picture of a screen, for a note or a list, is its page written into an SVG by `addressOf` in
+  `frames.ts`, from a real frame: only there the styles are worked out, and the page's own policy refuses
+  them elsewhere. A screen that is pasted, on the same canvas too, is one of its own: `bring` copies its HTML,
+  and its history starts there.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

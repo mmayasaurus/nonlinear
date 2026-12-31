@@ -21,6 +21,7 @@ pub enum TrashKind {
     /// Its issues go along.
     Project,
     Label,
+    Template,
     /// An entry of the shared brain.
     Fact,
     /// It is retired then. It never stands in the list of the trash and can't be removed for
@@ -28,12 +29,21 @@ pub enum TrashKind {
     Crew,
     /// Everything in it goes along.
     Team,
+    View,
+    OwnField,
     /// A chat with an AI model, with what was said in it and the files that went along.
     Chat,
+    /// A message outside an issue. Issue rooms use Comment.
+    Message,
+    Page,
+    /// A look that was saved under a name.
+    Look,
+    /// A font of the owner's own, with its files.
+    Font,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 12] = [
+    pub const ALL: [TrashKind; 19] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -42,10 +52,17 @@ impl TrashKind {
         TrashKind::Link,
         TrashKind::Project,
         TrashKind::Label,
+        TrashKind::Template,
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
+        TrashKind::View,
+        TrashKind::OwnField,
         TrashKind::Chat,
+        TrashKind::Message,
+        TrashKind::Page,
+        TrashKind::Look,
+        TrashKind::Font,
     ];
 }
 
@@ -154,6 +171,8 @@ pub struct Holds {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub folder: Option<ChatFolder>,
+    #[serde(default)]
+    pub pages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.
@@ -359,8 +378,8 @@ pub struct GoneFile {
 impl fmt::Display for GoneFile {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let now = match self.removed {
-            false => "is in the trash now",
-            true => "was removed for good",
+            false => "is now in Trash",
+            true => "was permanently removed",
         };
         write!(f, "It came with file number {}, which {now}.", self.id)
     }

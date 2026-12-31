@@ -73,7 +73,7 @@ type Groups = [(&'static str, Value)];
 
 /// Looks which hooks of a Nonlinear are in a file.
 pub(crate) fn look(text: &str, program: AiProgram, groups: &Groups) -> Result<There, Odd> {
-    let root = read(text)?;
+    let root = read(text, program)?;
     let (mut outdated, mut fits) = (0, true);
     let mut found = vec![false; groups.len()];
     for event in events(&root)? {
@@ -114,12 +114,17 @@ pub(crate) fn add(text: Option<&str>, program: AiProgram, groups: &Groups) -> Re
     };
     let all: Vec<_> = groups.iter().collect();
     let Some(text) = text else {
-        let text = format!("{{\n  {}\n}}\n", block(&all));
+        let schema = if program == AiProgram::Muse {
+            "\"schema_version\": 1,\n  "
+        } else {
+            ""
+        };
+        let text = format!("{{\n  {schema}{}\n}}\n", block(&all));
         let lines = text.lines().map(str::to_owned).collect();
         let moves = 0;
         return Ok(Changed { text, lines, moves });
     };
-    let root = read(text)?;
+    let root = read(text, program)?;
     let mut goes_in: Vec<(Range<usize>, String)> = Vec::new();
     let hooks = member_of(&root, "hooks")?;
     if let Some(hooks) = hooks {
@@ -157,6 +162,12 @@ pub(crate) fn add(text: Option<&str>, program: AiProgram, groups: &Groups) -> Re
             };
             goes_in.push(at(hooks.value.start + 1, words));
         }
+    } else if program == AiProgram::Muse {
+        // Muse reads its version before any other setting.
+        let last = members(&root)?
+            .last()
+            .ok_or_else(|| Odd("Check the Muse settings first.".into()))?;
+        goes_in.push(at(last.value.end, format!(",\n  {}", block(&all))));
     } else {
         let words = match members(&root)?.is_empty() {
             true => block(&all),
@@ -223,7 +234,7 @@ struct Other {
 }
 
 fn others(text: &str, program: AiProgram) -> Result<Vec<Other>, Odd> {
-    let root = read(text)?;
+    let root = read(text, program)?;
     let mut others = Vec::new();
     for event in events(&root)? {
         for (nth, group) in list(event)?.iter().enumerate() {
@@ -286,7 +297,7 @@ fn lines_of(piece: &str) -> impl Iterator<Item = String> {
 
 /// The next piece to take out, or nothing if none is left.
 fn next_to_cut(text: &str, program: AiProgram) -> Result<Option<Range<usize>>, Odd> {
-    let root = read(text)?;
+    let root = read(text, program)?;
     let Some(hooks) = member_of(&root, "hooks")? else {
         return Ok(None);
     };
@@ -426,14 +437,14 @@ fn part(text: &str, node: &Node) -> Value {
 fn members(node: &Node) -> Result<&[Member], Odd> {
     match &node.kind {
         Kind::Object(members) => Ok(members),
-        _ => odd("Its hooks aren't written in the way that Nonlinear knows."),
+        _ => odd("Nonlinear doesn't recognize the format of these hooks."),
     }
 }
 
 fn list(member: &Member) -> Result<&[Node], Odd> {
     match &member.value.kind {
         Kind::Array(all) => Ok(all),
-        _ => odd("Its hooks aren't written in the way that Nonlinear knows."),
+        _ => odd("Nonlinear doesn't recognize the format of these hooks."),
     }
 }
 
@@ -441,9 +452,7 @@ fn member_of<'a>(node: &'a Node, name: &str) -> Result<Option<&'a Member>, Odd> 
     let mut found = members(node)?.iter().filter(|one| one.name == name);
     let first = found.next();
     if found.next().is_some() {
-        return odd(
-            "Something stands in it twice, so nobody can tell which one its program goes by.",
-        );
+        return odd("A duplicate entry makes it unclear which value the program uses.");
     }
     Ok(first)
 }
@@ -458,7 +467,7 @@ fn events(root: &Node) -> Result<&[Member], Odd> {
 // ---- Reading ----
 
 /// Finds out where everything is. Only a whole object of JSON gets that far.
-fn read(text: &str) -> Result<Node, Odd> {
+fn read(text: &str, program: AiProgram) -> Result<Node, Odd> {
     if text.starts_with('\u{feff}') {
         return odd(
             "It begins with an invisible mark (a byte order mark), which doesn't belong in JSON. \
@@ -468,11 +477,22 @@ fn read(text: &str) -> Result<Node, Odd> {
     if let Err(why) = serde_json::from_str::<Value>(text) {
         // Only where: its own words could name something that is in there.
         return Err(Odd(format!(
-            "It isn't valid JSON. It goes wrong in line {}. Correct that, then look again.",
+            "Invalid JSON on line {}. Correct it and check again.",
             why.line()
         )));
     }
     let root = Reader { text, at: 0 }.node();
+    if program == AiProgram::Muse {
+        let first = members(&root)?.first();
+        let schema = member_of(&root, "schema_version")?;
+        if !first.is_some_and(|one| one.name == "schema_version")
+            || !schema.is_some_and(|one| part(text, &one.value) == 1)
+        {
+            return odd(
+                "Muse settings must start with schema_version set to 1. Check the file in Muse first.",
+            );
+        }
+    }
     match root.kind {
         Kind::Object(_) => Ok(root),
         _ => odd("It is JSON, but not settings: those begin with \"{\"."),

@@ -47,7 +47,7 @@ export function EndClaimQuestion({ ending, statuses, to = null, about, onYes, on
   return (
     <Ask
       {...where}
-      title={to === null ? `End ${crew}’s claim?` : `Give it to ${to}, and end ${crew}’s claim?`}
+      title={to === null ? `End ${crew}’s claim?` : `End ${crew}’s claim and reassign it to ${to}?`}
       about={about}
       width={300}
       onClose={onClose}
@@ -62,7 +62,7 @@ export function EndClaimQuestion({ ending, statuses, to = null, about, onYes, on
               onYes()
             }}
           >
-            {to === null ? 'End the claim' : `Give it to ${to}`}
+            {to === null ? 'End claim' : `Reassign to ${to}`}
           </Button>
           <Button onPress={onClose}>Leave it</Button>
         </>

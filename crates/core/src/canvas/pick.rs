@@ -1,7 +1,7 @@
 //! The name of a canvas, the design that was picked on it, and where it is linked. All are edits like
 //! any other, so the history, undo and "changed since" are those of an edit.
 use nonlinear_wire::{CanvasPick, Field};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use super::{links, thing};
@@ -38,6 +38,37 @@ pub(crate) fn now(conn: &Connection, canvas: &Thing, field: Field) -> Result<Val
         Field::Links => Ok(json!(links::of(conn, canvas.id)?)),
         _ => Err(nobody_knows(canvas, field)),
     }
+}
+
+/// A design becomes one issue at a time, as a note does.
+pub(crate) fn becomes(tx: &Tx, canvas: i64, design: u32, issue: i64) -> Result<(), CoreError> {
+    super::get(tx.conn, tx.ctx.actor, canvas)?;
+    let made: Option<i64> = tx
+        .conn
+        .query_row(
+            "SELECT made_issue FROM canvas_things WHERE canvas_id=?1 AND n=?2",
+            [canvas, i64::from(design)],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| {
+            CoreError::Invalid("That design isn’t on the canvas. Pick another one.".into())
+        })?;
+    if let Some(there) = crate::access::visible_issue_id(tx.conn, tx.ctx.actor, made)? {
+        return Err(CoreError::Invalid(format!(
+            "An issue already exists for this design. Add your changes to {there}."
+        )));
+    }
+    tx.conn.execute(
+        "UPDATE canvas_things SET made_issue=?1 WHERE canvas_id=?2 AND n=?3",
+        [issue, canvas, i64::from(design)],
+    )?;
+    tx.event(
+        "canvas.issue",
+        Some(issue),
+        Value::Null,
+        json!({"canvas":canvas,"thing":design}),
+    )
 }
 
 pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {

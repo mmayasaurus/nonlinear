@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::shell::from_a_shell;
-use crate::{AiProgram, for_a_shell};
+use crate::{AiProgram, HookFormat, for_a_shell};
 
 /// The command of `non` that a program runs.
 pub const HOOK: &str = "hook";
@@ -80,12 +80,24 @@ pub fn hook_groups(
         // Codex runs the one above, whether or not the tool did what it should.
         ("PostToolUseFailure", run(5)),
         ("Stop", run(5)),
+        ("SubagentStart", run(5)),
+        ("SubagentStop", run(5)),
         ("SessionEnd", run(3)),
     ];
-    match program {
-        AiProgram::Claude => {}
-        AiProgram::Codex => groups.retain(|(event, _)| *event != "PostToolUseFailure"),
-        AiProgram::Antigravity => groups.clear(),
+    match program.facts().hooks {
+        Some(HookFormat::Claude) => {}
+        Some(HookFormat::Codex) => groups.retain(|(event, _)| *event != "PostToolUseFailure"),
+        Some(HookFormat::Grok | HookFormat::Muse | HookFormat::Kimi) => {
+            // These programs don't all support an asynchronous command before a tool.
+            // Only programs with helper hooks can report background tasks.
+            groups.retain(|(event, _)| {
+                !matches!(*event, "PreToolUse" | "SubagentStart" | "SubagentStop")
+            });
+            if program.facts().hooks == Some(HookFormat::Kimi) {
+                groups.retain(|(event, _)| *event != "PostToolUseFailure");
+            }
+        }
+        None => groups.clear(),
     }
     groups
 }

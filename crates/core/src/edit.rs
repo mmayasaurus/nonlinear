@@ -112,6 +112,39 @@ fn edit_these(tx: &Tx, edits: &[Edit], is_new: bool, purpose: Purpose) -> Result
     for (one, edit) in each() {
         make(tx, one, purpose).map_err(|error| asked_as(error, &edit.what))?;
     }
+    if matches!(purpose, Purpose::Change) {
+        for one in &planned {
+            if one
+                .changes
+                .iter()
+                .any(|(_, change)| matches!(change.field, Field::StartsOn | Field::DueOn))
+            {
+                check_dates(tx.conn, &one.thing)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check both ends after the whole step. A move can pass the old due date.
+pub(crate) fn check_dates(conn: &Connection, thing: &Thing) -> Result<(), CoreError> {
+    let start = thing.column(conn, "starts_on")?;
+    let due = thing.column(conn, "due_on")?;
+    dates_in_order(&thing.name, start.as_str(), due.as_str())
+}
+
+pub(crate) fn dates_in_order(
+    name: &str,
+    start: Option<&str>,
+    due: Option<&str>,
+) -> Result<(), CoreError> {
+    if let (Some(start), Some(due)) = (start, due)
+        && start > due
+    {
+        return Err(CoreError::Invalid(format!(
+            "The due date for {name} is before the start date. Choose {start} or later, or change the start date."
+        )));
+    }
     Ok(())
 }
 
@@ -448,8 +481,8 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
 /// them, so nobody should ever see it.
 pub(crate) fn nobody_knows(thing: &Thing, field: Field) -> CoreError {
     CoreError::Internal(format!(
-        "Nonlinear doesn't know how to change the {} of {}, so nothing was saved. This is a bug \
-         in Nonlinear.",
+        "Nonlinear doesn't know how to change the {} of {}, so nothing was saved. This is a bug in \
+         Nonlinear.",
         field.called(),
         thing.name
     ))

@@ -12,10 +12,10 @@ export interface SearchHit extends Hit {
   row?: IssueRow | undefined
 }
 
-export type HitGroup = 'issues' | 'comments' | 'files' | 'brain'
+export type HitGroup = 'issues' | 'comments' | 'files' | 'brain' | 'pages'
 export type HitChoice = 'all' | HitGroup
 
-const names: Record<HitGroup, string> = { issues: 'Issues', comments: 'Comments', files: 'Files', brain: 'Shared brain' }
+const names: Record<HitGroup, string> = { issues: 'Issues', comments: 'Comments', files: 'Files', brain: 'Shared brain', pages: 'Pages' }
 const order = Object.keys(names) as HitGroup[]
 export const hitChoices: readonly { id: HitChoice; name: string }[] = [
   { id: 'all', name: 'Everything' },
@@ -23,7 +23,7 @@ export const hitChoices: readonly { id: HitChoice; name: string }[] = [
 ]
 
 const groupOf = ({ kind }: Hit): HitGroup =>
-  kind === 'issue' ? 'issues' : kind === 'comment' ? 'comments' : kind === 'file' ? 'files' : 'brain'
+  kind === 'issue' ? 'issues' : kind === 'comment' ? 'comments' : kind === 'file' ? 'files' : kind === 'page' ? 'pages' : 'brain'
 
 export function countOf(hits: readonly SearchHit[], choice: HitChoice): number {
   return choice === 'all' ? hits.length : hits.filter((one) => groupOf(one) === choice).length
@@ -64,7 +64,7 @@ export function aboutFile({ id, title, versions }: Hit): string {
 
 /** Before the words of a fact: who it is from. */
 export function saidBy({ kind, by }: Hit): string | undefined {
-  const verb = ({ learned: 'Learned', decision: 'Decided', rule: 'A rule' } as Record<string, string>)[kind]
+  const verb = ({ learned: 'Learned', decision: 'Decided', rule: 'Rule' } as Record<string, string>)[kind]
   return verb && `${verb} by ${by === 'owner' ? 'you' : by}`
 }
 

@@ -116,6 +116,8 @@ enum Others {
     Wearing,
     /// Those that have a pull request in a repository, by the repository's number.
     OfRepo,
+    /// Issues whose field may have been renamed, hidden or restored.
+    OfField,
     /// All of a team and those that show something of one of them, by the team's number.
     OfTeam,
     /// Nobody can tell any more, because what they went by is gone.
@@ -128,9 +130,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
         | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.starts_on" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order"
+        | "issue.owners" | "issue.priority" | "issue.not_related" | "issue.relate"
+        | "issue.title" | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
@@ -138,7 +140,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
         | "issue.type" => (&[Part::Inbox], Others::None),
-        "issue.create" | "issue.outside" => (&[], Others::Tied),
+        "template.save" => (&[Part::Teams], Others::None),
+        "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
+        "team.triage" => (&[Part::Teams], Others::None),
+        "issue.outside" => (&[], Others::Tied),
+        "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
@@ -149,7 +155,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks, Part::Inbox, Part::Trash], Others::Naming),
+        "issue.team" => (
+            &[Part::Asks, Part::Inbox, Part::Trash, Part::Views],
+            Others::Naming,
+        ),
         "status.add"
         | "status.hidden"
         | "status.position"
@@ -173,6 +182,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.health"
         | "project.labels"
         | "project.lead"
+        | "project.look"
         | "project.name"
         | "project.orchestrator"
         | "project.priority"
@@ -215,11 +225,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
+        "page.new" | "page.version" | "page.change" | "page.check" | "page.wrong"
+        | "page.settle" => (&[Part::Pages], Others::None),
+        "page.trash" | "page.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
-            (&[], Others::None)
-        }
+        "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
+        | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.
@@ -242,29 +254,56 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // A team shows who checks the work of each of its projects that isn't in the trash.
         "project.put_back" | "project.trash" => (
-            &[Part::Trash, Part::Projects, Part::Brain, Part::Teams],
+            &[
+                Part::Trash,
+                Part::Projects,
+                Part::Brain,
+                Part::Teams,
+                Part::Snooze,
+                Part::Inbox,
+            ],
             Others::None,
         ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
-        "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
+        "crew.bring_back" | "crew.retire" => {
+            (&[Part::Crew, Part::Inbox, Part::Names], Others::None)
+        }
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
-        "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
-        | "chat.tune" | "mac_engine.change" | "mac_model.add" | "mac_model.away"
-        | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
-            (&[Part::Chats], Others::None)
+        "company_key.change" | "company_key.limit" | "company_key.pick" | "chat.again"
+        | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
+        | "mac_engine.change" | "mac_model.add" | "mac_model.away" | "mac_model.back"
+        | "mac_model.change" | "mac_model.open" | "tuning.usual" => (&[Part::Chats], Others::None),
+        "issue.reaction" => (&[Part::Inbox], Others::None),
+        "own_field.save" | "own_field.trash" | "own_field.put_back" => {
+            (&[Part::Fields, Part::Trash], Others::OfField)
         }
-        "canvas.new" | "canvas.change" | "canvas.link" | "canvas.pick" | "canvas.title" => {
-            (&[Part::Canvases], Others::None)
+        "issue.own" => (&[], Others::None),
+        "issue.snooze" | "issue.snooze_time" | "issue.woke" => {
+            (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None)
         }
+        "owner.favorites" => (&[Part::Views], Others::None),
+        "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
+        "message.put_back" | "message.trash" => {
+            (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
+        }
+        "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.link" | "canvas.pick"
+        | "canvas.title" => (&[Part::Canvases], Others::None),
         "note.add" | "note.answer" | "note.issue" | "note.settle" | "note.seen" => {
             (&[Part::Notes], Others::None)
         }
         "canvas.trash" | "canvas.put_back" | "note.trash" | "note.put_back" => {
             (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
         }
+        "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
+        "room.read" | "room.list" | "room.hide" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
+        "look.wear" => (&[Part::Prefs], Others::None),
+        "font.add" | "font.name" | "look.add" | "look.name" => (&[Part::Looks], Others::None),
+        "font.put_back" | "font.trash" | "look.put_back" | "look.trash" => {
+            (&[Part::Trash, Part::Looks], Others::None)
+        }
         _ => return None,
     })
 }
@@ -274,10 +313,16 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
 fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
-        "claim.end" | "claim.start" => &[Part::Crew],
+        "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
+        "claim.told" | "issue.status" | "issue.title" => &[Part::Rooms],
+        "comment.add" => &[Part::Rooms, Part::Inbox],
+        "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
-        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],
+        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain, Part::Snooze],
+        "team.trash" | "team.put_back" | "project.trash" | "project.put_back" | "crew.rename" => {
+            &[Part::Pages]
+        }
         _ => &[],
     }
 }
@@ -295,6 +340,9 @@ const SINCE: &str = "
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
+            WHEN 'own_field.save' THEN after ->> 'own_field'
+            WHEN 'own_field.trash' THEN after ->> 'own_field'
+            WHEN 'own_field.put_back' THEN after ->> 'own_field'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
             -- It is about no issue, and all that have a live claim go by it.
@@ -443,6 +491,10 @@ impl Others {
     fn go_by(self, conn: &Connection, by: Vec<i64>) -> Result<Vec<i64>, CoreError> {
         let sql = match self {
             Others::None | Others::Unknown => return Ok(Vec::new()),
+            Others::OfField => {
+                "SELECT issue_id FROM issue_fields
+                 WHERE field_id IN (SELECT value FROM json_each(?1)) AND value IS NOT NULL"
+            }
             Others::Parents => return Ok(by),
             Others::SameFiles => return with_the_same_files(conn, &by),
             Others::Tied => {
@@ -475,6 +527,16 @@ impl Others {
                  UNION
                  SELECT issue_id FROM issue_owners
                  WHERE crew_id IN (SELECT value FROM json_each(?1))
+                 UNION
+                 SELECT issue_id FROM reactions WHERE taken_back_at IS NULL
+                   AND author IN (SELECT 'crew:' || value FROM json_each(?1))
+                 UNION
+                 SELECT issue_id FROM issue_fields WHERE value IS NOT NULL
+                   AND author IN (SELECT 'crew:' || value FROM json_each(?1))
+                 UNION
+                 SELECT v.issue_id FROM issue_fields v JOIN own_fields f ON f.id=v.field_id
+                 WHERE json_type(v.value)='integer' AND json_extract(f.kind, '$') = 'person'
+                   AND v.value IN (SELECT CAST(value AS TEXT) FROM json_each(?1))
                  UNION
                  SELECT id FROM issues
                  WHERE created_by IN (SELECT 'crew:' || value FROM json_each(?1))"

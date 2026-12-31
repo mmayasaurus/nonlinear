@@ -35,6 +35,7 @@ import './triage.css'
 export interface TriageProps extends OfTeams {
   /** Those that have Triage, in their order. With several the page has a part for each. */
   teams: readonly TriageTeam[]
+  show?: typeof Shown
 }
 
 /** What the page has whatever team an issue is of. */
@@ -64,24 +65,24 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
   onJudge: (issues: readonly string[], verdict: TriageVerdict) => Promise<unknown>
   /** `from`: how it was put away when the owner chose the day, and nothing if it wasn't. If that is
       something else by then, the server says no: somebody else has put it away meanwhile. */
-  onPutAway: (issue: string, until: string | null, from: InTriage['away']) => Promise<unknown>
-  /** A comment with the question. Until somebody writes, the issue is put away without a day.
+  onPutAway: (issue: string, until: NonNullable<InTriage['away']>, from: InTriage['away']) => Promise<unknown>
+  /** A comment with the question. Until the next update, the issue is put away without a day.
       `from`: as with `onPutAway`. */
   onAskBack: (issue: string, question: string, from: InTriage['away']) => Promise<unknown>
   /** Takes a suggestion, or turns it down. It says what the owner saw in that field. */
-  onSettle: (settle: Settle) => Promise<unknown>
+  onSettle?: (settle: Settle) => Promise<unknown>
   /** Links the issue to one that has to do with it. */
-  onRelate: (issue: string, other: string) => Promise<unknown>
+  onRelate?: (issue: string, other: string) => Promise<unknown>
   /** Whether what the agents of a team find waits here from now on. `team`: its prefix. */
-  onWait: (team: string, waits: boolean) => Promise<unknown>
+  onWait?: (team: string, waits: boolean) => Promise<unknown>
   /** `edit` of the store, for what is picked. The store shows it at once, and the window says so
       if it is refused. What was missing for "Take it" comes here too, and `onJudge` is only
       called after the yes to it. */
   onEdit: (edits: Edit[]) => Promise<unknown>
   /** Issues that one can be a duplicate of. `null` while they are looked for. With nothing
       typed those that are most like it would be good ones. */
-  found: readonly FoundIssue[] | null
-  onSearch: (typed: string) => void
+  found?: readonly FoundIssue[] | null
+  onSearch?: (typed: string) => void
   /** `useScreenKeys` of the window. */
   useKeys: (where: () => Exclude<Where, 'dialog'>, act: (does: Does) => boolean) => void
   /** Why nothing can be changed now. What is being written can still be written. */
@@ -93,7 +94,7 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
     An answer goes out at the press, and the next issue is open at once. If the server says no,
     the issue is back in its place, a message says why, and nothing that was written is lost. */
 export function Triage(props: TriageProps) {
-  const { teams, waiting, sent, known: { crew }, today, open, onOpen } = props
+  const { teams, waiting, sent, known: { crew }, today, open, onOpen, show: Show = Shown } = props
   const here = waiting.filter(({ id }) => !isGone(sent[id]))
   const parts = teams.map((its) => ({ its, ...sortTriage(here.filter(({ id }) => isOf(id, its.team))) }))
   const { away } = sortTriage(here)
@@ -111,13 +112,13 @@ export function Triage(props: TriageProps) {
   if (was !== shown) {
     setWas(shown)
     // Nobody here did that, so whoever can't see it is told.
-    if (was !== undefined && shown === undefined && was.id !== own) setSaid(`${was.id} isn’t in Triage any more.`)
+    if (was !== undefined && shown === undefined && was.id !== own) setSaid(`${was.id} is no longer in Triage.`)
     // What becomes of it from now on is no longer the answer that was given here.
     if (shown !== undefined && shown.id === own) setOwn(null)
     if (was?.id === shown?.id && was?.away === null && shown?.away) {
       // It stays open. So its line has to be in sight, and the focus goes there with it.
       setUnfolded(true)
-      setSaid(`${shown.id} was put away${forHowLong(shown.away.until, today)}`)
+      setSaid(`${shown.id} was deferred${forHowLong(shown.away.until_ms ?? shown.away.until, today)}`)
     }
   }
   /** What waits now, for an answer that comes later. */
@@ -190,7 +191,7 @@ export function Triage(props: TriageProps) {
   const its = teams.find(({ team }) => shown && isOf(shown.id, team)) ?? teams[0]
   const head = {
     title: 'Triage',
-    ...(count > 0 && { sub: count === 1 ? '1 waits for your yes. No agent begins on it before that.' : `${String(count)} wait for your yes. No agent begins on them before that.` }),
+    ...(count > 0 && { sub: count === 1 ? '1 issue needs your approval before an agent can start.' : `${String(count)} issues need your approval before agents can start.` }),
     ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{several ? `Rules of ${its.team.name}` : 'Rules'}</Button> }),
   }
   if (here.length === 0) {
@@ -239,7 +240,7 @@ export function Triage(props: TriageProps) {
         />
         {shown && its ? (
           <Goes key={shown.id} returnTo={goOn} isOwn={() => answered.current?.id === shown.id}>
-            <Shown
+            <Show
               {...props}
               {...its}
               issue={shown}
@@ -248,7 +249,7 @@ export function Triage(props: TriageProps) {
               rests={rests}
               onAnswer={(answer, then, first = [], away = null) => {
                 const { id } = shown
-                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away.until, away), then)
+                if ('put_away' in answer) send(shown, answer, () => props.onPutAway(id, answer.put_away, away), then)
                 else if ('ask_back' in answer) send(shown, answer, () => props.onAskBack(id, answer.ask_back.question, away), then)
                 else if (first.length > 0) send(shown, answer, () => takeWith(id, answer, first), then)
                 else send(shown, answer, () => props.onJudge([id], answer), then)
@@ -256,7 +257,7 @@ export function Triage(props: TriageProps) {
             />
           </Goes>
         ) : (
-          <Quiet>{count === 0 ? <Nothing {...props} /> : <Empty title="This isn’t here any more.">Choose something else at the left.</Empty>}</Quiet>
+          <Quiet>{count === 0 ? <Nothing {...props} /> : <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>}</Quiet>
         )}
       </Panes>
     </Screen>
@@ -288,7 +289,7 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
   const awayId = useId()
   return (
     <div ref={around} className="triage-lists">
-      {groups.length > 0 && <PaneLines label="What waits for your yes" groups={groups} open={open} onOpen={onOpen} />}
+      {groups.length > 0 && <PaneLines label="Awaiting approval" groups={groups} open={open} onOpen={onOpen} />}
       {away.length > 0 && (
         <>
           <MayBeOff
@@ -301,11 +302,11 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
             }}
           >
             <span className="triage-away-caret"><Icon name="chevron" size={13} color="mut" /></span>
-            <strong>Put away</strong>
+            <strong>Deferred</strong>
             <span className="triage-away-note">{awaySays}</span>
           </MayBeOff>
           <div id={awayId} className="triage-away-lines" hidden={!isUnfolded}>
-            {below.length > 0 && <PaneLines label="Put away" groups={below} open={open} onOpen={onOpen} />}
+            {below.length > 0 && <PaneLines label="Deferred" groups={below} open={open} onOpen={onOpen} />}
           </div>
         </>
       )}
@@ -315,20 +316,20 @@ function Lists({ ref, groups, away, awaySays, isUnfolded, onUnfold, open, onOpen
 
 /** What VoiceOver hears about an answer. */
 function whatHappened(id: string, answer: TriageAnswer, today: string): string {
-  if ('take' in answer) return `${id} goes to ${answer.take.to}.`
-  if ('decline' in answer) return `${id} is declined.`
+  if ('take' in answer) return `Moved ${id} to ${answer.take.to}.`
+  if ('decline' in answer) return `Declined ${id}.`
   if ('duplicate' in answer) return `${id} is a duplicate of ${answer.duplicate.of}.`
-  if ('ask_back' in answer) return `You asked about ${id}. It is put away${forHowLong(null, today)}`
-  return `${id} is put away${forHowLong(answer.put_away.until, today)}`
+  if ('ask_back' in answer) return `You asked about ${id}. It’s deferred${forHowLong(null, today)}`
+  return `Deferred ${id}${forHowLong(answer.put_away.until_ms ?? answer.put_away.until, today)}`
 }
 
 /** The end of a sentence that says that one is put away. */
-const forHowLong = (until: string | null, today: string) => (until === null ? ` ${comesBack(until, today)}.` : `. It ${comesBack(until, today)}.`)
+const forHowLong = (until: string | number | null, today: string) => (until === null ? ` ${comesBack(until, today)}.` : `. It ${comesBack(until, today)}.`)
 
 /** After a no, what became of the issue. Mostly somebody else has answered it meanwhile. */
 function whatNow(now: InTriage | undefined, id: string): string {
-  if (!now) return `Your answer to ${id} didn’t count. It isn’t in Triage any more.`
-  return now.away ? `Your answer to ${id} didn’t count. It is put away.` : `${id} waits for your answer again.`
+  if (!now) return `Couldn’t save your answer for ${id}. It is no longer in Triage.`
+  return now.away ? `Couldn’t save your answer for ${id}. It’s deferred.` : `${id} needs your answer again.`
 }
 
 /** Around what is open: it goes with its issue, also while the focus is in it. */
@@ -353,7 +354,7 @@ function Lost({ waiting, sent, teams, known, useAllDrafts, write }: TriageProps)
         gone={(key) => {
           const [about, name] = of(key)
           if (isGone(sent[about]) || waiting.some(({ id }) => id === about)) return null
-          return `${places[name] ?? ''} ${about}, which isn’t in Triage any more`
+          return `${places[name] ?? ''} ${about}, which is no longer in Triage`
         }}
         write={(key, text) => {
           const [about, name] = of(key)
@@ -385,7 +386,7 @@ function TeamHead({ team, count }: { team: TeamView; count: number }) {
 function Nothing({ teams, onWait, off }: TriageProps) {
   const asking = teams.find(({ isAsking }) => isAsking)
   const named = (words: string, { name }: TeamView) => (teams.length > 1 ? `${name}: ${words}` : words)
-  if (asking) {
+  if (asking && onWait) {
     const { team } = asking
     return (
       <FirstQuestion
@@ -397,13 +398,13 @@ function Nothing({ teams, onWait, off }: TriageProps) {
     )
   }
   return (
-    <Empty icon="triage" title="Nothing waits for your yes" note={`You can change this at any time in the settings of ${teams.length > 1 ? 'each' : 'the'} team.`}>
+    <Empty icon="triage" title="Nothing needs approval" note="Move an issue to Triage to review it here. Change which issues arrive automatically in team settings.">
       {teams.map(({ team, settings }) => (
         <span key={team.prefix} className="triage-nothing">
           <Words>
             {named(settings.agents_wait
-              ? 'What your agents find while they work waits here, and no agent begins on it before your yes.'
-              : `What your agents find while they work goes straight to ${todoOf(team)}. What somebody sends from outside waits here.`, team)}
+              ? 'Outside submissions and issues your agents find wait here for approval. Agents can add sub-issues to work they’ve claimed on this team without waiting.'
+              : `Issues your agents find go straight to ${todoOf(team)}. Outside submissions wait here.`, team)}
           </Words>
         </span>
       ))}
@@ -425,11 +426,11 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
     <div ref={box}>
       <Empty
         icon="triage"
-        title="Nothing waits for your yes"
+        title="Nothing needs approval"
         actions={
           <>
             <Button look="primary" size="large" off={off} isPending={isSending && asked === true} isDisabled={isSending && asked === false} onPress={() => { say(true) }}>
-              Yes, let it wait here first
+              Require approval
             </Button>
             <Button look="quiet" size="large" off={off} isPending={isSending && asked === false} isDisabled={isSending && asked === true} onPress={() => { say(false) }}>
               Leave it as it is
@@ -452,7 +453,7 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
 // ---------- The lists at the left ----------
 
 function lineSaid(issue: InTriage, today: string) {
-  const more = issue.away ? comesBack(issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
+  const more = issue.away ? comesBack(issue.away.until_ms ?? issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while at ${issue.found_at}`
   return [filedBy(issue), issue.id, issue.title, more].filter(Boolean).join(', ')
 }
 
@@ -469,7 +470,7 @@ function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView
         </span>
         <span className="waits-what"><Title>{issue.title}</Title></span>
         {issue.away ? (
-          <span className="waits-ended">{upper(comesBack(issue.away.until, today))}</span>
+          <span className="waits-ended">{upper(comesBack(issue.away.until_ms ?? issue.away.until, today))}</span>
         ) : issue.outside ? (
           <span className="triage-outside triage-wide"><FromOutside /></span>
         ) : (

@@ -75,9 +75,9 @@ test('New issue keeps existing Done means and Files visible in list mode and sho
   )
   expect(listMarkup).toContain('New issues in')
   expect(listMarkup).toContain('Reviewed by team')
-  expect(listMarkup).toContain('Added to every ticked issue.')
+  expect(listMarkup).toContain('Added to every selected issue.')
   expect(listMarkup).toContain('notes.txt')
-  expect(listMarkup).toContain('Attached to every ticked issue.')
+  expect(listMarkup).toContain('Attached to every selected issue.')
 
   const withTitle = renderToStaticMarkup(
     <NewIssue

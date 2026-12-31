@@ -3,7 +3,7 @@
 #[cfg(all(feature = "everyday", debug_assertions))]
 compile_error!("Only a release build may open the everyday data folder. Add --release.");
 #[cfg(all(feature = "everyday", feature = "trial"))]
-compile_error!("The app that the owner uses doesn't take orders from anybody. Leave out `trial`.");
+compile_error!("The everyday app can’t run in test mode. Leave out `trial`.");
 
 /// Tauri's feature `devtools` puts a web inspector into every window. Then a window has a method
 /// with this name of its own, that one is meant below, and it doesn't compile.

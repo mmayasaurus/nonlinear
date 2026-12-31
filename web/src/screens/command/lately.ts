@@ -185,35 +185,27 @@ export async function sendPendingLately(
   return { saved, dropped, halted }
 }
 
-/** Issue IDs named by any of these addresses, translated to their current IDs. */
-export function latelyIssueIds(addresses: readonly string[], calledNow: (id: string) => string): string[] {
-  const ids = new Set<string>()
-  for (const address of addresses) {
-    const id = issueAt(splitAddress(address).path)
-    if (id !== undefined) ids.add(calledNow(id))
-  }
-  return [...ids]
-}
-
-export interface LatelyFile {
+interface LatelyFile {
   id: number
   issue: string
 }
 
-/** Attachment IDs named by `/issue/:issue/file/:file` addresses, with current issue IDs. */
-export function latelyFileIds(addresses: readonly string[], calledNow: (id: string) => string): LatelyFile[] {
-  const out: LatelyFile[] = []
-  const seen = new Set<number>()
+/** A file needs the current issue ID as well as its own name. */
+export function latelyIds(addresses: readonly string[], calledNow: (id: string) => string) {
+  const issues = new Set<string>()
+  const files = new Map<number, LatelyFile>()
   for (const address of addresses) {
     const { path } = splitAddress(address)
-    const [, issue, file] = /^\/issue\/([^/]+)\/file\/([1-9]\d{0,15})$/.exec(path) ?? []
-    if (issue === undefined || file === undefined) continue
+    const before = issueAt(path)
+    if (before === undefined) continue
+    const issue = calledNow(before)
+    issues.add(issue)
+    const file = /^\/issue\/[^/]+\/file\/([1-9]\d{0,15})$/.exec(path)?.[1]
+    if (file === undefined) continue
     const id = Number(file)
-    if (seen.has(id)) continue
-    seen.add(id)
-    out.push({ id, issue: calledNow(issue) })
+    if (!files.has(id)) files.set(id, { id, issue })
   }
-  return out
+  return { issues: [...issues], files: [...files.values()] }
 }
 
 export type LatelyIcon = IconName | { kind: 'status'; status: string } | { kind: 'project'; color: string | null }
@@ -234,6 +226,7 @@ export interface ResolveLatelyContext {
   rowOf: (id: string) => IssueRow | undefined
   calledNow: (id: string) => string
   icons: Readonly<Record<string, IconName | undefined>>
+  named?: ReadonlyMap<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>
   /** Current metadata for an attachment ID, `'gone'` if trashed/missing, or `undefined` if not
       yet loaded. */
   fileOf?: (id: number) => Pick<AttachedFile, 'name' | 'issue'> | 'gone' | undefined
@@ -302,7 +295,7 @@ function canonicalIdentity(address: string, built: readonly Built[], basics: Kno
 export function resolveLately(
   addresses: readonly string[],
   current: string,
-  { built, basics, rowOf, calledNow, icons, fileOf }: ResolveLatelyContext,
+  { built, basics, rowOf, calledNow, icons, fileOf, named }: ResolveLatelyContext,
 ): LatelyPlace[] {
   const here = canonicalIdentity(current, built, basics, calledNow)
   const seen = new Set<string>([here])
@@ -391,6 +384,14 @@ export function resolveLately(
       // Keep transient `?open=` on the target so Enter returns to the Inbox / Waiting entry that
       // was open last, while `identity` collapses all entries of that screen into one place.
       const target = canonicalPath + choices
+      const view = screen.address === '/view/:view'
+      const doc = (screen.address === '/docs' || at.page === 'pages') && new URLSearchParams(keptChoices).has('doc')
+      if (view || doc) {
+        const line = named?.get(view ? canonicalPath : identity)
+        if (!line) continue
+        if (push({ ...line, address: target, replaces: view ? `go to ${canonicalPath}` : undefined })) break
+        continue
+      }
       const extra = choicesNote(keptChoices, basics.crew)
       const icon: LatelyIcon = at.project
         ? { kind: 'project', color: at.project.color }
@@ -424,8 +425,9 @@ export function useLatelyFiles(files: readonly LatelyFile[]): ReadonlyMap<number
   const key = JSON.stringify(files)
   useEffect(() => {
     const items = JSON.parse(key) as LatelyFile[]
-    const stops = items.map(({ id, issue }) =>
-      store.watch({ file: { id, version: null } }, { issues: [issue], parts: ['trash'] }),
+    const stops = items.map(({ id }) =>
+      // The name stays the same. Lately drops trashed files before we need to ask again.
+      store.watch({ file: { id, version: null } }, { parts: [] }),
     )
     return () => {
       for (const stop of stops) stop()

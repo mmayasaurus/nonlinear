@@ -186,7 +186,7 @@ function Who({ row: { claim, status_kind: kind }, issue, known }: { row: IssueRo
           <Words>
             {claim ? `${whoName(claim.crew)} ${claim.kind === 'check' ? (claim.crew === OWNER ? 'are checking this' : 'is checking this') : claim.crew === OWNER ? 'have this' : 'has this'}`
             : did ? `${called(did.author)} did this`
-            : 'Nobody has it'}
+            : 'Unclaimed'}
           </Words>
         </strong>
         {claim && <span className="look-note">for <Lasting since={claim.since} />, heard from <Ago at={claim.last_heard} short /></span>}

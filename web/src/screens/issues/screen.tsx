@@ -1,4 +1,9 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { capsFor, issueViews } from '../../keys.ts'
+import { Keys } from '../../parts/keys.tsx'
+import { ViewActions, useSavedViews } from '../yours/saved-views.tsx'
+import type { SavedView } from '../../wire/SavedView.ts'
+import { Segments } from '../../parts/segments.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
@@ -9,9 +14,11 @@ import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { LiveCalendar } from '../calendar/live.tsx'
 import { copyLater } from '../copying.ts'
 import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
+import { LiveMap } from '../map/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
 import { counted } from '../said/said.ts'
@@ -19,11 +26,18 @@ import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { aboutOf } from '../panes/store.ts'
+import { useFields } from '../yours/live-fields.tsx'
+import { useSnoozing } from '../yours/live-snooze.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { LiveTable, tableFrom, useTableChoice } from '../table/live.tsx'
 import { MovingTeam } from '../team/moving.tsx'
+import { LiveTimeline } from '../timeline/live.tsx'
+import { arrange, rowsBySnooze } from './arrange.ts'
 import { useWithFinished } from './finished.ts'
-import { Issues } from './issues.tsx'
-import { useKeptView } from './kept-view.ts'
+import { Issues, type IssuesProps } from './issues.tsx'
+import { useKeptView, viewFrom } from './kept-view.ts'
+import { LiveFlagWhy } from './live-why.tsx'
 import { LiveLook } from './look-inside.tsx'
 import { usualView } from './view.ts'
 
@@ -69,11 +83,30 @@ interface PlaceProps {
   place: string
   label: string
   kept: string
-  team: TeamView
-  project?: ProjectView
+  team?: TeamView | undefined
+  project?: ProjectView | undefined
+  saved?: SavedView
 }
 
-function Place({ place, label, kept, team, project }: PlaceProps) {
+export function SavedIssues({ words }: ScreenProps) {
+  const { answer, problem } = useSavedViews()
+  const { teams, projects, labels } = useBasics()
+  const saved = answer?.find(({ id }) => String(id) === words['view'])
+  if (!saved) return <Screen title="Saved view"><p>{problem ?? (answer ? 'This view is unavailable. Check Trash.' : 'Opening view…')}</p></Screen>
+  const project = projects.find(({ id }) => id === saved.project)
+  const team = teams.find((one) => one.id === saved.team)
+  if ((saved.team !== null && !team) || (saved.project !== null && !project)) {
+    return <Screen title={saved.name}><p>This team or project is unavailable. Check Trash.</p></Screen>
+  }
+  const missing = viewFrom(saved.view).filter.some(({ by, any }) => by === 'label' && any.some((id) => id !== null && !labels.some((one) => one.id === id)))
+  return (
+    <Screen title={saved.name} sub={missing ? 'A label in this view is unavailable. Check Trash or change the filter.' : undefined}>
+      <Place key={saved.id} saved={saved} place={`saved-${String(saved.id)}`} label={saved.name} kept="Save to update this view" team={team} project={project} />
+    </Screen>
+  )
+}
+
+function Place({ place, label, kept, team, project, saved }: PlaceProps) {
   const store = useStore()
   const basics = useBasics()
   const off = useNotNow()
@@ -81,28 +114,33 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const undoing = useUndoing()
-  const [view, onView] = useKeptView(place)
+  const [view, onView] = useKeptView(place, usualView, saved?.view)
+  const { fields } = useFields(team?.prefix)
+  const snoozing = useSnoozing()
+  const choice = useTableChoice(place, saved?.table)
+  const [saving, setSaving] = useState(false)
   const work = useWorkBeside()
   const [open, onOpenColumns] = useKept<Readonly<Record<string, boolean>>>('columns', {})
   /** The issues that are about to go to another team, by their IDs. */
   const [moving, setMoving] = useState<readonly string[]>([])
   const today = useClock(dayAt)
 
-  const { projects, labels, crew } = basics
+  const { teams, projects, labels, crew } = basics
   const known = useMemo(
-    () => ({
-      teams: [team],
+    () => team ? ({
+      fields, teams: [team],
       projects: projects.filter((one) => one.team === team.prefix),
       labels: labels.filter((one) => one.team === null || one.team === team.prefix),
       crew,
-    }),
-    [team, projects, labels, crew],
+    }) : { fields, teams, projects, labels, crew },
+    [fields, team, teams, projects, labels, crew],
   )
-  const [prefix, of] = [team.prefix, project?.id]
-  const isHere = useCallback((row: IssueRow) => row.team === prefix && (of === undefined || row.project === of), [prefix, of])
-  const all = useRows({ team: prefix })
+  const [prefix, of] = [team?.prefix, project?.id]
+  const isHere = useCallback((row: IssueRow) => (prefix === undefined || row.team === prefix) && (of === undefined || row.project === of), [prefix, of])
+  const all = useRows(prefix === undefined ? {} : { team: prefix })
   const current = useMemo(() => (of === undefined ? all : all.filter(isHere)), [all, of, isHere])
-  const rows = useWithFinished(current, view.finished === 'all', isHere)
+  const rows = useWithFinished(current, view.layout !== 'map' && view.finished === 'all', isHere)
+  const here = useMemo(() => project ? [project] : known.projects, [project, known])
 
   /** What was refused is said by the window, with the server's own words. */
   const said = (text: string, ids: readonly string[]) => (events: readonly number[] = []) => { undoing.changed(text, events, ids) }
@@ -110,47 +148,100 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   const onTrash = (ids: string[]) => {
     const has = new Map(rows.map(({ id, claim }) => [id, hadOf(claim)]))
     // With whoever the question named: if somebody else has one of them by now, nothing goes.
-    const then = said(ids.length === 1 ? `${ids[0] ?? ''} is in the trash.` : `${counted(ids.length, 'issue')} are in the trash.`, ids)
+    const then = said(`Moved ${ids.length === 1 ? ids[0] ?? '' : counted(ids.length, 'issue')} to Trash.`, ids)
     undoing.sent(store.send({ owner: { trash: ids.map((id) => ({ kind: 'issue', id, held_by: has.get(id) ?? null })) } }, then).answer)
   }
+  const searchHere = useState<string | null>(null)
+  const focusAfterSwitch = useRef<'segment' | 'main' | null>(null)
+  const switcher = '.issues-bar > .segments-medium'
+  const changeView = (layout: typeof view.layout) => {
+    if (layout === view.layout) return
+    focusAfterSwitch.current = document.activeElement?.closest(switcher) ? 'segment' : 'main'
+    onView({ ...view, layout })
+  }
+  useLayoutEffect(() => {
+    if (!focusAfterSwitch.current) return
+    const main = document.querySelector('main')
+    const selected = focusAfterSwitch.current === 'segment' && main?.querySelector<HTMLElement>(`${switcher} .segment[data-selected]`)
+    focusAfterSwitch.current = null
+    ;(selected || main)?.focus({ preventScroll: true })
+  }, [view.layout])
   useScreenKeys(
-    () => (document.activeElement?.matches('[data-issue]') === true ? 'list' : 'page'),
-    // The rows take the keys for an issue themselves, and the window those for up and down.
-    () => false,
+    () => (document.activeElement?.closest('[data-issue]') ? 'list' : 'views'),
+    (does) => {
+      if (does === 'save-view') {
+        setSaving(true)
+        return true
+      }
+      const next = issueViews.find(({ key }) => key === does)
+      if (!next) return false
+      changeView(next.id)
+      return true
+    },
+  )
+  const ways = (
+    <>
+      <Segments label="How to look at the issues" size="medium" choices={issueViews} value={view.layout} onChange={changeView} />
+      <ViewActions place={team && !saved && !project ? aboutOf({ team: team.prefix }) : place} {...{ view, saved, saving, setSaving }} team={team?.id ?? null} project={project?.id ?? null} table={choice[0]}
+        reload={(next) => {
+          onView(viewFrom(next.view))
+          choice[1](tableFrom(next.table))
+        }}
+        copy={() => {
+          const list = arrange(rowsBySnooze(rows, view.snoozed, snoozing.of), view, today, known).flatMap((group) => group.rows.map((row) => `- ${row.id} ${row.title}`))
+          copyLater(label, Promise.resolve(list.join('\n')))
+        }} />
+    </>
   )
   const toMove = rows.filter(({ id }) => moving.includes(id))
+  const props: IssuesProps = {
+    snoozing,
+    ...work, label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, onTrash, off, ways, searchHere,
+    usual: usualView,
+    showsProject: project === undefined,
+    looks: LiveLook,
+    why: (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />,
+    onOpen: (id) => { go.to(addressOf('/issue/:issue', { issue: id })) },
+    onPlace: (to) => {
+      const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
+      undoing.sent(answer)
+      return answer
+    },
+    onMove: basics.teams.length > 1 ? setMoving : undefined,
+    onCopy: (ids) => {
+      const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
+      copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
+    },
+    onSearchEverything: isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined,
+    onNew: isBuilt('/new') ? onNew : undefined,
+    empty: (
+      <Empty
+        title="Nothing here yet"
+        icon="list"
+        actions={isBuilt('/new') && (
+          <>
+            <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
+            <span className="issue-board-empty-hint">or <Keys press={capsFor('new')} /></span>
+          </>
+        )}
+      >
+        Write down one thing that needs doing. You or an agent can pick it up.
+      </Empty>
+    ),
+  }
+  const show = () => {
+    switch (view.layout) {
+      case 'table': return <LiveTable {...props} choice={choice} place={place} />
+      case 'calendar': return <LiveCalendar {...props} place={place} projects={here} />
+      case 'timeline': return <LiveTimeline {...props} place={place} projects={here}
+        onDates={project && isBuilt('/project/:project/settings') ? () => { go.to(addressOf('/project/:project/settings', { project: project.id })) } : undefined} />
+      case 'map': return <LiveMap {...props} place={place} />
+      default: return <Issues {...props} />
+    }
+  }
   return (
     <>
-      <Issues
-        {...work}
-        {...{ label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, onTrash, off }}
-        usual={usualView}
-        showsProject={project === undefined}
-        looks={LiveLook}
-        onOpen={(id) => {
-          go.to(addressOf('/issue/:issue', { issue: id }))
-        }}
-        onPlace={(to) => {
-          const answer = store.place(to, said(to.from === to.status ? `${to.id} has another place in its column.` : `The status of ${to.id} was changed.`, [to.id]))
-          undoing.sent(answer)
-          return answer
-        }}
-        onMove={basics.teams.length > 1 ? setMoving : undefined}
-        onCopy={(ids) => {
-          const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
-          copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
-        }}
-        onSearchEverything={isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined}
-        empty={
-          <Empty
-            title="Nothing here yet"
-            icon="list"
-            actions={isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}
-          >
-            Write down one thing that needs doing. You or an agent can pick it up.
-          </Empty>
-        }
-      />
+      {show()}
       {toMove.length > 0 && <MovingTeam rows={toMove} onClose={() => { setMoving([]) }} />}
     </>
   )

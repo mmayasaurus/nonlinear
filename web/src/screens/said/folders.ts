@@ -76,7 +76,7 @@ export function savedFolders(unsaved: readonly UnsavedOp[]): 'saved' | 'saving' 
 
 /** "Asks once for each new folder · 5 folders, 1 waits for you" */
 export function sayFolders({ ask, folders, waiting }: { ask: boolean; folders: number; waiting: number }): string {
-  const asks = ask ? 'Asks once for each new folder' : 'Doesn’t ask about new folders'
+  const asks = ask ? 'Ask once per new folder' : 'Don’t ask about new folders'
   if (folders === 0) return `${asks} · No folders yet`
   const waits = waiting === 0 ? '' : waiting === 1 ? ', 1 waits for you' : `, ${String(waiting)} wait for you`
   return `${asks} · ${counted(folders, 'folder')}${waits}`
@@ -98,7 +98,7 @@ export function useFolderAnswer({ id, counts, answered_at }: NameFolder, useSend
     /** Why the server didn't take the last one. */
     refused: isThere ? undefined : refused,
     /** Which one that was. */
-    what: `“${tried ? 'Yes' : 'No'}” wasn’t saved.`,
+    what: `Couldn’t save your “${tried ? 'Yes' : 'No'}” answer.`,
     /** Says with it which answer the page shows. If there is a newer one by then, the server keeps
         that, and this one is refused. */
     say: (yes: boolean, then?: () => void) => {
@@ -148,7 +148,7 @@ export type Stands = boolean | null | 'open'
 export function sayElsewhere(other: Stands | undefined, now: Stands): string | undefined {
   if (other === undefined || other === 'open' || now === 'open') return undefined
   if (other === now) return now === null ? 'You turned this question off in another window.' : 'You answered this in another window.'
-  return other === null ? 'In another window you had just turned this question off. This answer came after that, and it counts.' : undefined
+  return other === null ? 'You turned off this question in another window. Your answer arrived afterward and still applies.' : undefined
 }
 
 /** The same of the switch. If it was turned here after that, nothing is said: it stands as it was

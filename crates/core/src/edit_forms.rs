@@ -154,7 +154,7 @@ pub(crate) fn texts(value: &Value) -> Option<Vec<String>> {
 
 /// A day, written in the one way that sorts and compares as it should. Years before 0 have
 /// a sign and more digits, and would be sorted the wrong way round.
-fn is_day(value: &Value) -> bool {
+pub(crate) fn is_day(value: &Value) -> bool {
     value.as_str().is_some_and(|text| {
         text.parse::<Date>()
             .is_ok_and(|date| date.year() >= 0 && date.to_string() == text)
@@ -202,9 +202,17 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             "written as {\"add\": [...], \"remove\": [...]}, with links such as \
              {\"to\": {\"issue\": \"...\"}, \"thing\": null}",
         ),
+        Field::Look => (
+            none || object::<nonlinear_wire::ProjectLook>(value).is_some(),
+            "written as {\"colors\": [...], \"fonts\": [...], \"sizes\": [...], \"corners\": [...]}, or null for none",
+        ),
         Field::Priority => (
             value.as_u64().is_some_and(|priority| priority <= 4),
             "a number from 0 to 4: 1 is urgent, 4 is low and 0 is none",
+        ),
+        Field::Own => (
+            value.is_object(),
+            "a JSON object with field numbers as keys",
         ),
         Field::Estimate => (
             none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
@@ -282,8 +290,11 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
     if fits {
         return Ok(());
     }
-    Err(CoreError::Invalid(format!(
-        "The {} has to be {wanted}.",
-        field.called()
-    )))
+    Err(CoreError::InvalidField {
+        field,
+        message: match field {
+            Field::Own => format!("For custom fields, use {wanted}."),
+            _ => format!("The {} has to be {wanted}.", field.called()),
+        },
+    })
 }

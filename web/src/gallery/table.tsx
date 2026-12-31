@@ -111,7 +111,7 @@ export function TablePage() {
   const [fields, setFields] = useState<readonly OwnField[]>(from.has('all') ? [...usualFields, ...moreFields] : usualFields)
   const [table, setTable] = useState<TableChoice>(() => (from.has('all') ? { columns: allColumns([...usualFields, ...moreFields]).map(({ id }) => id).filter((id) => id !== ID && id !== TITLE) } : {}))
   const [folded, setFolded] = useState<readonly string[]>([])
-  const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [off, setOff] = useState<string | null>(from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : null)
   const [isAdding, setIsAdding] = useState(from.has('field'))
   const [field, setField] = useState(emptyField)
   const [isTable, setIsTable] = useState(true)

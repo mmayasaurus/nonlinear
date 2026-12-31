@@ -332,7 +332,7 @@ fn one_change_is_made_at_a_time() {
             scope.spawn(move || says.send(b.yes("claude", "add", seen)).unwrap());
         }
         let why = answers.recv_timeout(LONG).unwrap().refused(429);
-        assert!(why.contains("busy with the last one of these"), "{why}");
+        assert!(why.contains("handling the previous request"), "{why}");
         assert!(answers.try_recv().is_err());
         drop(lets_go);
         answers.recv_timeout(LONG).unwrap().ok();
@@ -475,7 +475,7 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
         for folder in [&own, &places.home.join(".codex")] {
             fs::create_dir(folder).unwrap();
         }
-        places.codex = Some(own);
+        places.folders.push((nonlinear_wire::AiProgram::Codex, own));
     });
     for (label, program) in [("Second", "claude"), ("Codex 2", "codex")] {
         let new = json!({ "label": label, "program": program, "own_key": false });
@@ -521,7 +521,7 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
     assert!(b.place("account-1").trouble.unwrap().contains("link"));
     fs::rename(&all, b.home.join("away")).unwrap();
     let trouble = b.place("account-1").trouble.unwrap();
-    assert!(trouble.contains("Put it back"), "{trouble}");
+    assert!(trouble.contains("Restore it"), "{trouble}");
 }
 
 /// Says something about a run of `agent-a`, as `non` does.
@@ -665,7 +665,7 @@ fn of_two_places_for_the_same_each_has_its_own_sign() {
         let own = places.home.join("my-codex");
         fs::create_dir(&own).unwrap();
         fs::create_dir(places.home.join(".codex")).unwrap();
-        places.codex = Some(own);
+        places.folders.push((nonlinear_wire::AiProgram::Codex, own));
     });
     b.does("codex", "add");
     b.does("codex-app", "add");

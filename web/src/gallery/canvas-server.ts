@@ -6,6 +6,9 @@ import type { Draw } from '../wire/Draw.ts'
 import type { Drawn } from '../wire/Drawn.ts'
 import type { NewNote } from '../wire/NewNote.ts'
 import type { NoteView } from '../wire/NoteView.ts'
+import type { ChangePart } from '../wire/ChangePart.ts'
+import type { ScreenPart } from '../wire/ScreenPart.ts'
+import type { ScreenView } from '../wire/ScreenView.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 
 type Body = Record<string, JsonValue>
@@ -29,12 +32,17 @@ export class CanvasServer {
   readonly #hear: () => void
 
   constructor(title: string, hear: () => void) {
-    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, links: [] }
+    this.row = { id: 7, of: { issue: 'TST-14' }, title, change: 0, at: Date.now(), who: [], things: 0, picked: null, picked_issue: null, project: 1, links: [] }
     this.#hear = hear
   }
 
   pick(picked: CanvasRow['picked']) {
     this.row.picked = picked
+    this.row.picked_issue = null
+    this.#hear()
+  }
+  pickBecomes(issue: string) {
+    this.row.picked_issue = issue
     this.#hear()
   }
 
@@ -83,6 +91,7 @@ export class CanvasServer {
       const name = wordsIn(now['name'])
       if (name !== '' && [...this.things.values()].some((one) => !one.gone && one.id !== id && one.name.toLowerCase() === name.toLowerCase())) throw new Error('Another shape already uses that name. Choose another.')
       return {
+        ...(old?.screen && { screen: old.screen }),
         id, n: old?.n ?? ++this.#last, name, by, change, gone: 'remove' in step, whole: 'whole' in step || (old?.whole ?? false),
         body: { ...now, version: Number((old?.body as Body | undefined)?.['version'] ?? 0) + 1, versionNonce: change },
       }
@@ -90,9 +99,87 @@ export class CanvasServer {
     for (const thing of next) this.things.set(thing.id, thing)
     this.row.change = change
     this.#before.set(change, before)
-    this.changes = [...this.changes, { n: change, event: 100 + change, at: Date.now(), by, say, note: null, undoes, things: next.map(({ n }) => n) }]
+    this.changes = [...this.changes, { n: change, event: 100 + change, at: Date.now(), by, say, note: null, undoes, things: next.map(({ n }) => n), stays: say.startsWith('Asked for') }]
     this.#hear()
     return { change, event: 100 + change, things: next.map(({ n }) => n), overtook }
+  }
+
+  /** Every version of every screen, by its number. */
+  readonly #pages = new Map<number, { thing: number; version: number; by: string; html: string; parts: ScreenPart[] }>()
+
+  /** What the core does with a screen, without its cleaning: so a test can hand the page a bad one. `parts`:
+      what can be pointed at, by the path from the body. */
+  putScreen(by: string, name: string, html: string, parts: readonly (Pick<ScreenPart, 'path' | 'role'> & Partial<ScreenPart>)[], at = { x: 0, y: 0, w: 390, h: 700 }) {
+    const old = [...this.things.values()].find((one) => !one.gone && one.name.toLowerCase() === name.toLowerCase())
+    const id = old?.id ?? `screen ${name}`
+    const { change } = old ? this.save(by, this.row.change, `Made a new version of ${name}`, [{ change: { thing: id, to: {} } }]) : this.save(by, this.row.change, `Added the screen ${name}`, [{ add: { type: 'frame', id, name, x: at.x, y: at.y, width: at.w, height: at.h } }])
+    const thing = this.things.get(id)
+    if (!thing) return change
+    const [number, version] = [this.#pages.size + 1, (old?.screen?.version ?? 0) + 1]
+    this.#pages.set(number, { thing: thing.n, version, by, html, parts: parts.map((part) => ({ name: null, id: null, text: '', at: { x: 0, y: 0, w: 0, h: 0 }, hidden: false, ...part })) })
+    // A small change by the owner leaves it the agent's design.
+    this.things.set(id, { ...thing, screen: { html: number, version, by: by === 'owner' ? old?.screen?.by ?? by : by, waits_for: null } })
+    this.#hear()
+    return change
+  }
+  screen(thing: number): Promise<ScreenView> {
+    const its = [...this.things.values()].find(({ n }) => n === thing)
+    const page = this.#pages.get(its?.screen?.html ?? 0)
+    if (!its || !page) return Promise.reject(new Error('That screen isn’t on this canvas.'))
+    const versions = [...this.#pages.values()].filter((one) => one.thing === thing).map(({ version, by }) => ({ version, by, at: Date.now() }))
+    return Promise.resolve({ thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions })
+  }
+  async screenBack(thing: number, version: number) {
+    await this.#turn()
+    const page = [...this.#pages.values()].find((one) => one.thing === thing && one.version === version)
+    const its = [...this.things.values()].find(({ n }) => n === thing)
+    if (its && page) this.putScreen('owner', its.name, page.html, page.parts)
+  }
+  async askOpinions(asks: readonly { who: string; text: string }[], { spot, picture }: { spot: NewNote['pin']['canvas']['spot']; picture: string | null }) {
+    await this.#turn()
+    for (const { who, text } of asks) {
+      const id = (this.notes.at(-1)?.id ?? 0) + 1
+      this.notes = [...this.notes, { id, pin: { canvas: { canvas: 7, spot } }, body: text, for_who: who, picture, found: 'sure', state: 'open', author: 'owner', at: Date.now(), replies: [], seen_by: [], issue: null }]
+    }
+    this.#hear()
+  }
+  /** Only the words of a part and whether it shows: enough for the gallery. */
+  async changePart({ thing, part, to }: Omit<ChangePart, 'canvas'>) {
+    await this.#turn()
+    const its = [...this.things.values()].find(({ n }) => n === thing)
+    const page = this.#pages.get(its?.screen?.html ?? 0)
+    if (!its || !page) return
+    if ('hidden' in to) {
+      const doc = new DOMParser().parseFromString(page.html, 'text/html')
+      let one: Element | undefined = doc.body
+      for (const step of part.split('/')) one = one?.children[Number(step)]
+      if (one instanceof HTMLElement) one.style.display = to.hidden ? 'none' : ''
+      this.putScreen('owner', its.name, doc.documentElement.outerHTML, page.parts.map((its1) => (its1.path === part ? { ...its1, hidden: to.hidden } : its1)))
+      return
+    }
+    if (!('text' in to)) return
+    const old = page.parts.find(({ path }) => path === part)
+    this.putScreen('owner', its.name, page.html.replace(old?.text ?? '', to.text), page.parts.map((one) => (one.path === part ? { ...one, text: to.text } : one)))
+  }
+  async askScreens({ who, size: [w, h] }: { who: readonly string[]; size: readonly [number, number] }) {
+    await this.#turn()
+    for (const name of who) {
+      const all = [...this.things.values()].filter(({ gone }) => !gone)
+      const id = `asked ${String(this.#last + 1)}`
+      let x = 0
+      const taken = new Set<string>()
+      for (const thing of all) {
+        const { x: left, width } = thing.body as Record<string, number>
+        x = Math.max(x, (left ?? 0) + (width ?? 0) + 80)
+        taken.add(thing.name.trim().toLowerCase())
+      }
+      let version = 1
+      while (taken.has(`version ${String(version)}`)) version++
+      this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Version ${String(version)}`, x, y: 60, width: w, height: h } }])
+      const thing = this.things.get(id)
+      if (thing) this.things.set(id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: name } })
+    }
+    this.#hear()
   }
 
   takeBack(n: number) {
@@ -170,4 +257,23 @@ export function fill(server: CanvasServer) {
     { id: 2, pin: pin(4, { point: { x: 145, y: 360 } }), found: 'sure', state: 'open', body: 'Is this one easy to press by accident?', author: 'owner', at: began - 5 * 60_000, for_who: 'agent-a', replies: [], seen_by: [{ who: 'agent-a', reply: null, at: began }], picture: null, issue: null },
     { id: 3, pin: pin(99, { point: { x: 300, y: 200 } }), found: 'lost', state: 'open', body: 'Keep this free.', author: 'owner', at: began - 50 * 60_000, for_who: 'agent-b', replies: [], seen_by: [], picture: null, issue: null },
   ]
+}
+
+/* eslint-disable no-restricted-syntax -- a design that an agent made, with colors of its own */
+const PHONE = `<!DOCTYPE html><html><head><style>
+  body { margin: 0; height: 100vh; font: 16px/1.4 var(--font-text, -apple-system, sans-serif); background: linear-gradient(#42607c, #2a3352); color: #fff; }
+  main { display: flex; flex-direction: column; gap: 14px; padding: 40px 18px; text-align: center; }
+  h1 { margin: 0; font-size: 58px; }
+  section { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: var(--corner-card, 18px); background: #fff; color: #1f2328; text-align: left; }
+  button { padding: 14px; border: 1px solid #cdd3d8; border-radius: 10px; background: #fff; font: inherit; font-weight: 600; }
+  .main { border: 0; background: var(--accent, #2c4a86); color: #fff; }
+</style></head><body><main><p>Saturday, December 26</p><h1 data-name="clock">2:47</h1><section data-name="question"><p>Keep answered questions for a day?</p><button data-name="keep" class="main">Keep them</button><button data-name="remove">Remove them</button></section></main></body></html>`
+/** Two screens that are HTML, by two agents, and one that waits. */
+export function fillScreens(server: CanvasServer) {
+  const parts = [
+    { path: '0', role: 'main' }, { path: '0/0', role: 'text', text: 'Saturday, December 26' }, { path: '0/1', role: 'heading', name: 'clock', text: '2:47' }, { path: '0/2', role: 'section', name: 'question' },
+    { path: '0/2/0', role: 'text', text: 'Keep answered questions for a day?' }, { path: '0/2/1', role: 'button', name: 'keep', text: 'Keep them' }, { path: '0/2/2', role: 'button', name: 'remove', text: 'Remove them' },
+  ]
+  server.putScreen('agent-a', 'Two big buttons', PHONE, parts, { x: 0, y: 60, w: 390, h: 700 })
+  server.putScreen('agent-b', 'Calm', PHONE.replace('#42607c, #2a3352', '#3f6f5e, #203a35'), parts, { x: 470, y: 60, w: 390, h: 700 })
 }

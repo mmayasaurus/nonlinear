@@ -61,7 +61,7 @@ export function CycleOver(props: CycleOverProps) {
     <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
-        : <div className="cycle-none"><Empty title="No cycle has ended yet" icon="calendar">After three of them you read here how much you usually finish.</Empty></div>}
+        : <div className="cycle-none"><Empty title="No completed cycles yet" icon="calendar">After three cycles, you’ll see how much work you typically finish.</Empty></div>}
     </CycleFrame>
   )
 }
@@ -76,7 +76,7 @@ function Inside(props: CycleOverProps & { cycle: Cycle }) {
         {...(off !== undefined && { off })}
         above={moved.rows.length > 0 && <Moved {...props} />}
         beside={
-          <div className="cycle-side" role="group" aria-label="About the finished cycles">
+          <div className="cycle-side" role="group" aria-label="About completed cycles">
             <How {...props} />
             <Past {...props} />
           </div>
@@ -118,8 +118,8 @@ function Moved({ moved: { to, rows }, issues: { known }, issueHref, onTakeOut, o
       })
   }
   return (
-    <section aria-label={`Moved on to cycle ${String(to.number)}`} className="cycle-moved">
-      <h2><Icon name="cycle" size={18} color="mut" />Moved on to cycle {to.number} <span>{number(rows.length)}</span></h2>
+    <section aria-label={`Carried over to cycle ${String(to.number)}`} className="cycle-moved">
+      <h2><Icon name="cycle" size={18} color="mut" />Carried over to cycle {to.number} <span>{number(rows.length)}</span></h2>
       <Refused what={`${refused?.id ?? ''} is still in cycle ${String(to.number)}.`}>{refused && rows.some(({ id }) => id === refused.id) ? refused.why : undefined}</Refused>
       <ul ref={list}>
         {rows.map((row) => (
@@ -141,7 +141,7 @@ function TakeOut({ id, onTakeOut, off }: { id: string } & Pick<CycleOverProps, '
   return (
     <Button
       look="text"
-      label={`Take it out again: ${id}`}
+      label={`Remove from cycle: ${id}`}
       off={off}
       isPending={isGoing}
       onPress={() => {
@@ -151,7 +151,7 @@ function TakeOut({ id, onTakeOut, off }: { id: string } & Pick<CycleOverProps, '
         onTakeOut(id).then(over, over)
       }}
     >
-      Take it out again
+      Remove from cycle
     </Button>
   )
 }
@@ -161,13 +161,13 @@ function How({ cycle, flow, moved, canceled, reopened, today, onShow, onShowIssu
   const { id, number: n, starts_on, ends_on } = cycle
   const last = flow?.points.at(-1)
   const part = (ids: readonly string[], what: string): ReactNode => ids.length > 0 && (
-    <>, <span className="plan-whole"><Opens label={`${number(ids.length)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Moved on'}, cycle ${String(n)}`) }}>{number(ids.length)} {what}</Opens></span></>
+    <>, <span className="plan-whole"><Opens label={`${number(ids.length)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Carried over'}, cycle ${String(n)}`) }}>{number(ids.length)} {what}</Opens></span></>
   )
   return (
-    <section aria-label="How it went">
+    <section aria-label="Progress">
       <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
       <h2><Words>{nameOf(cycle)}</Words></h2>
-      {!flow ? <Counting off={off} /> : !last || last.all.issues === 0 ? <p className="cycle-says">Nothing was in it.</p> : (
+      {!flow ? <Counting off={off} /> : !last || last.all.issues === 0 ? <p className="cycle-says">This cycle had no issues.</p> : (
         <>
           <div className="cycle-sum">
             <p>

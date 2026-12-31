@@ -1,0 +1,265 @@
+//! A saved view is a named snapshot of the two choices the window already keeps.
+use nonlinear_wire::{SavedView, is_readable_line, name_key};
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+
+use crate::sizes::{NAME, PREF, SHORTER, at_most};
+use crate::store::newest_event;
+use crate::trash::{Binned, put_in};
+use crate::undo::Event;
+use crate::{Actor, CoreError, Ctx, Store, TrashKind, Tx};
+
+impl Store {
+    pub fn saved_views(&self) -> Result<Vec<SavedView>, CoreError> {
+        self.read(saved)
+    }
+
+    pub fn save_view(&self, ctx: &Ctx, view: SavedView) -> Result<(i64, Vec<i64>), CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can save a view.".into(),
+            ));
+        }
+        self.write(ctx, "save_view", &view, |tx| {
+            let id = save(tx, view.clone())?;
+            Ok((id, vec![newest_event(tx.conn)?]))
+        })
+    }
+}
+
+pub(crate) fn saved(conn: &Connection) -> Result<Vec<SavedView>, CoreError> {
+    let mut query = conn.prepare(
+        "SELECT id, revision, name, icon,
+            coalesce((SELECT p.team_id FROM projects p WHERE p.id=saved_views.project_id),team_id),
+            project_id, view, columns
+        FROM saved_views WHERE whose='owner' AND trashed_at IS NULL ORDER BY id",
+    )?;
+    let mut rows = query.query([])?;
+    let mut views = Vec::new();
+    while let Some(row) = rows.next()? {
+        views.push(SavedView {
+            id: row.get(0)?,
+            revision: row.get(1)?,
+            name: row.get(2)?,
+            icon: row.get(3)?,
+            team: row.get(4)?,
+            project: row.get(5)?,
+            view: serde_json::from_str(&row.get::<_, String>(6)?)?,
+            table: serde_json::from_str(&row.get::<_, String>(7)?)?,
+        });
+    }
+    Ok(views)
+}
+
+fn changed() -> CoreError {
+    CoreError::Invalid("This view has changed. Reopen it or save a new view.".into())
+}
+
+fn save(tx: &Tx, mut next: SavedView) -> Result<i64, CoreError> {
+    next.name = next.name.trim().to_owned();
+    at_most(NAME, &next.name, "A view name", SHORTER)?;
+    if next.name.is_empty()
+        || !is_readable_line(&next.name)
+        || !is_readable_line(&next.icon)
+        || next.icon.len() > NAME
+    {
+        return Err(CoreError::Invalid(
+            "Choose a name and icon for this view.".into(),
+        ));
+    }
+    if next.view["v"] != 2
+        || !next.view["filter"].is_array()
+        || !next.table.is_object()
+        || next.view.to_string().len() + next.table.to_string().len() > PREF
+    {
+        return Err(CoreError::Invalid(
+            "This view can’t be saved. Check its filters and columns.".into(),
+        ));
+    }
+    if let Some(id) = next.project {
+        next.team = crate::things::Thing::find(tx.conn, &crate::What::Project(id))?.team;
+    } else if let Some(id) = next.team {
+        Binned::numbered(tx.conn, TrashKind::Team, id)?.outside(tx.conn)?;
+    }
+    let all = saved(tx.conn)?;
+    if all
+        .iter()
+        .any(|v| v.id != next.id && name_key(&v.name) == name_key(&next.name))
+    {
+        return Err(CoreError::Invalid(
+            "A view already has that name. Choose another.".into(),
+        ));
+    }
+    let before = if next.id == 0 {
+        tx.conn.execute("INSERT INTO saved_views(whose,name,icon,view,columns,revision) VALUES('owner','','','{}','{}',0)", [])?;
+        next.id = tx.conn.last_insert_rowid();
+        next.revision = 0;
+        Value::Null
+    } else {
+        let old = all.iter().find(|v| v.id == next.id).ok_or_else(changed)?;
+        if old.revision != next.revision || old.view["v"].as_i64().unwrap_or(1) > 2 {
+            return Err(changed());
+        }
+        json!(old)
+    };
+    next.revision += 1;
+    tx.conn.execute("UPDATE saved_views SET name=?1, icon=?2, team_id=?3, project_id=?4, view=?5, columns=?6, revision=?7 WHERE id=?8",
+        params![next.name,next.icon,next.team,next.project,next.view.to_string(),next.table.to_string(),next.revision,next.id])?;
+    tx.event(
+        "view.save",
+        None,
+        json!({"view":next.id,"saved":before}),
+        json!({"view":next.id,"saved":next}),
+    )?;
+    Ok(next.id)
+}
+
+pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
+    let after: SavedView = serde_json::from_value(event.after["saved"].clone())?;
+    let current = saved(tx.conn)?
+        .into_iter()
+        .find(|v| v.id == after.id)
+        .ok_or_else(changed)?;
+    let mut expected = after;
+    expected.revision = current.revision;
+    if expected.project.is_some() {
+        expected.team = current.team;
+    }
+    if json!(expected) != json!(current) {
+        return Err(changed());
+    }
+    if event.before["saved"].is_null() {
+        put_in(
+            tx,
+            &Binned::numbered(tx.conn, TrashKind::View, current.id)?,
+            None,
+        )?;
+        return Ok("Moved the view to Trash.".into());
+    }
+    let mut was: SavedView = serde_json::from_value(event.before["saved"].clone())?;
+    was.revision = current.revision;
+    save(tx, was)?;
+    Ok("Restored the previous view.".into())
+}
+
+pub(crate) fn named(conn: &Connection, name: &str) -> Result<SavedView, CoreError> {
+    let views = saved(conn)?;
+    let mut found = views.iter().filter(|v| name_key(&v.name) == name_key(name));
+    match (found.next(), found.next()) {
+        (Some(view), None) if view.view["v"] == 2 => Ok(view.clone()),
+        (None, _) if views.is_empty() => {
+            Err(CoreError::Invalid("There are no saved views yet.".into()))
+        }
+        (None, _) => Err(CoreError::Invalid(format!(
+            "Choose a saved view by name. Available views: {}.",
+            views
+                .iter()
+                .map(|v| v.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+        _ => Err(CoreError::Invalid(
+            "Open this view in the window and save it with a unique name.".into(),
+        )),
+    }
+}
+
+// The same open-issue filters as holds and valuesOf in the window. Layout never changes non list's order.
+pub(crate) fn matching(
+    conn: &Connection,
+    view: &SavedView,
+    now: i64,
+    quiet_before: i64,
+) -> Result<std::collections::HashSet<i64>, CoreError> {
+    let zone = jiff::tz::TimeZone::system();
+    let today = crate::days::day_of(now, &zone).ok_or_else(changed)?;
+    let all = crate::rows::numbered_where(
+        conn,
+        &format!(
+            "{} AND (?1 IS NULL OR i.team_id=?1) AND (?2 IS NULL OR i.project_id=?2) AND (NOT ?3 OR NOT s.hidden)
+             AND (?4 OR ?5 = EXISTS(SELECT 1 FROM snoozed z
+                WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL))",
+            crate::teams::open_condition("s.kind")
+        ),
+        params![view.team, view.project, view.view["layout"] == "board",
+            view.view["snoozed"] == "show", view.view["snoozed"] == "only"],
+        quiet_before,
+    )?;
+    let filter = view.view["filter"].as_array().ok_or_else(changed)?;
+    let mut found = std::collections::HashSet::new();
+    'rows: for (id, row) in all {
+        let due = row
+            .due_on
+            .as_deref()
+            .and_then(|s| s.parse::<jiff::civil::Date>().ok())
+            .map(|d| match today.duration_until(d).as_secs() / 86400 {
+                ..0 => "overdue",
+                0 => "today",
+                1..=7 => "week",
+                _ => "later",
+            });
+        for condition in filter {
+            let any = condition["any"].as_array().ok_or_else(changed)?;
+            if any.is_empty() {
+                continue;
+            }
+            let values = match condition["by"].as_str() {
+                Some(by) if by.starts_with("own ") => {
+                    match row.fields.as_ref().and_then(|fields| fields.get(&by[4..])) {
+                        Some(Value::Bool(b)) => json!(b.to_string()),
+                        value => json!(value),
+                    }
+                }
+                Some("status") => json!(row.status),
+                Some("in_status") => {
+                    // The window only keeps "more than" for days in a status.
+                    if condition["is"] != true {
+                        continue;
+                    }
+                    let day = crate::days::day_of(row.status_since, &zone).ok_or_else(changed)?;
+                    if day.duration_until(today).as_secs() / 86400
+                        <= any[0].as_i64().ok_or_else(changed)?
+                    {
+                        continue 'rows;
+                    }
+                    continue;
+                }
+                Some("flag") => {
+                    let mut flags: Vec<_> = row
+                        .flags
+                        .iter()
+                        .map(|f| match f {
+                            crate::Flag::Blocked { .. } => json!("blocked"),
+                            crate::Flag::SameFiles { .. } => json!("same_files"),
+                            _ => json!(f),
+                        })
+                        .collect();
+                    if due == Some("overdue") {
+                        flags.push(json!("overdue"));
+                    }
+                    json!(flags)
+                }
+                Some("label") => json!(row.labels),
+                Some("priority") => json!(row.priority),
+                Some("area") => json!(row.area),
+                Some("type") => json!(row.kind),
+                Some("owner") => json!(row.owners),
+                Some("project") => json!(row.project),
+                Some("who") => json!(row.claim.as_ref().map(|c| &c.crew)),
+                Some("due") => json!(due),
+                _ => return Err(changed()),
+            };
+            let holds = any.iter().any(|value| match &values {
+                Value::Array(items) => {
+                    items.contains(value) || (items.is_empty() && value.is_null())
+                }
+                _ => value == &values,
+            });
+            if condition["is"] != holds {
+                continue 'rows;
+            }
+        }
+        found.insert(id);
+    }
+    Ok(found)
+}

@@ -272,7 +272,7 @@ function Taken({ waits, around }: { waits: Waits; around: Around }) {
       <OnItsWay waits={waits} around={around} />
       {waits.refused !== undefined && <Refused what="Not taken.">{waits.refused}</Refused>}
       {waits.again && <Goes><Big onPress={waits.again}>Try again</Big></Goes>}
-      {waits.letGo && <Goes><Big look="quiet" onPress={waits.letGo}>Let it go</Big></Goes>}
+      {waits.letGo && <Goes><Big look="quiet" onPress={waits.letGo}>Discard</Big></Goes>}
       {waits.takeBack && <Goes><Big icon="undo" onPress={waits.takeBack}>Take back</Big></Goes>}
     </Goes>
   )

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
+import { capsFor, issueViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { chatCommandsNow } from '../chats/live.tsx'
 import { copyLater } from '../copying.ts'
 import { useLook } from '../find/look.ts'
-import { searchFor } from '../find/leads.ts'
+import { pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
@@ -16,14 +18,14 @@ import { useNewIssues } from '../new/live.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
-import { useAddress, useGo } from '../shell/router.tsx'
-import { addressOf, type AlwaysProps } from '../shell/screen.ts'
+import { find, useAddress, useGo } from '../shell/router.tsx'
+import { addressOf, lookUp, type AlwaysProps } from '../shell/screen.ts'
 import { useLastChange, useUndoing } from '../shell/undoing.tsx'
 import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type Command, type CommandGroup, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
-import { latelyFileIds, latelyIssueIds, resolveLately, useLatelyFiles, type LatelyIcon } from './lately.ts'
+import { latelyIds, resolveLately, useLatelyFiles, type LatelyIcon, type LatelyPlace } from './lately.ts'
 
 /** So many issues at most stand in the menu. For the others there is Search. */
 const MOST = 30
@@ -50,9 +52,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const newIssues = useNewIssues()
 
   // What it is about is decided when it opens, by what has the focus then.
-  const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined }>({ isOpen: false, about: undefined, quote: undefined })
-  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote })
-  const { about, quote } = opened
+  const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
+  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
+  const { about, quote, chat } = opened
   const [doing, setDoing] = useState<Do>()
   const doNext = (next: Omit<Do, 'nth'>) => {
     setDoing((before) => ({ ...next, nth: (before?.nth ?? 0) + 1 }))
@@ -60,19 +62,24 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
   const all = useRows()
   const ids = about === undefined ? [] : 'selected' in about ? about.selected.ids : [about.issue]
-  // One that was finished long ago isn't among those that the window has by itself. If its page is
-  // open, or it is in "Lately", ask for it at once and not only from ⌘K on.
+  // An old issue may be missing from the window's rows. Its own page needs it right away.
   const here = issueAt(path)
-  const latelyIds = useMemo(
-    () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
-    [lately, store],
-  )
-  const latelyFiles = useMemo(
-    () => (lately ? latelyFileIds(lately.addresses, store.calledNow) : []),
-    [lately, store],
+  const at = offered && find(offered, path)
+  const place = at && lookUp(at.screen, at.parts, basics, path)
+  const canSwitch = place?.to === 'screen' && (place.screen.address === '/team/:team/issues' || place.screen.address === '/view/:view' ||
+    (place.screen.address === '/project/:project/:page?' && place.at.page === 'issues'))
+  // Wait for ⌘K before looking up names. A recent file may be on its way to the trash.
+  const { issues: recentIssues, files: latelyFiles } = useMemo(
+    () => isOpen && lately ? latelyIds(lately.addresses, store.calledNow) : { issues: [], files: [] },
+    [isOpen, lately, store],
   )
   const fileAnswers = useLatelyFiles(latelyFiles)
-  const needed = [...new Set([...(isOpen || here === undefined ? ids : [here]), ...latelyIds])]
+  const [typed, setTyped] = useState('')
+  const words = typed.trim()
+  const recentDocs = isOpen && isBuilt('/docs') && lately?.addresses.some((address) => /[?&]doc=/.test(address))
+  const documents = useLook(isOpen && isBuilt('/docs') && (recentDocs || words !== '') ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages'] })
+  const docs = documents?.answer
+  const needed = isOpen ? [...new Set([...ids, ...recentIssues])] : here === undefined ? [] : [here]
   const older = needed.filter((id) => store.row(id) === undefined)
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
   const rowOf = (id: string) => store.row(id) ?? asked?.rows.find((row) => row.id === id)
@@ -89,6 +96,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     off === undefined &&
     ((older.length > 0 && asked === undefined) ||
       filesWaiting ||
+      (recentDocs === true && !docs && !documents?.problem) ||
       (lately?.isWaiting === true && lately.addresses.length === 0))
   const [isLate, setIsLate] = useState(false)
   if (isLate && !isOpen) setIsLate(false)
@@ -119,7 +127,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         copy([row.id])
         return
       case 'branch':
-        copyLater('The name of its branch', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
+        copyLater('Branch name', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
         return
       case 'flag':
         edit(toFlagged([row], does.on))
@@ -169,8 +177,16 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const canMake = places.some(({ key }) => key === 'new')
 
   const latelyGroup: CommandGroup[] = useMemo(() => {
-    if (!lately || !offered || lately.addresses.length === 0) return []
+    if (!isOpen || !lately || !offered || lately.addresses.length === 0) return []
+    const named = new Map<string, Pick<LatelyPlace, 'words' | 'icon' | 'note'>>()
+    for (const { name, address, line } of reach) {
+      if (line.address === '/view/:view') named.set(address, { words: name, icon: line.icon ?? 'list' })
+    }
+    for (const page of docs ?? []) {
+      named.set(pageHref(page), { words: page.name, icon: 'docs', note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs' })
+    }
     const items = resolveLately(lately.addresses, lately.current, {
+      named,
       built: offered,
       basics,
       rowOf: (id) => store.row(id) ?? asked?.rows.find((row) => row.id === id),
@@ -186,7 +202,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     if (items.length === 0) return []
     return [
       {
-        title: 'Lately',
+        title: 'Recent',
         onlyEmpty: true,
         commands: items.map(({ address, words, note, icon, caps, replaces }): Command => ({
           id: `lately ${address}`,
@@ -201,9 +217,16 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         })),
       },
     ]
-  }, [lately, offered, basics, store, asked, fileAnswers, off, go])
+  }, [isOpen, lately, offered, basics, store, asked, fileAnswers, off, go, reach, docs])
 
-  const [typed, setTyped] = useState('')
+  const isChosen = about !== undefined && ('selected' in about || about.inList === true)
+  const pages = docs?.filter(({ name }) => hasWords(name, words)).slice(0, MOST).map((page): Command => ({
+    id: `page ${String(page.id)}`,
+    icon: 'docs',
+    words: page.name,
+    note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs',
+    onDo: () => { go.to(pageHref(page)) },
+  }))
   const canOpen = isBuilt('/issue/:issue')
   const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
   return (
@@ -213,8 +236,15 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         onClose={onClose}
         isWaiting={isMissing && !isLate}
         groups={[
-          ...latelyGroup,
-          ...its,
+          // Whoever has chosen an issue in a list means that one. Elsewhere Enter goes back.
+          ...(isChosen ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
+          ...(canSwitch ? [{
+            title: 'Switch view',
+            commands: issueViews.map(({ name, icon, key }) => ({
+              id: key, words: `Show ${name} view`, icon, caps: capsFor(key), onDo: () => { press(key) },
+            })),
+          }] : []),
+          ...(chat ? [chat] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
             else if (does.what === 'guide') openGuide()
@@ -223,7 +253,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues }}
+        found={{ words: typed, issues, pages }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

@@ -31,15 +31,17 @@ const nameOfChat = (name: string | undefined) => (name === undefined ? 'A chat' 
 /** What the message says of the canvas, for whoever reads it later. */
 const from = ({ id, title }: CanvasRow, { part }: ToSend) => `From canvas ${String(id)}, “${title}”${part.ids === null ? '' : `: ${part.name}`}.`
 
-/** Every place besides the agents. A new kind of place is another list here, such as rooms, and needs its
-    own way to send: words, a file that the server has already, and whether it is linked. */
+/** Rooms and pages can point to a canvas without copying its contents or granting access. */
 export function useDestinations(canvas: CanvasRow, typed: string) {
   const store = useStore()
   const say = useSaidHere()
   const edit = useNotedEdit()
   const rows = useRows()
-  // They come by themselves once the window has the page for them.
-  const hasChats = useIsBuilt()('/chats')
+  const built = useIsBuilt()
+  const rooms = useLook(built('/rooms') ? 'rooms' : undefined, { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] })?.answer
+  const pages = useLook(built('/docs') ? { pages: { project: null, words: typed } } : undefined, { parts: ['pages'] })?.answer
+  const hasChats = built('/chats')
+  const withLink = ({ text }: ToSend) => [text, `[Open canvas ${String(canvas.id)}](${addressOf('/canvas/:canvas', { canvas: String(canvas.id) })})`].filter(Boolean).join('\n\n')
   const chats = useLook(hasChats ? { window: { chats: { list: { words: typed, limit: 20 } } } } : undefined, { parts: ['chats'] })?.answer?.chats
   // All names, whatever is looked for in "Send to".
   const named = useLook(hasChats && canvas.links.some(({ to }) => 'chat' in to) ? { window: { chats: { list: { words: '', limit: 0 } } } } : undefined, { parts: ['chats'] })?.answer?.chats
@@ -51,26 +53,44 @@ export function useDestinations(canvas: CanvasRow, typed: string) {
   const places: Destination[] = [
     ...found.map((row): Destination => ({
       id: `issue ${row.id}`, name: `${row.id} ${row.title}`, icon: <StatusMark kind={row.status_kind} size={17} />, group: 'Issues',
-      linked: 'A card on the issue. It always shows the newest version and opens the canvas.',
+      linked: 'The issue shows the latest drawing and a link to the canvas.',
       send: async (what) => {
         if (what.isLinked) {
           await what.once('link', () => link({ issue: row.id }, what.part.thing))
           if (what.text !== '') await what.once('comment', () => say({ comment: { id: row.id, body: `${what.text}\n\n${from(canvas, what)}` } }))
           return
         }
-        const { name, sha } = await what.getPicture()
+        const { name, sha, words } = await what.getPicture()
         await what.once('attach', () => say({ attach: { issue: row.id, name, sha } }))
-        await what.once('comment', () => say({ comment: { id: row.id, body: [what.text, `${from(canvas, what)} The picture is attached as ${name}.`].filter(Boolean).join('\n\n') } }))
+        await what.once('comment', () => say({ comment: { id: row.id, body: [what.text, `${from(canvas, what)} The picture is attached as ${name}.`, words].filter(Boolean).join('\n\n') } }))
       },
+    })),
+    ...(rooms ?? []).filter(({ name }) => name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, MOST).map(({ room, name }): Destination => ({
+      id: `room ${JSON.stringify(room)}`, name, icon: 'rooms', group: 'Rooms', linked: null, wholeOnly: true,
+      send: (what) => what.once('room', () => say({ say: { room, text: withLink(what), names: [], answers: null, files: [] } })),
+    })),
+    ...(pages ?? []).slice(0, MOST).map(({ id: page, name, project }): Destination => ({
+      id: `page ${String(page)}`, name, icon: 'docs', group: 'Pages', linked: null, wholeOnly: true,
+      note: store.basics()?.projects.find(({ id }) => id === project)?.name,
+      send: (what) => what.once('page', async () => {
+        const data = store.whichData()
+        const { sha } = await store.call({ page: { page, version: null, section: null } })
+        if (store.whichData() !== data) throw new Error('Reopen the canvas and try again.')
+        const wrote = await say({ write_page: { page, from: sha, start: null, text: withLink(what), append: true, section: null, take_out: false, beside: false, cuts: false } })
+        if (wrote === 'which_start' || !('done' in wrote)) throw new Error('The page changed. Check the page and try again.')
+      }),
     })),
     ...(chats ?? []).map((row): Destination => ({
       id: `chat ${String(row.id)}`, name: nameOfChat(row.name), note: row.model, icon: 'comment', group: 'Chats',
-      linked: 'The chat gets this picture, and the newest one with your next message after each change.',
+      linked: 'After a change, your next message includes the latest picture. You can leave it out.',
       send: async (what) => {
-        const { name, sha, change } = await what.getPicture()
+        const { name, sha, words, change } = await what.getPicture()
         if (what.isLinked) await what.once('link', () => link({ chat: row.id }, what.part.thing))
-        await what.once('message', () => say({ window: { chats: { say: { chat: row.id, words: [what.text, from(canvas, what)].filter(Boolean).join('\n\n'), files: [{ name, sha }] } } } }))
-        if (what.isLinked) await store.call({ window: { canvas_was_sent: { chat: row.id, canvas: canvas.id, thing: what.part.thing, change } } })
+        await what.once('message', () => say({ window: { chats: { say: { chat: row.id, words: [what.text, from(canvas, what), words].filter(Boolean).join('\n\n'), files: [{ name, sha }] } } } }))
+        if (what.isLinked) {
+          await store.call({ window: { canvas_was_sent: { chat: row.id, canvas: canvas.id, thing: what.part.thing, change } } })
+          await store.askAgain({ window: { canvases_of_chat: { chat: row.id } } })
+        }
       },
     })),
   ]

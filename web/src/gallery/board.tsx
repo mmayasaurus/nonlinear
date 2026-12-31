@@ -161,7 +161,7 @@ export function Board() {
         </MenuItem>
       </Menu>
       <Ask
-        title="Put it in the trash?"
+        title="Move to Trash?"
         about={open ? `${open.card}, ${titles[open.card]}` : null}
         anchor={at}
         isOpen={open?.what === 'ask'}
@@ -180,7 +180,7 @@ export function Board() {
               setCards((now) => now.filter((one) => one !== open?.card))
             }}
           >
-            Put it in the trash
+            Move to Trash
           </Button>
         }
       />
@@ -270,7 +270,7 @@ function Inside({
               >
                 Move it, end the claim
               </Button>
-              <Button look="danger" onPress={onTrash}>Put it in the trash</Button>
+              <Button look="danger" onPress={onTrash}>Move to Trash</Button>
             </>
           }
         >

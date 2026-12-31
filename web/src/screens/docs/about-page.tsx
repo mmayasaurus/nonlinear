@@ -11,12 +11,12 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
-import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { untilOf, type GoodFor } from './check.tsx'
 import type { AboutPage, PageChanges, PageView } from './made-of.ts'
+import { accessInWords, accessOf } from './share.tsx'
 import { versionInWords, whoIs } from './words.ts'
 
 /** So many of the versions stand here. "See all" has the others. */
@@ -24,7 +24,7 @@ const MOST = 2
 /** The choice that isn't the name of an agent. */
 const NOBODY = ' nobody'
 
-export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWrites' | 'onCheck'> {
+export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onCheck'> {
   page: PageView
   about: AboutPage | undefined
   /** Who can look after a page, besides the owner: the names of the crew. */
@@ -34,6 +34,8 @@ export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWr
   /** What it is: a page, or a note in a folder. */
   what: 'page' | 'note'
   onVersions: () => void
+  /** Opens "Share…". */
+  onShare: () => void
   /** The button in the column itself. It is only there where the column covers its other one. */
   onClose: () => void
   closeRef: Ref<HTMLButtonElement>
@@ -45,13 +47,12 @@ export interface AboutProps extends Pick<PageChanges, 'onOwner' | 'onOnlyOwnerWr
 /** What else there is to know about a page: who has it open, whose it is and until when it is
     good, what has a link to it, and what became of it. It stands beside the page until its button
     is pressed again. */
-export function About({ page, about, crew, ownerName, faceOf, what, onVersions, onClose, closeRef, returnTo, onOwner, onOnlyOwnerWrites, onCheck, off }: AboutProps) {
+export function About({ page, about, crew, ownerName, faceOf, what, onVersions, onShare, onClose, closeRef, returnTo, onOwner, onCheck, off }: AboutProps) {
   const face = (name: string, size: number) => <Portrait name={name === 'owner' ? ownerName : name} face={faceOf(name)} owner={name === 'owner'} size={size} silent />
   const owner = usePicked(page.owner, (to) => onOwner(page.id, to))
-  const onlyOwner = usePicked(page.only_owner_writes, (to) => onOnlyOwnerWrites(page.id, to))
   const until = usePicked<string | null | undefined>(typeof page.checked === 'object' && 'until' in page.checked ? page.checked.until : undefined, (to) => onCheck(page.id, to ?? null, ''))
   const box = useGoesAway<HTMLElement>(returnTo)
-  const problem = owner.problem ?? onlyOwner.problem ?? until.problem
+  const problem = owner.problem ?? until.problem
   return (
     <aside ref={box} className="docs-about" aria-label={`About this ${what}`} aria-busy={about === undefined}>
       <Scroller label={`About this ${what}`} className="docs-about-scroll">
@@ -72,22 +73,22 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
           </Section>
         )}
         <Section name={what === 'page' ? 'This page' : 'This note'} isClose>
-          <Fact name="Looked after by">
+          <Fact name="Owner">
             {/* Beside the button and not in it: the owner's mark is a letter, and that would be read as a
                 part of what the button says. */}
             {owner.value === 'owner' && face('owner', 20)}
             <Picker<string>
-              label="Looked after by"
+              label="Owner"
               look="plain"
               caret
               side="bottom end"
               off={off}
-              none="Nobody"
+              none="No owner"
               value={owner.value ?? NOBODY}
               choices={[
                 { id: 'owner', name: 'You' },
                 ...crew.map((name) => ({ id: name, name, icon: face(name, 20) })),
-                { id: NOBODY, name: 'Nobody', icon: 'nobody' },
+                { id: NOBODY, name: 'No owner', icon: 'nobody' },
               ]}
               onChange={(to) => {
                 owner.pick(to === NOBODY ? null : to)
@@ -97,13 +98,12 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
           <Fact name="Checked">
             <strong>{page.checked_at === null ? 'Not yet' : <When at={page.checked_at} form="line" />}</strong>
           </Fact>
-          <Fact name="Good until">
+          <Fact name="Review by">
             <GoodUntil value={until.value} onPick={until.pick} off={off} />
           </Fact>
-          <li className="docs-about-switch">
-            <Switch label="Only I write here" isSelected={onlyOwner.value} onChange={onlyOwner.pick} off={off} />
-            <small>Agents can then only read it.</small>
-          </li>
+          <Fact name="Your agents">
+            <Button look="text" label={`Your agents: ${accessInWords(accessOf(page))}. Share…`} onPress={onShare}>{`${accessInWords(accessOf(page))} · Share…`}</Button>
+          </Fact>
           {problem !== undefined && <li><Refused what="Nothing was changed.">{problem}</Refused></li>}
         </Section>
         {about === undefined ? (
@@ -111,7 +111,8 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
         ) : (
           <>
             <Section name="Pages that link here">
-              {about.links.length === 0 && <li className="docs-about-note">Nothing links here yet.</li>}
+              {about.links.length === 0 && <li className="docs-about-note">No pages or issues link here yet.</li>}
+              <li className="docs-about-note">Use [[Page name]] in an issue description or comment to keep the link when a page is renamed. Templates, custom text fields and decisions don’t follow renames.</li>
               {about.links.map(({ kind, name, href, status = 'todo' }) => (
                 <li key={href}>
                   <Leads href={href} className="docs-about-link">
@@ -166,7 +167,7 @@ function GoodUntil({ value, onPick, off }: { value: string | null | undefined; o
   return (
     <span ref={around}>
       <Picker<GoodFor>
-        label="Good until"
+        label="Review by"
         look="plain"
         caret
         side="bottom end"
@@ -185,7 +186,7 @@ function GoodUntil({ value, onPick, off }: { value: string | null | undefined; o
         }}
       />
       <DayPick
-        label="Good until"
+        label="Review by"
         value={value ?? null}
         onChange={(day) => {
           if (day !== null) onPick(day)

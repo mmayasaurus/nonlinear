@@ -506,7 +506,7 @@ fn not_signed_in_is_one_notice_and_goes_by_itself() {
         // Only something that costs nothing is asked meanwhile.
         assert_eq!(gh.asked("repos/"), 0);
         let why = s.asks(&json!("repos_to_choose")).refused(502);
-        assert!(why.starts_with("Nobody is signed in to GitHub."), "{why}");
+        assert!(why.starts_with("Sign in to GitHub"), "{why}");
         // Somebody signs in, and the page hears of it.
         let at = common::one::<i64>(&s.store, "SELECT max(id) FROM events");
         let mut page = s.follow(at);
@@ -1222,7 +1222,7 @@ fn one_that_github_cant_answer_for_holds_up_no_other() {
     gh.has(other, &[theirs]);
     link(&s, &[], &[REPO, other]);
     until("the second to be seen", || status(&s, &ids[1]) == "review");
-    let trouble = "GitHub can't answer for this one at the moment. Nonlinear goes on asking.";
+    let trouble = "GitHub isn't responding for this repository. Nonlinear will keep trying.";
     let repo = |name: &str| {
         let all = now(&s)["repos"].as_array().unwrap().clone();
         all.into_iter().find(|one| one["name"] == name).unwrap()

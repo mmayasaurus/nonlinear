@@ -194,8 +194,9 @@
 
     li {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 13px;
+      gap: 6px 13px;
       min-height: 54px;
       padding: 6px 12px 6px 16px;
       line-height: 1.4;
@@ -204,7 +205,7 @@
         border-top: 1px solid var(--line);
       }
       > div {
-        flex: 1;
+        flex: 1 1 140px;
         min-width: 0;
         overflow-wrap: anywhere;
       }

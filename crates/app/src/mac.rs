@@ -486,7 +486,7 @@ pub fn ask(question: &Question) -> Option<Answer> {
     let alert = NSAlert::new(main);
     alert.setMessageText(&NSString::from_str(&question.title));
     alert.setInformativeText(&NSString::from_str(&question.text));
-    for button in [Some(question.first), question.second]
+    for button in [Some(question.first.as_str()), question.second]
         .into_iter()
         .flatten()
     {

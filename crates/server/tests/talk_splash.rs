@@ -132,6 +132,24 @@ impl Bench {
         (last.words.clone(), last.state.clone())
     }
 
+    fn chat_failure(&self, chat: i64) -> String {
+        until("the chat to fail", || {
+            matches!(self.last(chat).1, SaidState::Failed(_))
+        });
+        let SaidState::Failed(why) = self.last(chat).1 else {
+            panic!("the chat no longer shows the failure");
+        };
+        why
+    }
+
+    fn model_failure(&self, model: i64) -> String {
+        self.waits_until(model, "failed");
+        self.model(model)["state"]["failed"]["says"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
     /// Waits for so many messages at the engine, and for the end of the last answer.
     fn answered(&self, chat: i64, asked: usize) {
         until("an answer", || {
@@ -318,29 +336,28 @@ fn a_start_that_fails_says_why_and_shows_its_last_lines() {
     for (prints, says) in [
         (
             "error: not enough free memory to start",
-            "There is too little memory",
+            "Not enough memory",
         ),
         (
             "error: local model preparation failed",
-            "A file of this model is missing",
+            "A model file is missing",
         ),
         (
             "error: unrecognized arguments: --x",
             "This version of Splash can't run it",
         ),
-        ("nothing in ~/a", "Splash ended before the model was there."),
+        ("nothing in ~/a", "Splash stopped before the model loaded."),
     ] {
         let many: String = (0..30).map(|nth| format!("line {nth}\n")).collect();
         // Where the owner's home folder is stays here too.
         let printed = prints.replace('~', b.home.path().to_str().unwrap());
         b.played.set("prints", &format!("{many}{printed}\n"));
         b.ask(json!({ "mac_start": { "model": model } }));
-        until("this reason", || {
-            let failed = &b.model(model)["state"]["failed"];
-            let lines = failed["lines"].as_array();
-            lines.is_some_and(|lines| lines.len() == 20 && lines[18] == prints)
-        });
+        b.waits_until(model, "failed");
         let failed = b.model(model)["state"]["failed"].clone();
+        let lines = failed["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 20, "{failed}");
+        assert_eq!(lines[18], prints);
         assert!(
             failed["says"].as_str().unwrap().starts_with(says),
             "{failed}"
@@ -351,9 +368,10 @@ fn a_start_that_fails_says_why_and_shows_its_last_lines() {
     // A chat hears the same, and its next message tries again.
     let chat = b.chat(model);
     b.say(chat, "Hello?");
-    until(
-        "the reason",
-        || matches!(b.last(chat).1, SaidState::Failed(why) if why.contains("ended before")),
+    let reason = b.chat_failure(chat);
+    assert!(
+        reason.contains("Splash stopped before the model loaded."),
+        "{reason}"
     );
     b.played.unset("fails");
     b.say(chat, "Hello again?");
@@ -373,7 +391,7 @@ fn a_stop_ends_the_answer_and_never_the_model() {
     assert!(since.elapsed() < Duration::from_secs(2));
     assert_eq!(b.last(chat), ("Here is ".into(), SaidState::Stopped));
     b.played.unset("hold");
-    // "Go on" tells it what it had said.
+    // "Continue" tells it what it had said.
     b.ask(json!({ "go_on": { "chat": chat } }));
     b.answered(chat, 2);
     assert_eq!(
@@ -551,7 +569,7 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
     b.mac(None, None, false);
     let before = b.s.desk.asked().len();
     let refused = b.set_start(model, open("48K")).refused(400);
-    assert!(refused.starts_with("Nothing was changed"), "{refused}");
+    assert!(refused.starts_with("Nothing changed"), "{refused}");
     assert_eq!(b.model(model)["start"], json!({}));
     let asked = b.s.desk.asked()[before..].to_vec();
     let [AskedOfMac::Yes { words, button }] = &asked[..] else {
@@ -646,7 +664,7 @@ fn the_page_cant_push_the_warning_out_of_sight() {
     .ok();
     let words = b.question();
     let first = "It lets other programs use it at port 8123.\nIt lets other computers in:\n\
-                 \"0.0.0.0\"\nIt uses options that nobody has looked at yet. They may not work:\n\
+                 \"0.0.0.0\"\nIt uses unreviewed options. They may not work:\n\
                  \"--new-0\"\n\nIt uses:\n";
     assert!(words.starts_with(first), "{words}");
     assert!(!words.contains("It is safe") && !words.contains(&"y".repeat(200)));
@@ -752,11 +770,11 @@ fn a_port_that_somebody_else_has_gets_nothing() {
     b.mac(None, None, true);
     b.set_start(model, json!({ "port": port.to_string() })).ok();
     b.ask(json!({ "mac_start": { "model": model } }));
-    until("the reason", || {
-        let says = &b.model(model)["state"]["failed"]["says"];
-        says.as_str()
-            .is_some_and(|says| says.contains(&format!("uses port {port} already")))
-    });
+    let reason = b.model_failure(model);
+    assert!(
+        reason.contains(&format!("Another program is using port {port}.")),
+        "{reason}"
+    );
     assert_eq!(b.played.read("starts"), "x\n");
     assert!(b.played.asked().is_empty());
 }
@@ -771,11 +789,17 @@ fn a_model_whose_files_have_gone_says_so_in_the_chat() {
     let models = b.home.path().join("models");
     fs::rename(models.join("model-a"), models.join("moved")).unwrap();
     b.say(chat, "Hello?");
-    until("the reason", || {
-        let why = b.state(chat)["waits"]["problem"].clone();
-        why.as_str()
-            .is_some_and(|why| why.contains("aren't where they were"))
+    until("the chat to wait", || {
+        b.state(chat)["waits"]["problem"].is_string()
     });
+    let problem = b.state(chat)["waits"]["problem"].clone();
+    assert!(
+        problem
+            .as_str()
+            .unwrap()
+            .contains("missing from their original location"),
+        "{problem}"
+    );
     // What was written waits, and goes once they are back.
     assert_eq!(b.last(chat), ("Hello?".into(), SaidState::Waits));
     fs::rename(models.join("moved"), models.join("model-a")).unwrap();
@@ -798,7 +822,7 @@ fn an_option_that_nobody_looked_at_needs_that_yes_too() {
     let AskedOfMac::Yes { words, .. } = asked.last().unwrap() else {
         panic!("{asked:?}");
     };
-    let says = "It uses options that nobody has looked at yet. They may not work:\n\
+    let says = "It uses unreviewed options. They may not work:\n\
                 \"--brand-new=3\"\n";
     assert!(words.starts_with(says), "{words}");
     // With another value it is asked again.
@@ -850,9 +874,7 @@ fn each_setting_of_a_message_goes_as_the_field_that_splash_names() {
     let says = json!({ "error": { "message": "no field x" } });
     b.played.set("answer", &format!("400\n{says}"));
     b.say(chat, "Hello again?");
-    until("what it says", || {
-        b.last(chat).1 == SaidState::Failed("Splash says: no field x.".into())
-    });
+    assert_eq!(b.chat_failure(chat), "Splash says: no field x.");
 }
 
 #[test]
@@ -1266,17 +1288,15 @@ fn whoever_takes_the_port_while_it_starts_gets_nothing() {
     b.say(chat, "MY WORDS");
     until("it to start", || b.played.has("starts"));
     let stranger = Stranger::at(port);
-    until("the reason", || {
-        let says = &b.model(model)["state"]["failed"]["says"];
-        says.as_str()
-            .is_some_and(|says| says.contains(&format!("Another program took port {port}")))
-    });
+    let reason = b.model_failure(model);
+    assert!(
+        reason.contains(&format!("Another program took port {port}")),
+        "{reason}"
+    );
     until("its end", || !is_running(&b.played.pid()));
     assert!(stranger.got().is_empty());
-    until(
-        "the chat to say so",
-        || matches!(b.last(chat).1, SaidState::Failed(why) if why.contains("took port")),
-    );
+    let reason = b.chat_failure(chat);
+    assert!(reason.contains("took port"), "{reason}");
 }
 
 #[test]
@@ -1296,10 +1316,11 @@ fn whoever_steps_in_at_an_open_port_gets_nothing_either() {
     });
     let stranger = Stranger::at(port);
     b.say(chat, "MY WORDS");
-    until("the reason", || {
-        matches!(b.last(chat).1, SaidState::Failed(why)
-            if why.contains("Another program answers at the port of this model"))
-    });
+    let reason = b.chat_failure(chat);
+    assert!(
+        reason.contains("Another program answers at the port of this model"),
+        "{reason}"
+    );
     b.model(model);
     let got = stranger.got();
     assert!(
@@ -1324,11 +1345,11 @@ fn an_address_that_this_mac_doesnt_have_is_said() {
     let start = json!({ "port": a_free_port().to_string(), "host": "192.0.2.1" });
     b.set_start(model, start).ok();
     b.ask(json!({ "mac_start": { "model": model } }));
-    until("the reason", || {
-        let says = &b.model(model)["state"]["failed"]["says"];
-        says.as_str()
-            .is_some_and(|says| says.contains("doesn't have the address 192.0.2.1"))
-    });
+    let reason = b.model_failure(model);
+    assert!(
+        reason.contains("doesn't have the address 192.0.2.1"),
+        "{reason}"
+    );
     assert!(!b.played.has("starts"));
 }
 

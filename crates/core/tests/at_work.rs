@@ -612,10 +612,14 @@ fn the_usual_sign_ins_are_always_there_and_others_come_after() {
         Some(2)
     );
     assert_eq!(add("GLM", AiProgram::Claude, true, "x3").unwrap(), Some(3));
+    assert_eq!(add("GLM 2", AiProgram::Codex, true, "x4").unwrap(), Some(4));
     let more = labels();
     assert_eq!(more[..3], usual);
     assert_eq!(more[3], (Some(1), "Second".into()));
-    let third = b.store.accounts().unwrap().pop().unwrap();
+    let all = b.store.accounts().unwrap();
+    assert_eq!(all[6].family(), "GLM");
+    assert_eq!(all[6].folder.as_deref(), Some("x4"));
+    let third = &all[5];
     assert_eq!(third.folder.as_deref(), Some("x3"));
     assert!(third.own_key);
     assert_eq!(b.store.changes_since(at).unwrap().parts, [Part::Crew]);
@@ -637,7 +641,8 @@ fn an_account_that_cant_be_is_refused_in_words() {
     assert!(add("  ", AiProgram::Claude, false).contains("empty"));
     assert!(add("a\nb", AiProgram::Claude, false).contains("line breaks"));
     assert!(add("Two", AiProgram::Antigravity, false).contains("whole Mac"));
-    assert!(add("Two", AiProgram::Codex, true).contains("Claude"));
+    assert!(add("Two", AiProgram::Kimi, true).contains("GLM"));
+    assert!(add("tool --login", AiProgram::Other, false).contains("command name"));
     assert_eq!(b.store.accounts().unwrap().len(), 3);
     // And nobody but the owner adds one.
     let one = b.agent("agent-a", "one");

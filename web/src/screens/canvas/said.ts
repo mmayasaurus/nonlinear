@@ -30,10 +30,12 @@ export const typeOf = (thing: CanvasThing): string => {
 export const kindOf = (thing: CanvasThing): string => kinds[typeOf(thing)] ?? 'shape'
 
 /** Its name, else what it says, else what it is. `inside`: the words of a box that are a thing of their own. */
-export function nameOf(thing: CanvasThing, inside = ''): string {
-  if (thing.name.trim() !== '') return cut(thing.name)
+export function nameOf(thing: CanvasThing, inside = '', quote = true): { name: string; isNamed: boolean } {
+  if (thing.name.trim() !== '') return { name: cut(thing.name), isNamed: true }
   const words = wordsOf(thing) || inside
-  return words === '' ? `${kindOf(thing).charAt(0).toUpperCase()}${kindOf(thing).slice(1)} ${String(thing.n)}` : `“${cut(words)}”`
+  if (words !== '') return { name: quote ? `“${cut(words)}”` : cut(words), isNamed: true }
+  const kind = kindOf(thing)
+  return { name: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${String(thing.n)}`, isNamed: false }
 }
 
 /** The words of each box, by the box: they are a thing of their own, or were written with it. */
@@ -53,8 +55,8 @@ export function boxOf(thing: CanvasThing): string | undefined {
 }
 /** What it is and what it is called: "Box “yes”", or only "Drawing 4". */
 export function titled(thing: CanvasThing, inside?: string): string {
-  const [name, kind] = [nameOf(thing, inside), kindOf(thing)]
-  const isNamed = thing.name.trim() !== '' || name.startsWith('“')
+  const { name, isNamed } = nameOf(thing, inside)
+  const kind = kindOf(thing)
   return isNamed && kind !== 'text' ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${name}` : name
 }
 

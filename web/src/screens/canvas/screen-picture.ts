@@ -1,6 +1,41 @@
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
+import type { ScreenView } from '../../wire/ScreenView.ts'
+import { cssOf, imageAt, pictureOfHtml } from './frames.ts'
+import { placeOf } from './marks.ts'
+import type { Shape } from './sync.ts'
 
-/** A picture of a working screen that an agent wrote, for "Save as…", "Send to…" and what goes along in a
-    chat. `null`: this thing is drawn, and Excalidraw makes its picture. There are no working screens yet:
-    whoever builds them answers for them here, and nowhere else. */
-export const pictureOfScreen: (thing: CanvasThing, scale: 1 | 2) => Promise<Blob> | null = () => null
+export interface ScreensToSave {
+  things: readonly CanvasThing[]
+  look: ProjectLook | null
+  getScreen: (thing: CanvasThing) => Promise<ScreenView>
+}
+
+/** Keep the core's cleaned page and the project's colors. No frame, app URLs, or drawing data. */
+export function standalone(html: string, look: ProjectLook | null, dark: boolean): Blob {
+  const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
+  const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${cssOf(look, dark)}</style>`
+  const page = html.replace(/<head(?:\s[^>]*)?>/i, (tag) => tag + head)
+  return new Blob([/^<!doctype/i.test(page) ? '' : '<!doctype html>\n', page], { type: 'text/html' })
+}
+
+export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown } | undefined)?.dark === true
+
+/** The frame renderer uses HTML inside an SVG. Only its pixels may go into a drawing file. */
+export async function pictureOfScreen(shape: Shape, view: ScreenView, look: ProjectLook | null, scale: number) {
+  const { x, y, w, h } = placeOf(shape)
+  const dark = isDark(shape)
+  let words = ''
+  const address = await pictureOfHtml(view.html, cssOf(look, dark), dark, w, h, new AbortController().signal, (text) => { words = text.trim() })
+  const picture = await imageAt(address)
+  const canvas = document.createElement('canvas')
+  const size = Math.min(scale, 4096 / Math.max(w, h))
+  canvas.width = Math.max(1, Math.round(w * size))
+  canvas.height = Math.max(1, Math.round(h * size))
+  const on = canvas.getContext('2d')
+  if (!on || !picture) throw new Error('The screen couldn’t be drawn. Reload the canvas and try again.')
+  on.drawImage(picture, 0, 0, canvas.width, canvas.height)
+  const dataURL = canvas.toDataURL('image/png')
+  if (!dataURL.startsWith('data:image/png')) throw new Error('The screen is too large. Try a smaller size.')
+  return { x, y, width: w, height: h, dataURL, words }
+}

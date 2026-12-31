@@ -29,10 +29,10 @@ const DAYS: u32 = 30;
 /// The longest start script that is read, in bytes.
 const SCRIPT: u64 = 256 * 1024;
 
-const PICK_AGAIN: &str = "Choose it again. What you chose is forgotten when Nonlinear ends.";
+const PICK_AGAIN: &str = "Choose it again. Nonlinear forgets this choice when it quits.";
 const NO_ENGINE: &str = "Nonlinear can't use this program yet.";
-const NO_YES: &str = "Nothing was changed, because you didn't say yes in the Mac's own window. Try again if you \
-     want it after all.";
+const NO_YES: &str = "Nothing changed. The Mac didn’t receive confirmation. To continue, try again \
+                      and confirm in the dialog.";
 
 /// What the owner chose in the Mac's own window, by the number that the page has for it.
 #[derive(Default)]
@@ -72,10 +72,10 @@ impl Picks {
 pub(crate) fn why(app: &App, engine: i64, what: MacPick) -> Result<String, Refusal> {
     let (row, _) = started(app, engine, what)?;
     Ok(match what {
-        MacPick::Folder => "Which folder has the model?".into(),
-        MacPick::File => "Which file is the model?".into(),
+        MacPick::Folder => "Choose the model folder".into(),
+        MacPick::File => "Choose the model file".into(),
         MacPick::Script => {
-            "Which script do you start the model with? It is read and never run.".into()
+            "Choose the model’s startup script. Nonlinear reads it and never runs it.".into()
         }
         MacPick::Engine => format!("Where is {}?", row.name),
     })
@@ -332,7 +332,7 @@ fn says(opens: &[Opens]) -> Vec<String> {
         say(&format!("It {words}"), same.collect());
     }
     if !unknown.is_empty() {
-        let sentence = "It uses options that nobody has looked at yet. They may not work";
+        let sentence = "It uses unreviewed options. They may not work";
         say(sentence, unknown);
     }
     all

@@ -1,17 +1,24 @@
 import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
+import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { Writing } from '../issue/props.ts'
+import type { KeyModelPrices } from '../keys/chat-keys.ts'
 import type { MoreOfChat, MoreOfModels } from './not-in-wire.ts'
 import type { ChatAccount } from './words.ts'
 
 /** The names of the drafts of one chat: what is written to the model, its new name, what is told
     the model about the whole chat, and what is typed into a free line of its settings. The
     store keeps them under the chat's number: `useDrafts('chat-12')`. */
+export const LIST_OP = { window: { chats: { list: { words: '', limit: 0 } } } } as const
+export const BY_CHATS = { parts: ['chats', 'trash'] as const }
+
 export const WORDS = 'words'
 export const NAME = 'name'
 export const INSTRUCTIONS = 'instructions'
@@ -40,7 +47,7 @@ export interface GoingAlong {
     `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
 export type ChatPlaceOfNo =
   | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
-  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too'
+  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
@@ -74,21 +81,31 @@ export interface ChatDoes {
   onOtherModel: (model: ModelView, then: () => void) => void
   /** Another chat begins with this one so far, with another model. `along`: what stands in the
       line here is sent there as its first message, and goes out of this one with `then`. The
-      files are told by their `key`. */
-  onAskToo: (model: ModelView, along: { words: string; files: readonly string[] } | null, then: () => void) => void
+      files are told by their `key`. Omitted until the server can copy a chat into a new one. */
+  onAskToo?: ((model: ModelView, along: { words: string; files: readonly string[] } | null, then: () => void) => void) | undefined
   /** Opens a new issue with these words in it. It saves nothing. */
   onMakeIssue: (issue: { title: string; description: string }) => void
   onTrash: () => void
   onSignIn: (place: ChatPlace) => void
   /** Opens the settings of a model on this Mac. */
   onModelSettings?: (model: ModelView) => void
+  /** Starts a model on this Mac after it waited for confirmation, then resumes the chat. */
+  onStartModel?: (model: number) => void
 }
 
 export interface ChatProps {
+  isLoading?: boolean | undefined
+  textOnly?: boolean
   /** The chat with what has come since in it: see `withNews`. */
   page: ChatPage
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  keyPrices?: KeyModelPrices | undefined
+  accountsHref?: string | undefined
+  onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
+  onAddKey?: ((company: string) => void) | undefined
+  onManageKeys?: (() => void) | undefined
   more?: MoreOfModels | undefined
   moreOfChat?: MoreOfChat | undefined
   writing: ChatWriting
@@ -107,4 +124,6 @@ export interface ChatProps {
   moves?: ReactNode
   /** It is the one in which the keyboard writes, among several. */
   isNow?: boolean | undefined
+  /** Optional tabbed sidebar beside this chat (Overview, Changes, Changed files, Files, Tasks). */
+  sidebar?: TalkSidebar | undefined
 }

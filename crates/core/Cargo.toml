@@ -19,6 +19,8 @@ testing = []
 nonlinear-wire = { path = "../wire" }
 base64 = { workspace = true }
 comrak = { workspace = true }
+cssparser = { workspace = true }
+dom_query = { workspace = true }
 heck = { workspace = true }
 jiff = { workspace = true }
 rand = { workspace = true }
@@ -26,6 +28,7 @@ regex = { workspace = true }
 aho-corasick = { workspace = true }
 sha2 = { workspace = true }
 similar = { workspace = true }
+skrifa = { workspace = true }
 unicode-normalization = { workspace = true }
 unicode-segmentation = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }

@@ -144,7 +144,7 @@ impl Thing {
             );
             if conn.query_row(&sql, [id], |r| r.get(0))? {
                 return Err(CoreError::NotFound(format!(
-                    "{} number {id} was removed for good.",
+                    "{} number {id} was permanently removed.",
                     begin(kind.word())
                 )));
             }
@@ -152,7 +152,7 @@ impl Thing {
         if trashed {
             return Err(CoreError::NotFound(match kind {
                 Kind::Crew => format!("{name} isn't in the crew any more."),
-                _ => format!("{} is in the trash.", begin(&name)),
+                _ => format!("{} is in Trash.", begin(&name)),
             }));
         }
         Ok(Thing {

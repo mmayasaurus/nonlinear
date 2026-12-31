@@ -189,7 +189,12 @@ async fn a_backup_that_is_looked_into_starts_nothing() {
         chats(json!({"new":{"model":1}})),
         chats(json!({"go_on":{"chat":chat}})),
     ] {
-        assert!(s.call(&page, op).await.refused(403).contains("backup"));
+        assert!(
+            s.call(&page, op)
+                .await
+                .refused(403)
+                .contains("Backup previews")
+        );
     }
     assert_eq!(s.call(&page, chats(json!("models"))).await.ok(), json!([]));
     assert_eq!(fake.looks(), 0);
@@ -671,10 +676,18 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::CanvasNew(_)
             | Op::CanvasDraw(_)
             | Op::CanvasUndo { .. }
+            | Op::CanvasScreen(_)
+            | Op::CanvasHtml { .. }
+            | Op::CanvasPicture(_)
+            | Op::CanvasLook(_)
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
             | Op::Whoami
+            | Op::Say(_)
+            | Op::Rooms
+            | Op::ReadRoom { .. }
+            | Op::ReadNew
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsAs { .. }
@@ -684,7 +697,17 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Retired { .. }
             | Op::Next { .. }
             | Op::List(_)
+            | Op::React(_)
+            | Op::SetField { .. }
+            | Op::Fields { .. }
             | Op::Areas { .. }
+            | Op::Pages { .. }
+            | Op::Page { .. }
+            | Op::PageVersions { .. }
+            | Op::NewPage(_)
+            | Op::WritePage(_)
+            | Op::CheckPage { .. }
+            | Op::PageWrong { .. }
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
@@ -704,6 +727,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskList
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
+            | Op::Submit { .. }
+            | Op::Templates { .. }
+            | Op::Triage { .. }
+            | Op::Judge { .. }
             | Op::Create { .. }
             | Op::CreateMany { .. }
             | Op::Edit(_)
@@ -715,14 +742,25 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Learn { .. }
             | Op::Heard { .. }
             | Op::Run(_)
+            | Op::Runs(_)
             | Op::Told { .. }
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::SettleNote { .. }
                 | OwnerOp::NoteToIssue { .. }
+                | OwnerOp::ChangePart(_)
+                | OwnerOp::ScreenBack { .. }
+                | OwnerOp::AskScreens(_)
+                | OwnerOp::AskOpinions(_)
+                | OwnerOp::PickToIssue { .. }
                 | OwnerOp::AddTeam { .. }
+                | OwnerOp::SaveField(_)
+                | OwnerOp::SaveView(_)
+                | OwnerOp::Snooze(_)
+                | OwnerOp::SetFavorites(_)
                 | OwnerOp::NotRelated { .. }
                 | OwnerOp::AddTeamLike { .. }
+                | OwnerOp::ChangePage { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -741,16 +779,31 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::SaveTemplate { .. }
+                | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
                 | OwnerOp::SetWaitsForMe { .. }
+                | OwnerOp::SetLook(_)
+                | OwnerOp::SaveLook { .. }
+                | OwnerOp::RenameLook { .. }
+                | OwnerOp::AddFont { .. }
+                | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::CanvasSince { .. }
+                WindowOp::FindInRooms { .. }
+                | WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }
+                | WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::DecideFrom { .. }
+                | WindowOp::ListRoom { .. }
                 | WindowOp::AddLink { .. }
+                | WindowOp::Favorites
+                | WindowOp::SavedViews
+                | WindowOp::Snoozed
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }
                 | WindowOp::Numbers
@@ -759,10 +812,16 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Basics
                 | WindowOp::WaitingOnYou
                 | WindowOp::NamedIn { .. }
+                | WindowOp::PageCompare { .. }
+                | WindowOp::PageNamedIn { .. }
+                | WindowOp::IssuePageLinks { .. }
+                | WindowOp::TextPageLinks { .. }
+                | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::ChangesSince { .. }
+                | WindowOp::Looks
                 | WindowOp::Trash
                 | WindowOp::BeforeTrash(_)
                 | WindowOp::BeforeJoin { .. }
@@ -783,6 +842,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Hooks
                 | WindowOp::HookChange { .. }
                 | WindowOp::ChangeHooks { .. }
+                | WindowOp::CompanyKeys
+                | WindowOp::SaveCompanyKey { .. }
+                | WindowOp::AskCompanyKey { .. }
+                | WindowOp::ForgetCompanyKey { .. }
+                | WindowOp::AllKeysLimit { .. }
+                | WindowOp::KeyModels { .. }
+                | WindowOp::PickKeyModel { .. }
                 | WindowOp::AskLinearKey
                 | WindowOp::LinearKey
                 | WindowOp::ForgetLinearKey
@@ -799,6 +865,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::PracticeIssueUrl { .. }
                 | WindowOp::PracticeReport
                 | WindowOp::PracticeProgress
+                | WindowOp::ExportPages { .. }
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }
                 | WindowOp::SaveMade { .. }
@@ -813,6 +880,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
                 | WindowOp::Fit { .. }
+                | WindowOp::CodeFolders { .. }
+                | WindowOp::CodeLook { .. }
+                | WindowOp::CodeFile { .. }
+                | WindowOp::CodeTree { .. }
+                | WindowOp::OpenTool { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices
@@ -846,6 +918,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CountTokens { .. }
                 | WindowOp::WorkStats { .. }
                 | WindowOp::KeepLately { .. }
+                | WindowOp::Running(_)
+                | WindowOp::RunningCounts
+                | WindowOp::RunningText { .. }
+                | WindowOp::StopRunning { .. }
                 | WindowOp::Lately => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
@@ -2102,7 +2178,7 @@ async fn a_failed_save_is_said_once_until_a_save_works() {
         s.lines
             .all()
             .iter()
-            .filter(|l| l.contains("last words of a chat"))
+            .filter(|l| l.contains("end of the chat"))
             .count()
     };
     for times in 1..=2 {
@@ -2162,7 +2238,7 @@ async fn a_limit_that_isnt_used_up_is_shown_and_the_answer_goes_on() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
     fake.prepare(vec![
-        Heard::Limit(LimitView {
+        Heard::Reading(LimitView {
             name: "week".into(),
             used: 12.,
             full_again: None,
@@ -2284,16 +2360,20 @@ impl Slow {
 }
 
 impl TalkWith for Slow {
-    fn models(&self, stop: &AtomicBool) -> Result<Vec<nonlinear_wire::ModelView>, TalkError> {
+    fn models(
+        &self,
+        account: &nonlinear_core::Account,
+        stop: &AtomicBool,
+    ) -> Result<Vec<nonlinear_wire::ModelView>, TalkError> {
         if self.models_only.load(Ordering::SeqCst) {
             self.pause(stop);
         }
-        let mut models = self.inner.models(stop)?;
+        let mut models = self.inner.models(account, stop)?;
         if self.reverse {
             models.reverse();
         }
         let id = self.account.load(Ordering::SeqCst);
-        if id > 0 {
+        if id > 0 && !models.is_empty() {
             models[0].place = ChatPlace::Account {
                 program: AiProgram::Claude,
                 account: Some(id),
@@ -2306,7 +2386,9 @@ impl TalkWith for Slow {
         if let Some(places) = &self.sign_in_at {
             return nonlinear_server::look(places, account, stop).signed_in;
         }
-        self.pause(stop);
+        if account.id.is_none() {
+            self.pause(stop);
+        }
         self.inner.sign_in(account, stop)
     }
     fn start(
@@ -2315,9 +2397,10 @@ impl TalkWith for Slow {
         folder: &std::path::Path,
         run: &nonlinear_core::ChatToRun,
         account: Option<&nonlinear_core::Account>,
+        stop: &AtomicBool,
     ) -> Result<Box<dyn Talk>, TalkError> {
         self.crash.here("start");
-        let talk = self.inner.start(chat, folder, run, account)?;
+        let talk = self.inner.start(chat, folder, run, account, stop)?;
         if self.inner.begun().len() - self.inner.ended().len() > 1 {
             self.overlap.store(true, Ordering::SeqCst);
         }
@@ -2569,8 +2652,8 @@ fn a_slow_sign_in_lets_its_account_go_and_another_chat_start() {
         given.places = Some(places);
     });
     let program = AiProgram::Claude;
-    // The other account has its own key, so only the first chat asks about a sign-in.
-    let id = common::ai::add(&s, "second", program.word(), true);
+    // Both accounts use plans. Only the usual sign-in takes time.
+    let id = common::ai::add(&s, "second", program.word(), false);
     slow.account.store(id, Ordering::SeqCst);
     let new = |account, model: &str| {
         s.store
@@ -3854,3 +3937,6 @@ fn go_on_waits_for_a_cancelled_start_of_the_same_chat_to_end() {
     assert!(!slow.overlap.load(Ordering::SeqCst));
     assert_eq!(slow.inner.sent().len(), 1);
 }
+
+#[path = "common/account_chats.rs"]
+mod account_chats;

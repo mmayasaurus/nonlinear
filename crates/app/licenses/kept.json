@@ -90,5 +90,10 @@
       "@radix-ui/react-use-layout-effect 1.1.0",
       "@radix-ui/react-use-size 1.1.0"
     ]
+  },
+  {
+    "file": "react-compiler-runtime.txt",
+    "from": "https://github.com/facebook/react/blob/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE",
+    "packages": ["react-compiler-runtime 1.0.0"]
   }
 ]

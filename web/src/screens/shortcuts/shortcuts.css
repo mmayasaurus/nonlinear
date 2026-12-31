@@ -87,20 +87,32 @@
   /* The smallest window. */
   @media (max-height: 700px) {
     .shortcuts {
-      padding: 13px 24px 14px;
+      padding: 6px 20px;
     }
-    .shortcuts-sides {
-      margin-top: 12px;
-      row-gap: 16px;
-    }
-    .shortcuts-side {
-      gap: 14px;
-    }
-    .shortcuts-line {
+    .shortcuts-head {
       min-height: 25px;
     }
+    .shortcuts-sides {
+      margin-top: 4px;
+      gap: 16px 24px;
+    }
+    .shortcuts-side {
+      gap: 5px;
+
+      h3 {
+        margin-bottom: 2px;
+        padding-bottom: 2px;
+        line-height: 18px;
+      }
+    }
+    .shortcuts-line {
+      min-height: 21px;
+      gap: 6px;
+      font-size: 13px;
+      line-height: 18px;
+    }
     .shortcuts-guide {
-      padding: 10px 24px;
+      padding: 5px 20px;
     }
   }
 }

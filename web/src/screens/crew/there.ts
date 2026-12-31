@@ -25,8 +25,8 @@ export interface Group {
 }
 
 const titles: Record<GroupId, string> = {
-  shift: 'On shift', resting: 'Resting', out: 'Out of plan', free: 'Free', off: 'Not on shift',
-  ended: 'Stopped', asked: 'Told to stop', idle: 'Weren’t working',
+  shift: 'On shift', resting: 'Resting', out: 'Plan exhausted', free: 'Free', off: 'Not on shift',
+  ended: 'Stopped', asked: 'Asked to stop', idle: 'Weren’t working',
 }
 
 function groupOf({ member, now }: There): GroupId {
@@ -49,7 +49,7 @@ function usedUp(rows: readonly There[]): string {
 
 function noteOf(id: GroupId, rows: readonly There[]): string {
   if (id === 'ended') return 'They keep their issues, and what they wrote is kept.'
-  if (id === 'asked') return `Nonlinear didn’t start ${rows.length === 1 ? 'this one' : 'these'}, so it can only ask.`
+  if (id === 'asked') return `You opened ${rows.length === 1 ? 'this one' : 'these'} yourself, so Nonlinear can only ask.`
   if (id === 'out') return usedUp(rows)
   if (id !== 'resting') return ''
   const [one] = rows
@@ -129,8 +129,8 @@ export function whatStopped({ member, now }: There, one: StoppedView['agents'][n
     return says(`${now?.checks === one.was ? 'Was checking' : 'Was at'} ${one.was}`)
   }
   if (one?.how === 'asked') {
-    if (one.heard_at !== null) return says('Stopped at its next step')
-    return now?.waiting_on_you ? says('Waiting on you', 'Does nothing now', 'ask') : says('Hasn’t looked yet', 'Close it there', 'prog')
+    if (one.heard_at !== null) return says(`Received stop request ${atTime(one.heard_at, at)}`, '')
+    return now?.waiting_on_you ? says('Waiting on you', 'Does nothing now', 'ask') : says('Stop request pending', 'Close it there', 'prog')
   }
   const shift = now?.shift
   if (typeof shift === 'object' && 'resting' in shift) {
@@ -138,6 +138,6 @@ export function whatStopped({ member, now }: There, one: StoppedView['agents'][n
     const has = holds.length === 0 ? '' : `. Has ${listed(holds)}${howFar(member, holds)}`
     return says(`Resting${has}`, until === null ? null : `Back ${atTime(until, at)}`)
   }
-  if (typeof shift === 'object' && 'out_of_plan' in shift) return says('Out of plan', `Back ${atTime(shift.out_of_plan.until, at)}`)
+  if (typeof shift === 'object' && 'out_of_plan' in shift) return says('Plan exhausted', `Back ${atTime(shift.out_of_plan.until, at)}`)
   return says(shift === 'off' || (!now && !member.crew.on_shift) ? 'Not on shift' : 'Had nothing')
 }

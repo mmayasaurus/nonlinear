@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
-import type { Plugin } from 'vite'
+import type { Plugin, ViteDevServer } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { canvasParts } from './scripts/canvas-parts.ts'
 import { guide } from './scripts/guide/plugin.ts'
-import { POLICY } from './scripts/policy.ts'
+import { FRAME_POLICY, POLICY } from './scripts/policy.ts'
 
 // Every file that the page is made of, for scripts/licenses.ts. This is our own only
 // because Vite's license plugin leaves out workers, and files such as fonts.
@@ -57,8 +57,20 @@ const writeParts = (): Plugin => ({
   },
 })
 
+/** The empty page for a screen of a canvas, which the server has at `/frame`: for the gallery and its tests. */
+const frame = (): Plugin => {
+  const serve = ({ middlewares }: Pick<ViteDevServer, 'middlewares'>) => {
+    middlewares.use('/frame', (_asked, answer) => {
+      answer.setHeader('Content-Security-Policy', FRAME_POLICY)
+      answer.setHeader('Content-Type', 'text/html; charset=utf-8')
+      answer.end('<!DOCTYPE html><title>Screen</title>')
+    })
+  }
+  return { name: 'frame', configureServer: serve, configurePreviewServer: serve }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), guide(), noteParts(), canvasParts((part) => parts.add(part)), writeParts()],
+  plugins: [react(), guide(), noteParts(), canvasParts((part) => parts.add(part)), writeParts(), frame()],
   worker: { plugins: () => [noteParts()] },
   build: {
     // A small file stays a file. Put into the code as text, it would be in no list.

@@ -10,7 +10,7 @@ test('the article uses today’s names and only its own links, even beside HTML 
   const article = articles.find((one) => one.id === 'trash')
   if (!article) throw new Error('The guide has no article for the trash.')
   const text = [
-    '`key:command` `button:Put back` `screen:/trash` `screen:/issue/:issue/history`',
+    '`key:command` `button:Restore` `screen:/trash` `screen:/issue/:issue/history`',
     '`non:brief` `flag:stuck` [Read more](guide:claims)',
     '![An unseen picture](gallery:prefs?show=Trash) [Elsewhere](https://example.com)',
     '<b>Captain</b> ~~gone~~',
@@ -18,7 +18,7 @@ test('the article uses today’s names and only its own links, even beside HTML 
   ].join('\n')
   const html = renderToStaticMarkup(<Article article={{ ...article, text }} onArticle={() => undefined} />)
   expect(html.match(/<kbd>.*?<\/kbd>/g)).toEqual(capsFor('command').map((key) => `<kbd>${key}</kbd>`))
-  expect(html).toContain('<strong>Put back</strong>')
+  expect(html).toContain('<strong>Restore</strong>')
   expect(html).toContain('History of an issue')
   expect(html.match(/href="[^"]+"/g)).toEqual(['href="/trash"'])
   expect(html).toContain('role="link"')
@@ -33,14 +33,16 @@ test('the article uses today’s names and only its own links, even beside HTML 
 test('the panel gives the screen’s own actions first and has a way to search without an article', () => {
   const trash = articles.find(({ id }) => id === 'trash')
   if (!trash) throw new Error('There is no article for the trash.')
-  function Screen({ here }: { here: boolean }) {
+  function Screen({ here, off }: { here: boolean; off?: string }) {
     const guide = useGuide({ to: 'nowhere', why: 'address' })
-    return <Panel guide={{ ...guide, article: here && trash ? { ...trash, keys: ['anywhere', 'list'] } : undefined }} at={{}} />
+    return <Panel guide={{ ...guide, article: here && trash ? { ...trash, keys: ['anywhere', 'list'] } : undefined }} at={{}} off={off} />
   }
   const missing = renderToStaticMarkup(<Screen here={false} />)
   expect(missing).toContain('Search the guide')
-  expect(missing).toContain('no article')
-  const panel = renderToStaticMarkup(<Screen here />)
-  expect(panel).toMatch(/On this screen.*Trash.*What you can do here.*Bring something back.*Keys here.*Open the guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
+  expect(missing).toContain('doesn’t have a guide article')
+  expect(missing).not.toContain('The guide is part of this window')
+  const panel = renderToStaticMarkup(<Screen here off="Nonlinear isn’t responding." />)
+  expect(panel).toMatch(/About this screen.*Trash.*Actions.*Restore an item from Trash.*Keyboard shortcuts.*Open guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
+  expect(panel).toContain('The guide is part of this window, so it still works.')
   expect(panel).not.toMatch(/Show me|Ask the guide|<img/)
 })

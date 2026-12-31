@@ -5,18 +5,20 @@ import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.
 import { Canvas } from '../screens/canvas/canvas.tsx'
 import type { Destination } from '../screens/canvas/send-to.tsx'
 import { asPicture } from '../screens/canvas/picture/kind.ts'
+import { beginning } from '../screens/canvas/palette.ts'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
 import type { Overtaken } from '../wire/Overtaken.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
+import type { ProjectLook } from '../wire/ProjectLook.ts'
 import { asked, howMany } from './asked.ts'
-import { CanvasServer, fill } from './canvas-server.ts'
+import { CanvasServer, fill, fillScreens } from './canvas-server.ts'
 import { madeUp } from './made-up-store.ts'
 
 const store = madeUp()
 const crew = [
-  { name: 'agent-a', portrait: null, says: 'On shift. Reads it at its next step.' },
-  { name: 'agent-b', portrait: null, says: 'Not on shift. Reads it when it starts again.' },
+  { name: 'agent-a', portrait: null, says: 'On shift. Will read your note at the next step.' },
+  { name: 'agent-b', portrait: null, says: 'Not on shift. Will read your note when back on shift.' },
 ]
 const people = { owner: 'You', crew }
 
@@ -35,7 +37,8 @@ interface Tests {
 /** A canvas as big as the window: `gallery.html?only=canvas`. `has=empty` has nothing on it, `things=2000`
     has so many things, `off` is while the server is away, and `has=backup` can't be changed. `has=all` is
     the list of all canvases of a project, `has=none` that list with nothing in it, and `has=issue` what
-    the page of an issue shows of them. With `has=waiting` an agent waits for notes. */
+    the page of an issue shows of them. With `has=waiting` an agent waits for notes, and
+    `has=screens` has screens that are HTML. */
 export function CanvasPage() {
   const from = new URLSearchParams(window.location.search)
   useLook(asked())
@@ -54,16 +57,22 @@ const NOW = Date.now()
 const drawn = new CanvasServer('Answer from the lock screen', () => undefined)
 fill(drawn)
 const inIt = drawn.view().things
+/** Screens, one more that waits, and a drawing beside them. */
+const designed = new CanvasServer('Screens', () => undefined)
+fillScreens(designed)
+designed.save('owner', designed.row.change, 'Drew', [{ add: { type: 'rectangle', id: 'idea', x: 940, y: 60, width: 390, height: 700, roundness: { type: 3 }, label: 'my idea' } }])
+designed.askScreens({ who: ['agent-a'], size: [390, 700] }).catch(() => undefined) // Nothing holds it.
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, links: [] },
-  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, links: [{ to: { issue: 'TST-14' }, thing: 11 }] },
-  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, links: [] },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null, project: 1, links: [] },
+  { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null, picked_issue: null, project: 1, links: [] },
+  { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, picked_issue: null, project: 1, links: [{ to: { issue: 'TST-14' }, thing: 11 }] },
+  { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, picked_issue: null, project: 1, links: [] },
 ]
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
   const all = has === 'none' ? [] : rows
-  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: () => inIt, getPicture: () => Promise.reject(new Error('There is no picture.')) }
-  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue {...common} issue="TST-14" canvases={all} /></div>
+  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: (id: number) => (id === 9 ? designed.view().things : inIt), getPicture: () => Promise.reject(new Error('There is no picture.')), getScreen: (_: number, thing: number) => designed.screen(thing), look: beginning }
+  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue issue="TST-14" {...common} canvases={all} /></div>
   return <AllCanvases {...common} {...{ shows, onShows }} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
 }
 
@@ -77,7 +86,8 @@ function begin(has: string | null, count: number) {
   const server = new CanvasServer('Answer from the lock screen', tell)
   if (count > 0) {
     server.save('agent-a', 0, 'Added a lot', Array.from({ length: count }, (_, i) => ({ add: { type: ['rectangle', 'ellipse', 'diamond', 'text'][i % 4] ?? 'text', id: `x${String(i)}`, x: (i % 50) * 160, y: Math.floor(i / 50) * 120, width: 110, height: 60, ...(i % 4 === 3 && { text: `Thing ${String(i)}` }) } })))
-  } else if (has !== 'empty') fill(server)
+  } else if (has === 'screens') fillScreens(server)
+  else if (has !== 'empty') fill(server)
   const first = server.view()
   let overtaken: { things: readonly Overtaken[]; event: number } | null = null
   const sync = new Sync(7, server, {
@@ -94,11 +104,12 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
   const [news, setNews] = useState<{ heard: number; view: ReturnType<CanvasServer['view']> }>()
   if (heard > 0 && news?.heard !== heard) setNews({ heard, view: server.view(first.canvas.change) })
   const [off, setOff] = useState(isOff ? 'Not while Nonlinear doesn’t answer' : undefined)
+  const [look, setLook] = useState<ProjectLook | null>(beginning)
   useEffect(() => {
     server.hold(off !== undefined)
   }, [server, off])
   useEffect(() => {
-    Object.assign(window, { canvased: { server, sync, setOff } satisfies Tests & { setOff: unknown } })
+    Object.assign(window, { canvased: { server, sync, setOff, setLook } satisfies Tests & { setOff: unknown; setLook: unknown } })
   }, [server, sync])
   const [typed, setTyped] = useState('')
   const title = store.useField({ canvas: 7 }, 'title', server.row.title)
@@ -119,6 +130,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
       onIssue={({ note, title: called }) => {
         if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
+        else server.pickBecomes('TST-16')
         toast({ text: `“${called}” was created.` })
         return Promise.resolve()
       }}
@@ -128,6 +140,18 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onFindPlace={setTyped}
       links={[{ link: { to: { issue: 'TST-9' }, thing: null }, name: 'TST-9 Drag a card between columns', href: '/issue/TST-9' }]}
       onTakeOff={() => Promise.resolve()}
+      getScreen={(thing) => server.screen(thing)}
+      look={look}
+      project="Phone app"
+      onLook={(to, from) => {
+        if (JSON.stringify(from) !== JSON.stringify(look)) return Promise.reject(new Error('Someone changed these styles since.'))
+        setLook(to)
+        return Promise.resolve()
+      }}
+      onAskOpinions={({ asks, ...of }) => server.askOpinions(asks, of)}
+      onAskScreens={(ask) => server.askScreens(ask)}
+      onPart={(change) => server.changePart(change)}
+      onScreenBack={(thing, version) => server.screenBack(thing, version)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}
@@ -136,7 +160,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}
-      onTrash={() => { toast({ text: 'The canvas moved to Trash.' }) }}
+      onTrash={() => { toast({ text: 'The canvas was moved to Trash.' }) }}
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}
       off={off}

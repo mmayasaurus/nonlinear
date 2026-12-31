@@ -10,6 +10,7 @@ import { WhatToTake, type Part } from './take.tsx'
 
 type Kind = HowToSave['as']
 const kinds: Readonly<Record<Kind, string>> = {
+  html: 'Open the screen in a browser. Drawings on top aren’t included.',
   png: 'A picture for any app.',
   svg: 'Sharp at any size, for websites and design apps.',
   excalidraw: 'You can keep editing it here or in Excalidraw.',
@@ -46,21 +47,22 @@ export function SaveAs({ parts, first, draw, onSave, onClose, returnTo, off }: {
       title="Save as"
       isOpen
       width={480}
-      onClose={onClose}
+      stays={isSending}
+      onClose={() => { if (!isSending) onClose() }}
       returnTo={returnTo}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
+          <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
           <Button look="primary" isPending={isSending} off={off} onPress={save}>Save…</Button>
         </>
       }
     >
-      <div className="canvas-form">
-        <WhatToTake {...{ parts, draw }} value={part} onChange={setPart} />
+      <div className="canvas-form" inert={isSending}>
+        <WhatToTake {...{ parts, draw }} value={part} onChange={(next) => { setPart(next); if (!next.hasHtml && as === 'html') setAs('png') }} />
         <div className="canvas-form-line">
           <span>Format</span>
           <div>
-            <Segments label="Format" size="medium" choices={[{ id: 'png', name: 'PNG' }, { id: 'svg', name: 'SVG' }, { id: 'excalidraw', name: 'Excalidraw' }]} value={as} onChange={setAs} />
+            <Segments label="Format" size="medium" choices={[{ id: 'png', name: 'PNG' }, { id: 'svg', name: 'SVG' }, { id: 'excalidraw', name: 'Excalidraw' }, ...(part.hasHtml ? [{ id: 'html' as const, name: 'HTML' }] : [])]} value={as} onChange={setAs} />
             <p>{kinds[as]}</p>
           </div>
         </div>
@@ -70,7 +72,7 @@ export function SaveAs({ parts, first, draw, onSave, onClose, returnTo, off }: {
             <Segments label="Size" size="medium" choices={[{ id: '1', name: 'Normal' }, { id: '2', name: 'Double' }]} value={size} onChange={setSize} />
           </div>
         )}
-        {as !== 'excalidraw' && <Tick label="White background" isSelected={hasGround} onChange={setGround} />}
+        {(as === 'png' || as === 'svg') && <Tick label="White background" isSelected={hasGround} onChange={setGround} />}
         <Problem>{problem}</Problem>
       </div>
     </Dialog>

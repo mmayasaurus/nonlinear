@@ -17,6 +17,14 @@ who: Array<string>,
  */
 things: number, picked: CanvasPick | null, 
 /**
+ * The issue that was made of the picked design.
+ */
+picked_issue: string | null, 
+/**
+ * Its project, or that of its issue: its screens look like the others there.
+ */
+project: number | null, 
+/**
  * Where the owner linked it. Only the window is told.
  */
 links: Array<CanvasLink>, };

@@ -40,7 +40,7 @@ function row(number: number, title: string, status_kind: string, some: Partial<I
   return {
     id: `TST-${String(number)}`, team: 'TST', title, status: 1, status_kind, priority: 0, type: null, area: null,
     project: null, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0],
-    files: 0, comments: 0, due_on: null, order: number, outside: false, created_at: before(9000), status_since: before(9000),
+    files: 0, comments: 0, starts_on: null, began_at: null, blocked_by: [], due_on: null, order: number, outside: false, created_at: before(9000), status_since: before(9000),
     updated_at: before(3), created_by: 'owner', finished_at: null, ...some, ...pullsOf(`TST-${String(number)}`),
   }
 }
@@ -68,6 +68,10 @@ const accountSeeds: readonly (Pick<AccountView, 'label' | 'program' | 'family' |
 
 export const accounts: AccountView[] = accountSeeds.map((one, i): AccountView => ({
   id: one.own_folder ? i : null, installed: true, version: '2.1.354', own_key: false, guide: null,
+  ...(i < 2 && { allowances: { at: before(1), allowances: [{
+    name: 'Five hours', models: 'all', left: { percent: i === 0 ? 6 : 62 }, window: 300,
+    starts_anew: before(-82), holds: 'together', costs_money: false, runs_out: null,
+  }] } }),
   at_work: [], held: null, sign_out_warning: null, ...one,
 }))
 

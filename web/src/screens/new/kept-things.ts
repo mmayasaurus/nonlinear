@@ -4,6 +4,9 @@ import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
+import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
+import { parseChatFiles } from '../chats/live.tsx'
+import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
@@ -24,6 +27,8 @@ export interface KeptThing {
 
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
+  if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
+  if ((about.startsWith('room-') || isIssue(about)) && ['comment', 'comment names', 'room reply', 'room file'].includes(name)) return 'comment'
   if (isIssue(about)) return undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
@@ -31,6 +36,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
   if (about === 'crew' && name.startsWith('account ')) return 'account'
+  if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT)) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
   return agent && `agent ${agent.id === undefined ? 'new' : String(agent.id)}`
 }
@@ -83,9 +89,9 @@ const ofIssue: [RegExp, string, boolean][] = [
   [/^check \d+$/, 'What you saw when you checked', true],
   [/^check$/, 'What you saw when you checked', false],
   [/^send back \d+$/, 'What is missing in', true],
-  [/^(?:line \d+|new line(?: \d+)?)$/, 'A line of “Done means” of', true],
-  [/^tick \d+$/, 'What shows that a line is met, for', true],
-  [/^prove$/, 'What shows that a line is met, for', false],
+  [/^(?:line \d+|new line(?: \d+)?)$/, 'A requirement for', true],
+  [/^tick \d+$/, 'Proof for', true],
+  [/^prove$/, 'Proof for', false],
   [/^handoff$/, 'A handoff for', false],
   [/^resolve$/, 'What was found out about', false],
 ]
@@ -97,7 +103,7 @@ const fields: readonly string[] = ['title', 'description', 'area', 'touches', 'd
 const ofStart: Readonly<Record<string, { title: string; step: HowFar }>> = {
   team: { title: 'Your first team', step: 'team' },
   prefix: { title: 'Your first team', step: 'team' },
-  folder: { title: 'A second backup folder', step: 'backup' },
+  folder: { title: 'Second backup folder', step: 'backup' },
   agent: { title: 'Your first agent', step: 'agent' },
 }
 
@@ -120,7 +126,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (id !== undefined) {
     const { title, description, doneMeans, list } = draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), begins)
     return {
-      title: title.trim() || (list !== undefined ? 'A list of new issues' : 'A new issue without a title'),
+      title: title.trim() || (list !== undefined ? 'A list of new issues' : 'Untitled issue'),
       words: [description.trim(), ...doneMeans.map(({ text }) => text)].filter((text) => text !== '').join('\n'),
       at: { screen: '/new' },
     }
@@ -144,6 +150,9 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
   }
   const words = first?.text.trim() ?? ''
+  if (name === 'view-name' && /^saved-\d+$/.test(about)) {
+    return { title: 'A saved view', words, at: { screen: '/view/:view', parts: { view: about.slice(6) } } }
+  }
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
   if (about === 'welcome') {
@@ -163,6 +172,50 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       ...(canGo && { at: { screen: '/waiting', choices: { open: about } } }),
     }
   }
+  if (/^chat-\d+$/.test(about)) {
+    const at = { screen: '/chats' } as const
+    if (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT) {
+      const written = textOf('words')
+      const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
+      const files = parseChatFiles(textOf('picks')).map(({ name: fileName }) => fileName)
+      return {
+        title: written === '' && files.length > 0 ? 'Files waiting to send in a chat' : 'A message in a chat',
+        words: [written, files.join(', '), ...quotes].filter((part) => part !== '').join('\n'),
+        at,
+      }
+    }
+    if (name === 'name') return { title: 'A new name for a chat', words, at }
+    if (name === 'instructions') return { title: 'Instructions for a chat', words, at }
+    if (name.startsWith('line ')) return { title: `A setting in a chat (${name.slice(5)})`, words, at }
+    return { title: 'Something in a chat', words, at }
+  }
+  if (name === CODE_QUOTES_DRAFT && (isIssue(about) || about.startsWith('room-'))) {
+    return {
+      title: isIssue(about) ? `Quoted code for ${about}` : 'Quoted code in a room',
+      words: quotesIn(words).map(quoteLabel).join('\n'),
+      at: { screen: '/rooms', choices: { room: about } },
+    }
+  }
+  if (/^page-\d+$/.test(about)) {
+    const place = name === 'name' ? 'Page name' : name === 'how' || name === 'wrong' ? 'Page review' : 'Page text'
+    return { title: `${place} for page ${about.slice(5)}`, words: first?.text ?? '' }
+  }
+  if (/^canvas-\d+$/.test(about)) {
+    const canvas = about.slice(7)
+    return { title: 'Note on canvas ' + canvas, words: textOf('note'), at: { screen: '/canvas/:canvas', parts: { canvas } } }
+  }
+  if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
+  if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
+  if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => ['comment names', 'room reply', 'room file'].includes(one.name))))) {
+    const project = about.startsWith('room-project-') ? Number(about.slice(13)) : undefined
+    return {
+      title: name.startsWith('become ') ? 'Draft from a message' : 'Room message',
+      words: textOf('comment') || words,
+      at: { screen: '/rooms', choices: { room: about } },
+      ...(project !== undefined && !known.projects.some(({ id }) => id === project) && { isGone: true }),
+    }
+  }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }
   const isField = fields.includes(name)
@@ -179,6 +232,11 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if ('project' in what) {
     const its = known.projects.find(({ id }) => id === what.project)
+    if (name === 'view-name') return {
+      title: 'A project view', words,
+      at: { screen: '/project/:project/:page?', parts: { project: what.project, page: 'issues' } },
+      ...(!its && { isGone: true }),
+    }
     const [, kind] = /^new (rule|learned|decision)$/.exec(name) ?? []
     const called = its?.name ?? 'a project'
     const at: Said['at'] =
@@ -197,6 +255,16 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if ('team' in what) {
     const its = known.teams.find(({ prefix }) => prefix === what.team)
     const inTeam = its ? ` in ${its.name}` : ''
+    if (name === 'view-name') return {
+      title: `A saved view${inTeam}`, words,
+      at: { screen: '/team/:team/issues', parts: { team: what.team } },
+      ...(!its && { isGone: true }),
+    }
+    if (name === 'new-field') return {
+      title: `A custom field${inTeam}`, words: readField(words).name,
+      at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'fields' } },
+      ...(!its && { isGone: true }),
+    }
     if (name.startsWith('new project ')) {
       return {
         title: `A new project${inTeam}`,

@@ -310,8 +310,8 @@ fn what_would_begin_with_hardly_any_time_left_does_not_begin() {
 fn each_kind_of_interruption_says_what_to_do() {
     for (code, advice) in [
         (-25308, "with Nonlinear open"),
-        (-25315, "answer the Mac's question"),
-        (-25320, "Wake the Mac"),
+        (-25315, "respond to the prompt"),
+        (-25320, "Wake it"),
     ] {
         let words = why(code).to_string();
         assert!(words.contains(advice), "{code}: {words}");
@@ -351,7 +351,7 @@ fn a_keychain_that_says_no_is_told_in_words() {
     // A mistake of our own isn't blamed on the Mac.
     let ours = NoSafe::Failed(None).to_string();
     assert!(ours.contains("inside Nonlinear"), "{ours}");
-    assert!(NoSafe::NotDone.to_string().contains("wasn't done"));
+    assert!(NoSafe::NotDone.to_string().contains("didn't go through"));
 }
 
 /// The Mac asks its owner first, and nobody answers until the test does.

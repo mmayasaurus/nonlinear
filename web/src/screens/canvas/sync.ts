@@ -217,6 +217,22 @@ export class Sync {
     this.#say()
   }
 
+  /** The server chooses free names and places for new screens from the saved drawing. */
+  saved(): Promise<void> {
+    this.flush()
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        const { unsaved, refused } = this.state()
+        if (unsaved && refused === null) return
+        stop()
+        if (refused !== null) reject(new Error(refused))
+        else resolve()
+      }
+      const stop = this.subscribe(check)
+      check()
+    })
+  }
+
   /** Only a refused save can be discarded. Keep its steps for Undo. */
   readonly drop = (): (() => string | undefined) => {
     const refused = this.#refused
@@ -350,6 +366,11 @@ export class Sync {
       if (box && this.#known.get(box.id)?.isShort === true) all.set(box.id, box)
     }
     const names = new Map(this.things().map(({ id, name }) => [name.trim().toLowerCase(), id]))
+    // What the server doesn't have yet has its name as well.
+    for (const [id, step] of [...(this.#going ?? []), ...this.#next]) {
+      const name = 'whole' in step ? (step.whole as { name?: string }).name : undefined
+      if (name !== undefined) names.set(name.trim().toLowerCase(), id)
+    }
     for (const [id, shape] of all) {
       const known = this.#known.get(id)
       if (shape.isDeleted) {
@@ -362,7 +383,10 @@ export class Sync {
         const taken = names.get(name.trim().toLowerCase())
         // A copy has the name of what it was made from, and a name is there once.
         if (name === '' || (taken !== undefined && taken !== id)) delete body['name']
-        else body['name'] = name
+        else {
+          body['name'] = name
+          names.set(name.trim().toLowerCase(), id)
+        }
         this.#next.set(id, { whole: body as JsonValue })
       }
       this.#keep(shape, known?.change ?? 0, false)
@@ -401,12 +425,13 @@ export class Sync {
     this.#next = new Map()
     const steps = [...going.values()]
     // Told as seen only up to before what waits for the hand: then the server says who was overtaken.
-    const waiting = [...going.keys()].flatMap((id) => {
+    let seen = this.#seen
+    for (const id of going.keys()) {
       const [now, known] = [this.#things.get(id), this.#known.get(id)]
-      return now && now.change > (known?.change ?? 0) ? [now.change - 1] : []
-    })
+      if (now && now.change > (known?.change ?? 0)) seen = Math.min(seen, now.change - 1)
+    }
     const say = saidOf(steps, (id) => this.#things.get(id))
-    this.#server.draw({ canvas: this.#canvas, seen: Math.min(this.#seen, ...waiting), say, note: null, steps })
+    this.#server.draw({ canvas: this.#canvas, seen, say, note: null, steps })
       .then(
         (drawn) => {
           this.#going = null
@@ -423,7 +448,7 @@ export class Sync {
             if (n === undefined || (old && old.change >= drawn.change)) continue
             const body = 'whole' in step ? step.whole : { ...old?.body as object, ...('change' in step ? step.change.to as object : {}) }
             const name = (body as { name?: string }).name ?? ''
-            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step })
+            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step, ...(old?.screen && { screen: old.screen }) })
           }
           const others = drawn.overtook.filter(({ by }) => by !== 'owner')
           this.#tell.drawn(drawn, say)

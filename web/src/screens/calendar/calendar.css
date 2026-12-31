@@ -28,6 +28,7 @@
   }
 
   .calendar-place {
+    font-family: var(--font-list);
     min-height: 0;
   }
   /* Nothing has a date yet. It stands in the middle, below the line of the bar. */
@@ -56,6 +57,7 @@
     }
   }
   .calendar-beside {
+    position: relative;
     flex: 1;
     display: flex;
     min-height: 0;
@@ -464,18 +466,54 @@
     width: 246px;
     padding: 2px 16px 16px;
     overflow: hidden auto;
+
+    &[data-drawer] {
+      position: absolute;
+      inset: 0 0 0 auto;
+      z-index: 4;
+      width: 256px;
+      padding: 12px 14px 16px;
+      border-left: 1px solid var(--line);
+      background: var(--card);
+      box-shadow: var(--shadow-menu);
+      --ko: var(--card);
+    }
   }
   .calendar-side-head {
     flex: none;
     display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: 8px;
     font-size: 14px;
     font-weight: 700;
+  }
+  .calendar-side-count {
+    margin-left: 6px;
+    color: var(--mut);
+    font-weight: 400;
+  }
+  .calendar-side-close {
+    margin: -4px -6px -4px auto;
+    color: var(--mut);
+  }
+  .calendar-display-week {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 0 10px;
+    border-bottom: 1px solid var(--line);
 
-    span {
+    > span {
       color: var(--mut);
-      font-weight: 400;
+      font-size: 13px;
     }
+  }
+  .calendar-display-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
   }
   .calendar-side .field-box {
     padding: 0 9px;
@@ -540,6 +578,7 @@
   }
   .calendar-card,
   .calendar-held {
+    font-family: var(--font-list);
     display: flex;
     align-items: flex-start;
     gap: 8px;

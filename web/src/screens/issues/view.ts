@@ -1,11 +1,17 @@
+import type { issueViews } from '../../keys.ts'
 import type { Basics } from '../../wire/Basics.ts'
 
 // What a person chose for one place: what shows there, in which order, and how. It is kept
 // as the preference `view.<place>`, and stands in the address. So it is plain JSON, and
 // everything in it has a name or a number that the server knows.
 
+export type OwnBy = `own ${number}`
+export function isOwn(by: unknown): by is OwnBy {
+  return typeof by === 'string' && /^own [1-9][0-9]*$/.test(by)
+}
+
 /** What an issue can be filtered by. */
-export type FilterBy =
+export type FilterBy = OwnBy
   | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project' | 'in_status'
 
 /** What one can be: the number of a status, a label, a project or a priority, a name, a
@@ -27,14 +33,14 @@ export type Filter = readonly Condition[]
 export const dues = ['overdue', 'today', 'week', 'later'] as const
 export type Due = (typeof dues)[number]
 
-export type GroupBy =
+export type GroupBy = OwnBy
   | 'status' | 'who' | 'project' | 'priority' | 'area' | 'parent' | 'nothing'
   /** By the labels of one group. `null`: by any label. An issue stands only once, at the
       first one that it has. */
   | { labels: string | null }
 
 export const sorts = ['hand', 'priority', 'updated', 'created', 'oldest', 'due', 'title', 'in_status'] as const
-export type SortBy = (typeof sorts)[number]
+export type SortBy = (typeof sorts)[number] | OwnBy
 
 /** What a row or a card says beside its title. Flags always show. */
 export const shows = ['number', 'priority', 'who', 'labels', 'due', 'done_means', 'files', 'comments', 'in_status'] as const
@@ -47,7 +53,7 @@ export interface View {
   sortBy: SortBy
   show: readonly Show[]
   finished: 'none' | '2 weeks' | 'all'
-  layout: 'list' | 'board'
+  layout: (typeof issueViews)[number]['id']
   /** What is put away. Without a word it is out of sight, as with `hide`. */
   snoozed?: 'hide' | 'show' | 'only'
 }
@@ -65,6 +71,6 @@ export const usualView: View = {
 
 /** What the numbers in the rows mean. Of the teams only those that the place is about: a
     board has the columns of all of them. */
-export type Known = Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'>
+export type Known = Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> & { fields?: readonly import('../table/own.ts').OwnField[] }
 
 export const nothingKnown: Known = { teams: [], projects: [], labels: [], crew: [] }

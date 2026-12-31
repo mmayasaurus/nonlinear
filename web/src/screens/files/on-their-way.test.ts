@@ -262,7 +262,7 @@ test('whoever needs to know as what a file was attached hears it, and "Try again
   await expect(second).resolves.toMatchObject({ id: 1, version: 1 })
   const third = all.addOne(text('b'), goes)
   all.stopAll('TST-1')
-  await expect(third).rejects.toThrow('It was stopped')
+  await expect(third).rejects.toThrow('Upload stopped')
 })
 
 test('one whose file was removed for good can only be let go, and one whose issue is away can be tried again', async () => {
@@ -277,7 +277,7 @@ test('one whose file was removed for good can only be let go, and one whose issu
     await later()
     expect(all.of('TST-1')[0]).toMatchObject({ state: 'refused', why: 'No.', ...(isGone && { isGone }) })
     const [words] = told.mock.lastCall ?? []
-    expect(words?.action?.name).toBe(isGone ? 'Let it go' : 'Try again')
+    expect(words?.action?.name).toBe(isGone ? 'Dismiss' : 'Try again')
     words?.action?.onPress()
     expect(states(all)).toEqual(isGone ? [] : ['a going'])
     all.stopAll('TST-1')
@@ -312,7 +312,7 @@ test('one that is stopped before its old file is put back leaves that where it i
     all.add([text('a')], { ...goes, file: 3 })
     sending[0]?.done()
     await later()
-    asked[0]?.no('It is in the trash.')
+    asked[0]?.no('It is in Trash.')
     await later()
     all.again(keyOf(all))
     sending[1]?.done()
@@ -359,7 +359,7 @@ test('a window that stays says why once, also if that turns out only while it is
   expect(leave('ask', 'done')).toBe('needs_you')
   expect(leave('ask', 'done')).toBe('needs_you')
   expect(told).toHaveBeenCalledOnce()
-  expect(told.mock.lastCall?.[0].text).toBe('This window stays, because 1 file wasn’t attached.')
+  expect(told.mock.lastCall?.[0].text).toBe('This window stays open because 1 file wasn’t attached.')
   // The next try says it anew, and takes the message of the one before away.
   const closes = vi.fn()
   told.mockImplementation(() => closes)
@@ -426,7 +426,7 @@ async function aServer() {
       if (isSaved) first.lose({ done: true })
       const held = await waiting()
       expect(held.call).toEqual(first.call)
-      held.refuse(500, 'Nonlinear ran into a fault.')
+      held.refuse(500, 'Nonlinear encountered an error but is still running. Check whether the request went through before trying again.')
       await until('the no', () => states(all)[0]?.endsWith('refused') === true)
       return first.call
     },

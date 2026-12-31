@@ -13,9 +13,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId,
-    WindowOp,
+    Change, Edit, Had, ListFilter, Look, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel,
+    NewProject, Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot,
+    ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -148,6 +148,23 @@ pub enum Op {
     CanvasList(crate::CanvasOf),
     CanvasNew(crate::NewCanvas),
     CanvasDraw(crate::Draw),
+    /// Answers `ScreenSaved`.
+    CanvasScreen(crate::PutScreen),
+    /// The HTML of a screen, by its number or name. Answers `ScreenView`.
+    CanvasHtml {
+        canvas: i64,
+        thing: String,
+        /// The one that is there now, if nothing is said.
+        #[serde(default)]
+        version: Option<u32>,
+        /// Only this part of it.
+        #[serde(default)]
+        part: Option<String>,
+    },
+    /// Answers `Drawn`.
+    CanvasPicture(crate::PutPicture),
+    /// The look of the project that a canvas belongs to. Answers `ProjectLook` or `null`.
+    CanvasLook(i64),
     CanvasUndo {
         canvas: i64,
         change: Option<i64>,
@@ -160,6 +177,30 @@ pub enum Op {
         text: String,
         did: bool,
         change_ref: Option<String>,
+    },
+    Rooms,
+    Say(crate::Say),
+    ReadNew,
+    ReadRoom {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+    },
+    Templates {
+        team: Option<String>,
+    },
+    Triage {
+        team: Option<String>,
+    },
+    Judge {
+        ids: Vec<String>,
+        verdict: crate::TriageAnswer,
+    },
+    /// Like Create, with the filing receipt for the command line.
+    Submit {
+        template: Option<String>,
+        issue: NewIssue,
+        anyway: bool,
+        blocked_by: Vec<String>,
     },
     /// Answers `Me`.
     Whoami,
@@ -274,6 +315,15 @@ pub enum Op {
         id: String,
         reason: Option<String>,
     },
+    Fields {
+        team: Option<String>,
+    },
+    SetField {
+        id: String,
+        field: String,
+        value: Option<String>,
+    },
+    React(crate::React),
     /// Answers the comment's number.
     Comment {
         id: String,
@@ -333,7 +383,7 @@ pub enum Op {
     /// Answers the issue's ID. All of it is there then, or nothing: its status, its owners,
     /// its day and its files too. An agent that says a status or owners hears who can.
     Create {
-        issue: NewIssue,
+        issue: Box<NewIssue>,
         #[serde(default)]
         anyway: bool,
         /// The IDs of the issues that it waits for.
@@ -416,12 +466,37 @@ pub enum Op {
     /// What a hook or `non run` says about the run in the call's place. Answers
     /// `Reported`. It counts as a sign of life for that very run, and for no other.
     Run(Report),
+    /// What a hook sees in this exact run. Answers whether it belongs to the caller.
+    Runs(crate::RunsSaid),
     /// The agent has got to see this notice.
     Told {
         notice: Notice,
     },
     Owner(OwnerOp),
     Window(WindowOp),
+    Pages {
+        project: Option<i64>,
+        words: String,
+    },
+    Page {
+        page: i64,
+        version: Option<u32>,
+        section: Option<String>,
+    },
+    PageVersions {
+        page: i64,
+    },
+    NewPage(crate::NewPage),
+    WritePage(crate::WritePage),
+    CheckPage {
+        page: i64,
+        until: Option<String>,
+        how: String,
+    },
+    PageWrong {
+        page: i64,
+        words: String,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -464,16 +539,49 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    SaveView(crate::SavedView),
+    SetFavorites(crate::SetFavorites),
+    Snooze(crate::Snooze),
+    SaveField(crate::OwnField),
     SettleNote {
         note: i64,
         settled: bool,
     },
+    /// Answers `ScreenSaved`.
+    ChangePart(crate::ChangePart),
+    /// Makes an older version the newest one. Answers `ScreenSaved`.
+    ScreenBack {
+        canvas: i64,
+        thing: u32,
+        version: u32,
+    },
+    /// Answers `ScreensAsked`.
+    AskScreens(crate::AskScreens),
+    /// Answers the numbers of the notes, one for each.
+    AskOpinions(crate::AskOpinions),
     /// Files an issue made of a note. Answers what `FileIssue` does.
     NoteToIssue {
         note: i64,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
+    },
+    /// The same for the design that was picked on a canvas.
+    PickToIssue {
+        canvas: i64,
+        thing: u32,
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+    },
+    SaveTemplate {
+        from: Option<crate::IssueTemplate>,
+        to: crate::IssueTemplate,
+    },
+    TriageRule {
+        team: String,
+        from: crate::TriageRule,
+        to: crate::TriageRule,
     },
     /// Answers the team's number.
     AddTeam {
@@ -599,6 +707,9 @@ pub enum OwnerOp {
     /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
     /// only as long as nothing has happened to the issue since.
     FileIssue {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        template: Option<i64>,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
@@ -648,6 +759,34 @@ pub enum OwnerOp {
     NotRelated {
         from: String,
         to: String,
+    },
+    ChangePage {
+        page: i64,
+        change: crate::PageAction,
+    },
+    /// How every window looks from now on. Answers the numbers of the events that can be taken
+    /// back, none if it was so already. `Basics` has it, as the preference `look`.
+    SetLook(Look),
+    /// Keeps a look under a name of its own. Answers its number.
+    SaveLook {
+        name: String,
+        look: Look,
+    },
+    /// Answers what `SetLook` does.
+    RenameLook {
+        id: i64,
+        name: String,
+    },
+    /// Adds the file of a font that was sent before. One of a family that is there already goes to
+    /// that font. Answers the font's number. If it can't be used, the refusal says why.
+    AddFont {
+        sha: String,
+        file_name: String,
+    },
+    /// Answers what `SetLook` does.
+    RenameFont {
+        id: i64,
+        name: String,
     },
 }
 
@@ -716,8 +855,8 @@ pub struct Newest {
 }
 
 /// What the server says of a crash of its own. Then nobody knows what was done.
-pub const CRASHED: &str = "Something went wrong inside Nonlinear, and it carries on. Look \
-                           whether what you asked for was done before you ask again.";
+pub const CRASHED: &str = "Nonlinear encountered an error but is still running. Check whether the \
+                           request went through before trying again.";
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -40,6 +40,7 @@ fn every_command_is_a_tool_or_says_why_not() {
 fn no_tool_takes_a_path() {
     let mut cli = Cli::command();
     cli.build();
+    assert!(!tool("write_page").only_looks());
     let mut paths = Vec::new();
     for tool in all() {
         let command = tool
@@ -56,7 +57,17 @@ fn no_tool_takes_a_path() {
     }
     // Or this test would look at nothing.
     let file = |tool: &str| (tool.to_owned(), "description_file".to_owned());
-    assert_eq!(paths, [file("create"), file("edit")]);
+    assert_eq!(
+        paths,
+        [
+            ("canvas_screen".to_owned(), "file".to_owned()),
+            ("canvas_html".to_owned(), "to".to_owned()),
+            ("write_page".to_owned(), "file".to_owned()),
+            ("say".to_owned(), "file".to_owned()),
+            file("create"),
+            file("edit")
+        ]
+    );
 }
 
 /// Nobody reads of them, but whoever tries one gets to the server, which says who can.
@@ -87,7 +98,7 @@ fn the_tools_say_what_they_need() {
             "{name}"
         );
     }
-    for (name, one, other) in [("check", "pass", "fail"), ("stuck", "why", "clear")] {
+    for (name, one, other) in [("check", "Pass", "fail"), ("stuck", "why", "clear")] {
         let says = tool(name).says;
         assert!(
             says.contains(one) && says.contains(other) && says.contains(" or "),

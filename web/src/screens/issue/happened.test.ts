@@ -91,7 +91,7 @@ describe('what happened', () => {
 
   it('leaves out what only keeps the books, but nothing that it doesn’t know', () => {
     const all = flat(nothing, [line('something.new'), line('claim.told'), line('issue.order')])
-    expect(all).toMatchObject([{ says: 'agent-a changed something else. It stands in the history' }])
+    expect(all).toMatchObject([{ says: 'agent-a made another change. See History' }])
   })
 
   it('keeps the mark of what somebody outside wrote', () => {
@@ -113,7 +113,7 @@ describe('one change', () => {
     [line('claim.end', { by: 'system', before: 'agent-a', after: 'Nothing was heard for too long' }), 'agent-a’s claim ended. Nothing was heard for too long'],
     [line('issue.stuck', { after: 'It stops' }), 'agent-a said that it is stuck: “It stops”'],
     [line('issue.flag', { by: 'owner', after: 'Flagged' }), 'You put your flag on it'],
-    [line('proof.add', { after: 'Line 2: 200 at once' }), 'agent-a showed that a line works. Line 2: 200 at once'],
+    [line('proof.add', { after: 'Line 2: 200 at once' }), 'agent-a marked a requirement as met. Line 2: 200 at once'],
     [line('issue.proof_level', { by: 'owner', after: 'agent' }), 'You chose who checks it: another agent'],
   ])('is one sentence', (given, says) => {
     expect(sentence(given)).toBe(says)

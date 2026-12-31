@@ -8,7 +8,7 @@ use super::{Address, Caller, No, Source, judge, unknown_key};
 use crate::call::{Needs, allowed};
 use crate::refusal::Refusal;
 
-const ADDRESSES: [Address; 10] = [
+const ADDRESSES: [Address; 12] = [
     Address::Health,
     Address::Call,
     Address::SaveFile,
@@ -19,6 +19,8 @@ const ADDRESSES: [Address; 10] = [
     Address::NoCall,
     Address::NoPage,
     Address::Words,
+    Address::Frame,
+    Address::Folder("00"),
 ];
 
 /// The place of each address in the list above. A new one doesn't compile here until it
@@ -35,6 +37,8 @@ fn place(address: Address) -> usize {
         Address::NoCall => 7,
         Address::NoPage => 8,
         Address::Words => 9,
+        Address::Frame => 10,
+        Address::Folder(_) => 11,
     }
 }
 
@@ -61,7 +65,8 @@ fn what_holds_for_every_address() {
                 }
                 if gets.is_ok() {
                     // Whatever is about somebody needs a key.
-                    let page = matches!(address, Address::Page | Address::Asset(_));
+                    let page =
+                        matches!(address, Address::Page | Address::Frame | Address::Asset(_));
                     let open = page || address == Address::Health;
                     assert!(open || who.is_some(), "{what}");
                     assert_eq!(open, !address.needs_a_key(), "{what}");
@@ -92,6 +97,8 @@ fn every_address_that_saves_something_says_so() {
         None,
         None,
         None,
+        None,
+        Some(Needs::Shows),
         None,
         Some(Needs::Shows),
     ];
@@ -131,6 +138,8 @@ fn an_address_is_what_it_says_letter_by_letter() {
         ("/./v1/call", Address::NoPage),
         ("/%76%31/call", Address::NoPage),
         ("/", Address::Page),
+        ("/frame", Address::Frame),
+        ("/frame/", Address::Page),
         ("/v1x", Address::Page),
         ("/assets/a/b-c_d.js", Address::Asset("a/b-c_d.js")),
         ("/assets/../v1/call", Address::NoPage),
@@ -142,7 +151,9 @@ fn an_address_is_what_it_says_letter_by_letter() {
         let expected = match expected {
             Address::Changes
             | Address::Words
+            | Address::Folder(_)
             | Address::Page
+            | Address::Frame
             | Address::Asset(_)
             | Address::NoPage => Address::NoCall,
             other => other,

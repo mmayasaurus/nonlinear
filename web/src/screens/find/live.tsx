@@ -32,7 +32,7 @@ export function LiveSearch() {
 
   const words = asked.trim()
   // One more than there is room for says that there are more.
-  const said = useLook(words === '' ? undefined : { search: { words, limit: MOST + 1 } }, { anyIssue: true, parts: ['brain'] })
+  const said = useLook(words === '' ? undefined : { search: { words, limit: MOST + 1 } }, { anyIssue: true, parts: ['brain', 'pages'] })
   // Until the answer for the new words is there, the last one stays. Each answer belongs to its
   // words, so a late one never takes the place of a newer one.
   const [last, setLast] = useState(nothing)
@@ -70,7 +70,7 @@ export function LiveSearch() {
             return
           }
           if (address === undefined) {
-            toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })
+            toast({ text: 'This version can’t open that result yet.', note: 'A later one opens it from here.' })
             return
           }
           // Whoever comes back finds the words as they stand now.

@@ -56,7 +56,7 @@ test('the small window has what the server lists for this model, and nothing els
       - button "Use for new chats with GPT-6.3-Astra"
       - status
       - status
-      - text: "Counts toward your plan. This week: 9% left"
+      - text: Counts toward your plan. Codex · This week · 9% left
   `)
   await expect(small(page)).not.toContainText('real money')
 })
@@ -342,7 +342,7 @@ test('“Reset” in a window that doesn’t know yet what was set in another on
   await expect(models.first()).toHaveAccessibleName('Model: Opus 5.6, High')
 })
 
-for (const [what, first, last] of [['How many words to pick from, as a number', '50', '64'], ['Stops at', 'The end', '']] as const) {
+for (const [what, first, last] of [['Top K, as a number', '50', '64'], ['Stops at', 'The end', '']] as const) {
   test(`what is typed goes out, also if the old value shows again for a moment: ${what}`, async ({ page }) => {
     await openFine(page, { wait: '1', late: '1' })
     const line = page.getByRole('textbox', { name: what })
@@ -607,7 +607,7 @@ async function openFine(page: Page, look: Record<string, string> = {}, hash = 'c
 
 test('a number is set by typing and by the arrow keys, and outside of its limits it says what they are', async ({ page }) => {
   await openFine(page)
-  const typed = page.getByRole('textbox', { name: 'Imagination, as a number' })
+  const typed = page.getByRole('textbox', { name: 'Temperature, as a number' })
   await typed.fill('3')
   await page.keyboard.press('Enter')
   await expect(page.getByText('A number from 0 to 2.')).toBeVisible()
@@ -615,8 +615,8 @@ test('a number is set by typing and by the arrow keys, and outside of its limits
   await typed.fill('0.5')
   await page.keyboard.press('Enter')
   await expect(page.getByText('A number from 0 to 2.')).toHaveCount(0)
-  await expect(slider(page, 'Imagination')).toHaveValue('0.5')
-  await slider(page, 'Imagination').focus()
+  await expect(slider(page, 'Temperature')).toHaveValue('0.5')
+  await slider(page, 'Temperature').focus()
   await page.keyboard.press('ArrowRight')
   await expect(typed).toHaveValue('0.52')
   expect(await did(page)).toEqual([0.5, 0.52].map((temperature) => tuned({ temperature })))
@@ -624,7 +624,7 @@ test('a number is set by typing and by the arrow keys, and outside of its limits
 
 test('a number is dragged, and sent once it is let go', async ({ page }) => {
   await openFine(page)
-  const box = await page.locator('.fine-row').filter({ hasText: 'Imagination' }).locator('.slider-track').boundingBox()
+  const box = await page.locator('.fine-row').filter({ hasText: 'Temperature' }).locator('.slider-track').boundingBox()
   if (!box) throw new Error('There is no slider.')
   const at = (share: number) => [box.x + box.width * share, box.y + box.height / 2] as const
   await page.mouse.move(...at(0.6))
@@ -642,8 +642,8 @@ test('a set of numbers is one press, and changing one of them makes it “My own
   await expect(start.getByRole('radio', { name: 'Imaginative' })).toBeChecked()
   await start.getByRole('radio', { name: 'Careful' }).focus()
   await page.keyboard.press('Space')
-  await expect(page.getByRole('textbox', { name: 'Imagination, as a number' })).toHaveValue('0.2')
-  await page.getByRole('textbox', { name: 'Imagination, as a number' }).fill('0.3')
+  await expect(page.getByRole('textbox', { name: 'Temperature, as a number' })).toHaveValue('0.2')
+  await page.getByRole('textbox', { name: 'Temperature, as a number' }).fill('0.3')
   await page.keyboard.press('Tab')
   await expect(start.getByRole('radio', { name: 'My own' })).toBeChecked()
   await press(page, 'Back to the model’s own')
@@ -662,13 +662,13 @@ test('a free line is sent when it is left', async ({ page }) => {
 
 test('a no keeps the free line as it was typed, and stands at this line', async ({ page }) => {
   await openFine(page, { wait: '1' })
-  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
-  const row = page.locator('.fine-row').filter({ hasText: 'Anything else it takes' })
+  const line = page.getByRole('textbox', { name: 'Other Splash options' })
+  const row = page.locator('.fine-row').filter({ hasText: 'Other Splash options' })
   await line.focus()
   await page.keyboard.type('mirostat = 2, tau = 5.0')
   await page.keyboard.press('Enter')
   await answer(page, 'It doesn’t know “tau”.')
-  await expect(page.getByText('Not changed. See “Anything else it takes”.')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Not changed. See “Other Splash options”.')).toBeInViewport({ ratio: 1 })
   await expect(row).toContainText('It doesn’t know “tau”.')
   await expect(page.getByText('It doesn’t know “tau”.')).toHaveCount(1)
   await expect(line).toHaveValue('mirostat = 2, tau = 5.0')
@@ -687,17 +687,17 @@ test('a no keeps the free line as it was typed, and stands at this line', async 
 
 test('a no stays at its line until that changes, also if something else is set meanwhile', async ({ page }) => {
   await openFine(page, { wait: '1' })
-  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
-  const row = page.locator('.fine-row').filter({ hasText: 'Anything else it takes' })
+  const line = page.getByRole('textbox', { name: 'Other Splash options' })
+  const row = page.locator('.fine-row').filter({ hasText: 'Other Splash options' })
   await line.focus()
   await page.keyboard.type('tau = 5.0')
   await page.keyboard.press('Enter')
   await answer(page, 'It doesn’t know “tau”.')
   await expect(row).toContainText('It doesn’t know “tau”.')
-  await slider(page, 'Imagination').focus()
+  await slider(page, 'Temperature').focus()
   await page.keyboard.press('ArrowRight')
   await answer(page)
-  await expect(slider(page, 'Imagination')).toHaveValue('1.22')
+  await expect(slider(page, 'Temperature')).toHaveValue('1.22')
   await expect(line).toHaveValue('tau = 5.0')
   await expect(row).toContainText('It doesn’t know “tau”.')
   // Also in the chat, once the window is closed.
@@ -713,7 +713,7 @@ test('a no stays at its line until that changes, also if something else is set m
 test('a line that was put back as it was says nothing about saving', async ({ page }) => {
   await openFine(page, { wait: '1' })
   const row = page.locator('.fine-row').filter({ hasText: 'Stops at' })
-  await slider(page, 'Imagination').focus()
+  await slider(page, 'Temperature').focus()
   await page.keyboard.press('ArrowRight')
   const line = page.getByRole('textbox', { name: 'Stops at' })
   await line.focus()
@@ -722,7 +722,7 @@ test('a line that was put back as it was says nothing about saving', async ({ pa
   await page.keyboard.press('Tab')
   await expect(row).not.toContainText('Not saved yet')
   await answer(page)
-  await expect(slider(page, 'Imagination')).toHaveValue('1.22')
+  await expect(slider(page, 'Temperature')).toHaveValue('1.22')
   await expect(row).not.toContainText('Not saved yet')
   expect(await did(page)).toHaveLength(1)
 })
@@ -753,7 +753,7 @@ test('a line that was let go says that it isn’t saved', async ({ page }) => {
 /** Writes something into a free line that the server says no to, and closes the window. */
 const refusedLine = async (page: Page, hash?: string) => {
   await openFine(page, { wait: '1' }, hash)
-  await page.getByRole('textbox', { name: 'Anything else it takes' }).fill('tau = 5.0')
+  await page.getByRole('textbox', { name: 'Other Splash options' }).fill('tau = 5.0')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await answer(page, 'It doesn’t know “tau”.')
@@ -763,18 +763,18 @@ test('“Reset” throws no words away without a way back', async ({ page }) => 
   await refusedLine(page)
   await press(page, /^Model: Gemma/)
   await press(page, 'Reset')
-  await expect(page.getByText('Your words were thrown away')).toBeVisible()
+  await expect(page.getByText('Draft discarded')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(small(page)).toHaveCount(0)
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await press(page, /^Model: Gemma/)
   await press(page, /^Everything there is to set… 9 more/)
-  await expect(page.getByRole('textbox', { name: 'Anything else it takes' })).toHaveValue('tau = 5.0')
+  await expect(page.getByRole('textbox', { name: 'Other Splash options' })).toHaveValue('tau = 5.0')
 })
 
 test('words for a setting that the next model doesn’t have can still be read and copied', async ({ page }) => {
   await refusedLine(page, 'alone/writes')
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toHaveCount(0)
   await press(page, /^Model: Gemma/)
   await press(page, /Choose another model$/)
@@ -784,9 +784,9 @@ test('words for a setting that the next model doesn’t have can still be read a
   await page.keyboard.press('Enter')
   await answer(page)
   await expect(button(page, /^Model: Qwen 32B/)).toBeVisible()
-  await expect(lost).toContainText('in “Anything else it takes”, which Qwen 32B doesn’t have')
+  await expect(lost).toContainText('in “Other Splash options”, which Qwen 32B doesn’t have')
   await expect(lost).toContainText('tau = 5.0')
-  await expect(lost.getByRole('button', { name: 'Copy it' })).toBeInViewport({ ratio: 1 })
+  await expect(lost.getByRole('button', { name: 'Copy draft' })).toBeInViewport({ ratio: 1 })
   for (const size of [{ width: 960, height: 640 }, { width: 320, height: 640 }]) {
     await page.setViewportSize(size)
     await expectNothingCutOff(page, `lost words, ${String(size.width)} wide`)
@@ -794,9 +794,9 @@ test('words for a setting that the next model doesn’t have can still be read a
     await expect(page.getByRole('textbox', { name: /^Write to/ })).toBeInViewport({ ratio: 1 })
   }
   await expectNoBarriers(page)
-  await press(page, 'Throw mine away')
+  await press(page, 'Discard my draft')
   await expect(lost).toHaveCount(0)
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await expect(lost).toContainText('tau = 5.0')
 })
 
@@ -806,10 +806,10 @@ test('when Nonlinear stops answering, nothing in the big window can be set, and 
   const box = page.getByRole('dialog', { name: 'Tuning Gemma 27B' })
   for (const name of ['Back to the model’s own', 'Use for new chats']) {
     await box.getByRole('button', { name }).focus()
-    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
     await page.keyboard.press('Enter')
   }
-  await slider(page, 'Imagination').focus()
+  await slider(page, 'Temperature').focus()
   await page.keyboard.press('ArrowRight')
   await space(page, page.getByRole('radio', { name: 'Careful' }))
   await space(page, page.getByRole('radio', { name: 'Long' }))
@@ -823,12 +823,12 @@ test('what is typed in the big window while Nonlinear doesn’t answer stays the
   await openFine(page)
   await tell(page, 'gallery-off')
   const box = page.getByRole('dialog', { name: 'Tuning Gemma 27B' })
-  const number = box.getByRole('textbox', { name: 'Imagination, as a number' })
+  const number = box.getByRole('textbox', { name: 'Temperature, as a number' })
   const words = box.getByRole('textbox', { name: 'Stops at' })
   const typed = [[number, '0.3'], [words, 'The end']] as const
   for (const [field, text] of typed) {
     await field.fill(text)
-    await expect(box).toContainText('Kept only in this window until Nonlinear answers.')
+    await expect(box).toContainText('Only in this window until Nonlinear responds.')
     await page.keyboard.press('Enter')
     await box.getByRole('button', { name: 'Done' }).focus()
     await expect(field).toHaveValue(text)
@@ -853,7 +853,7 @@ test('what is typed in the big window while Nonlinear doesn’t answer stays the
 
 test('a no comes into sight below its line, also if that was the last one in sight', async ({ page }) => {
   await openFine(page, { wait: '1' })
-  await page.getByRole('textbox', { name: 'The same answer again' }).focus()
+  await page.getByRole('textbox', { name: 'Random seed' }).focus()
   await page.keyboard.type('x')
   await page.keyboard.press('Enter')
   await answer(page, 'That isn’t a number.')
@@ -865,7 +865,7 @@ test('a no comes into sight below its line, also if that was the last one in sig
 
 test('a free line is still there if the no comes after the window was closed', async ({ page }) => {
   await openFine(page, { wait: '1' })
-  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
+  const line = page.getByRole('textbox', { name: 'Other Splash options' })
   await line.fill('mirostat = 2, tau = 5.0')
   // Esc closes also from a line, and what was typed there goes out before.
   await page.keyboard.press('Escape')
@@ -880,7 +880,7 @@ test('a free line is still there if the no comes after the window was closed', a
 
 test('Esc closes everything there is to set, also from a number', async ({ page }) => {
   await openFine(page)
-  await page.getByRole('textbox', { name: 'Imagination, as a number' }).fill('0.5')
+  await page.getByRole('textbox', { name: 'Temperature, as a number' }).fill('0.5')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await did(page)).toEqual([tuned({ temperature: 0.5 })])
@@ -889,7 +889,7 @@ test('Esc closes everything there is to set, also from a number', async ({ page 
 for (const by of ['the keys', 'the pointer']) {
   test(`“Done” drops no number that is outside of its limits: with ${by}`, async ({ page }) => {
     await openFine(page)
-    const typed = page.getByRole('textbox', { name: 'How many words to pick from, as a number' })
+    const typed = page.getByRole('textbox', { name: 'Top K, as a number' })
     await typed.fill('5000')
     if (by === 'the keys') await press(page, 'Done')
     else await button(page, 'Done').click()
@@ -907,7 +907,7 @@ for (const [what, says] of [['Back to the model’s own', '64'], ['Careful', '0.
   test(`“${what}” lets go of a number outside its limits, and “Done” closes`, async ({ page }) => {
     await openFine(page)
     const isBack = what !== 'Careful'
-    const typed = page.getByRole('textbox', { name: isBack ? 'How many words to pick from, as a number' : 'Imagination, as a number' })
+    const typed = page.getByRole('textbox', { name: isBack ? 'Top K, as a number' : 'Temperature, as a number' })
     await typed.fill('5000')
     await page.keyboard.press('Enter')
     await expect(page.getByText(/^A number from/)).toBeVisible()
@@ -922,7 +922,7 @@ for (const [what, says] of [['Back to the model’s own', '64'], ['Careful', '0.
 
 test('Esc says the limits of a number once, and then it closes', async ({ page }) => {
   await openFine(page)
-  await page.getByRole('textbox', { name: 'Imagination, as a number' }).fill('3')
+  await page.getByRole('textbox', { name: 'Temperature, as a number' }).fill('3')
   await page.keyboard.press('Escape')
   await expect(page.getByText('A number from 0 to 2.')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -941,10 +941,10 @@ test('a model on this Mac: what is changed counts from its next start, and the c
   await press(page, 'Save and start again')
   expect(await did(page)).toEqual([false, true].map((again) => ['save', { again, changed: { pictures: true } }]))
   await press(page, 'Back to the usual')
-  await expect(page.getByRole('textbox', { name: 'Keeps in mind, as a number' })).toHaveValue('32,000')
+  await expect(page.getByRole('textbox', { name: 'Context size, as a number' })).toHaveValue('32,000')
 })
 
-const mind = (page: Page) => page.getByRole('textbox', { name: 'Keeps in mind, as a number' })
+const mind = (page: Page) => page.getByRole('textbox', { name: 'Context size, as a number' })
 
 test('a model on this Mac: “Back to the usual” lets go of a number that can’t be used', async ({ page }) => {
   await open(page, 'mac')
@@ -958,11 +958,11 @@ test('a model on this Mac: “Back to the usual” lets go of a number that can�
 
 test('a model on this Mac: “Back to the usual” throws no words away without a way back', async ({ page }) => {
   await open(page, 'mac')
-  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
+  const line = page.getByRole('textbox', { name: 'Other Splash options' })
   await line.fill('--threads 8')
   await press(page, 'Back to the usual')
   await expect(line).toHaveValue('')
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await expect(line).toHaveValue('--threads 8')
   await expect(mind(page)).toHaveValue('32,000')
 })
@@ -1022,7 +1022,7 @@ test('before a big model starts it says what it takes and who has to make room',
 
 test('a model on this Mac: while it is being saved nothing is sent twice, and a no keeps what was changed', async ({ page }) => {
   await open(page, 'mac', { wait: '1' })
-  const line = page.getByRole('textbox', { name: 'Anything else it takes' })
+  const line = page.getByRole('textbox', { name: 'Other Splash options' })
   await line.fill('--threads 8')
   await press(page, 'Save')
   await page.keyboard.press('Enter')

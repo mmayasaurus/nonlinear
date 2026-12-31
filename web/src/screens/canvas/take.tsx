@@ -14,6 +14,7 @@ export interface Part {
   note: string
   ids: readonly string[] | null
   /** Its number, if it is one thing. Only that can be linked. */
+  hasHtml?: boolean
   thing: number | null
 }
 
@@ -27,7 +28,7 @@ export function partsOf(things: readonly CanvasThing[], selected: readonly Canva
   const inside = insideOf(things)
   const one = (thing: CanvasThing): Part => {
     const kind = kindOf(thing)
-    return { id: thing.id, name: nameOf(thing, inside.get(thing.id)), note: `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`, ids: [thing.id], thing: thing.n }
+    return { id: thing.id, name: nameOf(thing, inside.get(thing.id)).name, note: `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`, ids: [thing.id], thing: thing.n, hasHtml: typeof thing.screen?.html === 'number' }
   }
   const [first] = selected
   const chosen: Part[] = !first ? []
@@ -43,7 +44,7 @@ export function WhatToTake({ parts, value, onChange, draw }: {
   value: Part
   onChange: (part: Part) => void
   /** Draws one. It breaks if there is nothing to draw. */
-  draw: (part: Part) => Promise<Blob>
+  draw: (part: Part) => Promise<{ picture: Blob; words: string }>
 }) {
   return (
     <div className="canvas-take">
@@ -62,14 +63,14 @@ export function WhatToTake({ parts, value, onChange, draw }: {
   )
 }
 
-function Preview({ part, draw }: { part: Part; draw: (part: Part) => Promise<Blob> }) {
+function Preview({ part, draw }: { part: Part; draw: (part: Part) => Promise<{ picture: Blob; words: string }> }) {
   const [address, setAddress] = useState<string>()
   const now = useRef(draw)
   useEffect(() => { now.current = draw })
   useEffect(() => {
     let made: string | undefined
     let isOver = false
-    now.current(part).then((blob) => {
+    now.current(part).then(({ picture: blob }) => {
       if (isOver) return
       made = URL.createObjectURL(blob)
       setAddress(made)

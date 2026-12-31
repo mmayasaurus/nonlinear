@@ -140,7 +140,7 @@ fn only_a_backup_of_this_data_folder_is_opened() {
         assert!(matches!(refused, CoreError::NotFound(_)), "{refused:?}");
         let words = refused.to_string();
         assert!(
-            words.starts_with("That isn't one of the backups"),
+            words.starts_with("That backup isn't in Nonlinear's data folder"),
             "{words}"
         );
     }

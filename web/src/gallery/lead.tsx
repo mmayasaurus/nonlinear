@@ -45,7 +45,7 @@ const asked = new URLSearchParams(window.location.search)
 const say = (text: string) => { toast({ text }) }
 /** What the owner calls it: `&unnamed=1` has no name, and `&lead=…` another one. */
 const NAMED = asked.has('unnamed') ? null : (asked.get('lead') ?? LEAD)
-const NOT_NOW = 'Not while Nonlinear doesn’t answer'
+const NOT_NOW = 'Unavailable while Nonlinear isn’t responding'
 
 /** What the tests do to what is there, as somebody else would: `window.lead`. */
 export interface Others {

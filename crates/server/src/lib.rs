@@ -9,6 +9,7 @@ mod call;
 pub mod carry;
 mod chat_folders;
 mod chats;
+mod code;
 mod copies;
 mod desk;
 mod door;
@@ -21,6 +22,7 @@ mod hooks;
 mod inside;
 mod jobs;
 mod keyring;
+mod keys;
 mod kinds;
 mod lately;
 mod linear_key;
@@ -30,6 +32,7 @@ mod log;
 mod look;
 mod mac_notices;
 mod owner;
+mod page_export;
 mod pages;
 pub mod phone;
 mod practice;
@@ -37,6 +40,7 @@ mod program;
 mod programs;
 mod refusal;
 mod removed;
+mod running;
 mod safe;
 mod settings_file;
 mod splice;
@@ -215,6 +219,7 @@ pub async fn serve_until(
     let asking = task::spawn(github::follow(Arc::clone(&app)));
     let plans = task::spawn(usage::plans(Arc::clone(&app)));
     let counting = task::spawn(usage::follow(Arc::clone(&app)));
+    let tracking = task::spawn(running::follow(Arc::clone(&app)));
     let telling = task::spawn(mac_notices::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
@@ -263,6 +268,7 @@ pub async fn serve_until(
     watching.abort();
     asking.abort();
     telling.abort();
+    tracking.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);
@@ -275,7 +281,7 @@ pub async fn serve_until(
     let _ = finish.send(());
     let finished = async {
         if !matches!(ending_chats.await, Ok(Ok(()))) {
-            log.line("A chat couldn't be closed. Check its last words when you open it again.");
+            log.line("Couldn't close a chat. Check the last messages when you reopen it.");
         }
         if !serving.is_finished() {
             let _ = serving.await;

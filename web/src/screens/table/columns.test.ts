@@ -3,7 +3,7 @@ import { known, madeUp } from '../../gallery/made-up.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { asItWouldBe } from './as-it-would-be.ts'
-import { allColumns, columnsShown, withColumn, withMoved, withWidth, type Turned } from './columns.ts'
+import { allColumns, columnsShown, withColumn, withMoved, withoutWidth, withWidth, type Turned } from './columns.ts'
 import { sorted, type TableChoice } from './order.ts'
 import type { FieldKind, OwnField, OwnValue } from './own.ts'
 
@@ -111,6 +111,7 @@ test('a small window usually has fewer: no status, and no box to tick', () => {
 test('a width changes a width, and nothing about which columns show', () => {
   const table = withWidth({ hidden: ['own 1'] }, 'due', 140)
   expect(table).toEqual({ hidden: ['own 1'], widths: { due: 140 } })
+  expect(withoutWidth(table, 'due')).toEqual({ hidden: ['own 1'] })
   expect(shows(withWidth({}, 'due', 140), true)).toEqual(shows({}, true))
   expect(shows(withWidth({}, 'due', 140))).toEqual(shows({}))
   expect(columnsShown(withWidth(withWidth({}, 'due', 140), 'who', 90), fields, false).flatMap(({ id, chosen }) => (chosen === undefined ? [] : `${id} ${String(chosen)}`))).toEqual(['who 90', 'due 140'])

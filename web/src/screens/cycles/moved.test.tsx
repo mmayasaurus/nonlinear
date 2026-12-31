@@ -105,7 +105,7 @@ test('Moved tracks Take it out again per issue so a refused take-out does not co
   expect(isOwn).toBeTypeOf('function')
   expect(isOwn?.('TST-15')).toBe(false)
 
-  buttons.get('Take it out again: TST-15')?.()
+  buttons.get('Remove from cycle: TST-15')?.()
   expect(isOwn?.('TST-15')).toBe(true)
   expect(isOwn?.('TST-12')).toBe(false)
 
@@ -117,7 +117,7 @@ test('Moved tracks Take it out again per issue so a refused take-out does not co
   expect(isOwn?.('TST-15')).toBe(false)
 
   // Accepted: stays the owner's doing until the row is gone.
-  buttons.get('Take it out again: TST-15')?.()
+  buttons.get('Remove from cycle: TST-15')?.()
   await Promise.resolve()
   settle.yes()
   await flush()

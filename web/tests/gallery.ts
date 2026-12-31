@@ -92,7 +92,8 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   await page.goto(
     `http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`,
   )
-  await expect(page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
+  const standalone = look['only'] === 'rooms' || look['only'] === 'chats'
+  await expect(standalone ? page.getByRole('main') : page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   return said
 }
@@ -133,6 +134,8 @@ export async function typeBehind(page: Page, happens: () => Promise<unknown>, is
   await page.clock.runFor(450)
   await page.clock.resume()
 }
+
+export const undoToast = (page: Page) => page.getByRole('region', { name: 'Messages', exact: true }).getByRole('button', { name: 'Undo', exact: true })
 
 /** Goes to a button and presses it, as somebody with a keyboard does. */
 export async function enter(page: Page, name: string) {

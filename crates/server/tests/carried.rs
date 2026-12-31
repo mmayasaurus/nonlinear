@@ -19,16 +19,17 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountLimits, AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached,
     AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
-    ChangedSince, Changes, ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit,
-    Emptied, Field, Filed, GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy,
-    HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, InboxFilter, InboxKind,
-    InboxPage, IssueRow, IssueView, Joining, KeptCopies, ListFilter, MacShows, MadeIssue, MadeNow,
-    Me, MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
-    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome,
-    OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectLine, ProofFile, ReadLines, RepoChoice,
-    Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder,
-    ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem,
-    TrashKind, Undone, Waiting, What, WhichAccount, WindowOp, WorkStats,
+    ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CrewMember,
+    DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState, GitHubNow,
+    Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany,
+    InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining, KeptCopies,
+    ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MovedToTeam, NameCounts,
+    NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
+    Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState,
+    Process, ProjectLine, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight,
+    Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign, SignInTo,
+    Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, Waiting,
+    What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -40,15 +41,23 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
+        Op::React(_) | Op::SetField { .. } | Op::Fields { .. } => what_the_owner_is_told,
         Op::Wait { .. }
         | Op::Canvas { .. }
         | Op::CanvasList(_)
         | Op::CanvasNew(_)
         | Op::CanvasDraw(_)
         | Op::CanvasUndo { .. }
+        | Op::CanvasScreen(_)
+        | Op::CanvasHtml { .. }
+        | Op::CanvasPicture(_)
+        | Op::CanvasLook(_)
         | Op::Notes(_)
         | Op::AddNote(_)
         | Op::AnswerNote { .. } => a_drawing_in_two_places,
+        Op::Rooms | Op::Say(_) | Op::ReadNew | Op::ReadRoom { .. } => {
+            a_room_reaches_the_window_and_only_its_recipient
+        }
         Op::Whoami
         | Op::SignOn { .. }
         | Op::RunsAs { .. }
@@ -58,9 +67,20 @@ fn seen_by(op: &Op) -> fn() {
         Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Pages { .. }
+        | Op::Page { .. }
+        | Op::PageVersions { .. }
+        | Op::NewPage(_)
+        | Op::WritePage(_)
+        | Op::CheckPage { .. }
+        | Op::PageWrong { .. } => what_is_read,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
-        Op::Create { .. } => a_new_issue,
+        Op::Templates { .. }
+        | Op::Triage { .. }
+        | Op::Judge { .. }
+        | Op::Submit { .. }
+        | Op::Create { .. } => a_new_issue,
         Op::CreateMany { .. } => a_pasted_list,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
         Op::Comment { .. } | Op::Handoff { .. } | Op::Stuck { .. } | Op::Resolve { .. } => {
@@ -75,6 +95,7 @@ fn seen_by(op: &Op) -> fn() {
         }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
+        Op::Runs(_) => a_task_is_private_and_a_late_start_cant_bring_it_back,
         Op::WhoseRun => whose_run_it_is,
         Op::Retired { .. } => who_was_retired,
         Op::NameInFolder { .. } => whether_a_name_in_a_folder_counts,
@@ -82,7 +103,18 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::SettleNote { .. } | OwnerOp::NoteToIssue { .. } => a_drawing_in_two_places,
+            OwnerOp::SaveView(_)
+            | OwnerOp::SetFavorites(_)
+            | OwnerOp::Snooze(_)
+            | OwnerOp::SaveField(_) => what_the_owner_is_told,
+            OwnerOp::ChangePage { .. } => what_is_read,
+            OwnerOp::SettleNote { .. }
+            | OwnerOp::NoteToIssue { .. }
+            | OwnerOp::ChangePart(_)
+            | OwnerOp::ScreenBack { .. }
+            | OwnerOp::AskScreens(_)
+            | OwnerOp::AskOpinions(_)
+            | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -94,6 +126,7 @@ fn seen_by(op: &Op) -> fn() {
                 what_is_added_to_a_team
             }
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
+            OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
             OwnerOp::FileIssue { .. } => a_new_issue,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
@@ -104,14 +137,37 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
             OwnerOp::Undo { .. } => what_is_taken_back,
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
+            OwnerOp::SetLook(_)
+            | OwnerOp::SaveLook { .. }
+            | OwnerOp::RenameLook { .. }
+            | OwnerOp::AddFont { .. }
+            | OwnerOp::RenameFont { .. } => how_the_window_looks,
         },
         Op::Window(op) => match op {
+            WindowOp::PageCompare { .. }
+            | WindowOp::PageNamedIn { .. }
+            | WindowOp::IssuePageLinks { .. }
+            | WindowOp::TextPageLinks { .. }
+            | WindowOp::ProjectFiles { .. } => what_is_read,
+            WindowOp::SavedViews | WindowOp::Favorites | WindowOp::Snoozed => {
+                what_the_owner_is_told
+            }
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::FinishShapes { .. }
             | WindowOp::CanvasesOfChat { .. }
             | WindowOp::CanvasWasSent { .. } => a_drawing_in_two_places,
+            WindowOp::DecideFrom { .. }
+            | WindowOp::FindInRooms { .. }
+            | WindowOp::RoomPage { .. }
+            | WindowOp::SeenRoom { .. }
+            | WindowOp::ListRoom { .. } => a_room_reaches_the_window_and_only_its_recipient,
+            WindowOp::Looks => how_the_window_looks,
             WindowOp::NamedIn { .. } => how_issues_are_tied,
+            WindowOp::Running(_)
+            | WindowOp::RunningCounts
+            | WindowOp::RunningText { .. }
+            | WindowOp::StopRunning { .. } => a_task_is_private_and_a_late_start_cant_bring_it_back,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::AddLink { .. }
@@ -156,13 +212,25 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
-            WindowOp::Fit { .. } => what_the_window_shows,
+            WindowOp::Fit { .. }
+            | WindowOp::CodeFolders { .. }
+            | WindowOp::CodeLook { .. }
+            | WindowOp::CodeFile { .. }
+            | WindowOp::CodeTree { .. }
+            | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
             | WindowOp::SessionFolders
             | WindowOp::CountTokens { .. }
             | WindowOp::WorkStats { .. } => what_was_used_and_what_was_done,
-            WindowOp::AskLinearKey
+            WindowOp::CompanyKeys
+            | WindowOp::SaveCompanyKey { .. }
+            | WindowOp::AskCompanyKey { .. }
+            | WindowOp::ForgetCompanyKey { .. }
+            | WindowOp::AllKeysLimit { .. }
+            | WindowOp::KeyModels { .. }
+            | WindowOp::PickKeyModel { .. }
+            | WindowOp::AskLinearKey
             | WindowOp::LinearKey
             | WindowOp::ForgetLinearKey
             | WindowOp::PracticeOpen
@@ -178,6 +246,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
+            | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::SaveMade { .. }
@@ -275,6 +344,7 @@ fn sign_on() -> Op {
 
 fn plain(title: &str) -> NewIssue {
     NewIssue {
+        fields: Vec::new(),
         team: None,
         title: title.into(),
         description: String::new(),
@@ -289,6 +359,7 @@ fn plain(title: &str) -> NewIssue {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     }
@@ -300,7 +371,7 @@ async fn create(s: &Server, issue: NewIssue) -> String {
 
 fn file(issue: NewIssue, anyway: bool, blocked_by: &[&str]) -> Op {
     Op::Create {
-        issue,
+        issue: Box::new(issue),
         anyway,
         blocked_by: blocked_by.iter().map(|id| (*id).into()).collect(),
     }
@@ -438,6 +509,7 @@ async fn a_new_issue() {
     parent.team = Some("OTH".into());
     let parent = create(&s, parent).await;
     let whole = NewIssue {
+        fields: Vec::new(),
         team: Some("OTH".into()),
         title: "The title".into(),
         description: "The description".into(),
@@ -454,6 +526,7 @@ async fn a_new_issue() {
             "SELECT id FROM statuses WHERE team_id = {other} AND kind = 'review'"
         ))),
         owners: vec!["owner".into(), "agent-o".into()],
+        starts_on: Some("2027-01-07".into()),
         due_on: Some("2027-01-31".into()),
         files: vec![NewFile {
             name: "plan.md".into(),
@@ -466,6 +539,7 @@ async fn a_new_issue() {
     assert_eq!(issue.id, id);
     assert_eq!(issue.status_kind, "review");
     assert_eq!(issue.owners, ["owner", "agent-o"]);
+    assert_eq!(issue.starts_on.as_deref(), Some("2027-01-07"));
     assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
     let [attached] = &issue.attachments[..] else {
         panic!("{:?}", issue.attachments)
@@ -491,7 +565,21 @@ async fn a_new_issue() {
     assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 2);
     // The window files it with the owner's own call, and hears which event to take back.
     // What it waits for comes with it.
+    let template = nonlinear_wire::IssueTemplate {
+        team: Some("OTH".into()),
+        name: "Report".into(),
+        ..Default::default()
+    };
+    let saved: nonlinear_wire::SavedTemplate = owner(
+        &s,
+        OwnerOp::SaveTemplate {
+            from: None,
+            to: template,
+        },
+    )
+    .await;
     let op = OwnerOp::FileIssue {
+        template: Some(saved.id),
         issue: NewIssue {
             title: "For the window".into(),
             files: Vec::new(),
@@ -501,6 +589,11 @@ async fn a_new_issue() {
         blocked_by: vec![id.clone()],
     };
     let filed: Filed = owner(&s, op).await;
+    assert_eq!(filed.template, Some(saved.id));
+    assert_eq!(
+        s.one::<i64>("SELECT template_id FROM issues WHERE template_id IS NOT NULL"),
+        saved.id
+    );
     assert_eq!(view(&s, &filed.id).await.blocked_by, [id.as_str()]);
     let event: i64 = s.one("SELECT max(id) FROM events WHERE kind = 'issue.create'");
     assert_eq!(
@@ -541,6 +634,48 @@ async fn a_new_issue() {
     assert_eq!(refused(&s, &a, again(false)).await, "likely_duplicate");
     let made: String = ask(&s, &a, again(true)).await;
     assert_eq!(view(&s, &made).await.title, "The title");
+
+    // The reviewer acts on another agent's finding, using the same queue as the window.
+    let reviewer = s.agent("agent-b").await;
+    change(&s, "UPDATE statuses SET hidden=0 WHERE kind='triage'");
+    let team = Some("OTH".to_string());
+    let queue: nonlinear_wire::Triage = ask(&s, &reviewer, Op::Triage { team: team.clone() }).await;
+    let from = queue.rules["OTH"].clone();
+    let _: Vec<i64> = owner(
+        &s,
+        OwnerOp::TriageRule {
+            team: "OTH".into(),
+            to: nonlinear_wire::TriageRule {
+                sorted_by: Some(s.one("SELECT id FROM crew WHERE name='agent-b'")),
+                ..from.clone()
+            },
+            from,
+        },
+    )
+    .await;
+    let all: Vec<nonlinear_wire::IssueTemplate> =
+        ask(&s, &a, Op::Templates { team: team.clone() }).await;
+    let finding: Filed = ask(
+        &s,
+        &a,
+        Op::Submit {
+            issue: NewIssue {
+                team,
+                ..plain("A finding")
+            },
+            template: Some(all[0].name.clone()),
+            anyway: true,
+            blocked_by: vec![],
+        },
+    )
+    .await;
+    assert!(finding.in_triage);
+    let review = Op::Judge {
+        ids: vec![finding.id.clone()],
+        verdict: nonlinear_wire::TriageAnswer::Take { to: "To do".into() },
+    };
+    let _: Vec<i64> = ask(&s, &reviewer, review).await;
+    assert_eq!(view(&s, &finding.id).await.status_kind, "todo");
 }
 
 #[tokio::test]
@@ -624,6 +759,8 @@ async fn what_is_looked_for() {
     let a = s.agent("agent-a").await;
     let _: ClaimReply = ask(&s, &a, claim("TST-2")).await;
     let nothing = || ListFilter {
+        fields: Vec::new(),
+        view: None,
         team: None,
         area: None,
         mine: false,
@@ -698,22 +835,110 @@ async fn what_is_looked_for() {
 
 #[tokio::test]
 async fn what_is_read() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let page: i64 = ask(
+        &s,
+        &s.owner(),
+        Op::NewPage(nonlinear_wire::NewPage {
+            name: "Notes".into(),
+            text: "First".into(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let _: Vec<nonlinear_wire::PageLine> = ask(
+        &s,
+        &s.owner(),
+        Op::Pages {
+            project: None,
+            words: "First".into(),
+        },
+    )
+    .await;
+    let v: nonlinear_wire::PageView = ask(
+        &s,
+        &s.owner(),
+        Op::Page {
+            page,
+            version: None,
+            section: None,
+        },
+    )
+    .await;
+    let _: nonlinear_wire::Wrote = ask(
+        &s,
+        &s.owner(),
+        Op::WritePage(nonlinear_wire::WritePage {
+            page,
+            from: Some(v.sha),
+            text: "Second".into(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let versions: Vec<nonlinear_wire::PageVersion> =
+        ask(&s, &s.owner(), Op::PageVersions { page }).await;
+    assert_eq!(versions.len(), 2);
+    let compare = WindowOp::PageCompare { page, version: 1 };
+    let compare: nonlinear_wire::PageCompare = ask(&s, &window, Op::Window(compare)).await;
+    assert_eq!(compare.stretches.len(), 1);
+    let named = WindowOp::PageNamedIn { page };
+    let named: Vec<nonlinear_wire::PageNamedIn> = ask(&s, &window, Op::Window(named)).await;
+    assert!(named.is_empty());
+    let files = WindowOp::ProjectFiles { project: None };
+    let _: Vec<nonlinear_wire::ProjectFile> = ask(&s, &window, Op::Window(files)).await;
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::PageWrong {
+            page,
+            words: "Review".into(),
+        },
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::CheckPage {
+            page,
+            until: None,
+            how: "Read".into(),
+        },
+    )
+    .await;
+    let _: () = owner(
+        &s,
+        OwnerOp::ChangePage {
+            page,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
+    )
+    .await;
     let issue = NewIssue {
-        description: "What it is about".into(),
+        description: "What it is about. See [[Notes]].".into(),
         done_means: vec!["It shines".into()],
         ..plain("A lamp")
     };
     let id = create(&s, issue).await;
+    let targets = WindowOp::IssuePageLinks { id: id.clone() };
+    let targets: Vec<(Option<i64>, String, i64)> = ask(&s, &window, Op::Window(targets)).await;
+    assert_eq!(targets, [(None, "Notes".into(), page)]);
     let other = create(&s, plain("A table")).await;
     let a = s.agent("agent-a").await;
-    for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "Elsewhere")] {
+    for (issue, body) in [(&id, "First"), (&id, "Second"), (&other, "See [[Notes]]")] {
         let comment = Op::Comment {
             outside: false,
             id: issue.clone(),
             body: body.into(),
         };
-        let _: i64 = ask(&s, &a, comment).await;
+        let saved: i64 = ask(&s, &a, comment).await;
+        if issue == &other {
+            let op = WindowOp::TextPageLinks {
+                source: nonlinear_wire::PageSource::Comment(saved),
+            };
+            let links: Vec<(String, i64)> = ask(&s, &window, Op::Window(op)).await;
+            assert_eq!(links, [("Notes".into(), page)]);
+        }
     }
     let seen: IssueView = ask(&s, &a, Op::View { id: other }).await;
     assert_eq!(seen.title, "A table");
@@ -1479,10 +1704,13 @@ async fn a_question_and_its_answers() {
     // One about something else leaves it due.
     let nothing = Notice {
         notes: Vec::new(),
+        triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     for (notice, still_due) in [(nothing, true), (notice, false)] {
         let () = ask(&s, &a, Op::Told { notice }).await;
@@ -1540,7 +1768,7 @@ async fn what_is_changed() {
         json!({ "what": id, "field": "title", "now": "A new one", "changed": { "issue": id } })
     );
     let why = answer.refused(409);
-    let words = format!("{id} has another title by now, so nothing was saved.");
+    let words = format!("{id} now has a different title. Nothing was saved.");
     assert!(why.starts_with(&words), "{why}");
 
     // An agent only on an issue that it has.
@@ -1824,8 +2052,9 @@ async fn a_card_that_is_dragged() {
     assert_eq!(answer.status, 409, "{}", answer.body);
     assert_eq!(
         answer.body["message"],
-        "agent-a has TST-2 by now, and this would end that claim. So nothing was saved. Look at \
-         who has it now, then decide."
+        "agent-a now holds the claim on TST-2. This change would end that claim. Nothing was \
+         saved. Check who \
+         holds the claim before deciding."
     );
     let now = &answer.body["detail"]["now"];
     assert_eq!(now["status"], json!(status("progress")));
@@ -1980,7 +2209,7 @@ async fn who_works_here() {
     let late = json!({ "owner": { "call_owner": { "name": "Mate", "from": null } } });
     let why = s.call(&s.owner(), late).await.refused(409);
     assert!(
-        why.starts_with("The owner has another name by now"),
+        why.starts_with("The owner now has a different name"),
         "{why}"
     );
     let seen = json!({ "owner": { "call_owner": { "name": null, "from": "Skipper" } } });
@@ -2010,10 +2239,7 @@ async fn what_is_taken_back() {
     let undone: Undone = owner(&s, undo(first, None)).await;
     let title = async || view(&s, &id).await.title;
     assert_eq!(title().await, "As it was");
-    assert_eq!(
-        undone.message,
-        "Took back the change to the title of TST-1."
-    );
+    assert_eq!(undone.message, "Undid the change to the title of TST-1.");
     assert_eq!(undone.over, []);
 
     // Something came after it, and that is only written over if somebody insists.
@@ -2144,6 +2370,70 @@ async fn what_goes_away() {
     assert_eq!(emptied.removed, 1);
     assert_eq!(there().await, [""; 0]);
     assert_eq!(before(one).await.title, "The first");
+}
+
+#[tokio::test]
+async fn how_the_window_looks() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let looks = async || -> Looks { ask(&s, &window, Op::Window(WindowOp::Looks)).await };
+    let sides = |color: &str| Sides {
+        light: BTreeMap::from([(ColorName::Acc, color.into())]),
+        dark: BTreeMap::from([(ColorName::Panel, "#101010".into())]),
+    };
+    let font = include_bytes!("../../../web/fonts/lexend/Lexend.ttf");
+    let put = request(Method::PUT, "/v1/blobs", Some(&window.key));
+    let sent = s.raw(put.body(Body::from(&font[..])).unwrap()).await;
+    assert_eq!(sent.status(), 200);
+    let add = OwnerOp::AddFont {
+        sha: Sha256::digest(font)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        file_name: "a-font.ttf".into(),
+    };
+    let own: i64 = ask(&s, &window, Op::Owner(add)).await;
+    let look = Look {
+        v: 1,
+        theme: "indigo".into(),
+        mode: LookMode::Dark,
+        rows: RowHeight::Compact,
+        icons: "yarn".into(),
+        fonts: BTreeMap::from([(FontJob::Head, FontRef::Own(own))]),
+        own: BTreeMap::from([("indigo".into(), sides("#123456"))]),
+        on: None,
+        paint: sides("#654321"),
+    };
+    let save = OwnerOp::SaveLook {
+        name: "Evening".into(),
+        look: look.clone(),
+    };
+    let id: i64 = ask(&s, &window, Op::Owner(save)).await;
+    let on = Look {
+        on: Some(id),
+        ..look.clone()
+    };
+    let set: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::SetLook(on.clone()))).await;
+    assert_eq!(set.len(), 1);
+    assert_eq!(s.store.look().unwrap(), Some(on));
+
+    for op in [
+        OwnerOp::RenameLook {
+            id,
+            name: "Night".into(),
+        },
+        OwnerOp::RenameFont {
+            id: own,
+            name: "Round".into(),
+        },
+    ] {
+        let events: Vec<i64> = ask(&s, &window, Op::Owner(op)).await;
+        assert_eq!(events.len(), 1);
+    }
+    let there = looks().await;
+    assert_eq!((there.saved[0].id, &*there.saved[0].name), (id, "Night"));
+    assert_eq!(there.saved[0].look.theme, look.theme);
+    assert_eq!((there.fonts[0].id, &*there.fonts[0].name), (own, "Round"));
+    assert_eq!(there.fonts[0].files[0].size, font.len() as u64);
 }
 
 #[tokio::test]
@@ -2313,6 +2603,44 @@ async fn a_drawing_in_two_places() {
     refused(&s, &window, into()).await;
     let notes: Vec<NoteView> = ask(&s, &window, Op::Notes(NotesOf::Canvas(canvas))).await;
     assert_eq!(notes[0].issue, Some(made.id));
+    // The owner asks for a screen, the agent fills it, and both change it.
+    let op = |op: Value| serde_json::from_value::<Op>(op).unwrap();
+    let asked = json!({"owner":{"ask_screens":{"canvas":canvas,"text":"Calm","who":["agent-a"],"size":[390,844]}}});
+    let asked: nonlinear_wire::ScreensAsked = ask(&s, &window, op(asked)).await;
+    let name = format!("#{}", asked.things[0]);
+    let html = "<p>Hi</p><script>no()</script>";
+    let fill = json!({"canvas_screen":{"canvas":canvas,"name":name,"html":html}});
+    let saved: nonlinear_wire::ScreenSaved = ask(&s, &a, op(fill)).await;
+    assert_eq!((saved.version, &*saved.left_out[0]), (1, "1 script"));
+    let to =
+        json!({"canvas":canvas,"thing":saved.thing,"version":1,"part":"0","to":{"text":"Hello"}});
+    refused(&s, &a, op(json!({"owner":{"change_part":to}}))).await;
+    let _: nonlinear_wire::ScreenSaved =
+        ask(&s, &window, op(json!({"owner":{"change_part":to}}))).await;
+    let back = json!({"owner":{"screen_back":{"canvas":canvas,"thing":saved.thing,"version":1}}});
+    let _: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
+    let read = json!({"canvas_html":{"canvas":canvas,"thing":name}});
+    let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
+    assert_eq!((read.version, read.versions.len()), (3, 3));
+    assert!(read.html.contains("<p>Hi</p>") && !read.html.contains("script"));
+    let look: Option<nonlinear_wire::ProjectLook> =
+        ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
+    assert_eq!(look, None);
+    // A picture that nobody has sent is on no canvas.
+    let picture = json!({"canvas":canvas,"name":"Logo","sha":"0".repeat(64)});
+    refused(&s, &a, op(json!({ "canvas_picture": picture }))).await;
+    // And one design, too.
+    let design = |thing| {
+        Op::Owner(OwnerOp::PickToIssue {
+            canvas,
+            thing,
+            issue: plain("Build the box"),
+            anyway: true,
+        })
+    };
+    let _: Filed = ask(&s, &window, design(1)).await;
+    refused(&s, &window, design(1)).await;
+    refused(&s, &window, design(99)).await;
     // The window sees who waits, and only as long as they do.
     let who = async || -> Vec<String> {
         ask(&s, &window, Op::Window(WindowOp::WhoWaits { canvas })).await
@@ -2328,11 +2656,96 @@ async fn a_drawing_in_two_places() {
             hold_ms: Some(1_000),
         },
     );
+    // The call that waits gets there in its own time, and stays for a second.
     let looks = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        who().await
+        let begun = std::time::Instant::now();
+        loop {
+            let now = who().await;
+            if !now.is_empty() || begun.elapsed() > std::time::Duration::from_secs(10) {
+                break now;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
     };
     assert_eq!(tokio::join!(waits, looks).1, ["agent-a"]);
+}
+
+#[tokio::test]
+async fn a_room_reaches_the_window_and_only_its_recipient() {
+    use nonlinear_wire::{RoomId, RoomPage, RoomReading, RoomView, Said, Say};
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let z = s.agent("agent-b").await;
+    let room = RoomId::One(1);
+    let send = Op::Say(Say {
+        room: room.clone(),
+        text: "Private message".into(),
+        names: vec![],
+        answers: None,
+        files: vec![],
+    });
+    let sent: Said = ask(&s, &window, send).await;
+    let rooms: Vec<RoomView> = ask(&s, &a, Op::Rooms).await;
+    assert!(rooms.iter().any(|r| r.room == room && r.new == 1));
+    let page = Op::Window(WindowOp::RoomPage {
+        room: room.clone(),
+        before: None,
+        limit: 5,
+    });
+    assert_eq!(refused(&s, &a, page.clone()).await, "403");
+    let contents: RoomPage = ask(&s, &window, page).await;
+    assert_eq!(contents.lines.len(), 1);
+    let found: Vec<(RoomId, nonlinear_wire::SaidId)> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::FindInRooms {
+            room: None,
+            text: "private".into(),
+        }),
+    )
+    .await;
+    assert_eq!(found, [(room.clone(), sent.id)]);
+    let decision = Op::Window(WindowOp::DecideFrom {
+        room: room.clone(),
+        from: sent.id,
+        text: "A choice".into(),
+        project: None,
+    });
+    assert_eq!(refused(&s, &a, decision.clone()).await, "403");
+    let _: i64 = ask(&s, &window, decision).await;
+    assert_eq!(
+        refused(
+            &s,
+            &z,
+            Op::ReadRoom {
+                room: room.clone(),
+                before: None
+            }
+        )
+        .await,
+        "404"
+    );
+    let read: RoomReading = ask(&s, &a, Op::ReadNew).await;
+    assert_eq!(read.said[0].id, sent.id);
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::SeenRoom {
+            room,
+            upto: sent.id,
+        }),
+    )
+    .await;
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ListRoom {
+            issue: id,
+            hide: false,
+        }),
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -2424,7 +2837,7 @@ async fn what_the_window_shows() {
         .unwrap();
     assert_eq!(
         new.why_not.as_deref(),
-        Some("To remove this issue, put it in the trash.")
+        Some("To remove this issue, move it to Trash.")
     );
     let all = history(None, None, 100).await;
     assert_eq!(all[0].event, basics.at);
@@ -2528,7 +2941,100 @@ async fn what_the_owner_is_told() {
         let id: String = ask(&s, &window, file(issue, anyway, &[])).await;
         ids.push(id);
     }
+    // The window can read its own choices. An agent can use a field and react,
+    // but it cannot change the owner's lists.
+    let (field, _): (i64, Vec<i64>) = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SaveField(nonlinear_wire::OwnField {
+            id: 0,
+            revision: 0,
+            team: None,
+            name: "Size".into(),
+            kind: nonlinear_wire::FieldKind::Number,
+            choices: vec![],
+            agents_may_set: true,
+            position: 1,
+        })),
+    )
+    .await;
+    let fields: Vec<nonlinear_wire::OwnField> = ask(&s, &a, Op::Fields { team: None }).await;
+    assert_eq!(fields[0].id, field);
+    let (view, _): (i64, Vec<i64>) = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SaveView(nonlinear_wire::SavedView {
+            id: 0,
+            revision: 0,
+            team: None,
+            project: None,
+            name: "By size".into(),
+            icon: "list".into(),
+            view: json!({"v":2,"filter":[]}),
+            table: json!({}),
+        })),
+    )
+    .await;
+    let views: Vec<nonlinear_wire::SavedView> =
+        ask(&s, &window, Op::Window(WindowOp::SavedViews)).await;
+    assert_eq!(views[0].id, view);
+    let favorite = nonlinear_wire::FavoriteItem {
+        id: 1,
+        name: String::new(),
+        href: Some(format!("/view/{view}")),
+        folder: None,
+        position: 1,
+    };
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            from: vec![],
+            to: vec![favorite.clone()],
+        })),
+    )
+    .await;
+    let kept: Vec<nonlinear_wire::FavoriteItem> =
+        ask(&s, &window, Op::Window(WindowOp::Favorites)).await;
+    assert_eq!(kept, vec![favorite]);
+    let op = nonlinear_wire::Snooze {
+        id: ids[0].clone(),
+        until: None,
+        wake: false,
+        end_claim: None,
+    };
+    let _ = refused(&s, &a, Op::Owner(OwnerOp::Snooze(op.clone()))).await;
+    let _: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::Snooze(op.clone()))).await;
+    let asleep: Vec<(String, Option<i64>)> = ask(&s, &window, Op::Window(WindowOp::Snoozed)).await;
+    assert_eq!(asleep, vec![(ids[0].clone(), None)]);
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::Snooze(nonlinear_wire::Snooze { wake: true, ..op })),
+    )
+    .await;
     let _: ClaimReply = ask(&s, &a, claim(&ids[0])).await;
+    let _: Vec<i64> = ask(
+        &s,
+        &a,
+        Op::SetField {
+            id: ids[0].clone(),
+            field: "Size".into(),
+            value: Some("4".into()),
+        },
+    )
+    .await;
+    let _: bool = ask(
+        &s,
+        &a,
+        Op::React(nonlinear_wire::React {
+            id: ids[0].clone(),
+            comment: None,
+            emoji: "👍".into(),
+            add: None,
+        }),
+    )
+    .await;
     for (id, why) in [(&ids[0], "The import stops."), (&ids[1], "No key.")] {
         let stuck = Op::Stuck {
             id: id.clone(),
@@ -2568,6 +3074,7 @@ async fn what_the_owner_is_told() {
         ask(&s, &window, Op::Window(inbox)).await
     };
     let two = Numbers {
+        triage: 0,
         waiting: 2,
         unread: 2,
     };
@@ -2624,6 +3131,7 @@ async fn what_the_owner_is_told() {
     let marked: u32 = ask(&s, &window, read(ReadLines::All { page_at })).await;
     assert_eq!(marked, 1);
     let none = Numbers {
+        triage: 0,
         waiting: 2,
         unread: 0,
     };
@@ -2665,7 +3173,10 @@ async fn what_the_window_asks_of_the_mac() {
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,
-    ] {
+    ]
+    .into_iter()
+    .chain(common::window_ops::company_key_ops("word"))
+    {
         s.call(&window, json!({"window":op})).await.refused(403);
     }
     assert!(desk.asked().is_empty());
@@ -2693,6 +3204,32 @@ async fn what_the_window_asks_of_the_mac() {
     let (answer, asked) = asks(WindowOp::PickFolder { why: why.clone() }).await;
     assert_eq!(answer, json!(folder));
     assert_eq!(asked, AskedOfMac::PickFolder { why });
+
+    // Never overwrite another page, even on a case-insensitive disk.
+    let long = "a".repeat(300);
+    for name in ["One/Two", "one:two", &long] {
+        s.store
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: name.into(),
+                    text: format!("{name}\r\n"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let (answer, _) = asks(WindowOp::ExportPages { page: None }).await;
+    let out = Path::new(answer.as_str().unwrap());
+    assert_eq!(fs::read_dir(out).unwrap().count(), 3);
+    assert_eq!(
+        fs::read_to_string(out.join("One-Two.md")).unwrap(),
+        "One/Two\r\n"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join("one-two 2.md")).unwrap(),
+        "one:two\r\n"
+    );
 
     // Which version it is shows in what is in the copy.
     for (version, words) in [(None, "the second"), (Some(1), "the first")] {
@@ -2861,7 +3398,7 @@ async fn what_the_screens_read() {
         };
         let anyway = true;
         let create = Op::Create {
-            issue,
+            issue: Box::new(issue),
             anyway,
             blocked_by: Vec::new(),
         };
@@ -2907,7 +3444,10 @@ async fn what_the_screens_read() {
     // The whole issue as a text to copy.
     let id = ids[0].clone();
     let text: String = ask(&s, &window, Op::Window(WindowOp::AsText { id })).await;
-    let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
+    let expected = format!(
+        "{}: In progress. \"agent-a\" has held the claim since ",
+        ids[0]
+    );
     assert!(text.starts_with(&expected), "{text}");
     assert!(text.contains("\n> Fix the login page\n"), "{text}");
 
@@ -3014,7 +3554,7 @@ async fn what_the_screens_read() {
         let op = serde_json::to_value(Op::Window(op)).unwrap();
         for who in [&agent, &s.reader()] {
             let why = s.call(who, op.clone()).await.refused(403);
-            let only = "Only Nonlinear's own window can do that.";
+            let only = "Only Nonlinear's own window can do this.";
             assert!(why.starts_with(only), "{op}: {why}");
         }
     }
@@ -3177,7 +3717,10 @@ fn the_backups_and_going_back_to_one() {
     let name = "Nonlinear before".to_owned();
     let show = serde_json::to_value(Op::Window(WindowOp::ShowFromBefore { name })).unwrap();
     let none = everyday.call(&show).refused(404);
-    assert!(none.starts_with("That isn't one of the folders"), "{none}");
+    assert!(
+        none.starts_with("Nonlinear didn't keep that folder"),
+        "{none}"
+    );
     assert_eq!(asks(WindowOp::TakeAwayLeftover), json!(0));
 
     let backup = snapshot.dir.clone();
@@ -3274,16 +3817,14 @@ async fn what_was_used_and_what_was_done() {
         let op = serde_json::to_value(Op::Window(op)).unwrap();
         for who in [&agent, &s.reader()] {
             let why = s.call(who, op.clone()).await.refused(403);
-            let only = "Only Nonlinear's own window can do that.";
+            let only = "Only Nonlinear's own window can do this.";
             assert!(why.starts_with(only), "{op}: {why}");
         }
     }
     assert!(!s.store.counts_tokens().unwrap());
 }
 
-/// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
-#[tokio::test]
-async fn which_account_and_which_hooks() {
+fn with_programs() -> (Server, Agent, PathBuf) {
     let desk = Arc::new(StandIn::default());
     let window = Window::new(desk, CopyKind::Test).unwrap();
     let key = window.key.clone();
@@ -3295,6 +3836,80 @@ async fn which_account_and_which_hooks() {
         settings.places = Some(places);
     });
     let window = Agent { key, ..s.owner() };
+    (s, window, home)
+}
+
+#[tokio::test]
+async fn a_task_is_private_and_a_late_start_cant_bring_it_back() {
+    let (s, window, home) = with_programs();
+    let issue = s.issue("one").await;
+    let a = s.agent("agent-a").await.run("run-1");
+    let b = s.agent("agent-b").await.run("run-1");
+    let say = async |who: &Agent, op: Value| {
+        let mut place = who.place();
+        place["program"] = json!("claude");
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        s.post(&who.key, serde_json::to_vec(&call).unwrap())
+            .await
+            .ok()
+    };
+    say(&a, json!({"run":{"started":"new"}})).await;
+    say(&a, json!({"claim":{"id": issue}})).await;
+    let began = json!(Op::Runs(nonlinear_wire::RunsSaid::Began(
+        nonlinear_wire::HookTask {
+            id: "123".into(),
+            what: Some("Read".into()),
+            ..Default::default()
+        }
+    )));
+    let end = json!({"runs":{"ended":{"id":"other"}}});
+    let before: i64 = s.one("SELECT count(*) FROM events");
+    assert_eq!(say(&b, began.clone()).await, false);
+    assert_eq!(say(&a, began.clone()).await, true);
+    say(&a, end).await;
+    say(&a, json!({"runs":{"began":{"id":"other"}}})).await;
+    let counts: Vec<nonlinear_wire::RunningCount> =
+        ask(&s, &window, Op::Window(WindowOp::RunningCounts)).await;
+    assert_eq!(counts[0].live, 1);
+    let list = json!(Op::Window(WindowOp::Running(
+        nonlinear_wire::RunningFor::Issue(issue)
+    )));
+    let lines = async || s.call(&window, list.clone()).await.ok()["lines"].clone();
+    let shown = lines().await;
+    assert_eq!(shown.as_array().unwrap().len(), 1, "{shown}");
+    let id = shown[0]["id"].as_str().unwrap().to_string();
+    let show = json!(Op::Window(WindowOp::RunningText { id: id.clone() }));
+    let stop = json!(Op::Window(WindowOp::StopRunning { id }));
+    for op in [list.clone(), show.clone(), stop.clone()] {
+        s.call(&b, op).await.refused(403);
+    }
+    s.call(&window, stop).await.refused(400);
+    let folder = home.join(".claude/projects/a/run-1/subagents");
+    fs::create_dir_all(&folder).unwrap();
+    let elsewhere = s.dir.path().join("other");
+    fs::write(
+        &elsewhere,
+        r#"{"type":"user","message":{"content":"private"}}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&elsewhere, folder.join("agent-123.jsonl")).unwrap();
+    assert_eq!(s.call(&window, show).await.ok()["words"], "");
+    say(&a, json!({"runs":{"all":[]}})).await;
+    assert_eq!(lines().await[0]["state"], "done");
+    let counts: Vec<nonlinear_wire::RunningCount> =
+        ask(&s, &window, Op::Window(WindowOp::RunningCounts)).await;
+    assert_eq!(counts[0].helpers + counts[0].commands, 0);
+    s.clock.advance(5 * 60_000);
+    assert_eq!(lines().await, json!([]));
+    say(&a, began).await;
+    assert_eq!(lines().await, json!([]));
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM events"), before);
+}
+
+/// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
+#[tokio::test]
+async fn which_account_and_which_hooks() {
+    let (s, window, home) = with_programs();
     let new = NewAccount {
         label: "Second".into(),
         program: AiProgram::Claude,

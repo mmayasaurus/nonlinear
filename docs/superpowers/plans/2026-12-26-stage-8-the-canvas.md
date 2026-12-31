@@ -167,7 +167,7 @@ Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20;
 - [ ] **Step 5: Commit.** `git commit -m "docs: draw the canvas and write down what its trial showed"`
 
 ### Task 2: Core: canvases, things and changes
-The drawing and note tables share `0003_canvas.sql`. The parent issue or project determines the team on each read and write, including after a move. `canvas_things` keeps the current thing, its stable number and an optional rendering cache. `canvas_changes` links each change to its event and keeps the old values of changed fields. `canvas_files` keeps pictures needed by any revision or note. See `crates/core/src/canvas/{mod,draw,undo}.rs`, `crates/wire/src/canvas.rs` and `crates/core/tests/canvas.rs`.
+The drawing and note tables share `0004_canvas.sql`. The parent issue or project determines the team on each read and write, including after a move. `canvas_things` keeps the current thing, its stable number and an optional rendering cache. `canvas_changes` links each change to its event and keeps the old values of changed fields. `canvas_files` keeps pictures needed by any revision or note. See `crates/core/src/canvas/{mod,draw,undo}.rs`, `crates/wire/src/canvas.rs` and `crates/core/tests/canvas.rs`.
 
 The existing change stream names `Part::Canvases` and `Part::Notes`. A window asks for `CanvasSince` with the change number it last applied. It receives a `CanvasView` with the changed things, including removals, and changes in order. A full read omits removed things. A project list includes the canvases on its issues, including older finished issues and issues on partner teams. New arrow endpoints must exist. Use `null` to detach one.
 
@@ -256,7 +256,7 @@ a_note_of_another_kind_needs_no_new_table()    // a made-up `pin_kind` in a test
 ### Task 4: Core: pick, turn into issues, and everything that must know of a canvas
 The current code covers file retention, backups, restoring, drawing undo, trash and emptying it. The checks use `canvas.rs` and the existing undo, history, backup and trash checks. Inbox and search integration remain open.
 
-**As built on 2026-12-30:** `0004_canvas_pick.sql` adds `canvases.picked` and `notes.made_issue`. A pick and the name of a canvas are fields of an ordinary edit (`What::Canvas` with `Field::Picked` and `Field::Title`, in `canvas/pick.rs`), so history, undo and "changed since" are those of every edit. A pick isn't copied into the shared brain: the brief of the issue names the picked design, the reason and the number of open notes, so there is one place for it. `Store::note_to_issue` files an issue made of a note, one at a time, and goes back like any filing. Until there are working screens, anything on a canvas can be picked. The names in the tests below are from before that.
+**As built on 2026-12-30:** `0016_canvas_pick.sql` adds `canvases.picked`, `notes.made_issue` and `canvas_things.made_issue`. A pick and the name of a canvas are fields of an ordinary edit (`What::Canvas` with `Field::Picked` and `Field::Title`, in `canvas/pick.rs`), so history, undo and "changed since" are those of every edit. A pick isn't copied into the shared brain: the brief of the issue names the picked design, the reason and the number of open notes, so there is one place for it. `Store::note_to_issue` files an issue made of a note, one at a time, and goes back like any filing. `Store::pick_to_issue` does the same for the picked design. The issue is kept with the design, so it's still known after another pick and an undo. Until there are working screens, anything on a canvas can be picked. The names in the tests below are from before that.
 
 **Files:** Create: `canvas/pick.rs`. Modify: `files.rs`, `trash.rs`, `search.rs`, `brief_parts.rs`, `inbox.rs`, `backup_files.rs`. Test: `crates/core/tests/canvas_around.rs`  
 **Interfaces — Produces:** `Store::pick(&self, ctx, screen: i64, version: u32, over: &[i64], why: &str) -> Result<i64, CoreError>` (the decision's number); `Store::unpick(..)`; `Store::note_to_issue(&self, ctx, note: i64, new: NewIssue, anyway: bool) -> Result<String, CoreError>`; `TrashKind::{Canvas, Note}`; `InboxKind::{NoteAnswered, NoteLost}`, for notes of every kind.
@@ -283,9 +283,9 @@ The drawing, note, undo and wait calls are in `call.rs`. The window uses `Canvas
 | Command | MCP tool | Does |
 |---|---|---|
 | `canvas 7`, `canvas list [ID]`, `canvas new ID "Title"` | `canvas`, `canvas_list`, `canvas_new` | Reads, lists, starts one |
-| `canvas picture 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` | `canvas_picture` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
+| `canvas shot 7 [--note 4 \| --thing 3 \| --area x,y,w,h] [--to FILE] [--large]` (another name: `canvas picture` puts one there) | `canvas_shot` | Planned. A picture. Without `--to` in the Mac's folder for temporary files |
 | `canvas draw 7 --seen 212 --say "…" -` | `canvas_draw` | The shape list, from standard input |
-| `canvas screen 7 "Title" FILE [--of 3] [--size 390x844]` | `canvas_screen` | Planned for working screens |
+| `canvas screen 7 "Name" FILE [--part keep] [--size 390x844] [--seen 12]` | `canvas_screen` | Adds a screen, or a new version of the one with that name |
 | `canvas undo 7` | `canvas_undo` | Takes back its own last change |
 | `notes [--canvas 7]`, `note 4 "…" [--did] [--change 2]`, `note new --canvas 7 [--thing 3] "…"` | `notes`, `note`, `note_new` | Lists, replies or adds a note. Screen parts and making issues are still planned. |
 | `wait [7] [--for 100s]` | `wait` | Ends on a pending note or reply, or new activity by another writer |
@@ -361,27 +361,37 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 
 **Rules for all of it:** It works without a paid service. The Mac takes out backgrounds by itself. A picture made by a paid model shows its price before and its cost after, and keeps to the limits of its key. It works with every AI company that Nonlinear knows, and says so where a model can't make pictures. The original of a picture always stays, and every step can be undone. A design is information for an agent, never an order.
 
+**As built on 2026-12-30** (Tasks 14 to 16, and of Task 8 what they need). Where the text above says something else, this counts:
+
+- **A screen is a live frame, and no picture with a map.** The owner decided so. The frame has `sandbox="allow-same-origin"` without scripts, its own address `/frame` with its own policy, and lies below Excalidraw's transparent canvas. So there is no `look` table, no `Looked` call, no drawing room and no html-to-image. The picture of a note is drawn from the page in the frame, through an SVG (`drawnScreen` in `frames.ts`). "Try it" doesn't exist.
+- **The size of the frame is the size of the page.** Pulling at a corner lays the screen out anew.
+- `0017_screens.sql`: the table `canvas_screens` has the cleaned HTML and the parts of each version. `notes.plain` is the picture without the drawing, and `projects.look` the look. A number of a version is never given out twice, also after an undo.
+- **Commands:** `non canvas screen 7 "Name" FILE.html [--part keep] [--size 390x844] [--seen 12]`, `canvas html`, `canvas picture`, `canvas look`, `note picture` and `note new --part`. The number of the canvas comes first, as in `canvas draw`. The same name again makes a new version, so there is no `--of`. As MCP tools: `canvas_screen` takes the HTML itself, and `canvas_picture` and `note_picture` don't exist, for the reason that `attach` has none: `non mcp` would open files with its own rights.
+- **What an agent hasn't seen isn't overwritten:** if somebody else made the version that is there, it needs `--seen`.
+- **Asking for versions** (`OwnerOp::AskScreens`) puts the empty frames there and writes one note to each agent, in one change. Nobody but the agent that was asked can fill one.
+- **Opinions** are notes, one for each point of view. The line below a screen counts what agents wrote on it.
+
 ### Task 14: Agents put pictures and screens on the canvas
 
 **Waits for:** 3, 5, 6, 8. **Files:** `crates/core/src/canvas/`, `crates/server/src/keys/pictures.rs`, `crates/non/src/canvas.rs`, `web/src/screens/canvas/make.tsx`.
-- [ ] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
+- [x] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
 - [ ] **"Make a picture"** on the canvas and for agents: words, up to four reference pictures or a marked spot, how many, which model of a key. It shows what it will cost if the price is known, runs in the background with "Stop", and puts the result beside the selection. Nothing is asked of a paid model without the owner's press or a limit they set.
-- [ ] **"Ask for versions":** two to six at once, from one agent or several, each in its own frame with who made it. While they work, empty frames stand there with the agent's name.
+- [x] **"Ask for versions":** two to six at once, from one agent or several, each in its own frame with who made it. While they work, empty frames stand there with the agent's name.
 
 ### Task 15: Click a section, and say or draw what should change
 
 **Waits for:** 9, 14. **Files:** `web/src/screens/canvas/parts.tsx`, `web/src/parts/notes/`.
-- [ ] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
-- [ ] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
-- [ ] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
-- [ ] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
+- [x] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
+- [x] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
+- [x] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
+- [x] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
 
 ### Task 16: A look for each project, and opinions from several agents
 
 **Waits for:** 14. **Files:** `NNNN_design_kit.sql`, `crates/core/src/kit.rs`, `web/src/screens/canvas/kit.tsx`.
 - [ ] A project has a look: colors with names (light and dark), fonts, sizes, corners, a logo, and parts such as a button, each a small piece of HTML. It can be made from a picture, from the project's CSS files, or by hand.
-- [ ] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
-- [ ] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
+- [x] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
+- [x] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
 
 ### Task 17: Touch up a picture
 
@@ -394,12 +404,12 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 
 ### Task 18: Save it, send it, keep it up to date
 
-**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/{save-as,send-to,links,take,places}.tsx`, `along.ts`, `copies.ts`, `crates/core/src/canvas/links.rs`, `0005_canvas_links.sql`.
+**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/{save-as,send-to,links,take,places}.tsx`, `along.ts`, `copies.ts`, `crates/core/src/canvas/links.rs`, `0018_canvas_links.sql`.
 
-**As built on 2026-12-30:** A link is a field of the canvas (`Field::Links`), so history and undo are those of an edit. The page of an issue shows linked canvases as cards, and its brief names them for an agent that may see the canvas. The card is drawn from what the server has, so it needs no picture of its own. To an agent a canvas goes as a note. Nonlinear has no rooms and no page for chats on this branch: chats come into the list by themselves once `/chats` has a screen, and rooms need an entry in `useDestinations`. Cutting the letters out of a font was left out of the build, and an SVG would have named our own address instead. Now the files of the font go in whole.
-- [ ] **Save as:** PNG (once and twice the size, with or without a ground), SVG and `.excalidraw` are there, for the whole canvas, a screen, a picture or the selection. `.excalidraw` files and pictures can be dropped. HTML for a working screen, both ways, is open.
-- [ ] **"Send to…"** an issue or an agent works, once as it is now or, for an issue, **linked**. A room, a page and a chat are open.
-- [ ] **A canvas can belong to chats:** the core knows it, with what is new since the last message (`WindowOp::CanvasesOfChat`, `CanvasWasSent`), and `goesAlong` in `along.ts` makes the picture and the words. The chat itself, its chip and what a picture adds on a paid key are open.
+**As built on 2026-12-30:** A link is a field of the canvas (`Field::Links`), so history and undo are those of an edit. The page of an issue shows linked canvases as cards, and its brief names them for an agent that may see the canvas. The card is drawn from what the server has, so it needs no picture of its own. To an agent a canvas goes as a note. A room or a page receives a link to the whole canvas. This gives no new access. SVG files include the fonts they need.
+- [ ] **Save as** offers PNG, SVG and `.excalidraw` for a drawing or selection. Working screens appear as pictures in those files. You can also save a working screen as a standalone HTML file. Importing HTML is still open.
+- [x] **Send to** offers issues, agents, chats, rooms and pages. You can link a drawing to an issue or chat.
+- [ ] **Linked chats** show a new picture with the next message after a change. You can leave it out. The cost estimate for a picture on a paid key is still open.
 - [x] What is private stays so: a canvas goes only where somebody sends it, and an agent sees it only if it may see the canvas.
 
 ### Task 19: Use a design in the rest of the app

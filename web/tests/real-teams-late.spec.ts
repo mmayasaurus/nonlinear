@@ -13,12 +13,12 @@ const field = (page: Page, name: string | RegExp) => page.getByRole('textbox', {
 const inMenu = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
 const dialog = (page: Page, name?: string | RegExp) => page.getByRole('dialog', name === undefined ? {} : { name })
 const line = (page: Page, name: string) => page.locator('.team-line').filter({ has: page.getByText(name, { exact: true }) }).first()
-const lost = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+const lost = (page: Page) => page.getByRole('region', { name: 'Unsent draft' })
 /** The pointer goes somewhere else: what has just come up under one that rests takes no press. */
 const away = (page: Page) => page.mouse.move(3, 3)
 /** Nothing in the window says that something isn't saved. */
 const allIsSaved = async (page: Page) => {
-  await expect(page.getByText(/isn’t saved|aren’t saved/)).toHaveCount(0)
+  await expect(page.getByText(/isn’t saved|aren’t saved|Not saved:|Unsaved changes/)).toHaveCount(0)
 }
 
 const label = (nonlinear: Nonlinear, name: string, group: string | null = null) =>
@@ -45,11 +45,11 @@ const page = { statuses: '/team/TST/settings/statuses', labels: '/team/TST/setti
 const asReview = (of: Page) => of.locator('.choice-line').filter({ hasText: 'In review' }).click()
 const intoTrash = async (of: Page, name: string) => {
   await button(of, `More about ${name}`).click()
-  await inMenu(of, 'Put it in the trash…').click()
-  await expect(dialog(of, `Put ${name} in the trash?`)).toContainText('You can put it back')
+  await inMenu(of, 'Move to Trash…').click()
+  await expect(dialog(of, `Move ${name} to Trash?`)).toContainText('You can restore')
   await away(of)
 }
-const putIt = (of: Page) => dialog(of).getByRole('button', { name: 'Put it in the trash' }).click()
+const putIt = (of: Page) => dialog(of).getByRole('button', { name: 'Move to Trash' }).click()
 
 test.describe('a yes closes only its own window', () => {
   test('a second status is being written when the yes for the first one comes', async ({ openWindow }) => {
@@ -105,35 +105,35 @@ test.describe('a yes closes only its own window', () => {
     await intoTrash(of, 'Felted')
     held.go('on')
     await expect(line(of, 'Dyed')).toHaveCount(0)
-    await expect(of.locator('.toast').filter({ hasText: 'Dyed is in the trash.' })).toBeVisible()
-    await expect(dialog(of, 'Put Felted in the trash?')).toBeVisible()
+    await expect(of.locator('.toast').filter({ hasText: 'Moved Dyed to Trash.' })).toBeVisible()
+    await expect(dialog(of, 'Move Felted to Trash?')).toBeVisible()
     await of.keyboard.press('Escape')
 
     const join = await hold(of, 'join_labels', { reach: true })
     const ask = async (name: string) => {
       await away(of)
       await button(of, `More about ${name}`).click()
-      await inMenu(of, 'Join it with another label…').click()
-      await expect(dialog(of, `Join ${name} with another label`)).toBeVisible()
+      await inMenu(of, 'Merge labels…').click()
+      await expect(dialog(of, `Merge ${name} with another label`)).toBeVisible()
       await away(of)
     }
     await ask('Spun')
     await of.locator('.choice-line').filter({ hasText: 'Felted' }).click()
-    await button(of, 'Join them').click()
+    await button(of, 'Merge labels').click()
     await join.isHeld()
     await of.keyboard.press('Escape')
     await ask('Woven')
     join.go('on')
-    await expect(of.locator('.toast').filter({ hasText: 'Spun is joined with Felted.' })).toBeVisible()
-    await expect(dialog(of, 'Join Woven with another label')).toBeVisible()
+    await expect(of.locator('.toast').filter({ hasText: 'Merged Spun into Felted.' })).toBeVisible()
+    await expect(dialog(of, 'Merge Woven with another label')).toBeVisible()
   })
 
   test('whoever is somewhere else when the trash says yes stays there', async ({ nonlinear, openWindow }) => {
     const id = await project(nonlinear, 'Look and feel')
     const of = await openWindow({ path: `/project/${String(id)}/settings`, mayComplain: true })
     const held = await hold(of, '"trash":[', { reach: true })
-    await button(of, 'Put this project in the trash…').click()
-    await expect(dialog(of)).toContainText('Nobody is working on it now')
+    await button(of, 'Move project to Trash…').click()
+    await expect(dialog(of)).toContainText('No one is working on it now')
     await away(of)
     await putIt(of)
     await held.isHeld()
@@ -141,7 +141,7 @@ test.describe('a yes closes only its own window', () => {
     await of.getByRole('link', { name: 'My issues' }).click()
     await expect(heading(of, 'My issues')).toBeVisible()
     held.go('on')
-    await expect(of.locator('.toast').filter({ hasText: 'Look and feel is in the trash.' })).toBeVisible()
+    await expect(of.locator('.toast').filter({ hasText: 'Moved Look and feel to Trash.' })).toBeVisible()
     expect(pathOf(of)).toBe('/mine')
   })
 })
@@ -158,8 +158,8 @@ test.describe('what was sent once isn’t sent again', () => {
       // A group that is there already is no new one any more, also before the yes is here.
       const held = await hold(of, words, { reach: what !== 'a group' })
       await button(of, open).click()
-      if (what === 'a group') await field(of, 'Name of the group').fill('Size')
-      const name = field(of, what === 'a group' ? 'Its first label' : 'Name')
+      if (what === 'a group') await field(of, 'Group name').fill('Size')
+      const name = field(of, what === 'a group' ? 'First label' : 'Name')
       await name.fill('Trying')
       if (what === 'a status') await asReview(of)
       await name.press('Enter')
@@ -189,16 +189,16 @@ test.describe('what was sent once isn’t sent again', () => {
     const sent = calls(of, 'add_team')
     const held = await hold(of, 'add_team', { reach: true })
     await add()
-    await field(of, 'What is it called?').fill('Garden')
+    await field(of, 'Team name').fill('Garden')
     await of.keyboard.press('Enter')
     await held.isHeld()
     await of.keyboard.press('Escape')
     await add()
-    await field(of, 'What is it called?').press('Enter')
+    await field(of, 'Team name').press('Enter')
     await expect(dialog(of).getByRole('button', { name: 'Close' })).toBeVisible()
     held.go('on')
     await expect.poll(async () => (await basics(nonlinear)).teams.length).toBe(2)
-    await expect(field(of, 'What is it called?')).toHaveValue('')
+    await expect(field(of, 'Team name')).toHaveValue('')
     await allIsSaved(of)
     expect(sent).toHaveLength(1)
   })
@@ -266,7 +266,7 @@ test.describe('what was sent once isn’t sent again', () => {
     for (const isClosed of [false, true]) {
       await breaks(of, 'add_project')
       await field(of, 'Name').fill('Night shift')
-      await field(of, 'What it is for').fill('In the morning I see what they did.')
+      await field(of, 'Description').fill('In the morning I see what they did.')
       await field(of, 'Name').press('Enter')
       await expect(dialog(of)).toContainText('It broke.')
       const first = await intoTheTrash()
@@ -433,7 +433,7 @@ test.describe('what was sent once isn’t sent again', () => {
     const held = await hold(of, 'sign_in', { times: 2 })
     await away(of)
     await button(of, 'Test, go to another team').click()
-    await inMenu(of, 'Settings of this team').click()
+    await inMenu(of, 'Team settings').click()
     await of.getByRole('link', { name: 'GitHub' }).click()
     const signIn = button(of, 'Sign in…')
     await signIn.press('Enter')
@@ -455,24 +455,24 @@ test.describe('while Nonlinear is away', () => {
     await field(list, 'Name of Backlog').press(selectAll)
     await list.keyboard.type('Some ')
     await nonlinear.kill()
-    for (const of of [general, list]) await expect(of.getByText(/doesn’t answer/).first()).toBeVisible()
+    for (const of of [general, list]) await expect(of.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
     await general.keyboard.type('ol')
     await list.keyboard.type('day')
     await expect(field(general, 'Name')).toHaveValue('Wool')
     await expect(field(list, 'Name of Backlog')).toHaveValue('Some day')
-    for (const of of [general, list]) await expect(of.getByRole('main').getByText('Kept only in this window until Nonlinear answers.')).toBeVisible()
+    for (const of of [general, list]) await expect(of.getByRole('main').getByText('Only in this window until Nonlinear responds.')).toBeVisible()
     await general.keyboard.press('Tab')
     await list.keyboard.press('Tab')
     await nonlinear.startAgain()
     // Nothing goes by itself: it is a draft now, as any other that was left half written.
     for (const of of [general, list]) {
-      await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
-      await button(of, 'Save it').click()
+      await expect(of.getByText('Unsaved changes')).toBeVisible()
+      await button(of, 'Save').click()
     }
     await expect.poll(async () => (await basics(nonlinear)).teams[0]?.name).toBe('Wool')
     await expect.poll(() => statuses(nonlinear)).toContain('Some day')
     await expect(button(list, 'Some day, change its name')).toBeVisible()
-    for (const of of [general, list]) await expect(of.getByRole('main').getByText(/Kept only|isn’t saved/)).toHaveCount(0)
+    for (const of of [general, list]) await expect(of.getByRole('main').getByText(/Only in this window|Unsaved changes|isn’t saved/)).toHaveCount(0)
   })
 
   test('a name that was written before Nonlinear went away says that it isn’t saved too, and only once', async ({ nonlinear, openWindow }) => {
@@ -485,20 +485,20 @@ test.describe('while Nonlinear is away', () => {
     await isKept(nonlinear, 'Some day')
     await nonlinear.kill()
     for (const of of [general, list]) {
-      await expect(of.getByText(/doesn’t answer/).first()).toBeVisible()
+      await expect(of.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
       await of.keyboard.press('Tab')
-      await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
-      await expect(button(of, 'Save it')).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+      await expect(of.getByText('Unsaved changes')).toBeVisible()
+      await expect(button(of, 'Save')).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')
     }
     // Whoever writes on is told by the field where the words are, and not twice.
     await field(general, 'Name').press(toEndOfLine)
     await general.keyboard.type('en')
     await general.keyboard.press('Tab')
     await expect(field(general, 'Name')).not.toBeFocused()
-    await expect(general.getByRole('main').getByText('Kept only in this window until Nonlinear answers.')).toBeVisible()
-    await expect(general.getByText('This isn’t saved yet.')).toBeHidden()
+    await expect(general.getByRole('main').getByText('Only in this window until Nonlinear responds.')).toBeVisible()
+    await expect(general.getByText('Unsaved changes')).toBeHidden()
     await nonlinear.startAgain()
-    for (const of of [general, list]) await button(of, 'Save it').click()
+    for (const of of [general, list]) await button(of, 'Save').click()
     await expect.poll(async () => (await basics(nonlinear)).teams[0]?.name).toBe('Woolen')
     await expect.poll(() => statuses(nonlinear)).toContain('Some day')
   })
@@ -509,10 +509,10 @@ test.describe('while Nonlinear is away', () => {
     await isKept(nonlinear, 'Wool')
     await nonlinear.stop()
     await nonlinear.startAgain({ key: `nlw_${'b'.repeat(43)}` })
-    await expect(of.getByRole('status', { name: 'This window can’t save anything any more' })).toBeVisible()
+    await expect(of.getByRole('status', { name: 'This window can no longer save changes' })).toBeVisible()
     await expect(field(of, 'Name')).toBeFocused()
     await of.keyboard.press('Tab')
-    await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
+    await expect(of.getByText('Unsaved changes')).toBeVisible()
     await expect(field(of, 'Name')).toHaveValue('Wool')
   })
 
@@ -527,8 +527,8 @@ test.describe('while Nonlinear is away', () => {
     await isKept(nonlinear, 'New idea')
     for (const of of [general, list]) {
       await of.reload()
-      await expect(of.getByText('This isn’t saved yet.')).toBeVisible()
-      await button(of, 'Save it').click()
+      await expect(of.getByText('Unsaved changes')).toBeVisible()
+      await button(of, 'Save').click()
     }
     await expect.poll(async () => (await basics(nonlinear)).teams[0]?.name).toBe('Wool')
     await expect.poll(() => labels(nonlinear)).toContain('New idea')
@@ -544,7 +544,7 @@ test.describe('words whose place has gone', () => {
   })
   const ask = (agent: Asks, issue: string, question: string) =>
     agent.call({ ask: { issue, question, choices: [], pick: null, reason: null, meanwhile: null } })
-  const opened = (of: Page) => of.getByRole('region', { name: 'What is open' })
+  const opened = (of: Page) => of.getByRole('region', { name: 'Selected item' })
 
   test('Cancel keeps a new rule even if the project inherits the same words', async ({ nonlinear, openWindow }) => {
     const id = await project(nonlinear, 'Look and feel')
@@ -555,10 +555,10 @@ test.describe('words whose place has gone', () => {
     await button(brain, 'Add a rule').click()
     await field(brain, 'Add a rule').fill(text)
     await button(brain, 'Cancel').click()
-    await expect(button(brain, 'Go on writing: add a rule')).toBeVisible()
+    await expect(button(brain, 'Resume draft: add a rule')).toBeVisible()
     await isKept(nonlinear, text)
     await brain.reload()
-    await button(brain, 'Go on writing: add a rule').click()
+    await button(brain, 'Resume draft: add a rule').click()
     await expect(field(brain, 'Add a rule')).toHaveValue(text)
     // Also the one that a page sends once more when it goes.
     const held = await hold(brain, '"learn"', { times: 2 })
@@ -567,7 +567,7 @@ test.describe('words whose place has gone', () => {
     await brain.reload()
     held.go('no')
     await expect(brain.locator('.brain-lines')).toContainText(text)
-    await expect(button(brain, 'Go on writing: add a rule')).toBeVisible()
+    await expect(button(brain, 'Resume draft: add a rule')).toBeVisible()
     await isKept(nonlinear, text)
   })
 
@@ -583,7 +583,7 @@ test.describe('words whose place has gone', () => {
     await answer.isHeld()
     await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).asks[0]?.answer).toBe('Blue, dark.')
     await waits.reload()
-    await expect(waits.getByText('Nothing waits for you').or(waits.getByRole('listbox', { name: 'What waits for you' }))).toBeVisible()
+    await expect(waits.getByText('Nothing needs your attention').or(waits.getByRole('listbox', { name: 'Items waiting for you' }))).toBeVisible()
     await expect.poll(() => drafts(nonlinear)).not.toContain('Blue, dark.')
     await expect(lost(waits)).toHaveCount(0)
 
@@ -630,7 +630,7 @@ test.describe('words whose place has gone', () => {
     const id = await ask(agent, issue, 'Blue or green?')
     await nonlinear.call({ owner: { answer: { ask: id, answer: 'Green.' } } })
     const of = await openWindow({ path: '/waiting', mayComplain: true })
-    await expect(of.getByText('Nothing waits for you')).toBeVisible()
+    await expect(of.getByText('Nothing needs your attention')).toBeVisible()
     const held = await hold(of, `{"view":{"id":"${issue}"}}`, { times: 9 })
     await nonlinear.call({ window: { set_draft: { key: `draft.${issue}.answer ${String(id)}`, copied_to: null, there: null, value: { from: '', text: 'Blue, I thi' } } } })
     // It asks the issue for that question, so it has the words by now.
@@ -651,7 +651,7 @@ test.describe('words whose place has gone', () => {
     await nonlinear.call({ owner: { trash: [{ kind: 'label', id: String(wool) }] } })
     await expect(lost(of)).toContainText('Soft wool')
     await button(of, 'More about the group Size').click()
-    await inMenu(of, 'Change its name…').click()
+    await inMenu(of, 'Rename…').click()
     await field(of, 'Name').fill('Width')
     await isKept(nonlinear, 'Width')
     await nonlinear.call({ edit: [{ what: { label: big }, changes: [{ field: 'group', from: 'Size', to: 'How big' }] }] })
@@ -673,7 +673,7 @@ test.describe('words whose place has gone', () => {
     const rename = async (group: string) => {
       await away(of)
       await button(of, `More about the group ${group}`).click()
-      await inMenu(of, /its name…$/).click()
+      await inMenu(of, /^(Rename|Resume renaming)…$/).click()
       await expect(dialog(of, `Another name for the group ${group}`)).toBeVisible()
     }
     // The first label of the group goes to another one.
@@ -710,7 +710,7 @@ test.describe('words whose place has gone', () => {
     await nonlinear.call({ learn: { kind: 'rule', text: 'One at a time.', source: null, project: other } })
     const write = async (of: Page, words: string) => {
       await button(of, /^More about: /).click()
-      await inMenu(of, 'Change its words').click()
+      await inMenu(of, 'Edit text').click()
       await field(of, 'This rule').fill(words)
       await isKept(nonlinear, words)
     }
@@ -744,7 +744,7 @@ test.describe('words whose place has gone', () => {
     const rule = await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: null } })
     const begin = async (of: Page) => {
       await button(of, /^More about: /).click()
-      await inMenu(of, 'Change its words').click()
+      await inMenu(of, 'Edit text').click()
     }
     const one = await openWindow({ path: `/project/${String(id)}/brain` })
     await begin(one)
@@ -777,7 +777,7 @@ test.describe('words whose place has gone', () => {
   })
 })
 
-test('“Change it anyway” at the proof keeps what somebody chose for another type', async ({ nonlinear, openWindow }) => {
+test('“Change anyway” at the proof keeps what somebody chose for another type', async ({ nonlinear, openWindow }) => {
   const [one, other] = [await openWindow({ path: '/team/TST/settings/proof' }), await openWindow({ path: '/team/TST/settings/proof', mayComplain: true })]
   const rules = async () => (await basics(nonlinear)).teams[0]?.proof_rules
   const held = await hold(other, 'proof_rules')
@@ -786,7 +786,7 @@ test('“Change it anyway” at the proof keeps what somebody chose for another 
   await line(one, 'Bugs').getByRole('radio', { name: 'Checks' }).click()
   await expect.poll(rules).toMatchObject({ bug: 'checks' })
   held.go('on')
-  await other.getByRole('alertdialog').getByRole('button', { name: 'Change it anyway' }).click()
+  await other.getByRole('alertdialog').getByRole('button', { name: 'Change anyway' }).click()
   await expect.poll(rules).toMatchObject({ bug: 'checks', chore: 'owner' })
   await expect(line(other, 'Bugs').getByRole('radio', { name: 'Checks' })).toBeChecked()
 })
@@ -797,7 +797,7 @@ test.describe('whoever works by keys goes on from where they were', () => {
     for (const [name, group] of [['Big', 'Size'], ['Dark', 'Tone']] as const) await label(nonlinear, name, group)
     const of = await openWindow({ path: page.labels, mayComplain: true })
     await button(of, 'More about the group Size').click()
-    await inMenu(of, 'Change its name…').click()
+    await inMenu(of, 'Rename…').click()
     // It goes to another place in the list by that.
     await field(of, 'Name').fill('Width')
     await of.keyboard.press('Enter')
@@ -810,10 +810,10 @@ test.describe('whoever works by keys goes on from where they were', () => {
     await expect(line(of, 'Felted')).toBeFocused()
 
     await button(of, 'More about Felted').click()
-    await inMenu(of, 'Join it with another label…').click()
+    await inMenu(of, 'Merge labels…').click()
     await away(of)
     await of.locator('.choice-line').filter({ hasText: 'Spun' }).click()
-    await button(of, 'Join them').click()
+    await button(of, 'Merge labels').click()
     await expect(line(of, 'Felted')).toHaveCount(0)
     await expect(line(of, 'Spun')).toBeFocused()
   })
@@ -825,7 +825,7 @@ test.describe('whoever works by keys goes on from where they were', () => {
       // The window hears of it before the yes is here: the line has gone when the question closes.
       const held = await hold(of, '"trash":[', { reach: true })
       await intoTrash(of, name)
-      await dialog(of).getByRole('button', { name: 'Put it in the trash' }).focus()
+      await dialog(of).getByRole('button', { name: 'Move to Trash' }).focus()
       await of.keyboard.press('Enter')
       await held.isHeld()
       await expect(line(of, name)).toHaveCount(0)
@@ -856,23 +856,23 @@ test('what was begun is named by the button that opens it again, and another cho
   await of.locator('.choice-line').filter({ hasText: 'Backlog' }).click()
   await expect(no).toHaveCount(0)
   await of.keyboard.press('Escape')
-  await expect(button(of, 'Go on writing: add a status')).toBeVisible()
+  await expect(button(of, 'Resume draft: add a status')).toBeVisible()
 
   await of.getByRole('link', { name: 'Labels' }).click()
   await button(of, 'Add a label').click()
   await field(of, 'Name').fill('Wool')
   await of.keyboard.press('Escape')
-  await expect(button(of, 'Go on writing: add a label')).toBeVisible()
+  await expect(button(of, 'Resume draft: add a label')).toBeVisible()
   await away(of)
   await button(of, 'Add a group').click()
-  await field(of, 'Name of the group').fill('Kind')
+  await field(of, 'Group name').fill('Kind')
   await of.keyboard.press('Escape')
-  await expect(button(of, 'Go on writing: add a group')).toBeVisible()
+  await expect(button(of, 'Resume draft: add a group')).toBeVisible()
   await away(of)
   await button(of, 'More about the group Size').click()
-  await inMenu(of, 'Change its name…').click()
+  await inMenu(of, 'Rename…').click()
   await field(of, 'Name').fill('Width')
   await of.keyboard.press('Escape')
   await button(of, 'More about the group Size').click()
-  await expect(inMenu(of, 'Go on writing its name…')).toBeVisible()
+  await expect(inMenu(of, 'Resume renaming…')).toBeVisible()
 })

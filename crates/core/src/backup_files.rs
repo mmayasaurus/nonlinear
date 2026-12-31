@@ -19,7 +19,8 @@ use crate::backup_notices::{
 use crate::brief::shown_safely;
 use crate::files::{
     FILE_OF_A_DRAFT, Of, PutBack, PutBackWhy, StoredFile, check_kept, checked_copy,
-    copy_kept_while, damaged_copies, file_of_chat, is_kept, is_whole, still_ours,
+    copy_kept_while, damaged_copies, file_of_canvas, file_of_chat, file_of_font, is_kept, is_whole,
+    still_ours,
 };
 use crate::issues::{quoted, quoted_from};
 use crate::prefs::files_in_drafts;
@@ -408,8 +409,7 @@ impl Lacking {
             Ok((named, r.get(3)?))
         })?;
         let mut names: Vec<(String, bool)> = rows.collect::<Result<_, _>>()?;
-        // A file of a chat is told of by its chat and never by its name: that is the owner's
-        // own, and a notice is read by others too.
+        // Others can read notices, so use numbers for chats, canvases and fonts.
         let mut found = conn.prepare(
             "SELECT DISTINCT s.chat_id FROM json_each(?1) lacking
              JOIN chat_files f ON f.sha = lacking.value
@@ -424,7 +424,15 @@ impl Lacking {
              JOIN canvas_files f ON f.sha=lacking.value ORDER BY f.canvas_id",
         )?;
         for id in found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))? {
-            names.push((crate::files::file_of_canvas(id?), false));
+            names.push((file_of_canvas(id?), false));
+        }
+        let mut found = conn.prepare(
+            "SELECT DISTINCT f.font_id FROM json_each(?1) lacking
+             JOIN font_files f ON f.sha = lacking.value ORDER BY f.font_id",
+        )?;
+        let fonts = found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))?;
+        for font in fonts {
+            names.push((file_of_font(font?), false));
         }
         // The same goes for a file of a draft.
         let drafts = files_in_drafts(conn, "prefs")?;

@@ -1708,10 +1708,26 @@ fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
 /// A second reading of the lists in the random pages. Each point our
 /// writers make is one line. No piece matching or Markdown parser here.
 fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
-    fn titles(page: &str) -> Vec<&str> {
+    // A change of level alone keeps the list. But when two headings in
+    // the result have the same title, their levels tell the lists apart.
+    fn title(line: &str) -> &str {
+        line.trim_start_matches('#').trim()
+    }
+    let mut seen = HashSet::new();
+    let repeated: HashSet<_> = joined
+        .text
+        .lines()
+        .filter(|line| line.starts_with('#'))
+        .map(title)
+        .filter(|name| !seen.insert(*name))
+        .collect();
+    fn titles<'a>(page: &'a str, repeated: &HashSet<&str>) -> Vec<&'a str> {
         page.lines()
             .filter(|line| line.starts_with('#'))
-            .map(|line| line.trim_start_matches('#').trim())
+            .map(|line| {
+                let name = title(line);
+                if repeated.contains(name) { line } else { name }
+            })
             .collect()
     }
 
@@ -1728,10 +1744,10 @@ fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
         Some((words, item.starts_with("[x] ")))
     }
 
-    let saved = titles(&joined.text);
-    let original = titles(base);
+    let saved = titles(&joined.text, &repeated);
+    let original = titles(base, &repeated);
     let inputs = [base, first, second, &joined.text];
-    let names = inputs.map(titles);
+    let names = inputs.map(|page| titles(page, &repeated));
     let mut use_saved = names.each_ref().map(|list| {
         let mut changed = list.iter().zip(&saved).filter(|(a, b)| a != b);
         let Some((&a, &b)) = changed.next() else {

@@ -84,7 +84,7 @@ export function TrashScreen() {
     undoing.sent(store.send({ owner: { put_back: [{ kind, id }] } }, (back) => {
       const events = back?.events ?? []
       isBack.note(item, events[0])
-      undoing.changed(`${calledInTrash(item)} is back.`, events, issue === null ? [] : [issue], withoutAccount(back?.needs_account ?? []))
+      undoing.changed(`Restored ${calledInTrash(item)}.`, events, issue === null ? [] : [issue], withoutAccount(back?.needs_account ?? []))
     }).answer)
   }
   const going = unsaved.filter(isOnItsWay).flatMap((one) => putBackBy(one) ?? [])

@@ -159,6 +159,7 @@ fields! {
     /// A crew member's name or `null`.
     Lead: "lead",
     /// A day or `null`.
+    Own: "custom fields",
     StartsOn: "start date",
     /// A text or `null`.
     Health: "health",
@@ -208,6 +209,9 @@ fields! {
     Picked: "picked design",
     /// Where it is linked, as a list of `CanvasLink`.
     Links: "links",
+
+    /// Of a project: how its screens look, as a `ProjectLook`, or `null`.
+    Look: "look",
 
     // ---- Crew, the shared brain and comments ----
     /// The name of a picture, or `null`.

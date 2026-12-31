@@ -21,6 +21,7 @@ export function IconsAndRows({ look, onLook, off }: { look: WholeLook; onLook: (
         {...whileOff}
         isReadOnly={isOff}
         aria-label="Icons"
+        data-setting="icons"
         orientation="horizontal"
         className="looks-sets"
         value={look.icons}
@@ -46,18 +47,18 @@ export function IconsAndRows({ look, onLook, off }: { look: WholeLook; onLook: (
         ))}
         {why}
       </RadioGroup>
-      <div className="looks-rows">
-        <strong>Height of a row</strong>
+      <div className="looks-rows" data-setting="row-height">
+        <strong>Row height</strong>
         <Segments
-          label="Height of a row"
+          label="Row height"
           value={look.rows}
           onChange={(to) => {
             onLook({ ...look, rows: to })
           }}
-          choices={[{ id: 'roomy', name: 'Roomy' }, { id: 'compact', name: 'Tight' }]}
+          choices={[{ id: 'roomy', name: 'Roomy' }, { id: 'compact', name: 'Compact' }]}
           off={off}
         />
-        <span className="looks-quiet">Tight shows about a third more issues.</span>
+        <span className="looks-quiet">Compact rows show about a third more issues.</span>
       </div>
     </div>
   )

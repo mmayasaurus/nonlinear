@@ -195,6 +195,12 @@
     height: 12px;
     border-radius: 6px;
 
+    /* It is drawn thin, and can be pressed as high as any button. */
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -6px 0;
+    }
     .looks-thumb {
       top: 50%;
     }
@@ -522,6 +528,15 @@
       > strong {
         font-weight: 600;
       }
+    }
+  }
+  .looks-mine {
+    margin-top: 22px;
+
+    > .looks-parts > li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      min-height: 46px;
+      font-size: 16px;
     }
   }
   .looks-part-words {
@@ -916,7 +931,7 @@
       gap: 14px;
     }
     .looks-wells {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .looks-whole-app {
       margin-bottom: 12px;

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { stillThere } from '../../parts/changed.ts'
 import { dayAt } from '../../parts/days.ts'
@@ -11,7 +12,7 @@ import type { PageHref, Slot } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { ChangedText } from '../../parts/page/changed-text.tsx'
 import { useKeepsFocus } from '../../parts/page/keeps-focus.ts'
-import { PageText } from '../../parts/page/page-text.tsx'
+import { canWriteHere, PageText, type Writes } from '../../parts/page/page-text.tsx'
 import { PlainText } from '../../parts/page/plain-text.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -26,10 +27,11 @@ import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
-import type { OpenPage, PageBeside, PageChanges, PageView } from './made-of.ts'
+import type { Access, OpenPage, PageBeside, PageChanges, PageView } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
-import { onlyMe, piecesInWords, placesInWords, stateOf, whoIs, whosePage, type State } from './words.ts'
+import { Share } from './share.tsx'
+import { piecesInWords, placesInWords, stateOf, unseen, whoIs, whosePage, type State } from './words.ts'
 
 /** What a note in a folder has that a page hasn't: it is a file. */
 export interface AsNote {
@@ -43,6 +45,8 @@ export interface AsNote {
 
 export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   page: PageView
+  /** The name of the project that it is in. */
+  project?: string | undefined
   /** How many pages lie in it. They go along with it. */
   inside: number
   /** It was made here a moment ago. */
@@ -57,6 +61,7 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   drop?: (name: string) => void
   /** Shows the list again, where there is no room for it beside the page. */
   onList?: () => void
+  onInside?: () => void
   /** Where a page of this name is, for `[[How claims work]]`. */
   pages?: PageHref | undefined
   crew: readonly string[]
@@ -71,12 +76,10 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   textOff?: string | undefined
 }
 
-const none = {}
-
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
+  const { onLeaveOut, page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
   const { id, owner, checked, here, beside, left_out: leftOut, needs_work: needsWork } = page
   const what = note ? 'note' : 'page'
   // Only what is still there: the owner can have written in one of the places since.
@@ -85,14 +88,19 @@ export function Article(props: ArticleProps) {
     return page.changed && places.length > 0 ? { ...page.changed, places } : null
   }, [page.changed, page.text])
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
-  const { says, icon, color } = note?.state ?? (page.private ? onlyMe : (JSON.parse(state) as State))
+  const { says, icon, color } = note?.state ?? (page.private ? unseen : (JSON.parse(state) as State))
   /** As text, and behind how many letters somebody goes on writing. */
-  const [asText, setAsText] = useState<number | null>(null)
-  const isAsText = asText !== null
+  const [isAsText, showText] = useState(() => !!text.enter && offToWrite(textOff) === undefined && !canWriteHere(page.text))
+  const [startsAt, focusAt] = useState<number>()
+  const setAsText = (at: number | null) => {
+    showText(at !== null)
+    focusAt(at ?? undefined)
+  }
   /** Somebody said that the marks are in the way. That holds for what comes later, too. */
   const [isHidden, setHidden] = useState(false)
   /** "Not now", until somebody comes back to the page. */
   const [isLater, setLater] = useState(false)
+  const [isSharing, setSharing] = useState(false)
   const box = useGoesAway<HTMLElement>(returnTo)
   const nameWords = useRef<HTMLButtonElement>(null)
   const toName = () => nameWords.current
@@ -109,6 +117,7 @@ export function Article(props: ArticleProps) {
     if (document.activeElement?.matches('.docs-open')) nameWords.current?.focus()
   }, [])
   const due = typeof checked === 'object' && 'due' in checked && !note ? checked.due : null
+  const needsReview = due !== null || (!note && typeof checked === 'object' && 'wrong' in checked)
   // The marks say where in this very text something was changed, and so do the questions. In words
   // of the owner's that the server doesn't have yet, nobody could say that.
   const canMark = !isAsText && text.value === page.text
@@ -137,7 +146,7 @@ export function Article(props: ArticleProps) {
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
   /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
-  const isRefusedNote = note !== undefined && text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
+  const isRefused = text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
   const above = note?.above ?? 0
   const cut = (all: string) => (above === 0 ? all : all.split('\n').slice(above).join('\n'))
@@ -149,8 +158,27 @@ export function Article(props: ArticleProps) {
   const isOnlyTags = above > 0 && begins === value.length && !value.endsWith('\n')
   /** What was typed while the menu closed, with what stood around it at the first letter. That is what
       the field shows: the owner's words, if there are some that aren't saved, and never anything else. */
+  const whole = (now: string) => (above === 0 ? now : value.slice(0, begins) + (isOnlyTags && now !== '' ? '\n' : '') + now)
+  /** What is written goes on while Nonlinear is away. Only where nothing may be written is the text
+      just there to be read. */
+  const { enter, onGo } = text
+  const writes: Writes | undefined = enter && onGo && !isAsText && offToWrite(textOff) === undefined ? {
+    onCome: () => { setIn('text') },
+    onLeave: () => {
+      setIn(null)
+      text.saveTyped()
+    },
+    onHold: (now) => { text.startFrom?.(now === undefined ? undefined : whole(now)) },
+    onGo,
+    pageNames: text.pageNames,
+    issues: text.issues,
+  } : undefined
+  const mayWrite = enter !== undefined && offToWrite(textOff) === undefined
+  // By the text that is saved, or each key would go through all of a long one.
+  const isLong = useMemo(() => isAsText && mayWrite && !canWriteHere(page.text), [isAsText, mayWrite, page.text])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
+  const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const
   return (
     <>
       <article ref={box} className="docs-page" aria-label={page.name} data-about={isAboutOpen || undefined}>
@@ -172,6 +200,10 @@ export function Article(props: ArticleProps) {
                 {says}
               </span>
               <span className="docs-page-acts">
+                {/* A page that nobody else sees has this button below, beside what it says about that. */}
+                {!page.private && (
+                  <Button look="quiet" size="snug" icon="person" onPress={() => { setSharing(true) }}>Share…</Button>
+                )}
                 <span className="docs-about-button">
                   <Button
                     ref={aboutOpens}
@@ -210,22 +242,22 @@ export function Article(props: ArticleProps) {
             </div>
             {needsWork && (
               <p className="docs-needs-work">
-                <span className="unseen">What you said is wrong with it: </span>
+                <span className="unseen">Your feedback </span>
                 <Icon name="comment" size={17} />
                 <Words>{needsWork.text}</Words>
               </p>
             )}
-            <NotSavedYet writing={name} what="The new name" isQuiet={isIn === 'name' || name.value.trim() === ''} {...{ isSaving }} returnTo={toName} off={textOff} />
+            <NotSavedYet writing={name} what="The new name" isQuiet={(isIn === 'name' && name.state?.state !== 'refused') || name.value.trim() === ''} {...{ isSaving }} returnTo={toName} off={textOff} />
             {/* Always there, so that VoiceOver says what comes. It says it once: the time beside it
                 moves on every minute. */}
             <p role="status" className="unseen">
               {/* With each change it is new, or the same words again would say nothing. */}
               {changed && <span key={changed.version}><Words>{`${whoIs(changed.by)} changed ${placesInWords(changed.places.length)} in this ${what}.`}</Words></span>}
               {leftOut && <span key={`out ${String(leftOut.version)}`}><Words>{` ${whoIs(leftOut.by)} took out ${piecesInWords(leftOut.pieces.map((piece) => piece.text))} that you wrote.`}</Words></span>}
-              {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{` You and ${one.author} changed the same piece.`}</Words></span>)}
+              {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{one.author === 'owner' ? ' You changed the same passage in two windows.' : ` You and ${whoIs(one.author)} changed the same passage.`}</Words></span>)}
             </p>
-            {page.private && <OnlyMe onShow={() => props.onShowToAgents(id)} returnTo={toName} off={off} />}
-            {due !== null && !isLater && (
+            {page.private && <OnlyMe {...sharing} />}
+            {needsReview && !isLater && (
               <Check
                 page={id}
                 due={due}
@@ -242,18 +274,19 @@ export function Article(props: ArticleProps) {
             )}
             <YouWereWriting
               drafts={writing.drafts}
+              canDrop={(where) => !where.startsWith('text-')}
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
-              gone={(where) => (due === null && (where === 'how' || where === 'wrong') ? `about this ${what}, before somebody else checked it` : null)}
+              gone={(where) => (where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before somebody else checked it` : null)}
             />
-            {leftOut && (
+            {leftOut && onLeaveOut && (
               <LeftOutStrip
                 key={leftOut.version}
                 leftOut={leftOut}
                 face={faceOf(leftOut.by)}
                 onPutBack={() => props.onPutPiecesBack(id, leftOut.version)}
-                onLeave={() => props.onLeaveOut(id, leftOut.version)}
+                onLeave={() => onLeaveOut(id, leftOut.version)}
                 returnTo={toName}
                 off={textOff}
               />
@@ -282,8 +315,15 @@ export function Article(props: ArticleProps) {
             )}
             <div ref={around}>
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
-              {!canMark && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
+              {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
               {isAsText ? (
+                <>
+                {isLong && (
+                  <div className="docs-long">
+                    <Button size="small" onPress={() => { setAsText(null) }}>Open in the page editor</Button>
+                    <span>This page is long. The editor can get slow.</span>
+                  </div>
+                )}
                 <PlainText
                   name={page.name}
                   text={value}
@@ -292,15 +332,17 @@ export function Article(props: ArticleProps) {
                     text.onChange(isBehind ? `${value}\n${now.slice(value.length)}` : now)
                   }}
                   onCome={() => {
+                    text.enter?.()
                     setIn('text')
                   }}
                   onLeave={() => {
                     setIn(null)
-                    if (textOff === undefined) text.saveTyped()
+                    if (text.enter || textOff === undefined) text.saveTyped()
                   }}
-                  startsAt={asText}
+                  {...(startsAt !== undefined && { startsAt })}
                   off={textOff}
                 />
+                </>
               ) : isMarked ? (
                 <ChangedText name={page.name} text={cut(page.text)} places={changed.places.map((place) => ({ ...place, line: place.line - above }))} {...placed} />
               ) : (
@@ -308,32 +350,35 @@ export function Article(props: ArticleProps) {
                   name={page.name}
                   text={cut(text.value)}
                   onText={(now) => {
-                    text.onChange(above === 0 ? now : value.slice(0, begins) + (isOnlyTags && now !== '' ? '\n' : '') + now)
+                    text.onChange(whole(now))
                   }}
-                  readOnly={textOff !== undefined}
-                  blocks={none}
+                  writes={writes}
                   pages={pages}
-                  {...(canMark && placed)}
+                  areLinesOurs={canMark}
+                  {...((canMark || writes) && placed)}
                 />
               )}
             </div>
-            <NotSavedYet writing={text} what="What you wrote" isQuiet={isIn === 'text' && !isRefusedNote} {...{ isSaving }} returnTo={toName} off={textOff} />
+            <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />
           </div>
         </Scroller>
       </article>
       {isAboutOpen && (
         <About
           {...{ page, about, crew, ownerName, faceOf, what, onVersions, off }}
+          onShare={() => {
+            setSharing(true)
+          }}
           onClose={() => {
             onAbout(false)
           }}
           closeRef={aboutCloses}
           returnTo={() => (aboutOpens.current?.isConnected ? aboutOpens.current : returnTo())}
           onOwner={props.onOwner}
-          onOnlyOwnerWrites={props.onOnlyOwnerWrites}
           onCheck={props.onCheck}
         />
       )}
+      <Share {...sharing} project={props.project} isOpen={isSharing} onClose={() => { setSharing(false) }} />
     </>
   )
 }
@@ -371,15 +416,15 @@ function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: O
   const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
     <div ref={box} className="docs-not-saved">
-      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your words are kept as a draft.'}</Refused>
+      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your changes are saved as a draft.'}</Refused>
       <Button size="small" off={off} isPending={isSaving} onPress={onSave}>
-        Save it
+        Save
       </Button>
     </div>
   )
 }
 
-interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'returnTo' | 'note' | 'off'> {
+interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'onExport' | 'onInside' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
   /** "Show as text" was pressed, and the menu closes. */
   onBegin: () => void
@@ -389,7 +434,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | '
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, onInside, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -404,7 +449,7 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
   const { send, stateOf: how } = useSending()
   const { isSending, problem } = how('trash')
   const what = note ? 'note' : 'page'
-  const trash = note ? 'the Mac’s trash' : 'the trash'
+  const trash = note ? 'your Mac’s Trash' : 'Trash'
   const it = inside === 0 ? 'it' : 'them'
   return (
     <span ref={around} className="docs-page-more">
@@ -422,6 +467,8 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
+        {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
+        {onExport && <MenuItem onAction={() => { onExport(page.id) }}>Export as Markdown…</MenuItem>}
         <MenuRule />
         <MenuItem
           icon="trash"
@@ -430,11 +477,11 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
             setAsking(true)
           }}
         >
-          {`Put it in ${trash}…`}
+          {`Move to ${trash}…`}
         </MenuItem>
       </Menu>
       <Ask
-        title={`Put this ${what} in ${trash}?`}
+        title={`Move this ${what} to ${trash}?`}
         about={page.name}
         anchor={around}
         side="bottom end"
@@ -456,7 +503,7 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
                 })
               }}
             >
-              {`Put in ${trash}`}
+              {`Move to ${trash}`}
             </Button>
             <Button
               isDisabled={isSending}
@@ -470,8 +517,8 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
         }
       >
         {inside > 0 && <span className="docs-goes-along">{counted(inside, 'page')} inside it {inside === 1 ? 'goes' : 'go'} along.</span>}
-        <span className="docs-goes-back">You can take {it} out of the trash again.</span>
-        {problem !== undefined && <Refused what="Nothing was put in the trash.">{problem}</Refused>}
+        <span className="docs-goes-back">You can restore {it} from Trash.</span>
+        {problem !== undefined && <Refused what="Nothing moved to Trash.">{problem}</Refused>}
       </Ask>
     </span>
   )

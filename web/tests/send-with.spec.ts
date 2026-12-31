@@ -31,7 +31,7 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   const page = await openWindow({ path: '/preferences', mayComplain: true })
   await expect(heading(page, 'General')).toBeVisible()
   await expect(sendWithGroup(page).getByRole('radio', { name: '⌘Enter in comments, Enter in chats' })).toBeChecked()
-  await expect(page.getByText('New issue and texts that you change in place always use ⌘Enter.')).toBeVisible()
+  await expect(page.getByText('Always use ⌘Enter for new issues and inline edits.')).toBeVisible()
 
   // Switch to "Enter everywhere" and confirm reload and a second window both see it.
   await sendWithGroup(page).getByText('Enter everywhere', { exact: true }).click()
@@ -41,8 +41,8 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
 
   const other = await openWindow({ path: `/issue/${first}`, mayComplain: true })
   await expect(commentField(other)).toBeVisible()
-  await expect(other.locator('.issue-say .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
-  await expect(other.locator('.question-own .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
+  await expect(other.locator('.issue-say .field-hint')).toHaveText('Enter sends. Press ⇧Enter for a new line.')
+  await expect(other.locator('.question-own .field-hint')).toHaveText('Enter sends. Press ⇧Enter for a new line.')
 
   // Empty field + bare Enter neither sends nor inserts an empty line.
   await commentField(other).click()
@@ -106,7 +106,7 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.goto(nonlinear.withKey(`/issue/${second}`))
   await button(other, 'Send back…').click()
   const missing = field(other, 'What is missing?')
-  await expect(other.locator('.verdict .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
+  await expect(other.locator('.verdict .field-hint')).toHaveText('Enter sends. Press ⇧Enter for a new line.')
   await missing.fill('Still has knots')
   await missing.press('Enter')
   await expect.poll(async () => (await there(nonlinear, second)).status_kind).toBe('todo')
@@ -116,7 +116,7 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.goto(nonlinear.withKey('/inbox'))
   await other.getByRole('listbox', { name: 'What happened' }).getByRole('option', { name: 'agent-a got stuck' }).click()
   const reply = field(other, 'Write to agent-a')
-  await expect(other.locator('.news-write .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
+  await expect(other.locator('.news-write .field-hint')).toHaveText('Enter sends. Press ⇧Enter for a new line.')
   await reply.fill('Heat the vat first')
   await reply.press('Enter')
   await expect.poll(async () => (await nonlinear.call({ comments: { id: first } })).map(({ body }) => body)).toContain('Heat the vat first')

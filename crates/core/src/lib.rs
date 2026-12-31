@@ -31,6 +31,8 @@ mod chat_tuning;
 mod chats;
 mod claims;
 mod clock;
+pub mod code;
+pub mod company_keys;
 mod crew;
 mod crew_settings;
 mod cut_off;
@@ -48,9 +50,11 @@ mod emptying;
 mod emptying_ties;
 mod error;
 mod events;
+mod favorites;
 pub mod file_states;
 mod files;
 pub mod find;
+mod fonts;
 mod go_back;
 mod guarded;
 mod history;
@@ -71,6 +75,7 @@ mod limits;
 mod lines;
 mod links;
 pub mod look_through;
+mod looks;
 mod mac_models;
 mod made_here;
 mod moved;
@@ -81,6 +86,7 @@ mod next;
 mod notes;
 mod notices;
 mod overlaps;
+mod own_fields;
 mod owner_name;
 mod pages;
 pub mod pasted;
@@ -95,6 +101,7 @@ mod pull_moves;
 mod pull_text;
 mod pulls;
 mod put_back;
+mod reactions;
 mod reads;
 mod relations;
 mod remains;
@@ -102,6 +109,7 @@ mod replies;
 mod restore;
 mod retired;
 mod room;
+mod rooms;
 mod rows;
 mod runs;
 mod search;
@@ -109,6 +117,7 @@ mod sent;
 mod shape;
 mod sizes;
 mod snippets;
+mod snooze;
 mod stats;
 mod stats_times;
 mod store;
@@ -116,6 +125,7 @@ mod stuck;
 mod table_files;
 mod team_settings;
 mod teams;
+mod templates;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -125,11 +135,13 @@ mod token_sums;
 mod tokens;
 mod trash;
 mod trash_list;
+mod triage;
 mod troubles;
 mod undo;
 mod undo_ends;
 mod undo_rules;
 mod views;
+mod views_saved;
 mod waits_for_me;
 
 pub use accounts::{Account, LeftFolder, RemovedAccount, held_words};
@@ -139,6 +151,7 @@ pub use backup_known::{
 };
 pub use backup_let_go::{BackupFolder, LetGo};
 pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
+pub use pages::PageForExport;
 // Hooks for tests only.
 #[cfg(feature = "testing")]
 pub use backup_let_go::{LetGoStep, Meddle};
@@ -194,6 +207,10 @@ pub use nonlinear_wire::{
     InboxFilter, InboxKind, InboxLine, InboxPage, NoticeNews, Numbers, ReadLines, Waiting,
     WorthNotice,
 };
+pub use nonlinear_wire::{
+    Name, Named, NamedView, NoMore, RoomId, RoomLine, RoomPage, RoomReading, RoomView, RoomWait,
+    Said, SaidId, SaidView, Say,
+};
 // Who checks an agent's work. What it is asked for is `proof::What`.
 pub use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, WhoChecksLine};
 // Chats with AI models.
@@ -211,8 +228,11 @@ pub use nonlinear_wire::{
 };
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
+pub use looks::is_a_color;
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
-pub use prices::{BESIDE_FAST, Priced, plain_word, rate_of};
+pub use prices::{
+    BESIDE_FAST, Priced, highest_message_price, message_cost, message_price, plain_word, rate_of,
+};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};

@@ -1,3 +1,4 @@
+import { PageLinks } from '../docs/page-links.tsx'
 import { Fragment } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -63,7 +64,7 @@ export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'
       <div className="opened-main">
         <h2><Words>{issue.title}</Words></h2>
         {outside && <FromOutside />}
-        {issue.description.trim() !== '' && <Quote text={issue.description} outside={outside} />}
+        {issue.description.trim() !== '' && <PageLinks source={{ issue: id }} text={issue.description}><Quote text={issue.description} outside={outside} /></PageLinks>}
       </div>
       {issue.done_means.length > 0 && (
         <section className="triage-means">
@@ -71,7 +72,7 @@ export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'
           <ul>
             {issue.done_means.map((line) => (
               <li key={line.id}>
-                <StatusMark kind={line.met_at === null ? 'todo' : 'done'} name={line.met_at === null ? 'Not shown yet' : 'Shown'} size={16} />
+                <StatusMark kind={line.met_at === null ? 'todo' : 'done'} name={line.met_at === null ? 'Not marked as met yet' : 'Marked as met'} size={16} />
                 <span><Words>{line.text}</Words></span>
               </li>
             ))}

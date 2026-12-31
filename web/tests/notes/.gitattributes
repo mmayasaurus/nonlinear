@@ -1,0 +1,2 @@
+# These are kept byte for byte: line ends, blanks at the end of a line, everything.
+*.md -text -whitespace

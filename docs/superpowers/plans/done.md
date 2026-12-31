@@ -48,7 +48,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/10 | finished | #86, #116, #117, #202 | |
 | 1b/11 | finished | #75, #86, #113, #117, #202 | |
 | 1b/12 | begun | #47, #86, #116, #190, #193, #198 | Waiting on you, the Inbox and notices on the Mac work with real data. A notice on a real Mac hasn't been tried by a person yet, because test builds leave `notice_center.rs` out. |
-| 1b/13 | finished | #75, #86, #116, #117, #194, #202 | |
+| 1b/13 | finished | #75, #86, #116, #117, #194, #202, #227 | |
 | 1b/14 | finished | #58, #86, #116, #117, #215 | |
 | 1b/15 | finished | #69, #111, #116, #117, #154, #197, #202 | |
 | 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204, #213 | Everything is built and works with real data. Step 5 (hooks for one real program on this Mac) is the owner's. |
@@ -68,7 +68,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/4 | finished | #219 | |
 | 1c/5 | finished | #225 | Practice has its own folder, server and keys. After a restart, choose the same teams to continue. The page and the first real run belong to 1c/7. |
 | 1c/6 | finished | #219 | |
-| 1c/7 | begun | #225 | The pages are built. The first run with the owner's own key, "Compare 20" by eye and trying one agent are missing. |
+| 1c/7 | begun | #225, #0 | The pages match the drawings for key setup, team timing and warnings, folded people/status matching, progress/wait bars, report status/Linear links and the Practice top bar. Still missing: server support for team project/archived counts, Practice Agents state in the top bar, direct Compare 20 navigation and made-up issues, plus the first run with the owner's own key, "Compare 20" by eye and trying one agent. |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |
@@ -77,16 +77,20 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
 | 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
+| 4/3 | finished | #227, #0 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues. |
+| 4/4 | begun | #0 | Eight field types, issue values, search, undo, trash and agent commands. The large board timing is unmeasured. |
+| 4/5 | begun | #0 | Saved views, favorites, folders and reactions for owners and agents. The full filter comparison is open. |
+| 4/6 | begun | #0 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
-| 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
-| 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
-| 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
-| 4/10 | begun | #150, #181 | The table is built and shows made-up data in the gallery. Real data, own fields and its place in the app are missing. |
-| 4/11 | begun | #148 | The calendar is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
-| 4/12 | begun | #148 | The timeline is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
-| 4/13 | begun | #140 | The map is in the gallery with made-up data. Its place in the app and real data are missing. |
+| 4/8b | begun | #172, #0 | Every window wears the look at once, with own colors, a font for each part, own fonts and icons. It was tried in Chromium only. The four extra looks of Step 2 in `look.spec.ts`, the look tests in WebKit and a try in the Mac app are missing. |
+| 4/8c | begun | #172, #227, #0 | The live Appearance page has all three parts, saved looks and own fonts. The gallery applies another window’s look before sending a waiting color. The saved looks test waits for focus between dialogs. “Use the built-in look” in the Mac's menu compiles, but nobody has tried it there. The browser tests in WebKit are missing too. |
+| 4/9 | begun | #172, #227, #0 | Saved views, favorites, snooze, reactions and custom fields are connected to the live window. Their guide articles and window behavior still need a try in WebKit. |
+| 4/10 | begun | #150, #181, #227, #0 | The table uses real issues, keeps column choices, and has heading menus, header drag-reorder, live resize width badges, title rename, time-in-status column and claim info. Custom fields are connected. The window still needs a WebKit check. |
+| 4/11 | begun | #148, #227, #0 | Calendar uses team and project issues, with week-start/project-bars display controls, narrow Month/Week drawer, and due-only move confirmation. The live drag and undo still need a WebKit check. |
+| 4/12 | begun | #148, #227, #0 | Timeline uses issue and project dates, with horizontal scrolling, left/right off-screen jump pills, undated-count display toggle, and searchable undated popover with Set dates. Moving bars in the live window still needs a WebKit check. |
+| 4/13 | begun | #140, #227, #0 | Map uses live dependencies across teams, with collapse back to longest chain / fold again, circle box labels, and filtered-empty tie action. Drawing a link and undoing it still need a WebKit check. |
 | 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
@@ -94,7 +98,13 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 5/1 | begun | #39, #125, #171 | The drawings are there, including the missing room states. The trial with real programs and the owner's yes to the new drawings aren't done. |
-| 5/11 | begun | #172 | The Rooms screens are built in the gallery with made-up data (brought in from pull request 164). Core and server support, the sidebar and real data are missing. |
+| 5/2 | begun | #0 | Issue rooms share comments, sources and attachments. Replies, receipts and individual message Trash work across rooms. Other rooms still lack attachments. |
+| 5/3 | begun | #0 | Holder delivery follows the round limit. Ordinary comments and restored notices skip repeat reminders. Defaults include 2,000 characters per agent message and 90% of a known allowance. The controls, account policies and full shift states are missing. |
+| 5/4 | begun | #0 | Room reads keep the first read time and show reply IDs and available context. Retries recheck access. The 10,000-message browser test passed before the wave merge. |
+| 5/5 | begun | #0 | The owner can save a decision from a room. Its source and outside warning survive Trash. Creating issues and facts, replacing a decision and setting review dates are still open. |
+| 5/6 | begun | #0 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
+| 5/7 | begun | #0 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
+| 5/11 | begun | #172, #0 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser tests passed before the wave merge. Files outside issues, settling and full circle controls remain. |
 | 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
 | 5/13 | begun | #172 | The crew states, pausing, take-back and stop-all screens are built in the gallery with made-up data. Core and server support and connecting them to the live Crew page are missing. |
 | 6/1 | begun | #39, #125, #171 | The drawings are there, including the missing orchestrator states. The trial with real accounts and the owner's yes to the new drawings aren't done. |
@@ -106,29 +116,42 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/1 | begun | #144 | What needs a person: reading the 40 joined pages, and ten minutes with VoiceOver, dictation and a Japanese keyboard. |
 | 7/2 | begun | #125, #171 | Pages, folders and their missing states are drawn. Reading the plan against the code, the 7c repository-file drawings and the owner's yes to the new drawings are missing. |
 | 7/3 | finished | #100, #127, #141, #158, #196 | |
-| 7/8 | begun | #152 | Side-by-side conflicts, the change strip and left-out paragraphs (`web/src/screens/docs/both.tsx`, `change-strip.tsx`, `left-out.tsx`) are built in the gallery with made-up data. `web/src/store/pages.ts`, the live editor of Task 7, `Op::WritePage` and real data are missing. |
-| 7/9 | begun | #152 | Docs, the page tree, the side panel and versions are built in the gallery with made-up data. Core and server support, the editor of Task 7 and real data are missing. |
+| 7/4 | begun | #0 | Saves, versions, merging, session reads, refused proposals, conflict resolution and retries use the database. Exact saves advance the session’s starting version. Conflicts follow the edited passage. Coalescing typing and notifying the owner about removals remain. |
+| 7/5 | begun | #0 | The page tree, project access, checks, links between pages, text search, trash and restore use real data. Trash counts pages, restore handles parents first and links can resolve later. Links in issues, Triage, room messages, canvas notes and replies follow renamed pages and show when a page is in Trash. The editor links to issues. Indexed search, briefs and reminders remain. |
+| 7/6 | begun | #0 | `non pages`, `non page` and the three MCP tools use the server. Default output quotes page text and identifies other agents. The CLI supports sections and exact Markdown with `--raw`. Presence details and guided retries remain. |
+| 7/7 | begun | #0 | Pages in Docs are written where they are read, with Milkdown: blocks, checklists, callouts, tables, links, the `/` menu, the bar over chosen words and the grip of a block. The 60 notes and changes by chance hold the text. Pictures and files, a part that folds, the look of footnotes, and VoiceOver by a person remain. |
+| 7/8 | begun | #152, #0 | Each window keeps its own text draft and flushes pending edits on navigation or close. Conflicts can be resolved on the page. What others write shows while somebody writes, and only the piece with the cursor waits. Replay after reopening, and live change and removal strips remain. |
+| 7/9 | begun | #152, #0 | Docs and project Pages use the store, including subpages, the side panel, versions by piece, the wiki home, a list that folds, the files of a project and filters. ⌘K finds page titles. Search includes page text before the result limit. Drafts links back to pages. Tree reordering, mockups and rooms remain. |
+| 7/9b | begun | #0 | “Share…” sets what agents can do with a page: nothing, read or write. Projects, chats, “Can suggest” and other people remain. |
+| 7/10 | begun | #0 | Docs exports shared pages. Selecting a private page exports its entire branch. Practice mode also supports export. Copying attachments, metadata and link conversion remain. |
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
 | 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. An arrow can be edited, detached or restored after its target is removed. History groups consecutive edits by the owner on one canvas. |
-| 8/3 | begun | #0 | Free and shape notes, notes about the whole canvas, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
+| 8/3 | begun | #0 | Notes on spots, shapes, the whole canvas and parts of a screen, with replies, receipts and settlement. After a new version each note finds its part again, or says that it may be wrong or is lost. Search, and notes of other kinds, are missing. |
 | 8/4 | begun | #0 | Trash counts canvases, notes and pictures. Restoring a backup warns when emptied canvases or notes return. The owner can pick a design, with a reason, and turn notes into issues. The brief of an issue names both. Search and inbox entries remain open, and so does "instead of" for a pick. |
-| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place, and the window sees who waits. Frames, pointing, pictures and trying screens remain open. |
-| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
+| 8/5 | begun | #0 | The drawing, note, screen and picture calls, `/frame` with a policy of its own, live changes, shape cache and waiting are in place, and the window sees who waits. Pointing and pictures of a whole canvas for agents remain open. |
+| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, add screens, versions, single parts and pictures, read the look, handle notes and wait for activity. A picture of a whole canvas, the selection and making issues are missing. |
 | 8/7 | begun | #0 | The canvas, Talk, Notes, Changes and Things, an empty canvas with ways to begin, renaming, and the cards of a project and an issue use live data. The browser checks in `web/tests/canvas.spec.ts` and `real-canvas.spec.ts` have to be run, and nobody has looked at the new parts in a window yet. Sharing a canvas is missing. |
 | 8/9 | begun | #0 | Notes on a spot, an area, a loop or one part have threads with "Not yet", Before and Now. Agents that wait for notes show at the head. Cancel keeps the draft. "Yes, here" and "Put it elsewhere" need calls that the core doesn't have, and parts of an HTML screen need 8/8. |
 | 8/10 | begun | #0 | Picking a design and "Turn into issues" work. Two states side by side, "As it was" and "Bring this back" are missing. |
 | 8/13 | begun | #0 | "Talk" sends notes and replies, about what is selected or the whole canvas. A chat that streams its answer beside the canvas, and the agent's work, are missing. |
+| 8/8 | begun | #0 | Screens stand on the canvas as frames with HTML and CSS, cleaned in the core and without scripts, and keep their versions. `web/tests/screens.spec.ts` has to be run, and nobody has looked at them in a window yet. "Try it" waits for the owner's own yes. |
+| 8/14 | begun | #0 | Agents put screens and pictures beside what is there, and "Ask for versions" gives each of one to six its own frame. "Make a picture" with a model is missing. The browser tests have to be run. |
+| 8/15 | begun | #0 | Parts are outlined, chosen, noted, drawn over, changed by hand and listed in Things. The browser tests have to be run, and nobody has looked at it in a window yet. |
+| 8/16 | begun | #0 | A project has a look with colors, fonts, sizes and corners, edited on the canvas, and "Ask for opinions" works. A logo, parts such as a button, and making a look from a picture or from CSS files are missing. |
 | 8/17 | begun | #0 | The editor with its tools, filters, steps, "Compare" and "Save as a copy" is written. Its browser check in `web/tests/canvas.spec.ts` has to be run, nobody has looked at it in a window yet, and nobody has seen Vision take out a background: it doesn't run in a command sandbox. |
-| 8/18 | begun | #0 | "Save as" for PNG, SVG and `.excalidraw`, dropping those files, "Send to" an issue or an agent, and links with a card on the issue are written. A canvas can belong to a chat in the core. Rooms, pages, the chat itself, and HTML for working screens are missing. The browser checks have to be run. |
+| 8/18 | begun | #0 | Save as offers PNG, SVG, Excalidraw and standalone HTML for working screens. Send to offers issues, agents, chats and whole-canvas links for rooms and Docs. Linked chats include updated drawings with the next message. HTML import, picture cost estimates and browser checks remain open. |
 
 ## Planning, and the rest of stage 9
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
-| 9a/7 | begun | #151, #155, #172 | Triage, templates, rules and estimates are built in the gallery with made-up data. Core and server support, the unified Automations page and real data are missing. |
+| 9a/3 | begun | #0 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. |
+| 9a/5 | begun | #0 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. |
+| 9a/6 | begun | #0 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
+| 9a/7 | begun | #151, #155, #172, #0 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Rules and estimates still use sample data in the gallery. Browser verification, forms, project templates, sub-issues, agent suggestions and the Automations page remain. |
 | 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/14 | begun | #151 | Recurring issues and estimate voting are built in the gallery with made-up data. Core and server support and real data are missing. |
 | 9a/17 | begun | #151 | Cycles and the roadmap are built in the gallery with made-up data. Core and server support, calendar (`.ics`) export and real data are missing. |
@@ -138,7 +161,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9h/3 | begun | #168, #222 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -`, the MCP tool and the New issue pasted-list flow are built. Turning a description into sub-issues is missing. |
 | 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
 | 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
-| 9h/8 | begun | #201, #222 | `issues.status_since`, `WindowOp::InStatuses`, the list and board display, filter and sort, and time in each status on an issue are built. The table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/8 | begun | #201, #222, #227, #0 | `issues.status_since`, `WindowOp::InStatuses`, the list, board and table column display, filter and sort, and time in each status on an issue are built. The 9b measure and showing how long beside Stuck are missing. |
 | 9h/9 | finished | #224 | |
 | 9h/10 | finished | #205 | |
 | 9h/11 | begun | #162, #222 | `OwnerOp::AddTeamLike` in the core and the "Like" choice on Add a team are built. Copying templates and automations is missing. |
@@ -152,20 +175,43 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | 11/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
+| 11/4 | begun | #0 | The server follows work folders live, checks linked worktrees and renamed password files, and limits both previews. Calls include `WindowOp::{CodeFolders, CodeLook, CodeFile, CodeTree}` and `GET /v1/folders/<n>/live`. Missing: only folders of repositories that the owner added, the owner's own list of secret files, new and removed lines for each file in the list, and notes. |
+| 11/6 | begun | #0 | The Code tab of an issue shows the changed files and one of them, below one another or side by side, with "Follow along" and "Open in…". It shows agent summaries, syntax colors, recent saves, file search and a narrow picker. WebKit tests passed before the wave merge. Notes, marking lines on the issue page, exact authors and caret positions remain. |
+| 11/6b | begun | #0 | The sidebar has Overview, Changes, Diff, Files, line marking and quoting. Changes and single files share the Code reader. Revealing a password file lets you read it only in that tab. The Background tasks tab follows direct messages and issue rooms. The gallery and guides cover the sidebar. WebKit tests passed before the wave merge. |
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
+| 12/3b | begun | #0 | Claude Code checks the plan before taking each message and checks for tools before showing the answer. Tested with a stand-in. A second turn and an expired session still need a real trial. |
+| 12/4 | begun | #0 | Codex shares one app-server per account. Stand-ins covered cancellation, retries and usage updates during an answer. The app still needs a real trial for resumed events, tool servers at startup and the configured service tier. Gemini is separate. |
 | 12/5 | begun | #161 | The common engine layer, `mac_engines`, `own_tokens` and talking with Splash are built and tested with stand-ins. Starting each of the owner's real setups on a quiet Mac and comparing isn't done. |
 | 12/5a | begun | #76 | It is built and in use. Not sure: the one test with the real Keychain, which only the owner runs, isn't written down. |
-| 12/6 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
-| 12/7 | begun | #149 | Many chats side by side with tabs, floating and chat window minimum size are built. The pages show made-up chats in the gallery and aren't connected to the server. |
-| 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
+| 12/5d | begun | #0 | Direct chats at a selected address and busy retries share one engine. The computer setup page and certificate pinning remain. |
+| 12/6 | begun | #143, #0 | One picker offers text-only plan chats, API keys and Mac models. The program table selects the account chat engine. Connected to the server in `/chats` (list, search, `/v1/words` streaming, drafts with file picks, send, stop, go on, ask again, rename, tune, usual, switch model, trash with undo, make issue, empty state linking to AI accounts, guide article, and `real-chats.spec.ts`). Missing: `ChatOp::AskToo`, `sha` on `ChatFile` for sent image previews, paid-switch `Desk::yes` confirmation on `ChatOp::Tune`, and Stage 12b tool-approval ("Allow?") prompts. |
+| 12/7 | finished | #149, #0 | |
+| 12/8 | begun | #143, #0 | New chat defaults omit unsupported settings. Connected to the server for chat-side model tuning, switching, `mac_start`, and `MacModels`/`EngineView` state notes. Missing: the dedicated Mac models management page ("Your own models" settings, `BigStart` dialog wiring, and adding/changing/stopping engines from Preferences). |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
+| watching/7 | begun | #0 | Hooks, window calls, change notices and the test server example feed Background tasks. Crew and the selected agent’s work panel show counts. WebKit tests passed before the wave merge. Crew still needs a list of tasks under each agent. |
+| watching/8 | begun | #0 | The server follows verified children of `non run` and offers Stop for those commands. Live process checks on a Mac, project chat streams, their launches and program-specific stops remain. |
+| watching/9 | begun | #0 | Direct messages and issue rooms share a live task list and badge. Opening a task reads output. Stop waits for a list update, and asking the agent adds to the draft. Project chats and WebKit verification remain. |
 | tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |
 | keys/1 | begun | #88, #171 | The keys are drawn, and Anthropic profiles were added. The cloud-run pages (`CloudFirst` and the rest), `KeyAddressUnknown` and the owner's yes are missing. |
+| keys/9 | begun | #0 | The API keys section on AI accounts (add, edit, replace, remove, all-keys monthly limit, custom services, host privacy options, Mac password window handoff, paused-after-backup state), chat picker/spend/limit/paused handling, welcome link, gallery (`keys`), guide article (`api-keys`), and `real-keys.spec.ts` are built. Links to the company’s billing and key pages use the company catalog. Removal lists affected recent chats. Stale dialogs can’t overwrite changes in another window. Missing: agents/issues/projects/usage on keys, "Hold it exactly", issue/test limits, key walks, and running `real-keys.spec.ts` outside the sandbox. |
 | openrouter/1 | begun | #72, #88, #171 | Drawn for the main screens, including `AddOpenRouterWaits` and `OpenRouterKey`. `HostsMore`, the 2026-12-29 updates to the pictures and the owner's yes are missing. |
+| openrouter/3 | begun | #0 | The per-key virtualized model list (`web/src/screens/keys/key-models.tsx`) with search, filter chips, stars in preferences, plain-language + per-1M pricing (never treating missing/negative prices as free), refresh with cached error display, and direct typed model IDs is built. Missing: unified cross-account/key `models::all()` list and server-backed `NNNN_model_stars.sql`. The server keeps the lists, prices and typed names. Refreshing a list updates picker prices across windows. |
+| openrouter/4 | begun | #0 | Chats on any company or custom API key work end to end in the UI (model picker under API keys with prices, never auto-defaulting to a key, live spend below the input box, per-reply bill, limit/paused/retry trouble views, and host privacy settings). Missing: "Make an agent of it" (`crew.model`/`crew.key`), `NNNN_crew_model.sql`, and project-based host selection. Removing a key stops replies and retry waits. |
+| keys/4 | begun | #0 | Keys for chats, day and month limits, shared month and concurrent reservations using the higher of the prompt estimate and recent costs. Agent and exact limits remain. |
+| keys/5 | begun | #0 | Native entry, checks, Keychain storage, recovery after an interrupted save, native limit and removal confirmations, and pauses after restore for chats. Only newly entered keys save their last four characters. The wider permissions counter remains. |
+| keys/6 | begun | #0 | The company table and chat cost calculation are in place, including cached Messages input. Failed connections release the reservation. No agent meter yet. |
+| openrouter/6 | begun | #0 | One owner-supplied service address and form per row, with an optional key and prices. Messages supports “Longest answer”. The owner can also add a command by name. Program trials remain. |
 | programs/1 | finished | #91 | |
+| programs/2 | begun | #0 | One program table feeds the server, app, non and window. Program-specific readers remain in Rust. No new account table. |
+| programs/3 | begun | #0 | First start, company groups, Runs on with plan readings, moving several agents together, hooks, chat key choices and the guide are in place. Browser verification and the choices for automatic work remain. |
+| programs/4 | begun | #0 | Kimi accounts and Terminal commands. Hooks are pasted by hand. Plan readings, direct chat and real trials remain. |
+| programs/5 | begun | #0 | Grok accounts and JSON hooks. No status or sign-out command until the answer can be checked. Plan readings, direct chat and real trials remain. |
+| programs/6 | begun | #0 | One Muse account and JSON hooks. No usage probes yet. Contributor mode defaults to off for exec too. Plan readings, direct chat and real trials remain. |
+| programs/7 | begun | #0 | GLM Coding Plan in Codex or Claude Code with manual setup. Standard keys for chats. Automatic key setup, quota and real trials remain. |
+| programs/8 | begun | #0 | DeepSeek chat keys and a separate Harness folder. Headless prompts get the permission defaults too. Check Harness settings and try it. Agent access to saved chat keys remains. |
 
 ## Where it runs, finding things, and the guide
 
@@ -180,6 +226,6 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | guide/1 | finished | #171, #195 | |
 | guide/2 | begun | #187 | Reading article heads, checking shape, the Vite plugin and the Article component are built. Resolving `setting:` forms waits on stage 13's `SETTINGS` table, and `head.ts` still accepts `tried: not yet`. |
 | guide/3 | finished | #189 | |
-| guide/4 | begun | #189 | The panel, search and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
+| guide/4 | begun | #189, #0 | The panel, search, collapsible All articles with current-screen mark, nothing-found options, offline footer, Search everything card and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
 | guide/5 | finished | #200 | |
 | guide/6 | begun | #202, #204 | All 86 articles are written so every built screen has one. None has been tried step by step by hand yet (all say `tried: not yet`), and `scripts/guide-old.sh`, `docs/notes/guide-old.md`, `web/tests/guide-buttons.spec.ts` and checking `non:` in `crates/non/src/mentions_tests.rs` are missing. |

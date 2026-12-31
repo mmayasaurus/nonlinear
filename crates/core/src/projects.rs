@@ -43,6 +43,7 @@ impl Store {
             fits(field, &value, Side::To)?;
             columns.extend(column_of(field, &value)?);
         }
+        crate::edit::dates_in_order(&new.name, new.starts_on.as_deref(), new.due_on.as_deref())?;
         self.write(ctx, "add_project", &new, |tx| {
             let team = team_id(tx.conn, &new.team)?;
             let lead = crew_or_nobody(tx.conn, &json!(new.lead))?;
@@ -94,6 +95,13 @@ fn column_of(field: Field, value: &Value) -> Result<Option<(&'static str, Value)
         }
         Field::StartsOn => ("starts_on", value.clone()),
         Field::DueOn => ("due_on", value.clone()),
+        Field::Look => {
+            let look = object::<nonlinear_wire::ProjectLook>(value);
+            if let Some(look) = &look {
+                crate::canvas::look::check(look)?;
+            }
+            ("look", json!(look))
+        }
         Field::State => ("state", value.clone()),
         Field::Priority => ("priority", value.clone()),
         _ => return Ok(None),
@@ -135,6 +143,10 @@ pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Va
         Field::StartsOn => project.column(conn, "starts_on")?,
         Field::DueOn => project.column(conn, "due_on")?,
         Field::State => project.column(conn, "state")?,
+        Field::Look => match project.column(conn, "look")?.as_str() {
+            Some(look) => serde_json::from_str(look)?,
+            None => Value::Null,
+        },
         Field::Priority => project.column(conn, "priority")?,
         _ => return Err(nobody_knows(project, field)),
     })
@@ -180,6 +192,18 @@ pub(crate) fn set(
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     if let Some((column, value)) = column_of(*field, to)? {
+        // This one is kept as a text, and the history has it as an edit takes it.
+        if *field == Field::Look {
+            let before = now(tx.conn, project, *field)?;
+            if before == value {
+                return Ok(());
+            }
+            project.store(tx, column, &value)?;
+            return project
+                .said()
+                .field(*field, before, value)
+                .save(tx, rule.event);
+        }
         project.set_column(tx, rule.event, *field, column, value)?;
         return Ok(());
     }

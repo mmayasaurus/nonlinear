@@ -325,7 +325,7 @@ pub(crate) fn mail_in_order(kit: &Kit, one: &Opened, mail: &[Frame]) -> Seen {
 
 pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
     if !kit.has(CarrierPart::Wait)? {
-        return not_looked_at("it doesn't name the part `wait`");
+        return not_looked_at("the carrier doesn't list `wait`");
     }
     room(kit, 0, 1)?;
     let one = &kit.open(May::Both)?;
@@ -355,7 +355,7 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
         for one in waiting {
             let (got, started, ended) = one
                 .join()
-                .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
+                .map_err(|_| Stop::Wrong("The test kit stopped unexpectedly.".into()))?;
             let frames = got?.frames;
             if frames.is_empty()
                 && sent.min(ended).duration_since(started) >= Duration::from_secs(wait)

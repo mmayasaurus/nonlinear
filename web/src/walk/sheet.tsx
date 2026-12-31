@@ -34,11 +34,11 @@ export function Sheet(props: WalkProps) {
       <header className="walk-top">
         <Logo />
         <h1 tabIndex={-1}><Words>{title}</Words></h1>
-        <Pill>All on one sheet</Pill>
+        <Pill>All steps</Pill>
         <span />
         {!asking && firstOpen && (
           <Goes returnTo={headHere}>
-            <Button onPress={() => { onPage({ on: 'step', step: firstOpen.id }) }}>Use guided steps</Button>
+            <Button onPress={() => { onPage({ on: 'step', step: firstOpen.id }) }}>Guided steps</Button>
           </Goes>
         )}
       </header>
@@ -46,7 +46,7 @@ export function Sheet(props: WalkProps) {
         name={title}
         wide
         foot={
-          <Foot note={doing !== null ? 'Nonlinear is doing it…' : looking.length > 0 ? 'Looking…' : isUpToYou ? 'All that can be checked works. Tick what only you can tell, and it is done.' : 'Remembered: the next setup opens on one sheet too.'} onLater={onLater}>
+          <Foot note={doing !== null ? 'Nonlinear is doing it…' : looking.length > 0 ? 'Looking…' : isUpToYou ? 'All automatic checks passed. Confirm the remaining items to finish.' : 'The next setup will also show all steps together.'} onLater={onLater}>
             <Button
               look={does.length > 0 || isAll ? 'secondary' : 'primary'}
               size="tall"
@@ -56,20 +56,20 @@ export function Sheet(props: WalkProps) {
             >Check all</Button>
             {isAll && (
               <Goes returnTo={headHere}>
-                <Button look="primary" size="tall" onPress={() => { onPage({ on: 'done' }) }}>Go on</Button>
+                <Button look="primary" size="tall" onPress={() => { onPage({ on: 'done' }) }}>Continue</Button>
               </Goes>
             )}
             {does.length > 0 && (
               <Goes returnTo={headHere}>
                 <Button look="primary" size="tall" isPending={doing !== null} onPress={onDoAll} off={off ?? (doing !== null ? undefined : isAsking ? ASKING : busy(props))}>
-                  Check and do the rest
+                  Check and finish setup
                 </Button>
               </Goes>
             )}
           </Foot>
         }
       >
-        <p className="walk-lead" data-quiet>All that is asked, with no steps. Nonlinear checks everything at once, and names what didn’t work.</p>
+        <p className="walk-lead" data-quiet>Enter everything on one page. Nonlinear checks it all at once and tells you what failed.</p>
         <ul className="walk-card walk-fields" aria-label="What is asked">
           {before.flatMap((step) => {
             const isSaid = howIs(step, props) === 'said'
@@ -98,7 +98,7 @@ export function Sheet(props: WalkProps) {
                     onChange={(is) => { onSay(step.id, is) }}
                     off={off ?? (saving && !isSaving ? SAVING : undefined)}
                   />
-                  {isSaving ? <span role="status">Saving…</span> : isSaid && <span><SaidTick size={15} />You said so</span>}
+                  {isSaving ? <span role="status">Saving…</span> : isSaid && <span><SaidTick size={15} />Confirmed by you</span>}
                   <Refused what="Not saved.">{refused?.step === step.id && !isSaving ? <Say>{refused.says}</Say> : undefined}</Refused>
                 </div>
               </li>,

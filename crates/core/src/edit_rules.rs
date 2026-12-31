@@ -114,8 +114,7 @@ const COMMENTS: May =
     May::Owner("An agent can't change a comment. To put something right, add another one.");
 
 const CANVASES: May = May::Owner(
-    "Only the owner names a canvas, picks a design on it or links it. Write a note if it should \
-     change.",
+    "Only the owner can rename a canvas, pick a design, or link a canvas. Leave a note to suggest a change.",
 );
 
 const RULES: &[Rule] = &[
@@ -148,6 +147,8 @@ const RULES: &[Rule] = &[
     ),
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
+    rule(Kind::Issue, Field::Own, "issue.own", May::Agents),
+    rule(Kind::Issue, Field::StartsOn, "issue.starts_on", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
     rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
@@ -184,7 +185,7 @@ const RULES: &[Rule] = &[
         Field::Order,
         "issue.order",
         May::Owner(
-            "Only the owner puts issues in order. Set the priority instead, or leave a comment.",
+            "Only the owner can reorder issues. Set the priority instead, or leave a comment.",
         ),
     ),
     rule(
@@ -239,6 +240,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Project, Field::State, "project.state", PROJECTS),
     rule(Kind::Project, Field::Priority, "project.priority", PROJECTS),
     rule(Kind::Project, Field::Labels, "project.labels", PROJECTS),
+    rule(Kind::Project, Field::Look, "project.look", PROJECTS),
     // ---- Teams, statuses and labels ----
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),
@@ -312,7 +314,7 @@ pub(crate) fn rule_for(kind: Kind, field: Field) -> Option<&'static Rule> {
 /// The field that an event of this kind is about. Nothing if it isn't about one, or if
 /// it has words of its own.
 pub(crate) fn field_of(event: &str) -> Option<Field> {
-    if ["issue.status", "issue.proof_level"].contains(&event) {
+    if ["issue.status", "issue.proof_level", "issue.own"].contains(&event) {
         return None;
     }
     changed_by(event).map(|(_, field)| field)

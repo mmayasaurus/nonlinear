@@ -82,7 +82,7 @@ export function Issues() {
   })
   const [who, setWho] = useState<string | null>(null)
   const [known, setKnown] = useState<Known>(usuallyKnown)
-  const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)
+  const [off, setOff] = useState<string | null>(from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : null)
   const tests = useForTests(rows, (given) => {
     if (given.rows) setRows(given.rows)
     if (given.view) setView((now) => ({ ...now, ...given.view }))

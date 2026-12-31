@@ -108,7 +108,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
       // Of a slider or a column edge the handle is what a hand drags. The field in it is only for the keys.
-      const target = one.closest('label, .slider-thumb, .table-resizer') ?? one
+      // Where a color is picked, a press anywhere on the area or the strip counts, not only on the handle.
+      const target = one.closest('label, .slider-thumb, .table-resizer, .looks-area, .looks-hue') ?? one
       // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
       if (target.closest('[aria-hidden=true], [hidden], [inert], .unseen:not(:focus-within)') || !target.checkVisibility({ visibilityProperty: true })) continue
       target.scrollIntoView({ block: 'center' })
@@ -159,7 +160,7 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
     await change()
     await expect.poll(() => refused, { message: 'the window sent nothing that changes something', timeout }).toBe(1)
     const sentence = page.getByText(says).first()
-    const look = page.locator('.not-saved-bar').getByRole('button', { name: /^Look at/ })
+    const look = page.locator('.not-saved-bar').getByRole('button', { name: /^Review changes?$/ })
     await expect(sentence.or(look).first(), 'nothing in the window says that this wasn’t saved').toBeVisible({ timeout })
     if (!(await sentence.isVisible())) await look.click()
     await expect(sentence, 'the window says that something isn’t saved, but not why').toBeVisible({ timeout })
@@ -168,12 +169,12 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
     if (!(await list.isVisible()) && (await look.isVisible())) await look.click()
     const line = list.getByRole('listitem').filter({ hasText: says })
     if ((await line.count()) > 0) {
-      await line.getByRole('button', { name: 'Let it go' }).click()
+      await line.getByRole('button', { name: 'Discard change' }).click()
       await expect(line).toHaveCount(0)
     }
     // The list closes by itself with its last line. If others are left in it, they stay there.
     if ((await list.getByRole('listitem').count()) > 0) {
-      await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+      await list.getByRole('button', { name: 'Close and keep changes' }).click({ timeout: 1_000 }).catch(() => undefined)
     }
     await expect(list).toHaveCount(0)
     const message = page.locator('.toast[data-stays]').filter({ hasText: says })

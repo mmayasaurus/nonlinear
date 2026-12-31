@@ -4,7 +4,7 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import { calledInTrash, draftsFor, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, canvases: 0, notes: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, canvases: 0, notes: 0, facts: 0, messages: 0,
 }
 const item = (more: Partial<TrashItem>, holds: Partial<Holds> = {}): TrashItem => ({
   kind: 'issue', id: 'TST-16', title: 'A title', by: 'owner', at: 1, event: 7, on: null, author: null, fact: null, project: null,
@@ -19,7 +19,7 @@ test('each kind says what it is, and what goes with it', () => {
   expect(heldInWords(item({ kind: 'link', on: 'TST-14' }))).toBe('Link on TST-14')
   expect(heldInWords(item({ kind: 'comment', on: 'TST-21', author: 'owner' }))).toBe('Comment on TST-21, by you')
   expect(heldInWords(item({ kind: 'label' }, { open_issues: 4, finished_issues: 2 }))).toBe('Label on 6 issues')
-  expect(heldInWords(item({ kind: 'label' }))).toBe('Label that nothing has')
+  expect(heldInWords(item({ kind: 'label' }))).toBe('Unused label')
   // A label that only projects have isn't one that nothing has.
   expect(heldInWords(item({ kind: 'label' }, { projects: 2 }))).toBe('Label on 2 projects')
   expect(heldInWords(item({ kind: 'label' }, { projects: 1, open_issues: 3 }))).toBe('Label on 3 issues and 1 project')
@@ -70,16 +70,16 @@ test('who still has what is removed for good is said as it is', () => {
     'No backup has them. But 2 other copies of the database, from before a start or an upgrade, still have them.',
   )
   expect(keptElsewhere('December 26', 1, false, false)).toBe(
-    'Backups made up to now still have them, the last one until December 26. 1 other copy of the database, from before a start or an upgrade, still has them too.',
+    'Existing backups still contain copies. The last one keeps them until December 26. 1 other copy of the database, from before a start or an upgrade, still has them too.',
   )
   // Only if a file is among what goes.
   expect(keptElsewhere('December 26', 0, true, false)).toBe(
-    'Backups made up to now still have them, the last one until December 26. What was in files stays in the backup folder for as long as that is there.',
+    'Existing backups still contain copies. The last one keeps them until December 26. What was in files stays in the backup folder for as long as that is there.',
   )
 })
 
 test('an unreadable folder leaves the last day unknown, even with a backup here', () => {
-  const warning = 'Nonlinear couldn’t read a backup folder, so there may still be copies in it.'
+  const warning = 'Nonlinear couldn’t read a backup folder. It may still contain copies.'
   const files = 'What was in files stays in the backup folder for as long as that is there.'
   expect(keptElsewhere(null, 0, false, true)).toBe(warning)
   expect(keptElsewhere(null, 0, true, true)).toBe(`${warning} ${files}`)
@@ -92,7 +92,7 @@ test('why something of what was removed is still there is said for each reason, 
   const none = { sent_again: 0, maybe_of_a_newer_copy: 0 }
   expect(stillThere({ unfinished: false, files_that_stay: none, files_may_stay_longer: [] })).toEqual([])
   expect(stillThere({ unfinished: true, files_that_stay: none, files_may_stay_longer: [] })).toEqual([
-    'Traces of what you removed for good can still be in Nonlinear’s files or in the folders of chats. Nonlinear tries again by itself.',
+    'Traces of permanently removed items may remain in Nonlinear’s files or chat folders. Nonlinear retries automatically.',
   ])
   expect(stillThere({ unfinished: false, files_that_stay: { sent_again: 1, maybe_of_a_newer_copy: 3 }, files_may_stay_longer: [] })).toEqual([
     '1 file of what you removed for good is still there, because somebody sent the same file again and hasn’t attached it yet. If nobody does, it goes by itself in a day or two.',

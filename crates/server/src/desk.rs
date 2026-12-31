@@ -55,6 +55,11 @@ pub trait Desk: Send + Sync {
     /// one is a yes.
     fn yes(&self, words: &str, button: &'static str) -> bool;
 
+    /// A change of limits can name the amount that a cancellation keeps.
+    fn confirm(&self, words: &str, _keep: &str, button: &'static str) -> bool {
+        self.yes(words, button)
+    }
+
     /// Lets the owner choose where a copy of the file `from` goes, and puts it there. It
     /// begins with this name. Gives back where it is, or None if they didn't save it.
     ///
@@ -67,6 +72,11 @@ pub trait Desk: Send + Sync {
     /// Nothing leaves this Mac. A browser has no way to do that.
     fn cut_out(&self, _picture: &Path) -> Result<Vec<u8>, String> {
         Err("Removing a background works only in the Nonlinear app for Mac.".into())
+    }
+
+    /// A folder the owner can hand to an app they choose on the Mac.
+    fn open_tool(&self, _folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
+        Err("Open the folder in your editor on the Mac.".into())
     }
 
     /// Opens an address in the owner's browser. It begins with `http://` or `https://`.
@@ -265,7 +275,7 @@ impl Busy {
     /// Begins one thing of a kind, unless the last one isn't over.
     pub(crate) fn with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
         self.begin(kind).ok_or_else(|| {
-            busy("The Mac is still busy with the last one of these. Try again in a moment.")
+            busy("Your Mac is still handling the previous request. Try again in a moment.")
         })
     }
 
@@ -273,9 +283,8 @@ impl Busy {
     pub(crate) fn with_dialog(&self, kind: &'static str) -> Result<AtIt, Refusal> {
         self.begin(kind).ok_or_else(|| {
             busy(
-                "The Mac is still busy with the last one of these. If it waits for you, there is \
-                 a dialog of Nonlinear's somewhere on the screen. Finish that first, then try \
-                 again.",
+                "Your Mac is still handling the previous request. Check for a Nonlinear dialog and \
+                 respond if needed, then try again.",
             )
         })
     }
@@ -394,6 +403,9 @@ pub enum AskedOfMac {
     SaveAs {
         name: String,
         from: PathBuf,
+    },
+    OpenTool {
+        folder: PathBuf,
     },
     OpenLink {
         url: String,
@@ -579,8 +591,8 @@ impl Desk for StandIn {
         // Nobody was asked whether something else may be written over.
         let mut copy = File::create_new(&to).map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists => format!(
-                "There is already something called \"{name}\" in that folder, so the copy wasn't \
-                 saved. Choose another folder, or give that one another name."
+                "\"{name}\" already exists in that folder. The copy wasn't saved. Choose another \
+                 folder or rename the existing item."
             ),
             _ => failed(error),
         })?;
@@ -592,6 +604,12 @@ impl Desk for StandIn {
             failed(error)
         })?;
         Ok(Some(to))
+    }
+
+    fn open_tool(&self, folder: &nonlinear_core::code::Fenced) -> Result<(), String> {
+        self.done(AskedOfMac::OpenTool {
+            folder: folder.path().into(),
+        })
     }
 
     fn open_link(&self, url: &str) -> Result<(), String> {

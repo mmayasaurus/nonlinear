@@ -59,20 +59,23 @@ export function useBasics(): SharedBasics {
   return basics
 }
 
-export function useAnswer<O extends Look>(op: O, goesBy: GoesBy): Answered<AnswerTo<O>> {
+/** An absent call leaves the watch closed until the screen needs it. */
+export function useAnswer<O extends Look>(op: O | undefined, goesBy: GoesBy): Answered<AnswerTo<O>> {
   const store = useStore()
   // By what they say: whoever draws makes them anew each time.
-  const asked = JSON.stringify([op, goesBy])
+  const asked = op && JSON.stringify([op, goesBy])
   useEffect(() => {
+    if (!asked) return
     const [what, by] = JSON.parse(asked) as [Look, GoesBy]
     return store.watch(what, by)
   }, [store, asked])
-  return useSyncExternalStore(store.subscribe, () => store.answered(op)) as Answered<AnswerTo<O>>
+  const seen = useSyncExternalStore(store.subscribe, () => op && store.answered(op))
+  return (seen ?? { answer: undefined, problem: undefined, isGone: false }) as Answered<AnswerTo<O>>
 }
 
-export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined } {
-  const { answer, problem, isGone } = useAnswer({ view: { id } }, { issues: [id] })
-  return { issue: answer, isGone, problem }
+export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined; goneIssue: string | undefined } {
+  const { answer, problem, isGone, goneIssue } = useAnswer({ view: { id } }, { issues: [id] })
+  return { issue: answer, isGone, problem, goneIssue }
 }
 
 /** The ID that an issue has now, by one that it had. */

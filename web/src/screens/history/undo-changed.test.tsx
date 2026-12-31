@@ -13,7 +13,7 @@ test('going back to an older limit warns about writing over the current one', ()
   const page = renderToStaticMarkup(
     <UndoChanged isOpen since={[limit]} shown="one" ownerName="" faceOf={() => null} onKeep={() => undefined} onPutBack={() => undefined} />,
   )
-  expect(page).toContain('what is there now is written over')
+  expect(page).toContain('the current value will be overwritten')
   expect(page).toContain('New work, limit')
   expect(page).toContain('Now: 0. Before: No limit.')
 })

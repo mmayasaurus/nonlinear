@@ -24,18 +24,18 @@ import './plan.css'
 /** What an orchestrator is, for a project that has none. */
 export function NobodyLeads({ onChoose, off }: { onChoose: () => void; off?: string | undefined }) {
   const steps: [string, string][] = [
-    ['You say the goal', 'In your own words, in a chat.'],
-    ['It writes a plan', 'Which issues, in which order, and who does what.'],
-    ['You say yes', 'Nothing starts before that. You can change every line.'],
-    ['It runs the agents', 'And asks you when something doesn’t work.'],
+    ['Describe your goal', 'In your own words, in a chat.'],
+    ['The orchestrator writes a plan', 'Which issues, in which order, and who does what.'],
+    ['You approve the plan', 'You can edit every step. Work starts only after you approve.'],
+    ['The orchestrator runs the agents', 'It asks for your help if something goes wrong.'],
   ]
   return (
     <div className="lead-none">
       <div>
-        <h2>Nobody leads this project yet</h2>
+        <h2>No orchestrator for this project yet</h2>
         <p>
-          You can go on handing out issues yourself. Or you give one agent the lead: an orchestrator. It splits a big goal into issues, starts other
-          agents for them, and checks what they did.
+          You can keep assigning issues yourself or choose an orchestrator. It breaks a goal into issues, starts other agents, and checks their
+          work.
         </p>
         <ol>
           {steps.map(([name, says], i) => (
@@ -47,8 +47,8 @@ export function NobodyLeads({ onChoose, off }: { onChoose: () => void; off?: str
           ))}
         </ol>
         <div className="lead-none-choose">
-          <Button look="primary" off={off} onPress={onChoose}>Choose an orchestrator…</Button>
-          <small>It counts toward your plan, like any agent. Without a goal it uses nothing.</small>
+          <Button look="primary" off={off} onPress={onChoose}>Choose orchestrator…</Button>
+          <small>Like any agent, the orchestrator uses your plan. It uses nothing until you set a goal.</small>
         </div>
       </div>
     </div>
@@ -105,7 +105,7 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
   const steps = model?.can.map(plainSetting).find((one) => one.kind === 'steps')
   const effort = steps && (steps.steps.find(({ value }) => value === has('effort'))?.value ?? String(valueOf(steps, model?.usual ?? {})))
   // One text for all of them, because that is what the clock takes.
-  const left = useClock((now) => groups.map(({ account, costs }) => (account ? whatIsLeft(account.limits, now).map((one) => `${one.name}: ${String(one.left)}% left`).join(', ') || 'What is left: Not known' : (costs ?? ''))).join('\n')).split('\n')
+  const left = useClock((now) => groups.map(({ account, costs }) => (account ? whatIsLeft(account.limits, now).map((one) => `${one.name}: ${String(one.left)}% left`).join(', ') || 'Remaining usage unknown' : (costs ?? ''))).join('\n')).split('\n')
 
   const isBusy = sending?.isSaving ?? false
   // While it is being saved nobody would hear whether it worked. All that was chosen is kept.
@@ -130,28 +130,28 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
     <Dialog
       isOpen
       stays
-      title={`Who leads ${project}?`}
-      sub="Every project can have its own, or share one with another."
+      title={`Who will orchestrate ${project}?`}
+      sub="Each project can have its own orchestrator or share one with another project."
       width={620}
       onClose={() => { if (canClose) onClose() }}
       returnTo={returnTo}
-      note="It does nothing until you give it a goal."
+      note="The orchestrator starts work only when you set a goal."
       actions={
         <>
           <Button isDisabled={!canClose} onPress={onClose}>Cancel</Button>
-          <Button look="primary" type="submit" form={form} isDisabled={waits || !model} isPending={isBusy} off={off}>Give it the lead</Button>
+          <Button look="primary" type="submit" form={form} isDisabled={waits || !model} isPending={isBusy} off={off}>Assign orchestrator</Button>
         </>
       }
     >
       <form id={form} className="lead-set" onSubmit={(event) => { event.preventDefault(); give() }}>
-        <Segments label="Who gets the lead?" value={isNew ? 'new' : 'crew'} onChange={(kind) => { set('kind', kind) }} choices={[{ id: 'new', name: 'Somebody new' }, { id: 'crew', name: 'One of my crew' }]} />
+        <Segments label="Choose an orchestrator" value={isNew ? 'new' : 'crew'} onChange={(kind) => { set('kind', kind) }} choices={[{ id: 'new', name: 'New agent' }, { id: 'crew', name: 'Crew member' }]} />
         {!isNew && field(
           <Picker
             label="Who is it?"
             showLabel
             look="field"
-            none="Choose somebody"
-            search={crew.length > 8 ? 'Find somebody' : undefined}
+            none="Choose an agent"
+            search={crew.length > 8 ? 'Find an agent' : undefined}
             choices={crew.map((one) => ({ id: String(one.id), name: one.name, icon: <Portrait name={one.name} face={one.portrait} size={22} silent /> }))}
             value={member ? String(member.id) : null}
             onChange={(id) => { set('who', id) }}
@@ -159,8 +159,8 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
         )}
         <Field
           key={isNew ? 'new' : 'crew'}
-          label={isNew ? 'What is it called?' : 'What is it called here?'}
-          hint={isNew ? 'Any name you like. You can change it at any time.' : 'Only in this project. Empty: it keeps its own name.'}
+          label={isNew ? 'Agent name' : 'Name in this project'}
+          hint={isNew ? 'Any name you like. You can change it at any time.' : 'This name applies only to this project. Leave it blank to keep the original name.'}
           error={trouble}
           width={320}
           autoComplete="off"
@@ -170,7 +170,7 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
         />
         {faces.length > 0 && (
           <Swatches
-            label="Its face"
+            label="Portrait"
             choices={faces.map((one) => ({ id: one, name: faceName(one), show: <Portrait name={faceName(one)} face={one} size={42} silent /> }))}
             value={face}
             onChange={(one) => { set('face', one) }}
@@ -179,27 +179,27 @@ export function LeadSet({ project, crew, retired, models, accounts, more = {}, a
         {group && model ? field(
           <>
             <div className="lead-set-model">
-              <h3>What it runs on</h3>
+              <h3>AI program</h3>
               <Picker label="Model" look="field" size="medium" none="Choose a model" choices={group.models.map((one) => ({ id: String(one.id), name: one.name }))} value={String(model.id)} onChange={(id) => { set('model', id) }} />
               {steps && effort !== undefined && (
                 <Picker label={steps.label} look="field" size="medium" none="As usual" choices={steps.steps.map(({ value, label }) => ({ id: value, name: label }))} value={effort} onChange={(value) => { set('effort', value) }} />
               )}
             </div>
             <Choices
-              label="What it runs on"
+              label="AI program"
               hideLabel
               choices={[
                 ...groups.map(({ id, name: called, account }, i) => ({ id, name: called, note: left[i], icon: <Icon name={account ? 'cloud' : 'mac'} size={22} color={id === group.id ? 'acc' : 'mut'} /> })),
-                ...offs.map(({ id, account, why }) => ({ id, name: account.account.label, note: { sign_in: 'Not signed in', paid_key: 'Uses a paid key', no_program: 'Its program isn’t on this Mac' }[why], icon: 'cloud' as const, isDisabled: true })),
+                ...offs.map(({ id, account, why }) => ({ id, name: account.account.label, note: { sign_in: 'Not signed in', paid_key: 'Uses a paid key', own_key: 'Uses a plan key in the program', folder: 'Can’t open the account folder', no_program: 'Its program isn’t on this Mac', unknown: 'Couldn’t verify your plan', unavailable: 'No compatible models' }[why], icon: 'cloud' as const, isDisabled: true })),
               ]}
               value={group.id}
               onChange={(id) => { set('place', id) }}
             />
           </>,
         ) : (
-          <p>None of your AI accounts is signed in with a plan, so nobody can lead yet. <TextLink href={accountsHref} look="words">Look at AI accounts</TextLink></p>
+          <p>Sign in to an AI account with a plan before assigning an orchestrator. <TextLink href={accountsHref} look="words">View AI accounts</TextLink></p>
         )}
-        <Refused what="It didn’t get the lead." isKept>{sending?.refused}</Refused>
+        <Refused what="Orchestrator not assigned." isKept>{sending?.refused}</Refused>
       </form>
     </Dialog>
   )

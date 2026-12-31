@@ -5,7 +5,7 @@ export const wordsOf = (why: unknown) => (why instanceof Error ? why.message : S
 
 /** Says that something didn't work. If the answer got lost on its way, nobody knows that: then only
     `unsure` is true. */
-export const failed = (text: string, unsure = 'Nobody knows yet whether that worked.') => (why: unknown) => {
+export const failed = (text: string, unsure = 'Nonlinear hasn’t confirmed the result yet.') => (why: unknown) => {
   const note = wordsOf(why)
   toast({ text: note === words.unsureOnce ? unsure : text, note, wrong: true })
 }

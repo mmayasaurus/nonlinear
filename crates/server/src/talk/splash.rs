@@ -179,7 +179,7 @@ fn settings() -> Vec<ChatSetting> {
     vec![
         ChatSetting::Steps {
             name: "reasoning_effort".into(),
-            label: "Thinks first".into(),
+            label: "Reasoning effort".into(),
             steps: steps
                 .iter()
                 .map(|(value, label)| ChatStep {
@@ -191,83 +191,83 @@ fn settings() -> Vec<ChatSetting> {
         },
         number(
             "thinking_token_budget",
-            "Longest thought",
-            "In tokens. -1 is no limit.",
+            "Reasoning limit",
+            "In tokens. Use -1 for no limit.",
             (-1.0, MANY),
             -1.0,
         ),
         number(
             "max_tokens",
-            "Longest answer",
-            "In tokens. Without one it goes on until it is done.",
+            "Reply limit",
+            "In tokens. Leave blank to let the model finish.",
             (1.0, MANY),
             4096.0,
         ),
         number(
             "temperature",
-            "How freely it chooses its words",
-            "0 is always the likeliest one.",
+            "Temperature",
+            "At 0, the model always chooses the most likely token.",
             (0.0, 2.0),
             1.0,
         ),
         number(
             "top_p",
-            "Leaves out unlikely words",
-            "1 leaves out none.",
+            "Top P",
+            "At 1, all tokens are eligible.",
             (0.01, 1.0),
             0.95,
         ),
         number(
             "top_k",
-            "Chooses among so many words",
-            "0 is no limit.",
+            "Top K",
+            "Number of top choices to consider. Use 0 for no limit.",
             (0.0, MANY),
             20.0,
         ),
         number(
             "min_p",
-            "Leaves out words much unlikelier than the likeliest",
-            "0 leaves out none.",
+            "Min P",
+            "Minimum probability relative to the top choice. Use 0 to allow all tokens.",
             (0.0, 1.0),
             0.0,
         ),
         number(
             "presence_penalty",
-            "Brings up new things",
-            "Above 0 it avoids words that it used already.",
+            "Presence penalty",
+            "Values above 0 discourage tokens already used.",
             (-2.0, 2.0),
             0.0,
         ),
         number(
             "frequency_penalty",
-            "Avoids words that it used often",
-            "0 changes nothing.",
+            "Frequency penalty",
+            "Use 0 for no penalty.",
             (-2.0, 2.0),
             0.0,
         ),
         number(
             "repetition_penalty",
-            "Avoids repeating itself",
-            "1 changes nothing.",
+            "Repetition penalty",
+            "Use 1 for no penalty.",
             (0.01, 10.0),
             1.0,
         ),
         number(
             "seed",
-            "The same answer again",
-            "Any number here makes it repeatable.",
+            "Random seed",
+            "Enter a number for repeatable results.",
             (0.0, 9e15),
             0.0,
         ),
         words(
             STOP,
             "Stops at",
-            "Words that end the answer, one on each line, 4 at most.",
+            "Enter up to 4 stop sequences, one per line.",
         ),
         words(
             MORE,
-            "Anything else Splash takes",
-            "One on each line, as name = value. Not looked at yet. It may not work.",
+            "Other Splash options",
+            "Enter one per line as name = value. These options are unreviewed and may not work.",
         ),
     ]
 }
@@ -300,7 +300,7 @@ impl Started for Splash {
     fn line(&self, model: &MacModel, socket: &Path, number: u16) -> Result<StartLine, String> {
         let program = self
             .program(&model.engine)
-            .ok_or("Nonlinear didn't find Splash on this Mac. Say where it is, or install it.")?;
+            .ok_or("Splash wasn't found on this Mac. Choose its location or install it.")?;
         let looked = splash_options::look(&model.start)?;
         let ends_in = ends_in(looked.after("--shutdown-timeout"));
         let mut args = vec![
@@ -311,8 +311,8 @@ impl Started for Splash {
         if let ModelAt::Folder(path) | ModelAt::File(path) = &model.model {
             if !path.exists() {
                 return Err(
-                    "The files of this model aren't where they were. Put them back, or add the \
-                     model again."
+                    "The model files are missing from their original location. Restore them or add \
+                     the model again."
                         .into(),
                 );
             }
@@ -411,8 +411,7 @@ fn why(lines: &[String]) -> &'static str {
         "cannot fit",
         "out of memory",
     ]) {
-        "There is too little memory for it right now. Quit something big, or start a smaller \
-         model."
+        "Not enough memory right now. Quit a memory-intensive app or start a smaller model."
     } else if has(&[
         "unrecognized arguments",
         "invalid choice",
@@ -430,9 +429,9 @@ fn why(lines: &[String]) -> &'static str {
         "model preparation failed",
         "corrupt",
     ]) {
-        "A file of this model is missing, or isn't whole. Fetch the model again, then start it."
+        "A model file is missing or incomplete. Download the model again, then start it."
     } else {
-        "Splash ended before the model was there. Its last lines may say why."
+        "Splash stopped before the model loaded. Check the last lines of its output."
     }
 }
 

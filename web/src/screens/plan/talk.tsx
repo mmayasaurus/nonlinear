@@ -189,8 +189,8 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
             <>
               <IconButton icon="whole" label="Open in Chats" size={28} onPress={onChats} />
               <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>
-                <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>
-                <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
+                {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
+                <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Create issue from reply</MenuItem>
               </Menu>
               <IconButton icon="close" iconSize={14} label="Close the panel" size={28} onPress={place.onClose} />
             </>
@@ -198,11 +198,11 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
         </span>
       </header>
 
-      <div ref={box} className="chat-said" role="group" aria-label="What was said" tabIndex={0}>
+      <div ref={box} className="chat-said" role="group" aria-label="Conversation" tabIndex={0}>
         <div>
           {page.more && (
             <>
-              <More look="quiet" size="small" again isPending={saving.older?.isSaving ?? false} onPress={does.onOlder} off={off}>Show what was said before</More>
+              <More look="quiet" size="small" again isPending={saving.older?.isSaving ?? false} onPress={does.onOlder} off={off}>Show earlier messages</More>
               <Refused what="Not shown.">{saving.older?.refused}</Refused>
             </>
           )}
@@ -269,7 +269,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
               isBusy={isBusy(chat)}
               notNow={whyNoSending(page, about)}
               noPictures={about?.pictures === false}
-              onAskOther={() => { setOpens('sees') }}
+              onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
               tune={
                 <>
                   {chip}
@@ -309,8 +309,8 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
           onPick={(one) => {
             const words = textOf(writing, WORDS)
             if (opens === 'goes_on') other.want(one)
-            else if (opens === 'too') does.onAskToo(one, null, () => undefined)
-            else does.onAskToo(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => {
+            else if (opens === 'too') does.onAskToo?.(one, null, () => undefined)
+            else does.onAskToo?.(one, { words: ask(issue, words), files: files.map(({ key }) => key) }, () => {
               writing.takeOut(WORDS, words)
               if (issue !== null) writing.putAway(ABOUT, issue)
             })
@@ -335,7 +335,7 @@ const aModel = {
 function goAlong(words: string, files: readonly GoingAlong[]): string {
   const what = files.length > 1 ? 'the files' : 'the picture'
   if (words.trim() !== '') return `What you wrote and ${what} go along.`
-  return files.length > 1 ? 'The files go along.' : 'The picture goes along.'
+  return files.length > 1 ? 'The files are included.' : 'The picture is included.'
 }
 
 /** What came to somebody who has to press something, by a key for each: a question, or an offer. */

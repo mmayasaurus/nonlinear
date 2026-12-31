@@ -20,23 +20,25 @@ export function Links({ links, onTakeOff, onAdd, onClose, returnTo, off }: {
 }) {
   const list = useNextLine()
   const { send, stateOf } = useSending()
+  const busy = links.some(({ link }) => stateOf(JSON.stringify(link)).isSending)
   return (
     <Dialog
       title="Linked places"
-      sub="Each one shows the newest version of this canvas."
+      sub="Issues show the latest drawing. Chats get updates with your next message."
       isOpen
       width={480}
-      onClose={onClose}
+      stays={busy}
+      onClose={() => { if (!busy) onClose() }}
       returnTo={returnTo}
       actions={
         <>
-          <Button icon="plus" off={off} onPress={onAdd}>Link to…</Button>
-          <Button look="primary" onPress={onClose}>Done</Button>
+          <Button icon="plus" isDisabled={busy} off={off} onPress={onAdd}>Link to…</Button>
+          <Button look="primary" isDisabled={busy} onPress={onClose}>Done</Button>
         </>
       }
     >
       {links.length === 0
-        ? <Empty title="Not linked yet">Link it to an issue, and a card there opens this canvas.</Empty>
+        ? <Empty title="Not linked yet">Link this canvas to an issue or chat.</Empty>
         : (
           <ul className="canvas-links" ref={list}>
             {links.map(({ link, name, href }) => {

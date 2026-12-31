@@ -10,15 +10,12 @@ import { Segments } from '../../parts/segments.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { fileNameOf, WhatToTake, type Part } from './take.tsx'
 
-// "Send to…". Where something can go is a list that the page is given, so a new kind of place, such as a
-// room, is another entry in `useDestinations` in live.tsx, and nothing changes here.
-
 /** What goes there. */
 export interface ToSend {
   part: Part
   /** The picture as it is now, which the server has then. A card on an issue needs none. `change`: the last
       one that is in it. */
-  getPicture: () => Promise<{ name: string; sha: string; change: number }>
+  getPicture: () => Promise<{ name: string; sha: string; words: string; change: number }>
   /** Does one step of the sending. If a later one fails and somebody presses Send again, what is done is done,
       and nothing is said or attached twice. */
   once: (step: string, act: () => Promise<unknown>) => Promise<void>
@@ -39,6 +36,7 @@ export interface Destination {
   group: string
   /** What a link does there. `null`: there is nothing that could show one. */
   linked: string | null
+  wholeOnly?: boolean
   /** Sends it. It breaks with the reason in words for the owner. */
   send: (what: ToSend) => Promise<unknown>
 }
@@ -74,8 +72,9 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
   const text = drafting.drafts['send']?.text ?? ''
   const canLink = to !== null && to.linked !== null && (part.ids === null || part.thing !== null)
   const isLinked = way === 'linked' && canLink
+  const needsWhole = to?.wholeOnly === true && part.ids !== null
   const sendIt = () => {
-    if (!to) return
+    if (!to || needsWhole) return
     send('send', async () => {
       const of = JSON.stringify([to.id, part.id, isLinked])
       if (done.current.of !== of) done.current = { of, steps: new Map() }
@@ -88,7 +87,8 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
         part, text: text.trim(), isLinked,
         getPicture: () => kept('picture', async () => {
           const change = seen()
-          return { name: `${part.ids === null ? 'canvas' : fileNameOf(part.name, 'design')}.png`, sha: await keep(await draw(part)), change }
+          const { picture, words } = await draw(part)
+          return { name: `${part.ids === null ? 'canvas' : fileNameOf(part.name, 'design')}.png`, sha: await keep(picture), words, change }
         }),
         once: async (step, act) => { await kept(`send ${step}`, act) },
       }
@@ -106,16 +106,17 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
       title="Send to"
       isOpen
       width={480}
-      onClose={onClose}
+      stays={isSending}
+      onClose={() => { if (!isSending) onClose() }}
       returnTo={returnTo}
       actions={
         <>
-          <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={to === null} isPending={isSending} off={off} onPress={sendIt}>Send</Button>
+          <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
+          <Button look="primary" isDisabled={to === null || needsWhole} isPending={isSending} off={off} onPress={sendIt}>Send</Button>
         </>
       }
     >
-      <div className="canvas-form">
+      <div className="canvas-form" inert={isSending}>
         <WhatToTake {...{ parts, draw }} value={part} onChange={setPart} />
         <div className="canvas-form-line">
           <span>To</span>
@@ -124,7 +125,7 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
               label="Who or what gets it"
               side="bottom start"
               width={400}
-              search="Find an issue or an agent"
+              search="Find an issue, agent, chat, room, or page"
               onSearch={onFind}
               filter={false}
               nothing="No matches"
@@ -140,12 +141,13 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, places, o
             </Menu>
           </span>
         </div>
+        {to?.wholeOnly && <p className="canvas-form-says">{needsWhole ? 'Choose Whole canvas to send a link.' : 'Sends a link to the whole canvas. Only people with access can open it.'}</p>}
         {canLink && (
           <div className="canvas-form-line">
             <span>Send</span>
             <div>
               <Segments label="What it shows" size="medium" choices={[{ id: 'now', name: 'As it is now' }, { id: 'linked', name: 'Linked' }]} value={way} onChange={setWay} />
-              <p>{isLinked ? to.linked : 'A picture. Later changes to the canvas don’t show there.'}</p>
+              <p>{isLinked ? to.linked : 'Send a copy of the drawing as it looks now.'}</p>
             </div>
           </div>
         )}

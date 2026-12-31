@@ -165,10 +165,12 @@ fn nothing_comes_back_alone_into_something_that_is_in_the_trash() {
             });
             let words = invalid::<()>(Err(e));
             assert!(
-                words.starts_with(&format!("{called} is in the trash, so ")),
+                words.starts_with(&format!(
+                    "{called} is in Trash. Restore it before restoring "
+                )),
                 "{other:?}: {words}"
             );
-            assert!(words.ends_with(" can't come back alone. Put that back first."));
+            assert!(words.ends_with('.'));
             put_back(&b, one.kind, &one.id);
             put_back(&b, other.kind, &other.id);
         }
@@ -191,9 +193,9 @@ fn what_is_in_something_that_is_in_the_trash_is_there_already() {
         ),
     };
     for (one, called) in [
-        (team, "The team OTH is in the trash, and "),
-        (project, "The project \"The project\" is in the trash, and "),
-        (issue, "OTH-1 is in the trash, and "),
+        (team, "The team OTH is in Trash, and "),
+        (project, "The project \"The project\" is in Trash, and "),
+        (issue, "OTH-1 is in Trash, and "),
     ] {
         trash(&b, one.kind, &one.id);
         for other in all.iter().filter(|other| holds(one, other)) {
@@ -203,7 +205,7 @@ fn what_is_in_something_that_is_in_the_trash_is_there_already() {
             let words = invalid::<()>(Err(e));
             let its_own = one.kind == TrashKind::Project && other.kind == TrashKind::Issue;
             match its_own {
-                true => assert_eq!(words, "OTH-1 is in the trash already."),
+                true => assert_eq!(words, "OTH-1 is already in Trash."),
                 false => {
                     assert!(words.starts_with(called), "{other:?}: {words}");
                     assert!(words.ends_with(" went there with it."), "{words}");
@@ -421,7 +423,7 @@ fn a_label_that_cant_be_put_on_because_it_is_in_the_trash_is_named() {
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.undo(ctx, event, Some("yes"))
     });
-    let words = "The label \"Kind › Bug\" is in the trash. Put it back first.";
+    let words = "The label \"Kind › Bug\" is in Trash. Restore it first.";
     assert_eq!(e.to_string(), words);
     let on = add(json!([bug]));
     assert_eq!(invalid(set(&b, &id, Field::Labels, json!(null), on)), words);
@@ -569,8 +571,8 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
         assert_eq!(
             words,
             format!(
-                "Taking this back would change more than that, so nothing was saved. {who} Look \
-                 at what is there now, then decide."
+                "Undoing this would affect other changes, so nothing was saved. {who} Review the \
+                 current value before deciding."
             ),
             "{way}"
         );
@@ -641,9 +643,9 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     assert_eq!(question(&b, event, None).1, mark);
     assert_eq!(
         words,
-        "Taking this back would change more than that, so nothing was saved. TST-1 is stuck by \
-         now, and wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look \
-         at what is there now, then decide."
+        "Undoing this would affect other changes, so nothing was saved. TST-1 is stuck by \
+         now, and wouldn't be any more. agent-a works on TST-1 by now, and that would end. Review \
+         the current value before deciding."
     );
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
@@ -697,7 +699,7 @@ fn each_issue_of_a_call_is_asked_about() {
     assert_eq!(undone.over, changed);
     assert_eq!(
         undone.message,
-        "Took back the change to the status of TST-3. TST-2 is back in Done. Nobody is working \
+        "Undid the change to the status of TST-3. TST-2 is back in Done. Nobody is working \
          on it now: agent-c had it before. TST-1 is back in Done. Nobody is working on it now: \
          agent-a had it before. TST-1 was stuck since then, and isn't any more. It was: TST-1 \
          waits. TST-2 was stuck since then, and isn't any more. It was: TST-2 waits."
@@ -743,7 +745,7 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
         undone.message,
-        "Took back the change to the status of TST-1. TST-1 had another status since then, and \
+        "Undid the change to the status of TST-1. TST-1 had another status since then, and \
          that was written over. It was: In review."
     );
 
@@ -866,8 +868,9 @@ fn nobody_who_is_retired_gets_an_open_issue_back() {
         let undo = |ctx: &Ctx| b.store.undo(ctx, events[0], Some("yes"));
         let e = nothing_changes(&b, &owner_ctx(), undo);
         // There is nobody to choose here.
-        let words = "\"agent-a\" isn't in the crew any more. TST-1 can't go back to it, so nothing \
-                     was changed. Bring it back first, or choose the owners yourself.";
+        let words = "\"agent-a\" isn't in the crew any more. TST-1 can't be reassigned to that \
+                     agent. Nothing changed. Reinstate the agent first or choose the owners \
+                     yourself.";
         assert_eq!(invalid::<()>(Err(e)), words);
         // Once it is back, or the issue is finished, it can.
         if back_again {
@@ -1160,13 +1163,13 @@ fn taking_back_a_gift_while_somebody_is_away_has_a_line_of_its_own() {
         assert_eq!(kinds(&lines), ["issue.owners"]);
         assert_eq!(
             taken.message,
-            "Took back the change to the list of owners of TST-1. It won't go back to agent-a \
+            "Undid the change to the list of owners of TST-1. It won't go back to agent-a \
              when they return."
         );
         let again = taken.events[0];
         assert!(
             invalid(undo(&b, again))
-                .ends_with("Bring it back first, or choose the owners yourself.")
+                .ends_with("Reinstate the agent first or choose the owners yourself.")
         );
         assert_eq!(row(&b, &id).owners, [""; 0]);
         undo(&b, retired).unwrap();
@@ -1189,7 +1192,7 @@ fn taken_off_by_hand_before_retirement_leaves_no_gift_to_undo() {
         let (taken, lines) = left(&b, || undo(&b, gift).unwrap());
         assert_eq!(
             taken.message,
-            "It is as it was before already, so nothing changed."
+            "The previous value is already in place. Nothing changed."
         );
         assert!(taken.events.is_empty() && lines.is_empty());
         undo(&b, retired).unwrap();
@@ -1269,8 +1272,8 @@ fn a_refused_redo_leaves_every_priority_alone() {
     let why = invalid(undo(&b, back));
     assert_eq!(
         why,
-        "\"agent-a\" isn't in the crew any more. TST-1 can't go back to it, so nothing \
-                      was changed. Bring it back first, or choose the owners yourself."
+        "\"agent-a\" isn't in the crew any more. TST-1 can't be reassigned to that agent. Nothing \
+         changed. Reinstate the agent first or choose the owners yourself."
     );
     for id in &ids {
         assert_eq!(row(&b, id).priority, 0);
@@ -1305,7 +1308,8 @@ fn many_withdrawn_gifts_are_said_in_one_sentence() {
     assert_eq!(
         taken.message,
         format!(
-            "Took back the change to the list of owners of 30 issues. {} won't go back to agent-a when they return.",
+            "Undid the change to the list of owners of 30 issues. {} won't go back to agent-a when \
+             they return.",
             ids.join(", ")
         )
     );
@@ -1540,7 +1544,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let none = json!(null);
     set(&b, &went, Field::Project, json!(project), none.clone()).unwrap();
     let undone = b.store.undo(&owner_ctx(), back, None).unwrap();
-    assert_eq!(undone.message, "The project \"Win\" is in the trash again.");
+    assert_eq!(undone.message, "The project \"Win\" is in Trash again.");
     let back = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     let back = back.events[0];
 
@@ -1572,17 +1576,15 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     assert_eq!(
         words,
         format!(
-            "Taking this back would change more than that, so nothing was saved. {also} Look at \
-             what is there now, then decide."
+            "Undoing this would affect other changes, so nothing was saved. {also} Review the \
+             current value before deciding."
         )
     );
 
     let undone = undo_anyway(&b, back).unwrap();
     assert_eq!(
         undone.message,
-        format!(
-            "The project \"Win\" is in the trash again. With it went what came in since: {which}."
-        )
+        format!("The project \"Win\" is in Trash again. With it went what came in since: {which}.")
     );
     // It is no row of its own there, and comes back with the project, by hand or by undo.
     assert_eq!(trashed(&b).len(), 1);
@@ -1592,7 +1594,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     same(&before, &b, "by hand");
     // All of it was there when it came back this time.
     let undone = b.store.undo(&owner_ctx(), back, None).unwrap();
-    assert_eq!(undone.message, "The project \"Win\" is in the trash again.");
+    assert_eq!(undone.message, "The project \"Win\" is in Trash again.");
     assert!(b.store.view_issue(&was_there).is_err());
 }
 
@@ -1626,7 +1628,7 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     put_back(&b, TrashKind::Team, "OTH");
     let back = newest_event(&b);
     let undone = b.store.undo(&owner(), back, None).unwrap();
-    assert_eq!(undone.message, "The team OTH is in the trash again.");
+    assert_eq!(undone.message, "The team OTH is in Trash again.");
     let back = b.store.undo(&owner(), undone.events[0], None).unwrap();
     let back = back.events[0];
 
@@ -1707,10 +1709,10 @@ fn a_team_in_the_trash_is_said_to_be_there() {
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.undo(ctx, events[0], Some("yes"))
     });
-    assert_eq!(e.to_string(), "The team TST is in the trash.");
+    assert_eq!(e.to_string(), "The team TST is in Trash.");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     let e = change_it(&b, team(), Field::Name, json!("Tests"), json!("Test")).unwrap_err();
-    assert_eq!(e.to_string(), "The team TST was removed for good.");
+    assert_eq!(e.to_string(), "The team TST was permanently removed.");
 }
 
 /// That couldn't be taken back, because an edit refuses it.
@@ -1882,7 +1884,7 @@ fn an_older_undo_gives_back_no_team_that_the_owner_has_taken_away_since() {
         let back = if is_back {
             "OTH, TST"
         } else {
-            "TST, OTH (in the trash)"
+            "TST, OTH (in Trash)"
         };
         let since = ChangedSince {
             what: "\"agent-a\"".into(),
@@ -1940,7 +1942,7 @@ fn rulings(b: &Bench) -> Vec<Ruled> {
             What::Team("TST".into()),
             Field::WhoChecks,
             [who("other_kind"), who("owner"), who("other_kind")],
-            ["Only me", "Another kind of model"],
+            ["Only me", "Different model if available"],
         ),
         // How much proof is needed: "owner" keeps every agent from taking a check.
         (
@@ -2197,7 +2199,7 @@ fn a_limit_stays_once_the_call_that_lifted_two_is_taken_back() {
     assert_eq!(undone.events.len(), 1);
     assert_eq!(
         undone.message,
-        "Took back the change to the list of teams of \"agent-b\"."
+        "Undid the change to the list of teams of \"agent-b\"."
     );
 
     let (over, _) = asked(&b, again);
@@ -2702,7 +2704,7 @@ fn what_a_group_allows_goes_back_only_while_the_label_is_in_it() {
             why.to_string(),
             format!(
                 "The label \"{called}\" isn't in the group \"Size\" any more, so this can't be \
-                 taken back. What that group allows is set at any label that is in it."
+                 undone. What that group allows is set at any label that is in it."
             )
         );
         // In other capitals it is the same group.
@@ -2761,7 +2763,7 @@ fn a_call_goes_back_after_its_whole_group_got_another_name() {
             let why = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, made[0], None));
             assert_eq!(
                 why.to_string(),
-                "The group \"Size\" has no labels any more, so this can't be taken back. What \
+                "The group \"Size\" has no labels any more, so this can't be undone. What \
                  another group allows is set at any label that is in it."
             );
             continue;
@@ -3239,7 +3241,7 @@ fn only_the_owner_passes(b: &Bench, id: &str) {
     let (one, other) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
     b.store.claim(&one.ctx(), id, false, &[]).unwrap();
     b.store.done(&one.ctx(), id, "Did it.").unwrap();
-    let says = format!("Only the owner can check {id}, so it waits.");
+    let says = format!("Review pending. Only the owner can review {id}.");
     let refused = b.store.claim(&other.ctx(), id, false, &[]).unwrap_err();
     assert!(refused.to_string().contains(&says), "{refused}");
     let refused = b
@@ -3935,7 +3937,7 @@ fn a_level_that_stays_for_the_owners_label_is_spoken_of() {
     look(&b, &id, true);
     let undone = undo(&b, both[0]).unwrap();
     let says = format!(
-        "Took back the change to the title of TST-2. {}",
+        "Undid the change to the title of TST-2. {}",
         says.replace("TST-1", "TST-2")
     );
     assert_eq!(undone.message, says);
@@ -3947,7 +3949,7 @@ fn a_level_that_stays_for_the_owners_label_is_spoken_of() {
     let undone = undo(&b, title[0]).unwrap();
     assert_eq!(
         undone.message,
-        "It is as it was before already, so nothing changed."
+        "The previous value is already in place. Nothing changed."
     );
 }
 
@@ -4174,15 +4176,15 @@ fn nothing_is_called_changed_that_nobody_has_changed() {
     assert_eq!(over[0].by, None);
     assert_eq!(
         words,
-        "Taking this back would change more than that, so nothing was saved. 1 issue has several \
-         labels of that group, and would keep only the one that was put on last. Look at what is \
-         there now, then decide."
+        "Undoing this would affect other changes, so nothing was saved. 1 issue has multiple \
+         labels in this group. Only the last label added would be kept. Review the \
+         current value before deciding."
     );
 
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
         undone.message,
-        "Took back the change to the group of the label \"Size › Small\". Where there was more \
+        "Undid the change to the group of the label \"Size › Small\". Where there was more \
          than one label of that group, only the one that was put on last is still on."
     );
     assert_eq!(row(&b, &id).labels, [big]);
@@ -4237,9 +4239,9 @@ fn labels_that_cant_all_come_back_are_spoken_of() {
         );
         assert_eq!(
             words,
-            "Taking this back would change more than that, so nothing was saved. By now some of \
+            "Undoing this would affect other changes, so nothing was saved. By now some of \
              these labels are in a group that allows only one, so only the last of those would be \
-             on. Look at what is there now, then decide."
+             on. Review the current value before deciding."
         );
         let undone = undo_anyway(&b, event).unwrap();
         let words = undone.message.split_once(". ").unwrap().1;

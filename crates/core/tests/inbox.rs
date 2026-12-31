@@ -47,7 +47,9 @@ fn short(lines: &[InboxLine]) -> Vec<(InboxKind, &str, &str, &str)> {
 }
 
 fn numbers(b: &Bench) -> (u32, u32) {
-    let Numbers { waiting, unread } = b.store.numbers().unwrap();
+    let Numbers {
+        waiting, unread, ..
+    } = b.store.numbers().unwrap();
     (waiting, unread)
 }
 
@@ -374,7 +376,7 @@ fn every_way_of_leaving_work_open_says_that_it_needs_somebody() {
     let quiet = left(&|b, _| b.pass(60 * MINUTE));
     assert_eq!(
         quiet,
-        needs("Nothing was heard from its agent for too long.")
+        needs("The claim expired after a period of inactivity.")
     );
 }
 
@@ -689,7 +691,7 @@ fn five_of_the_same_kind_within_ten_minutes_are_one_line_with_a_count() {
                 InboxKind::NeedsSomebody,
                 "TST-1",
                 "agent-a",
-                "Its agent let it go."
+                "The agent released the claim."
             ),
         ]
     );
@@ -882,8 +884,7 @@ fn the_owner_marks_lines_as_read() {
     let why = b.store.undo(&owner_ctx(), at + 1, None);
     assert_eq!(
         invalid(why),
-        "That you have read something can't be taken back. It stays in the inbox, where you \
-         find it again."
+        "You can’t undo marking an item as read. You can still find it in Inbox."
     );
 }
 
@@ -1508,6 +1509,34 @@ fn what_is_in_the_trash_has_no_line_and_is_counted_nowhere() {
     assert_eq!(numbers(&b), (0, 0));
 }
 
+#[test]
+fn a_mention_hidden_by_both_comment_and_issue_counts_only_once() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let issue = b.issue("One");
+    let sent = b
+        .store
+        .say(
+            &a.ctx(),
+            &nonlinear_core::Say {
+                room: nonlinear_core::RoomId::Issue(issue.clone()),
+                text: WORD.into(),
+                names: vec![nonlinear_core::Name::Owner],
+                answers: None,
+                files: vec![],
+            },
+        )
+        .unwrap();
+    let nonlinear_core::SaidId::Comment(comment) = sent.id else {
+        unreachable!()
+    };
+    assert_eq!(numbers(&b).1, 1);
+    trash(&b, TrashKind::Comment, comment);
+    assert_eq!(numbers(&b).1, 0);
+    trash(&b, TrashKind::Issue, &issue);
+    assert_eq!(numbers(&b).1, 0);
+}
+
 /// A project takes its issues along. Each of them says so, and that names the inbox for
 /// whoever follows the changes.
 #[test]
@@ -1521,7 +1550,29 @@ fn a_project_in_the_trash_takes_the_lines_of_its_issues_along() {
     let id = create(&b, new);
     stuck(&b, &a, &id, "Why.");
     asks(&b, &a, &id, "Which one?");
+    let message = nonlinear_core::Say {
+        room: nonlinear_core::RoomId::Project(project),
+        text: WORD.into(),
+        names: vec![nonlinear_core::Name::Owner],
+        answers: None,
+        files: vec![],
+    };
+    let sent = b.store.say(&a.ctx(), &message).unwrap();
+    assert_eq!(numbers(&b), (1, 2));
+    let nonlinear_core::SaidId::Message(post) = sent.id else {
+        unreachable!()
+    };
+    trash(&b, TrashKind::Message, post);
     assert_eq!(numbers(&b), (1, 1));
+    let page_at = newest_event(&b);
+    put_back(&b, TrashKind::Message, post);
+    let restored = one::<i64>(&b, "SELECT id FROM inbox WHERE kind='named_you'");
+    let mark = ReadLines::These {
+        lines: vec![restored],
+        page_at,
+    };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &mark).unwrap(), 0);
+    assert_eq!(numbers(&b), (1, 2));
 
     let told = |change: &dyn Fn()| {
         let at = newest_event(&b);
@@ -1533,7 +1584,18 @@ fn a_project_in_the_trash_takes_the_lines_of_its_issues_along() {
     assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((0, 0), 0));
     let back = told(&|| put_back(&b, TrashKind::Project, project));
     assert!(back.contains(&Part::Inbox), "{back:?}");
-    assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((1, 1), 2));
+    assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((1, 2), 3));
+
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert_eq!(one::<i64>(&b, "SELECT count(*) FROM inbox"), 0);
+    assert_eq!(
+        one::<i64>(
+            &b,
+            "SELECT count(*) FROM events WHERE kind='room.say' AND after->>'room' IS NOT NULL"
+        ),
+        0
+    );
 }
 
 /// No line has words of its own, so nothing has to be taken out of one.

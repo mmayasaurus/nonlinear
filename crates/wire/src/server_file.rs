@@ -104,28 +104,26 @@ impl FolderId {
         let lock = lock.map_err(|error| {
             let why = match error.kind() {
                 ErrorKind::NotFound => {
-                    "There is no file nonlinear.lock in that data folder, so Nonlinear doesn't \
-                     run on it. Start Nonlinear on it, then try again."
+                    "The data folder has no nonlinear.lock file. Start Nonlinear with that folder \
+                     and try again."
                 }
                 _ => {
-                    "The file nonlinear.lock in the data folder can't be looked at. Check that \
-                     you're allowed to read what is in there, then try again."
+                    "Can't access nonlinear.lock in the data folder. Check your read permissions \
+                     and try again."
                 }
             };
             io::Error::new(error.kind(), why)
         })?;
         if !lock.is_file() {
             return Err(io::Error::other(
-                "The file nonlinear.lock in the data folder isn't an ordinary file, so nobody can \
-                 tell which folder that is. Move it somewhere else, start Nonlinear on the \
-                 folder, then try again.",
+                "Can't identify the data folder because nonlinear.lock isn't a regular file. Move \
+                 that file elsewhere, start Nonlinear with this folder and try again.",
             ));
         }
         if lock.nlink() > 1 {
             return Err(io::Error::other(
-                "The file nonlinear.lock in the data folder is in another folder too, as after \
-                 a copy with hard links, so nobody can tell which of the two is meant. Make that \
-                 copy again with files of its own, then try again.",
+                "The nonlinear.lock file is shared by multiple folders, so Nonlinear can't \
+                 identify the data folder. Copy the folder again without hard links and try again.",
             ));
         }
         Ok(FolderId {

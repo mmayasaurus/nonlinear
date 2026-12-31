@@ -9,7 +9,7 @@ import type { SinceThen } from './go-back.tsx'
 /** Why there is no new backup. From before a start it is the whole notice, and the page says what
     stands around the reason by itself. */
 export const whyOf = (failed: string | null): string | null =>
-  failed && failed.replace(/^The last backup didn't work\. /, '').replace(/ Your earlier backups are still there\.$/, '')
+  failed && failed.replace(/^The last backup didn't work\. /, '').replace(/ Your (?:earlier backups are still there|previous backups are still available)\.$/, '')
 
 export const secondOf = (second: BackupsView['second']): SecondPlace | null =>
   second && {

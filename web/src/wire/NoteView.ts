@@ -9,4 +9,8 @@ export type NoteView = { id: number, pin: PinnedTo, found: Found, state: NoteSta
 /**
  * The issue that was made of it, unless that is in the trash.
  */
-issue: string | null, };
+issue: string | null, plain?: string, 
+/**
+ * The screens that it is on and that wait for whoever the note is for.
+ */
+to_fill?: Array<number>, };

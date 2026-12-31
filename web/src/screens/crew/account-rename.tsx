@@ -43,9 +43,9 @@ export function AccountRename({
   const isTaken = !isSaving && wanted !== '' && accounts.some((one) => !isSame(one, account) && alike(one.label) === alike(wanted))
   const tooLong = !isSaving && Array.from(wanted).length > LONGEST
   const trouble = isTaken
-    ? 'You have one with this name. Choose another.'
+    ? 'That account name is taken. Choose another.'
     : tooLong
-      ? `A name can have ${String(LONGEST)} letters at most.`
+      ? `Use up to ${String(LONGEST)} letters.`
       : undefined
   const waits = wanted === '' || wanted === account.label || trouble !== undefined
 
@@ -83,7 +83,7 @@ export function AccountRename({
         }}
       >
         <Field
-          label="What do you want to call it?"
+          label="Account name"
           width={300}
           autoFocus
           value={label}
@@ -98,7 +98,9 @@ export function AccountRename({
           autoComplete="off"
         />
         <p className="account-rename-note">
-          {account.own_key
+          {account.program === 'other'
+            ? 'This changes the command your agents will use the next time they start.'
+            : account.own_key
             ? 'Only the name changes. Your agents stay where they are.'
             : 'Only the name changes. You stay signed in, and your agents stay where they are.'}
         </p>

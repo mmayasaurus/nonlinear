@@ -40,7 +40,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
       onPress={() => { onLook(id) }}
       off={off ?? (doing === null ? undefined : busy(props))}
     >
-      Look again
+      Check again
     </Button>
   )
   const ask = (isSmall = false) =>
@@ -52,14 +52,14 @@ export function StepPage(props: WalkProps & { step: Step }) {
   const note = isDoing ? 'Nonlinear is doing it…'
     : isLooking ? 'Looking…'
     : isIn ? ('looks' in check ? 'It worked.' : undefined)
-    : failed ? 'It didn’t pass. What to try stands above.'
-    : how === 'cant_tell' ? 'Nonlinear can’t tell yet. The reason stands above.'
-    : last === 'not_yet' ? 'Not there yet. Nonlinear goes on looking while this page is open.'
-    : 'Nothing is used until every step has worked.'
+    : failed ? 'Check failed. Try the steps above.'
+    : how === 'cant_tell' ? 'Nonlinear couldn’t verify this step. See the reason above.'
+    : last === 'not_yet' ? 'Still checking. Nonlinear will keep checking while this page is open.'
+    : 'Nothing is used until every step succeeds.'
   const right = isIn ? (
     <Goes key="on" returnTo={headHere}>
       <Button look="primary" size="tall" onPress={() => { onPage(next) }}>
-        {following ? `Go on to step ${String(walk.steps.indexOf(following) + 1)}: ${nameOf(following.does)}` : 'Go on'}
+        {following ? `Continue to step ${String(walk.steps.indexOf(following) + 1)}: ${nameOf(following.does)}` : 'Continue'}
       </Button>
     </Goes>
   ) : 'you_say' in check ? (
@@ -92,7 +92,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
           over={
             <>
               <strong>Step {at + 1} of {walk.steps.length}</strong>
-              <span>{'looks' in check ? 'Checked by Nonlinear' : 'Only you can tell'}</span>
+              <span>{'looks' in check ? 'Checked by Nonlinear' : 'Only you can confirm this'}</span>
             </>
           }
           name={nameOf(does)}
@@ -137,7 +137,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
       {'you_say' in check && (
         <p className="walk-why">
           {isIn ? <SaidTick size={17} /> : <Icon name="person" size={17} />}
-          <span>{isIn ? 'You said so. ' : 'Nobody checks this step. '}<Say explain>{check.you_say}</Say></span>
+          <span>{isIn ? 'You confirmed this step. ' : 'Nobody checks this step. '}<Say explain>{check.you_say}</Say></span>
         </p>
       )}
       {failed && (
@@ -174,7 +174,7 @@ export function StepPage(props: WalkProps & { step: Step }) {
 }
 
 function TriedOn({ day }: { day: string | null }) {
-  return day === null ? 'Not tried yet' : <>Last checked <Day on={day} form="plain" /></>
+  return day === null ? 'Not tested yet' : <>Last checked <Day on={day} form="plain" /></>
 }
 
 /** What helps whoever sees something else than the picture shows: the words that the walk has for
@@ -188,8 +188,8 @@ function DifferentWords({ step: { does, see, go, different }, wentThrough, isAbo
     <>
       <p>
         {wentThrough === null
-          ? 'Nobody has gone through this yet, so names on their page may be others.'
-          : <>Somebody last went through this on <Day on={wentThrough} form="plain" />. Names and places on their page may have changed since.</>}
+          ? 'These steps haven’t been verified yet. Labels on their page may differ.'
+          : <>Last tested on <Day on={wentThrough} form="plain" />. Names and places on their page may have changed since.</>}
         {' '}{isAbove ? 'Go by the words above.' : 'Go by what the step is for:'}
       </p>
       {isAbove ? where && <dl>{where}</dl> : (
@@ -209,14 +209,14 @@ function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking,
   const left = lines === undefined ? (refused?.step === id ? NO_IDEA : ASKING) : lines.length === 0 ? NOTHING : undefined
   return (
     <section className="walk-do" aria-labelledby="walk-do">
-      <h2 id="walk-do">Do it for me</h2>
+      <h2 id="walk-do">Do this for me</h2>
       {lines === undefined ? (
         <p role="status">{left}</p>
       ) : lines.length === 0 ? (
         <p>{left}</p>
       ) : (
         <>
-          <p>Before you press, here is everything that Nonlinear will do{company !== null && ` at ${company}`}:</p>
+          <p>Review what Nonlinear will do{company !== null && ` at ${company}`} before continuing:</p>
           <WouldDo lines={lines} />
         </>
       )}
@@ -228,16 +228,16 @@ function DoIt({ walk: { company, costs }, step: { id }, would, isDoing, looking,
           onPress={() => { onDo(id) }}
           off={off ?? (isDoing ? undefined : left ?? busy({ looking, doing }))}
         >
-          Do it for me
+          Do this for me
         </Button>
-        <span>What it costs: <Say>{`${nameOf(costs)}.`}</Say> Nothing starts before you press.</span>
+        <span>What it costs: <Say>{`${nameOf(costs)}.`}</Say> Nothing starts until you choose “Do this for me”.</span>
       </div>
     </section>
   )
 }
 
 /** As long as nobody knows what it would do. */
-export const ASKING = 'One moment. Nonlinear is working out what it would do.'
+export const ASKING = 'Nonlinear is checking what this action would do.'
 const NO_IDEA = 'Nonlinear couldn’t work out what it would do.'
 const NOTHING = 'There is nothing left to do here.'
 

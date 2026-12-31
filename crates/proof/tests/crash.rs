@@ -60,7 +60,7 @@ const CHANGES: [&str; 13] = [
 ];
 
 /// How `non` ends a sentence about an issue that is there.
-const IN_THE_TRASH: &str = " is in the trash.";
+const IN_THE_TRASH: &str = " is in Trash.";
 
 // ---- What somebody wants, and what came of it ----
 
@@ -92,7 +92,7 @@ impl Came {
             Some(0) => Came::Yes(document["ok"].clone()),
             // Somebody else was there first.
             Some(2) => Came::No,
-            Some(1) if said.contains("It isn't known whether that was done.") => Came::Unsure,
+            Some(1) if said.contains("The outcome is unknown.") => Came::Unsure,
             Some(1) if said.starts_with("Nonlinear isn't running.") => Came::No,
             // It was finished after this agent had chosen it.
             Some(1) if said.ends_with(" is already done.") => Came::No,
@@ -850,7 +850,10 @@ fn owner_works(work: &Work, mut dice: StdRng) {
             // Somebody works on it.
             (Kind::Trash, Came::No) => {
                 let said = answer.to_string();
-                assert!(said.contains(" can't go to the trash now: "), "{answer}");
+                assert!(
+                    said.contains(" can't be moved to Trash right now: "),
+                    "{answer}"
+                );
             }
             (Kind::PutBack, Came::Yes(_)) => {
                 in_the_trash.remove(&issue);

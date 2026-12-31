@@ -30,7 +30,7 @@ describe('who stands in which group', () => {
       null,
     )
     expect(groups.map(({ title, note }) => `${title}: ${note}`)).toEqual([
-      'On shift, 2: ', 'Resting, 1: Its 5 hours are used up. It keeps its issue and comes back by itself.', 'Out of plan, 1: The week is used up.', 'Free, 1: ', 'Not on shift, 1: ',
+      'On shift, 2: ', 'Resting, 1: Its 5 hours are used up. It keeps its issue and comes back by itself.', 'Plan exhausted, 1: The week is used up.', 'Free, 1: ', 'Not on shift, 1: ',
     ])
   })
 
@@ -49,7 +49,7 @@ describe('who stands in which group', () => {
 
   it('has other groups when everything is stopped, and whoever joined since wasn’t working', () => {
     const stopped: StoppedView = { at: now, agents: [{ crew: 1, how: 'asked', was: null, where: 'the app', heard_at: null }, { crew: 2, how: 'ended', was: 'TST-1', where: null, heard_at: null }] }
-    expect(groupsThere([member(1), member(2), member(3)], [], stopped).map(({ title }) => title)).toEqual(['Stopped, 1', 'Told to stop, 1', 'Weren’t working, 1'])
+    expect(groupsThere([member(1), member(2), member(3)], [], stopped).map(({ title }) => title)).toEqual(['Stopped, 1', 'Asked to stop, 1', 'Weren’t working, 1'])
   })
 })
 
@@ -100,13 +100,13 @@ describe('after everything was stopped', () => {
     expect(said({}, { was: 'TST-21' })).toEqual(['Was at TST-21', null])
   })
   it('says who has heard it', () => {
-    expect(said({}, { how: 'asked', heard_at: now })).toEqual(['Stopped at its next step', null])
+    expect(said({}, { how: 'asked', heard_at: now })).toEqual(['Received stop request at 2:55 PM', ''])
     expect(said({ waiting_on_you: true }, { how: 'asked' })).toEqual(['Waiting on you', 'Does nothing now'])
-    expect(said({}, { how: 'asked' })).toEqual(['Hasn’t looked yet', 'Close it there'])
+    expect(said({}, { how: 'asked' })).toEqual(['Stop request pending', 'Close it there'])
   })
   it('says who comes back, and when', () => {
     expect(said({ shift: { resting: { until: now + HOUR, holds: ['TST-33'] } } })).toEqual(['Resting. Has TST-33', 'Back at 3:55 PM'])
-    expect(said({ shift: { out_of_plan: { until: now + 48 * HOUR, holds: [] } } })).toEqual(['Out of plan', 'Back on Thursday at 2:55 PM'])
+    expect(said({ shift: { out_of_plan: { until: now + 48 * HOUR, holds: [] } } })).toEqual(['Plan exhausted', 'Back on Thursday at 2:55 PM'])
     expect(said({ shift: 'off' })).toEqual(['Not on shift', null])
   })
 })

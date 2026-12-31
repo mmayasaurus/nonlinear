@@ -28,6 +28,10 @@ pub enum CanvasMark {
     },
     Box(Area),
     Loop(Vec<(f64, f64)>),
+    /// Several strokes over a part. They belong to the note, and not to the drawing. Their points are
+    /// fractions of what the first of `on` is about, and can lie outside of it. Without any, they
+    /// are places on the canvas.
+    Strokes(Vec<Vec<(f64, f64)>>),
     /// About the canvas as a whole, and no spot on it.
     Whole,
 }
@@ -37,8 +41,17 @@ pub enum CanvasMark {
 #[serde(deny_unknown_fields)]
 pub struct On {
     pub thing: u32,
-    /// Fractions of the thing's width and height.
+    /// Fractions of the thing's width and height, or of the part's if there is one.
     pub within: Area,
+    /// The part of a screen that is meant. Whoever adds a note gives its path, or its name with
+    /// an empty path. The rest is filled in from the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub part: Option<ScreenPart>,
+    /// The `ScreenMark::html` that the part was found in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub html: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,9 +62,47 @@ pub struct ScreenPart {
     pub id: Option<String>,
     pub role: String,
     pub text: String,
-    /// The path from the root, with a slash between levels.
+    /// The path from the body, with a slash between levels: `0/2` is the third element in the first.
     pub path: String,
+    /// In the pixels of the screen. Only a window can measure it, so it is 0 elsewhere.
+    #[serde(default = "nowhere")]
     pub at: Area,
+    /// It was hidden by hand.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+fn nowhere() -> Area {
+    Area {
+        x: 0.,
+        y: 0.,
+        w: 0.,
+        h: 0.,
+    }
+}
+
+impl ScreenPart {
+    /// Only what says which part is meant.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: Some(name.into()),
+            id: None,
+            role: String::new(),
+            text: String::new(),
+            path: String::new(),
+            at: nowhere(),
+            hidden: false,
+        }
+    }
+
+    /// "button \"Keep them\"", or only its name or what it is.
+    pub fn called(&self) -> String {
+        let name = self.name.as_deref().filter(|name| !name.is_empty());
+        match name.or(Some(&*self.text)).filter(|words| !words.is_empty()) {
+            Some(words) => format!("{} \"{words}\"", self.role),
+            None => self.role.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +141,10 @@ pub struct NewNote {
     pub body: String,
     pub for_who: Option<String>,
     pub picture: Option<String>,
+    /// The same spot without what was drawn over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub plain: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,6 +164,13 @@ pub struct NoteView {
     /// The issue that was made of it, unless that is in the trash.
     #[serde(default)]
     pub issue: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub plain: Option<String>,
+    /// The screens that it is on and that wait for whoever the note is for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<u32>>"))]
+    pub to_fill: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

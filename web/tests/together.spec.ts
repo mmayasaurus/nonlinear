@@ -105,8 +105,8 @@ test('Esc on the page of an issue closes what is open there, and doesn’t also 
   for (const [what, opens] of [
     ['the title', button(/^Two agents can/)],
     ['the description', button('Change the description')],
-    ['a new line', button('Add a line')],
-    ['a tick', button(/isn’t shown yet\. Tick it/)],
+    ['a new line', button('Add requirement')],
+    ['a tick', button(/isn’t marked as met\. Mark as met/)],
     ['the menu', button(/^More about TST/)],
     ['a value', fact(page, 'status')],
   ] as const) {
@@ -126,7 +126,7 @@ test('Esc on the page of an issue closes what is open there, and doesn’t also 
 test('a menu that is open while the window goes elsewhere closes, and leaves the focus on the screen', async ({ openWindow }) => {
   const page = await openWindow({ shows: 'shell', path: '/team/TST/issues' })
   const hasFocus = () => page.evaluate(() => document.activeElement?.id === 'content' || document.activeElement?.closest('main') !== null)
-  for (const opens of ['.issue-head-more button', '[data-fact=status] .picker-button', '[data-fact=labels] button']) {
+  for (const opens of ['.issue-head-menu button', '[data-fact=status] .picker-button', '[data-fact=labels] button']) {
     const line = page.locator('[role=row][data-key=TST-3]')
     await line.focus()
     await lead(page, '/real/issue')

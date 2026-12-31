@@ -1,4 +1,4 @@
-import { use, useRef, type ReactNode } from 'react'
+import { use, useMemo, useRef, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
@@ -11,6 +11,8 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
+import { composeWithQuotes, readQuotesDraft, removeQuoteFromDraft, removeSentQuotesFromDraft, type CodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import { DraftQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { plainSize } from '../files/kinds.ts'
 import { Goes, useKeepsFocus } from './keeps-focus.tsx'
@@ -28,12 +30,14 @@ interface WriteProps {
   notNow: string | undefined
   /** This model takes no pictures. */
   noPictures: boolean
+  textOnly?: boolean
   /** The model and how it is set. */
   tune: ReactNode
   /** Where the words go, what the model can do and what it costs. */
   foot: ReactNode
   /** Another chat with a model that sees pictures. */
-  onAskOther: () => void
+  onAskOther?: (() => void) | undefined
+  onOpenQuote?: ((quote: CodeQuote) => void) | undefined
   does: Pick<ChatDoes, 'onSay' | 'onStop' | 'onAddFiles' | 'onLeaveOut'>
 }
 
@@ -44,16 +48,18 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
 }
 
 /** The line to write in, with what goes along above it. */
-export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, tune, foot, onAskOther, does }: WriteProps) {
+export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const around = use(AllOff)
   const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
+  const quotes = useMemo(() => readQuotesDraft(writing), [writing])
   const isSaving = saving.say?.isSaving ?? false
   const pictures = noPictures ? files.filter(({ isPicture }) => isPicture) : []
-  const isEmpty = text.trim() === '' && files.length === 0
+  const isEmpty = text.trim() === '' && files.length === 0 && quotes.length === 0
   const why =
     notNow ??
+    (textOnly && files.length ? 'Remove the files or switch to a model that accepts them.' : undefined) ??
     (pictures.length > 0 ? `${to} reads text only` : undefined) ??
     whyHeld(files)
 
@@ -65,7 +71,11 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
     // A key sends as little as the button does.
     if (isEmpty || isSaving || why !== undefined || around !== undefined) return
     guard.run(() => {
-      const started = does.onSay(text, () => { writing.takeOut(WORDS, text) })
+      const sentText = composeWithQuotes(quotes, text)
+      const started = does.onSay(sentText, () => {
+        writing.takeOut(WORDS, text)
+        removeSentQuotesFromDraft(writing, quotes)
+      })
       // The button turns itself off when the field is empty again.
       if (started !== false) field.current?.focus()
       return started
@@ -81,7 +91,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         const { files: pasted, folders } = taken(event.clipboardData)
         if (pasted.length === 0 && folders === 0) return
         event.preventDefault()
-        if (mayAttach(pasted, folders, around)) does.onAddFiles(pastedFiles(pasted))
+        if (!textOnly && mayAttach(pasted, folders, around)) does.onAddFiles(pastedFiles(pasted))
       }}
     >
       <div role="status">
@@ -90,7 +100,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         <div className="chat-cannot">
           <strong><Words>{to}</Words> reads text only.</strong> {pictures.length === 1 ? 'The picture can’t go along.' : 'The pictures can’t go along.'}
           <div>
-            <Button size="snug" onPress={onAskOther}>Ask a model that sees pictures…</Button>
+            {onAskOther && <Button size="snug" onPress={onAskOther}>Ask a model that sees pictures…</Button>}
             <Button
               size="snug"
               onPress={() => {
@@ -105,7 +115,12 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         </Goes>
       )}
       </div>
-      {files.length > 0 && <Goes returnTo={() => field.current}><Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} /></Goes>}
+      {(quotes.length > 0 || files.length > 0) && (
+        <>
+          <DraftQuoteTags quotes={quotes} onRemove={(key) => { removeQuoteFromDraft(writing, key) }} onOpen={onOpenQuote} />
+          {files.length > 0 && <Goes returnTo={() => field.current}><Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} /></Goes>}
+        </>
+      )}
       <div
         onKeyDown={(event) => {
           if (typeof Node !== 'undefined' && event.target instanceof Node && !event.currentTarget.contains(event.target)) return
@@ -129,7 +144,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           end={
             <>
               {tune}
-              <AddFile onAdd={does.onAddFiles} />
+              {!textOnly && <Goes returnTo={() => field.current}><AddFile onAdd={does.onAddFiles} /></Goes>}
               {isBusy && (
                 <Goes returnTo={() => field.current}>
                   <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>

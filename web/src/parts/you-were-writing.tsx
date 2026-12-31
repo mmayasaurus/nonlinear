@@ -23,6 +23,8 @@ interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'throwAway'> {
   /** For a page that has buttons of its own to throw words away: what its `useThrowAway` gave.
       Then there is one message with one Undo for the whole page. */
   drop?: (name: string) => void
+  /** A draft in another window may still be in use. */
+  canDrop?: (name: string) => boolean
 }
 
 /** So many show at first. Each can be 240 pixels high, and the page is for other things too. */
@@ -34,7 +36,7 @@ const FIRST = 5
 
     Give it all drafts of what the page is about, as `useDrafts` has them. It shows nothing
     while every draft still has its place. */
-export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere, drop: given }: YouWereWritingProps) {
+export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere, drop: given, canDrop }: YouWereWritingProps) {
   const list = useNextLine()
   const own = useThrowAway({ drafts, write, throwAway })
   const drop = given ?? own
@@ -49,15 +51,15 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
   const copy = (text: string) => {
     onCopy(text).then(
       () => toast({ text: 'Copied', icon: 'check' }),
-      () => toast({ text: 'It couldn’t be copied', note: 'Mark the words with the pointer, and press ⌘C.', wrong: true }),
+      () => toast({ text: 'Couldn’t copy draft', note: 'Select the text and press ⌘C.', wrong: true }),
     )
   }
   return (
-    <section ref={here} className="were-writing" aria-label="You were writing">
-      <h2>You were writing</h2>
+    <section ref={here} className="were-writing" aria-label="Unsent draft">
+      <h2>Unsent draft</h2>
       <ul ref={list}>
         {shown.map(({ name, draft, where }) => (
-          <li key={name} data-key={name} tabIndex={-1} aria-label={`You were writing ${where}`}>
+          <li key={name} data-key={name} tabIndex={-1} aria-label={`Unsent draft: ${where}`}>
             <p className="were-writing-where">
               <AnyWords>{where}</AnyWords>
             </p>
@@ -78,17 +80,17 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
                   copy(draft.text)
                 }}
               >
-                Copy it
+                Copy draft
               </Button>
-              <Button
+              {canDrop?.(name) !== false && <Button
                 size="small"
                 look="quiet"
                 onPress={() => {
                   drop(name)
                 }}
               >
-                Throw mine away
-              </Button>
+                Discard my draft
+              </Button>}
             </div>
           </li>
         ))}

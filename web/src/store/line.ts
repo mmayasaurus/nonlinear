@@ -181,7 +181,7 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
+const withExpectations = new Set(['triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
 
 /** A pasted list has one number of its own, and goes under no other: by that the server knows it,
     whoever sends it again. A call that was refused has used nothing up. */
@@ -197,7 +197,7 @@ const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ?
 const waitsForOwner = (one: Waiting) => one.state === 'sending' && dialogFor(one.op) !== undefined
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
-const inPieces = (field: Field) => field === 'owners' || field === 'labels' || field === 'links'
+const inPieces = (field: Field) => field === 'owners' || field === 'labels' || field === 'own' || field === 'links'
 const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) => choice === undefined
   ? changesOf(op).flatMap(({ what, change }) => inPieces(change.field) ? [] : [JSON.stringify([what, change.field])])
   : [choice]
@@ -409,6 +409,10 @@ export class Line {
       (why: unknown) => {
         if (this.#before) return
         if (why instanceof Refused && why.status === 401) this.#around.isOver(why)
+        // Page writes must get a definite answer before the next edit can pick its base.
+        else if (typeof one.op === 'object' && 'write_page' in one.op && why instanceof Refused &&
+          one.unsure && !why.nothingDone &&
+            !(typeof why.detail === 'object' && why.detail !== null && 'done' in why.detail && why.detail.done === true)) this.#isUnknown(one)
         // A 503 can come before the server looks up the earlier try.
         else if (why instanceof Refused && why.status !== 503) this.#isRefused(one, why)
         else this.#isUnknown(one)
@@ -621,7 +625,9 @@ export class Line {
     const { key, at, op } = one
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
-    const repeat = mayBeDone && one.choice === undefined && !withExpectations.has(callName(op))
+    const updatesTemplate = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
+      && 'save_template' in op.owner && op.owner.save_template.from !== null
+    const repeat = mayBeDone && !updatesTemplate && one.choice === undefined && !withExpectations.has(callName(op))
     return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }), ...(keepsNumber(op) && { id: one.id }) }
   }
 

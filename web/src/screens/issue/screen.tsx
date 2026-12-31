@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
+import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
+import { PagesAround } from '../../parts/markdown.tsx'
+import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
@@ -12,7 +16,6 @@ import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Answered, Store } from '../../store/store.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
@@ -21,15 +24,26 @@ import { IssueCanvases } from '../canvas/live.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
+import { fitPictures, usePictureUrls } from '../files/pictures.ts'
 import { playerFor } from '../files/player.tsx'
+import { useIssuePages } from '../docs/page-links.tsx'
 import { useHistoryUndo } from '../history/history.tsx'
 import { useTakingBack } from '../history/live.tsx'
 import { useKeptHistory } from '../history/reader.ts'
 import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
-import { useGo } from '../shell/router.tsx'
+import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { allEmoji, marksOn } from '../yours/reactions.tsx'
+import type { ReactsTo } from '../yours/made-of.ts'
+import { useFields } from '../yours/live-fields.tsx'
+import type { FilledIn } from '../yours/made-of.ts'
+import { ownEdit } from '../table/own.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useSnoozed } from '../yours/live-snooze.ts'
+import { crewOf } from '../new/draft.ts'
+import { useSaveTemplate } from '../templates/live.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
@@ -39,6 +53,19 @@ import { changeMeans } from './means-changes.ts'
 import { useSendsFrom } from './sent.ts'
 
 // The page of an issue, with what the store has.
+
+const Code = lazy(() => import('../code/screen.tsx'))
+
+function IssueTabs({ id, code }: { id: string; code: boolean }) {
+  const href = addressOf('/issue/:issue', { issue: id })
+  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
+  return (
+    <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
+      <Leads className="page-tab" href={href} current={!code}>Issue</Leads>
+      <Leads className="page-tab" href={`${href}?view=code`} current={code}>Code</Leads>
+    </nav>
+  )
+}
 
 export function IssueScreen({ issue: id = '' }: ScreenProps) {
   const name = useSameIssue(id)
@@ -55,10 +82,27 @@ function useLast<T>(now: T): T {
 
 function OneIssue({ id, name }: { id: string; name: string }) {
   const { issue, problem } = useIssue(id)
+  const [view] = useChoice('view', 'issue', ['issue', 'code'])
+  const { copy } = useBasics()
   // Its drafts go by what the window calls it, so the page shows it under that ID and no other.
   const now = useLast(issue?.id === useCalledNow(id) ? issue : undefined)
   // The window has shown by now whether there is such an issue. What comes here only waits.
   if (!now) return problem === undefined ? null : <p className="issue-quiet">{problem}</p>
+  const code = typeof copy === 'string' && view === 'code'
+  if (code) {
+    return (
+      <div className="issue-screen">
+        <div className="issue">
+          <header className="issue-head">
+            <span className="issue-id">{now.id}</span>
+            <h1 className="issue-head-title"><Words>{now.title}</Words></h1>
+            <IssueTabs id={now.id} code />
+          </header>
+          <Suspense fallback={<p className="issue-quiet">Loading files…</p>}><Code id={now.id} /></Suspense>
+        </div>
+      </div>
+    )
+  }
   return <Page issue={now} name={name} />
 }
 
@@ -69,7 +113,7 @@ const types = ['bug', 'feature', 'chore', 'docs']
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 const unique = (all: readonly (string | null)[]) => [...new Set(all)].filter((one) => one !== null)
 
-function useChoices({ team: prefix }: IssueView): Choices {
+export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
   const { teams, labels, projects } = useBasics()
   const rows = useRows({ team: prefix })
   return useMemo(() => {
@@ -112,7 +156,7 @@ const PAGE = 50
 const MOST_LINES = 1_000
 
 /** Issues to tie this one to. `null` while they are looked for. */
-function useFound(typed: string): readonly FoundIssue[] | null {
+export function useFound(typed: string, initial?: readonly FoundIssue[] | null): readonly FoundIssue[] | null {
   const store = useStore()
   const words = typed.trim()
   const [found, setFound] = useState<{ for: string; all: readonly FoundIssue[] }>()
@@ -137,6 +181,7 @@ function useFound(typed: string): readonly FoundIssue[] | null {
     }
   }, [store, words])
   const rows = useRows()
+  if (words === '' && initial !== undefined) return initial
   if (words === '') return rows.filter(({ finished_at }) => finished_at === null).toSorted((one, other) => other.updated_at - one.updated_at).slice(0, 20)
   return found?.for === words ? found.all : null
 }
@@ -166,11 +211,12 @@ const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const store = useStore()
-  const { owner_name: owner, crew: everybody, teams } = useBasics()
+  const { owner_name: owner, crew: everybody, teams, copy } = useBasics()
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
+  const saveTemplate = useSaveTemplate()
   const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
@@ -208,6 +254,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   // While more of them come, those that are there stay.
   const data = useWhichData()
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
+  const pageOf = useIssuePages(id)
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -229,6 +276,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   )
   const uploads = useIssueFiles(id, issue.attachments)
 
+  const { fields } = useFields(issue.team)
+  const snoozed = useSnoozed()
   const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
   const drafts = useDrafts(id)
   const unsaved = useUnsaved()
@@ -247,6 +296,17 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     },
   }
 
+  const pending = useRef(new Set<string>())
+  const reaction = (to: ReactsTo) => `reaction ${String('comment' in to ? to.comment : null)} `
+  const react = (to: ReactsTo, mark: string, add: boolean, then: () => void) => {
+    const place = reaction(to) + mark
+    if (pending.current.has(place) || isOnItsWay(writing, place)) return
+    pending.current.add(place)
+    const comment = 'comment' in to ? to.comment : null
+    const { answer } = send(place, null, { react: { id, emoji: mark, comment, add } }, then)
+    const done = () => { pending.current.delete(place) }
+    void answer.then(done, done)
+  }
   /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
   const saved = (then: () => void) => (events: readonly number[] | undefined) => {
     if (events) undoing.noted(events, [id])
@@ -299,11 +359,37 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     })
   }
   const { row } = asRow(issue, flags, choices, crew)
+  const allRows = useRows()
+  const subClaims = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const link of issue.links) {
+      if (link.kind !== 'child') continue
+      const sub = allRows.find(({ id: rowId }) => rowId === link.issue)
+      if (sub?.claim) map.set(link.issue, sub.claim.crew)
+    }
+    return map
+  }, [issue.links, allRows])
+  const proofItems = useMemo(() => {
+    if (issue.status_kind !== 'needs_check') return []
+    return fitPictures(issue.attachments.flatMap((file) => {
+      const latest = file.versions[0]
+      return latest ? [{ key: String(file.id), sha: latest.sha, name: file.name, size: latest.size }] : []
+    }))
+  }, [issue.status_kind, issue.attachments])
+  const filePictureUrl = usePictureUrls(proofItems, off !== undefined)
 
   return (
     <div className="issue-screen" onClickCapture={openFile}>
+      <PagesAround value={pageOf}>
       <IssuePage
-        {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
+        tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
+        {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
+        filePicture={(file) => filePictureUrl(String(file.id))}
+        filePlayer={(file) => {
+          const latest = file.versions[0]
+          if (!latest) return undefined
+          return playerFor({ id: file.id, version: latest.version, name: file.name, newest: latest.version, outside: file.outside }, issue)
+        }}
         statusTimes={{
           entries: statusTimesAnswer?.answer,
           fetchedAt: statusTimesAt && statusTimesAt.of === statusTimesAnswer ? statusTimesAt.at : undefined,
@@ -326,9 +412,42 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
         owner={owner ?? 'You'}
+        yours={{
+          fields: {
+            all: fields, filled: (issue.fields ?? {}) as FilledIn,
+            onFill: (field, from, to, then) => {
+              const op = ownEdit(row, field, from as JsonValue, to as JsonValue)
+              undoing.sent(send(`own ${String(field.id)}`, typeof to === 'string' ? to : null, { edit: [op] }, saved(then)).answer)
+            },
+            onPick: (field, { add, remove }) => {
+              const op = ownEdit(row, field, null, { add: [...add], remove: [...remove] })
+              undoing.sent(send(`own ${String(field.id)}`, null, { edit: [op] }, saved(nothing)).answer)
+            },
+          },
+          reactions: {
+            refused: (to) => {
+              const status = Object.entries(saving).find(([place, one]) => place.startsWith(reaction(to)) && one?.state === 'refused')?.[1]
+              return status?.state === 'refused' ? status.says : undefined
+            },
+            onIssue: true, all: allEmoji,
+            of: (to) => marksOn(issue.reactions, 'comment' in to ? to.comment : null, (emoji) => isOnItsWay(writing, reaction(to) + emoji)),
+            onReact: (to, mark, then) => { react(to, mark, true, then) },
+            onTakeBack: (to, mark, then) => { react(to, mark, false, then) },
+          },
+          snooze: {
+            snoozed: snoozed.get(id) ?? null,
+            onSnooze: (op) => { undoing.sent(send('snooze', null, { owner: { snooze: { id, ...op, wake: false } } }, saved(nothing)).answer) },
+            onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
+          },
+          starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
+        }}
+        onRestoreFile={(fileId) => {
+          undoing.sent(send(placeOf('file', fileId), null, { owner: { put_back: [{ kind: 'file', id: String(fileId) }] } }, (back) => {
+            if (back) undoing.noted(back.events, [id], 'Restored file from Trash.')
+          }).answer)
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)
@@ -350,7 +469,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         }}
         onTrashComment={(comment) => {
           undoing.sent(send(placeOf('comment', comment), null, { owner: { trash: [{ kind: 'comment', id: String(comment) }] } }, (events) => {
-            if (events) undoing.changed('The comment is in the trash.', events, [id])
+            if (events) undoing.changed('Moved comment to Trash.', events, [id])
           }).answer)
         }}
         onEndClaim={(whose) => {
@@ -374,21 +493,29 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           else changeTie(tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
         }}
         onMoveTeam={teams.length > 1 ? () => { setMoving(true) } : undefined}
+        onSaveTemplate={issue.outside ? undefined : (name) => saveTemplate(null, {
+          id: 0, team: issue.team, name, shape: {
+            title: issue.title, description: issue.description, done_means: issue.done_means.map((line) => line.text),
+            kind: issue.type, priority: issue.priority, project: issue.project, labels: issue.labels,
+            owner: issue.owners.find((name) => name === 'owner' || crewOf(everybody, issue.team).some((one) => one.name === name)) ?? null, default_for: 'nobody',
+          },
+        })}
         onCopyMarkdown={() => {
           copyLater(id, store.call({ window: { as_text: { id } } }))
         }}
         onCopyBranch={() => {
-          copyLater('The name of its branch', Promise.resolve(issue.branch_name))
+          copyLater('Branch name', Promise.resolve(issue.branch_name))
         }}
         onTrash={() => {
           undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
             const now = store.calledNow(id)
-            if (events) undoing.changed(`${now} is in the trash.`, events, [now])
+            if (events) undoing.changed(`Moved ${now} to Trash.`, events, [now])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
             if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
           }).answer)
         }}
       />
+      </PagesAround>
       <HistoryTexts texts={texts} onUndo={undo} isUndoing={!!texts.line && takingBack.undoing.includes(texts.line.event)} off={off} />
       {question}
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}

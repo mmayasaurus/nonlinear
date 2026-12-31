@@ -37,6 +37,20 @@ const FILES: [&str; 20] = [
 
 #[test]
 fn taking_away_gives_back_the_same_bytes() {
+    for program in [AiProgram::Muse, AiProgram::Grok] {
+        let groups = hook_groups(program, NON, None);
+        let before = r#"{"schema_version":1, "keep":true}"#;
+        let added = add(Some(before), program, &groups).unwrap();
+        assert_eq!(take_away(&added.text, program).unwrap().text, before);
+        if program == AiProgram::Muse {
+            let new = add(None, program, &groups).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&new.text).unwrap()["schema_version"],
+                1
+            );
+            assert!(add(Some(r#"{"schema_version":2}"#), program, &groups).is_err());
+        }
+    }
     let groups = groups();
     for before in FILES {
         let added = add(Some(before), CLAUDE, &groups).unwrap();
@@ -294,15 +308,18 @@ fn it_is_said_how_many_hooks_of_others_move() {
 #[test]
 fn what_cant_be_understood_is_left_alone_and_never_quoted() {
     for (text, says) in [
-        ("", "isn't valid JSON"),
+        ("", "Invalid JSON"),
         ("{\n  // a comment\n}", "line 2"),
-        ("{\"secret\": oops}", "isn't valid JSON"),
-        ("{\"a\":1,}", "isn't valid JSON"),
+        ("{\"secret\": oops}", "Invalid JSON"),
+        ("{\"a\":1,}", "Invalid JSON"),
         ("[]", "not settings"),
-        ("{\"hooks\": []}", "aren't written"),
-        ("{\"hooks\": {\"Stop\": {}}}", "aren't written"),
-        ("{\"hooks\": {}, \"hooks\": {}}", "twice"),
-        ("{\"hooks\": {\"Stop\": [], \"Stop\": []}}", "twice"),
+        ("{\"hooks\": []}", "format of these hooks"),
+        ("{\"hooks\": {\"Stop\": {}}}", "format of these hooks"),
+        ("{\"hooks\": {}, \"hooks\": {}}", "duplicate entry"),
+        (
+            "{\"hooks\": {\"Stop\": [], \"Stop\": []}}",
+            "duplicate entry",
+        ),
         ("\u{feff}{}", "byte order mark"),
     ] {
         let why = add(Some(text), CLAUDE, &groups()).unwrap_err().0;

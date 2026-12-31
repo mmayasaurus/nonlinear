@@ -9,7 +9,9 @@ use super::{Canvas, get, thing, undo::Before};
 use crate::sizes::{LINE, NAME, at_most};
 use crate::{Actor, CoreError, Ctx, Field, Store, Tx, views::shown};
 
-fn invalid(message: &str) -> CoreError {
+const SCREEN: &str = "Send a screen as an HTML file with non canvas screen.";
+
+pub(super) fn invalid(message: &str) -> CoreError {
     CoreError::Invalid(message.into())
 }
 
@@ -22,7 +24,7 @@ pub(super) fn id_of(body: &Value) -> Result<&str, CoreError> {
                 && !s.starts_with('#')
                 && nonlinear_wire::is_readable_line(s)
         })
-        .ok_or_else(|| invalid("Give each shape a short ID that doesn’t start with #."))
+        .ok_or_else(|| invalid("Choose a short shape ID that doesn’t start with #."))
 }
 
 /// A picture that was touched up has its original with it, and what was cut out of that. Both have to
@@ -38,9 +40,7 @@ fn files_of(body: &Value) -> impl Iterator<Item = &str> {
 // element or an embedded object through one of the sketch fields.
 fn sketch(body: &Value) -> Result<(), CoreError> {
     if body["type"] == "screen" {
-        return Err(invalid(
-            "Working screens aren’t available yet. Draw a shape instead.",
-        ));
+        return Err(invalid(SCREEN));
     }
     let fields = body
         .as_object()
@@ -86,22 +86,17 @@ fn sketch(body: &Value) -> Result<(), CoreError> {
 pub(super) fn validate(body: &Value, whole: bool) -> Result<(), CoreError> {
     match body["type"].as_str() {
         Some("rectangle" | "ellipse" | "diamond" | "text" | "line" | "arrow" | "frame") => (),
-        Some("freedraw" | "image") if whole => (),
-        Some("screen") => {
-            return Err(invalid(
-                "Working screens aren’t available yet. Draw a shape instead.",
-            ));
-        }
+        Some("freedraw") if whole => (),
+        // An agent can't name a file in a step: `sketch` refuses it. Its pictures come by `put_picture`.
+        Some("image") if whole || body["fileId"].is_string() => (),
+        Some("screen") => return Err(invalid(SCREEN)),
         _ => {
             return Err(invalid(
                 "Choose a rectangle, ellipse, diamond, text, line, arrow or frame.",
             ));
         }
     }
-    if !body["link"].is_null()
-        || body["isDeleted"] == true
-        || !body["customData"]["screen"].is_null()
-    {
+    if !body["link"].is_null() || body["isDeleted"] == true {
         return Err(invalid(
             "Remove links and embedded content. Use a remove step to delete a shape.",
         ));
@@ -138,7 +133,7 @@ pub(super) fn validate(body: &Value, whole: bool) -> Result<(), CoreError> {
             })
         })
     {
-        return Err(invalid("Give each point two numbers, x and y."));
+        return Err(invalid("Enter x and y coordinates for each point."));
     }
     if body.get("name").is_some_and(|v| !v.is_string())
         || body.get("text").is_some_and(|v| !v.is_string())
@@ -169,15 +164,7 @@ impl Store {
                 return Err(invalid("Send 1 to 500 drawing steps at a time."));
             }
             at_most(LINE, &draw.say, "A summary", "Use a shorter summary.")?;
-            if let Some(note) = draw.note
-                && !tx.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND pin_kind='canvas' AND pin_ref=?2 AND trashed_at IS NULL)",
-                    params![note, draw.canvas],
-                    |r| r.get::<_, bool>(0),
-                )?
-            {
-                return Err(invalid("Choose a note on this canvas."));
-            }
+            check_note(tx.conn, draw.canvas, draw.note)?;
             let mut save = Save::new(tx, &canvas)?;
             for step in &draw.steps {
                 save.step(step, draw.seen)?;
@@ -210,10 +197,27 @@ impl Store {
     }
 }
 
+pub(super) fn check_note(
+    conn: &Connection,
+    canvas: i64,
+    note: Option<i64>,
+) -> Result<(), CoreError> {
+    if let Some(note) = note
+        && !conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND pin_kind='canvas' AND pin_ref=?2 AND trashed_at IS NULL)",
+            params![note, canvas],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(invalid("Choose a note on this canvas."));
+    }
+    Ok(())
+}
+
 pub(super) struct Save<'a> {
-    tx: &'a Tx<'a>,
+    pub(super) tx: &'a Tx<'a>,
     canvas: &'a Canvas,
-    last: u32,
+    pub(super) last: u32,
     ids: BTreeSet<String>,
     before: Vec<Before>,
     numbers: Vec<u32>,
@@ -290,16 +294,16 @@ impl<'a> Save<'a> {
                 });
             }
             if item.gone && !whole {
-                return Err(invalid("That shape was removed. Refresh the canvas."));
+                return Err(invalid("The shape was removed. Refresh the canvas."));
             }
             if let CanvasStep::Change { to, .. } = step {
                 sketch(to)?;
                 let fields = to
                     .as_object()
-                    .ok_or_else(|| invalid("Give the fields to change in an object."))?;
+                    .ok_or_else(|| invalid("Send the fields to change as a JSON object."))?;
                 if fields.keys().any(|k| matches!(k.as_str(), "id" | "type")) {
                     return Err(invalid(
-                        "Keep the shape’s ID, type, file and version. Use remove to take it off the canvas.",
+                        "Keep the shape’s ID, type, file and version. Use a remove step to delete the shape.",
                     ));
                 }
                 body = item.body.clone();
@@ -312,7 +316,7 @@ impl<'a> Save<'a> {
             }
         } else if !matches!(step, CanvasStep::Add(_) | CanvasStep::Whole(_)) {
             return Err(invalid(
-                "That shape isn’t on this canvas. Check its number or name.",
+                "This shape isn’t on the canvas. Check its number or name.",
             ));
         }
         let n = if let Some(item) = &old {
@@ -322,6 +326,10 @@ impl<'a> Save<'a> {
             self.last
         };
         let whole = whole || old.as_ref().is_some_and(|i| i.whole);
+        if old.is_none() {
+            super::screens::bring(self.tx, self.canvas, n, &mut body)?;
+        }
+        super::screens::keep_mark(conn, canvas, old.as_ref(), &mut body)?;
         validate(&body, whole)?;
         if actor != Actor::Owner && body.to_string().len() > 200_000 {
             return Err(invalid("Keep each shape under 200 KB."));
@@ -337,6 +345,7 @@ impl<'a> Save<'a> {
             gone,
             by: String::new(),
             change: 0,
+            screen: None,
         };
         // An old endpoint can outlive its target. Only new bindings have to resolve.
         if item.body["type"] == "arrow" && !gone {

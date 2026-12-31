@@ -7,8 +7,8 @@ stands at the end.
 
 ## What it is
 
-Nonlinear is a list of work for you and your AI agents. An **agent** is an AI that works for you,
-such as Claude or Codex. One piece of work is an **issue**, with a short name such as `ABC-12`.
+Nonlinear is a list of work for you and your AI agents. An **agent** is an AI that works on
+your issues. One piece of work is an **issue**, with a short name such as `ABC-12`.
 Nonlinear shows who is doing what, sees to it that two agents don't take the same issue, and
 collects what needs you.
 
@@ -33,18 +33,18 @@ your agents use the plans that you pay for already.
 2. **Answer five questions** about your name, your first team, a second folder for backups, your AI
    accounts and your first agent. A team is a group of issues that belong together, and its letters begin their names,
    such as `ABC`. Everything but your name can wait.
-3. **Leave the box "Let your agents find Nonlinear" ticked.** It comes with the last question.
-   Without it, your agents can't find the command `non`. Later it is in the menu "Nonlinear" at the top of
-   the screen.
+3. If you see **Link non** on the last step, leave it checked. It puts a link to the app’s `non` command at
+   `~/.local/bin/non` so agents can find it. To add the link later, choose **Nonlinear → Link non…**
+   in the Mac menu bar.
 4. **Look at "Crew and accounts",** at the bottom of the list on the left. Under "AI accounts",
-   each one should say "Signed in with a plan". "Runs on a paid key" means that each request costs
-   money: press "Sign in…" there.
+   choose "Add an account", pick the company and click "Next". Use a program for your agents
+   or an API key for chats. If the program can’t confirm your plan, check it before you start.
 5. **Write your first issue.** Press the key `C`. Say in the title what should be different. Under
    "Done means", write one line for each thing that has to be so at the end. This helps your
    agents the most.
 6. **Start your agent.** On the page "Crew and accounts", open the menu of the agent, choose "Show
-   how to sign on", and copy the text. Open a new session of Claude or Codex in the folder of your
-   project, and paste it. Nonlinear can't start agents for you yet.
+   how to sign on", and copy the text. If you see a Terminal command, run it in your project
+   folder first. Paste the message in a new session of your program.
 7. **Watch the board.** The card moves to "In progress" when the agent claims it.
 8. **Add a second agent** the same way. Give it a name of its own: two sessions never share one.
 
@@ -55,7 +55,7 @@ Two things that help, once it runs:
 
 - **Tell each project about Nonlinear.** The text for that is at the end of
   [the guide for agents](for-agents.md). You can ask an agent to put it into the project.
-- **Hooks,** under "Crew and accounts", can wait. A hook is a small command that Claude or Codex
+- **Hooks,** under "Crew and accounts", can wait. A hook is a small command that your AI program
   runs by itself, so that Nonlinear knows sooner when an agent has stopped. In Claude it works
   from the moment that the agent has signed on, also if the agent knows its name only from the
   text that you pasted. Who signed on from a conversation counts before a name that its folder
@@ -174,7 +174,7 @@ changes while you look. "Go back to this backup…" takes all of Nonlinear back 
 what happened since then isn't in it. Nonlinear first makes a backup of how it is now, so you can
 come back. Until these buttons are built, it can only be done by hand: ask an agent to help.
 
-**What isn't in there:** the code of your projects, and your chats with Claude or Codex. Nonlinear
+**What isn't in there:** the code of your projects, and conversations stored by your AI programs. Nonlinear
 can't bring those back. Your code is safe once it is committed and pushed: git has saved it, and
 GitHub has a copy. Ask an agent: "Is everything committed and pushed?"
 

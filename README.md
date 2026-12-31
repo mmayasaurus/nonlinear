@@ -2,20 +2,16 @@
 
 An issue tracker and workspace for agentic AI work.
 
-**It is early. There is nothing to use yet.** The repository holds the design,
-the plans, drawings of the screens, and the first parts of the program: the core
-with its database, a local server, a command called `non` that talks to it, and
-a Mac app with an icon in the menu bar. They work with test copies only. There
-are no screens and no installer yet.
+**Nonlinear is in development. There’s nothing to download yet.** This repository
+contains the Mac app, its screens, a local server, the database and the `non`
+command, along with design notes, plans and mockups.
 
-## What it is meant to do
+## What you can do
 
-Several agents work at once. Nonlinear is meant to let them claim work without
-taking the same issue twice, ask questions, hand work over, and show proof of
-what they finished.
-
-The first stage is a database, a local server and a command called `non`. There
-is no window in that stage.
+Use the Mac app to organize issues by team and project, see who’s working on
+each issue and review the history. Agents use `non` to claim issues, ask
+questions, hand off work and submit proof. A claim keeps two agents from
+claiming the same issue at once.
 
 - [A guide for whoever owns the work](docs/guide/for-you.md), and
   [a short one for agents](docs/guide/for-agents.md)
@@ -26,47 +22,64 @@ is no window in that stage.
 
 ## How to build
 
-You need [rustup](https://rustup.rs). It picks the right Rust version from
-`rust-toolchain.toml`.
+[rustup](https://rustup.rs) selects the Rust version in `rust-toolchain.toml`.
+To build the Mac app with its screens, use the Node version in `web/.node-version`
+and run these commands from the repository root.
 
 ```sh
-cargo build
-cargo test --workspace
+(cd web && npm ci && npm run build)
+cargo build --locked -p nonlinear-app --features pages
+cargo build --locked -p nonlinear-server -p non
 ```
 
-On macOS, `cargo build` builds `nonlinear-app`, `nonlinear-server` and `non`.
-For just the server and the command, use `cargo build -p nonlinear-server -p non`.
-Set `NONLINEAR_HOME` to a folder for tests. Before running the app, set `HOME` to
-another test folder too, so the Mac saves window positions there. `non --help`
-says how agents use it.
+The last command builds just the server and command-line tool. Run `non --help`
+for the agent commands. On macOS, plain `cargo build` builds all three programs
+without embedding the screens. Use `cargo test --workspace` to run the Rust tests.
 
-The desktop app (`nonlinear-app`) is Mac-only. On Linux, build and test the rest
-of the workspace with `--exclude nonlinear-app`. On GitHub, pull requests run
-most Rust and browser tests on Linux and keep Mac-only checks on Macs; pushes to
-`main` also run the full Rust and browser suites on Macs.
+Use test data for these builds. Set `NONLINEAR_HOME` to a test folder. Before
+starting the app, also set `HOME` to a separate test folder so the Mac saves
+window positions there.
 
-## How to begin again from a backup
+On Linux, add `--workspace --exclude nonlinear-app` to `cargo build` or
+`cargo test`. The desktop app requires macOS. GitHub runs checks based on the
+files in each pull request. Pushes to `main` run the full Linux checks. Every
+eight hours, if `main` has changed, the Mac checks run the full Rust and browser
+suites too.
 
-If the Mac or its data folder is gone, everything is in the newest backup. There is
-no button for this yet, so it is done in the Finder.
+## Restore a backup
 
-1. Quit Nonlinear.
-2. In `~/Library/Application Support`, give the folder `Nonlinear` another name and keep it,
-   if there is one. Then make a new, empty folder `Nonlinear`. (A test copy has its data where
-   `NONLINEAR_HOME` says.)
-3. Find the backups. They are in the folder `backups` of the old data folder, and in the
-   second backup folder, in the folder whose name begins with `nonlinear-backup-`. If there is
-   more than one of those, each has the time in its name at which it was made, and one without
-   a time is older. Take the newest one that has a backup in it. These steps are in there too,
-   in `READ ME.txt`.
-4. Copy `nonlinear.db` out of the newest one into the new folder. When they are sorted by name,
-   the newest is the last one whose name begins with a year. Leave out any whose name ends in
-   `.partial`: it was cut off.
-5. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
-   It has the files of chats too.
-6. Start Nonlinear, and look whether your issues are there. If they aren't, do this again with
-   the backup before, or with an older folder: somebody may have begun with an empty database
-   first. If Nonlinear says that there is no second backup folder, choose it again.
+If Nonlinear opens, go to **Preferences → Backups**. Choose **Preview backup**
+next to the backup you want, then **Restore this backup…**. Nonlinear keeps your
+current data in a folder next to its data folder.
+
+A backup doesn’t include later changes. Some attachments may be missing.
+Backups list saved work folders, but their files are in `states` in the original
+data folder. Keep that folder if you still have it.
+
+### Restore a backup in Finder
+
+Use these steps on another Mac or if the data folder is missing.
+
+1. Quit Nonlinear. If you also run `nonlinear-server` in Terminal, press Control-C
+   there and wait for it to stop.
+2. In `~/Library/Application Support`, rename any existing `Nonlinear` folder and
+   keep it. Make a new, empty folder named `Nonlinear`. For a test copy, use the
+   location set by `NONLINEAR_HOME` instead.
+3. Look in `backups` in the old data folder or in the second backup location,
+   in the folder whose name begins with `nonlinear-backup-`. If there are several
+   folders, use the newest one that contains a backup. The name gives the creation
+   time. Folders without a time are older. You’ll also find these steps in
+   `READ ME.txt` there.
+4. Sort the folders by name. The last one starting with a year is the newest.
+   Skip folders ending in `.partial`. Those backups are incomplete.
+   Copy `nonlinear.db` from the newest backup into the new folder.
+5. Find the `files` folder next to the backups. Copy the entire folder into the
+   new data folder. It contains your attachments. It also contains chat files.
+6. Start Nonlinear and check for your issues. If issues are missing, try the
+   previous backup or an older folder. The database may have been empty when
+   the backup was made. Open an attachment. If it’s missing, quit Nonlinear
+   and repeat step 5. If Nonlinear reports that the second backup folder is
+   missing, select it again.
 
 Leave the backups where they are.
 

@@ -1,3 +1,4 @@
+import { programs } from '../crew/words.ts'
 import type { AccountLimits } from '../../wire/AccountLimits.ts'
 import type { Allowance } from '../../wire/Allowance.ts'
 import type { AskView } from '../../wire/AskView.ts'
@@ -62,9 +63,7 @@ export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewVie
   })
 }
 
-const programNames = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' } as const
-
-const programOf = ({ family, program }: AccountLimits) => family === 'GLM' ? family : programNames[program]
+const programOf = ({ family, program }: AccountLimits) => family === 'GLM' ? family : programs[program].name
 
 const isNothing = ({ read, written, read_again, sessions }: Counts) => read === 0 && written === 0 && read_again === 0 && sessions === 0
 
@@ -84,18 +83,18 @@ export function tokensOf(
     agents: said.agents.map(({ agent, model, counts }) => ({ name: agent.name, portrait: agent.portrait, model, counts })),
     no_agent: said.no_agent,
     programs: [
-      ...said.programs.map(({ program, counts }) => ({ name: programNames[program], counts })),
+      ...said.programs.map(({ program, counts }) => ({ name: programs[program].name, counts })),
       ...[...new Set(others.map(programOf))].map((name) => ({ name, counts: null })),
     ],
     accounts: [
       ...said.programs.flatMap(({ program, accounts }) =>
         accounts
           .filter(({ name, counts }) => name !== null || !isNothing(counts))
-          .map(({ account, name, counts }) => ({ key: `${program} ${String(account)}`, name: name ?? 'An account that you removed', counts })),
+          .map(({ account, name, counts }) => ({ key: `${program} ${String(account)}`, name: name ?? 'Removed account', counts })),
       ),
       ...others.map(({ program, account, name }) => ({ key: `${program} ${String(account)}`, name, counts: null })),
     ],
-    models: said.models.map(({ name, counts }) => ({ name: name ?? 'Not known', counts })),
+    models: said.models.map(({ name, counts }) => ({ name: name ?? 'Unknown', counts })),
     issues: said.issues,
     other_issues: said.other_issues,
     no_issue: said.no_issue,
@@ -110,7 +109,7 @@ export function tokensOf(
     files: said.files,
     missing: said.programs
       .filter(({ not_read, not_understood }) => not_read > 0 || not_understood > 0)
-      .map(({ program, not_read, not_understood }) => ({ program: programNames[program], not_read, not_understood })),
+      .map(({ program, not_read, not_understood }) => ({ program: programs[program].name, not_read, not_understood })),
   }
 }
 

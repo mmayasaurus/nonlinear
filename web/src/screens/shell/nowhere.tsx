@@ -10,32 +10,32 @@ type Nothing = Extract<Leads, { to: 'nowhere' }>
 export function wordsOf({ why, named = '', screen }: Nothing, path: string): { title: string; says: string } {
   switch (why) {
     case 'team':
-      return { title: `There is no team “${named}”`, says: 'It may be in the trash, or the address was written wrong.' }
+      return { title: `There is no team “${named}”`, says: 'It may be in Trash. Check the address.' }
     case 'project':
-      return { title: `There is no project with the number ${named}`, says: 'It may be in the trash, or the address was written wrong.' }
+      return { title: `There is no project with the number ${named}`, says: 'It may be in Trash. Check the address.' }
     case 'issue':
-      return { title: `There is no issue ${named}`, says: 'The address was written wrong: an ID looks like ABC-12.' }
+      return { title: `There is no issue ${named}`, says: 'Check the issue ID. It should look like ABC-12.' }
     case 'page':
       return {
         title: `${screen ? nameOf(screen, { words: {} }) : 'This screen'} has no page “${named}”`,
-        says: 'The address was written wrong, or it is from another version of Nonlinear.',
+        says: 'Check the address. It may be incorrect or from another version of Nonlinear.',
       }
     case 'no team':
       return {
-        title: 'There is no team yet',
+        title: 'No teams yet',
         says: screen
-          ? 'Every issue belongs to a team. Add one, and you can write down the first thing that needs doing.'
-          : 'Every issue belongs to a team, and this version has no page yet that adds one. As soon as there is a team, its issues show here by themselves.',
+          ? 'Add a team to create your first issue. Every issue belongs to a team.'
+          : 'Every issue needs a team. You can’t add a team in this version yet. Issues appear automatically once a team exists.',
       }
     case 'nothing':
       return {
-        title: 'There are no screens here yet',
+        title: 'No screens available yet',
         says: 'They are still being built. Nothing is wrong with your issues, and your agents can go on working.',
       }
     case 'address':
       return {
         title: 'Nothing is at this address',
-        says: `Nonlinear has no screen at ${path}. The address was written wrong, or it is from another version of Nonlinear.`,
+        says: `No screen found at ${path}. Check the address. It may be incorrect or from another version of Nonlinear.`,
       }
   }
 }

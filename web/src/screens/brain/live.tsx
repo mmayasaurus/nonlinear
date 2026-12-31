@@ -122,7 +122,7 @@ function Inside({ project }: { project: ProjectView }) {
       write={store.write}
       onTrash={async (id) => {
         const answer = send({ owner: { trash: [{ kind: 'fact', id: String(id) }] } }, (events) => {
-          undoing.changed('A line of the shared brain is in the trash.', events ?? [], [])
+          undoing.changed('Moved a shared brain entry to Trash.', events ?? [], [])
         })
         undoing.sent(answer)
         await answer

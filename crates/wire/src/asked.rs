@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ListFilter {
+    /// Field name and value, separated by the first equals sign.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     /// A team's prefix.
     pub team: Option<String>,
     pub area: Option<String>,
@@ -25,6 +30,9 @@ pub struct ListFilter {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewIssue {
+    /// Field name and value, separated by the first equals sign.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
     /// The team's prefix. Without one, the only team that whoever asks can work
     /// in, and refused if there are several.
     pub team: Option<String>,
@@ -60,6 +68,9 @@ pub struct NewIssue {
     /// Who owns it from the start: crew members' names, or `owner`.
     #[serde(default)]
     pub owners: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub starts_on: Option<String>,
     /// A day such as `2026-12-31`.
     #[serde(default)]
     pub due_on: Option<String>,
@@ -82,6 +93,14 @@ pub struct NewFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Filed {
+    /// Only its number belongs in a saved reply. Its name can go away with the trash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub template: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete_template: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_triage: bool,
     /// The ID of the issue.
     pub id: String,
     /// The numbers of the events that can be taken back, as `Op::Edit` answers them. There

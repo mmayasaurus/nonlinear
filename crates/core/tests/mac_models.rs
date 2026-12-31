@@ -187,7 +187,7 @@ fn the_history_says_why_a_model_change_cant_be_taken_back() {
         .mac_engine_at(&owner_ctx(), 1, Some(Path::new("/bin/splash")))
         .unwrap();
     let expected = [
-        ("mac_model.add", "new model"),
+        ("mac_model.add", "adding a model"),
         ("mac_model.away", "put away"),
         ("mac_model.back", "brought back"),
         ("mac_model.change", "change to a model"),

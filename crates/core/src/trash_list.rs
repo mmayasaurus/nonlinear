@@ -188,25 +188,34 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         // One that only came with a file says nothing by itself.
         TrashKind::Comment => {
             "SELECT NULL, coalesce(check_mark || ': ', '') || iif(trim(body) = '', coalesce((SELECT iif(emptied_at IS NULL, name,
-                 'a file that was removed for good') FROM attachments
+                 'a file that was permanently removed') FROM attachments
                  WHERE id = attachment_id), ''), body) FROM comments WHERE id = ?1"
         }
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
+        TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::View => "SELECT NULL, name FROM saved_views WHERE id = ?1",
+        TrashKind::OwnField => "SELECT NULL, name FROM own_fields WHERE id = ?1",
+        TrashKind::Message => "SELECT NULL, body FROM messages WHERE id = ?1",
+        TrashKind::Page => "SELECT NULL, name FROM pages WHERE id = ?1",
         TrashKind::Canvas => "SELECT NULL, title FROM canvases WHERE id = ?1",
         TrashKind::Note => "SELECT NULL, body FROM notes WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
+        TrashKind::Look => "SELECT NULL, name FROM looks WHERE id = ?1",
+        TrashKind::Font => "SELECT NULL, name FROM fonts WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let whole = in_group(group.as_deref(), &name);
     Ok(match one.kind {
-        TrashKind::Note | TrashKind::Comment | TrashKind::Fact => cut(&one_line(&whole), BEGINNING),
+        TrashKind::Note | TrashKind::Comment | TrashKind::Message | TrashKind::Fact => {
+            cut(&one_line(&whole), BEGINNING)
+        }
         _ => whole,
     })
 }
@@ -216,11 +225,12 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
 pub(crate) type WentThere = HashMap<(TrashKind, i64), (i64, String)>;
 
 pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError> {
-    // As the index has it, so that no other event is read.
+    // As the index `trashings` has it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'note.trash', 'project.trash', 'team.trash')
+             'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash', 'message.trash',
+             'note.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -310,6 +320,7 @@ fn of_kind(
             "NULL, it.created_by, NULL, NULL, it.outside",
             "AND trashed_with IS NULL",
         ),
+        TrashKind::Message => ("NULL, it.author, NULL, NULL, it.outside", ""),
         TrashKind::Link | TrashKind::Comment => (
             "it.issue_id, it.author, NULL, NULL, it.outside OR
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
@@ -329,7 +340,7 @@ fn of_kind(
         TrashKind::Fact => (
             "NULL, it.author, it.kind,
                  (SELECT name FROM projects WHERE projects.id = it.project_id),
-                 EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
+                 it.outside OR EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
             "",
         ),
         _ => ("NULL, NULL, NULL, NULL, 0", ""),
@@ -419,6 +430,16 @@ fn holds(
                  AND i.trashed_at IS NULL
                  AND (SELECT trashed_at FROM teams WHERE teams.id = i.team_id) IS NULL"
         }
+        (None, TrashKind::Page) => {
+            let sql = "WITH RECURSIVE children(id) AS (
+                SELECT id FROM pages WHERE parent_id=?1
+                UNION SELECT p.id FROM pages p JOIN children c ON p.parent_id=c.id)
+                SELECT count(*) FROM children JOIN pages USING(id) WHERE emptied_at IS NULL";
+            return Ok(Holds {
+                pages: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
+        }
         (None, TrashKind::File) => {
             let sql = "SELECT count(*) FROM attachment_versions WHERE attachment_id = ?1";
             return Ok(Holds {
@@ -453,6 +474,13 @@ fn holds(
                     ..Holds::default()
                 })
             })?);
+        }
+        (None, TrashKind::Font) => {
+            let sql = "SELECT count(*) FROM font_files WHERE font_id = ?1";
+            return Ok(Holds {
+                files: conn.query_row(sql, [id], |r| r.get(0))?,
+                ..Holds::default()
+            });
         }
         (None, _) => return Ok(Holds::default()),
     };
@@ -503,6 +531,7 @@ fn holds(
     );
     let mut holds = conn.query_row(&sql, [id], |r| {
         Ok(Holds {
+            pages: 0,
             open_issues: r.get(0)?,
             finished_issues: r.get(1)?,
             projects: r.get(2)?,
@@ -515,6 +544,34 @@ fn holds(
             ..Holds::default()
         })
     })?;
+    if matches!(kind, TrashKind::Project | TrashKind::Team) {
+        let within = if kind == TrashKind::Project {
+            "p.id=?1"
+        } else {
+            "p.team_id=?1 AND p.trashed_at IS NULL"
+        };
+        holds.messages = conn.query_row(
+            &format!(
+                "SELECT count(*) FROM messages m JOIN rooms r ON r.id=m.room_id
+             JOIN projects p ON p.id=r.project_id WHERE {within} AND m.trashed_at IS NULL"
+            ),
+            [id],
+            |r| r.get(0),
+        )?;
+        let which = if kind == TrashKind::Team {
+            "team_id"
+        } else {
+            "project_id"
+        };
+        holds.pages = conn.query_row(
+            &format!(
+                "SELECT count(*) FROM pages JOIN projects ON projects.id=pages.project_id
+                      WHERE {which}=?1 AND pages.emptied_at IS NULL"
+            ),
+            [id],
+            |r| r.get(0),
+        )?;
+    }
     if kind == TrashKind::Issue {
         // It holds no other issue.
         (holds.open_issues, holds.finished_issues) = (0, 0);
@@ -534,6 +591,11 @@ fn holds(
                     AND team_id IS NULL AND trashed_at IS NULL) FROM projects WHERE id=?1",
                 )?
                 .query_row([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            holds.pages -= conn.query_row(
+                "SELECT count(*) FROM pages WHERE project_id=?1 AND emptied_at IS NULL",
+                [project],
+                |r| r.get::<_, u32>(0),
+            )?;
             holds.projects -= projects;
             holds.facts -= facts;
             holds.project_leads.push((project, prefix));

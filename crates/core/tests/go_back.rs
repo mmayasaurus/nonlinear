@@ -235,7 +235,7 @@ fn is_from_the_backup(store: &Store) {
     assert_eq!(why, "went back");
     let note: String = one(store, "SELECT reason FROM handoffs");
     assert!(
-        note.starts_with("Nonlinear went back to a backup from "),
+        note.starts_with("Nonlinear restored a backup from "),
         "{note}"
     );
     assert!(note.contains("isn't here any more"), "{note}");
@@ -252,7 +252,26 @@ fn is_from_the_backup(store: &Store) {
 #[test]
 fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was_there() {
     let mut p = place();
+    let settings = serde_json::from_value(json!({
+        "name":"Personal","company":"service","limits":{"day":"no","month":"no","month_day":31}
+    }))
+    .unwrap();
+    let key = p
+        .store
+        .save_company_key(&owner_ctx(), None, &settings, None)
+        .unwrap();
+    let seen = p.store.company_key(key).unwrap().row.changed_at;
+    p.store
+        .company_key_state(&owner_ctx(), key, seen, false, None, None)
+        .unwrap();
+    p.store
+        .pick_key_model(&owner_ctx(), key, "model-a")
+        .unwrap();
     let snapshot = worked(&p.store, p.top.path());
+    let seen = p.store.company_key(key).unwrap().row.changed_at;
+    p.store
+        .company_key_state(&owner_ctx(), key, seen, true, None, None)
+        .unwrap();
     p.clock.advance(61_000);
 
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
@@ -294,6 +313,12 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
     p.again();
     assert_eq!(p.store.after_going_back().unwrap(), Some(went.clone()));
     is_from_the_backup(&p.store);
+    // A choice in the backup must not revive permission to spend.
+    assert!(p.store.key_picks().unwrap().is_empty());
+    assert_eq!(
+        p.store.company_key(key).unwrap().row.state,
+        nonlinear_wire::KeyState::Paused
+    );
     let told = notices(&p.store);
     let about: Vec<&String> = told
         .iter()
@@ -438,7 +463,7 @@ fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     let refuse = |folder: &Path| {
         let refused = take_away_leftover(folder).unwrap_err().to_string();
         assert!(
-            refused.contains("isn't one that Nonlinear prepared"),
+            refused.contains("Nonlinear didn’t prepare the folder below for a backup restore."),
             "{refused}"
         );
     };
@@ -518,7 +543,7 @@ fn in_the_moment_after_the_change_the_folder_from_before_is_nobodys_to_take_away
         );
         let refused = take_away_leftover(&waiting).unwrap_err().to_string();
         assert!(
-            refused.contains("isn't one that Nonlinear prepared"),
+            refused.contains("Nonlinear didn’t prepare the folder below for a backup restore."),
             "{refused}"
         );
         let store = open_with(&top, clock.clone());
@@ -679,10 +704,7 @@ fn what_isnt_as_it_was_prepared_changes_nothing() {
     for tried in [&p.data, &snapshot.dir.join("nonlinear.db"), Path::new("")] {
         let refused = p.store.get_ready_to_go_back(tried).unwrap_err();
         assert!(matches!(refused, CoreError::NotFound(_)), "{refused:?}");
-        assert!(
-            refused.to_string().contains("nothing was changed"),
-            "{refused}"
-        );
+        assert!(refused.to_string().contains("Nothing changed"), "{refused}");
     }
     assert_eq!(beside(p.top.path()), [] as [&str; 0]);
 
@@ -690,7 +712,7 @@ fn what_isnt_as_it_was_prepared_changes_nothing() {
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
     let other = Home::open(&p.top.path().join("other")).unwrap();
     let refused = go_back(ready, other).unwrap_err().to_string();
-    assert!(refused.contains("nothing was changed"), "{refused}");
+    assert!(refused.contains("Nothing changed"), "{refused}");
     // What was prepared is taken away again, because nobody goes on with it.
     assert_eq!(beside(p.top.path()), ["other"]);
     assert_eq!(titles(&p.store), whole_before);
@@ -707,7 +729,7 @@ fn what_isnt_as_it_was_prepared_changes_nothing() {
     let refused = go_back(ready, Home::open(&data).unwrap())
         .unwrap_err()
         .to_string();
-    assert!(refused.contains("nothing was changed"), "{refused}");
+    assert!(refused.contains("Nothing changed"), "{refused}");
     assert_eq!(all_in(&data), whole);
     assert_eq!(beside(top.path()), ["moved away", "other"]);
 }
@@ -747,7 +769,10 @@ fn a_damaged_database_is_no_reason_not_to_go_back() {
         ),
         "{told}"
     );
-    assert!(!told.contains("To undo this, go back once more"), "{told}");
+    assert!(
+        !told.contains("To undo this, follow the same steps to restore"),
+        "{told}"
+    );
     // The earlier backups came along all the same.
     assert_eq!(listed(&p.store), [snapshot.at]);
 }
@@ -820,7 +845,7 @@ fn the_owner_is_told_which_attached_files_the_backup_doesnt_have() {
     let told = the_notice(&p.store);
     assert!(
         told.contains(
-            "The backup doesn't have these attached files whole, so they are missing now: \
+            "These attachments are missing because the backup didn't contain complete copies: \
              \"a.txt\". Look for them in that folder."
         ),
         "{told}"
@@ -910,10 +935,7 @@ fn nothing_is_taken_away_from_a_folder_that_changed_after_it_was_looked_at() {
     })
     .unwrap_err()
     .to_string();
-    assert!(
-        refused.contains("nothing in it was taken away"),
-        "{refused}"
-    );
+    assert!(refused.contains("Nothing was removed from it"), "{refused}");
     // The folder from before, under the name of what was prepared, has everything.
     assert_eq!(all_in(&left), whole);
 }
@@ -1024,7 +1046,7 @@ fn a_backup_is_only_kept_from_the_rules_while_nonlinear_goes_back_to_it() {
         .to_string();
     drop(no_room);
     // The backup that was chosen is still there, so this is true.
-    assert!(failed.contains("nothing was changed"), "{failed}");
+    assert!(failed.contains("Nothing changed"), "{failed}");
     assert!(chosen.dir.join("nonlinear.db").is_file());
     assert_eq!(beside(p.top.path()), [] as [&str; 0]);
 
@@ -1052,10 +1074,10 @@ fn nothing_was_changed_is_never_said_when_the_chosen_backup_is_gone() {
         .unwrap_err()
         .to_string();
     assert!(
-        failed.starts_with("Nonlinear didn't go back to the backup."),
+        failed.starts_with("Nonlinear couldn't restore the backup."),
         "{failed}"
     );
-    assert!(!failed.contains("nothing was changed"), "{failed}");
+    assert!(!failed.contains("Nothing changed"), "{failed}");
     assert!(
         failed.contains("The backup that you chose isn't there any more"),
         "{failed}"
@@ -1072,7 +1094,7 @@ fn is_told_to_wait<T: std::fmt::Debug>(refused: Result<T, CoreError>, what: &str
     );
     assert_eq!(
         refused.to_string(),
-        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute."
+        "Nonlinear is restoring a backup. Nothing was saved. Try again in a minute."
     );
 }
 
@@ -1404,7 +1426,7 @@ fn undo_removal(signed_in: bool) {
         .undo(&owner_ctx(), event, None)
         .unwrap_err()
         .to_string();
-    assert!(why.contains("left the folder alone"), "{why}");
+    assert!(why.contains("left the folder unchanged"), "{why}");
     assert_eq!(why.contains("sign-in"), signed_in, "{why}");
 }
 
@@ -1518,8 +1540,8 @@ fn a_claim_from_after_the_backup_is_ended_and_its_agent_hears_why() {
     let said = notice_at(&p, &a).expect("it is told").line;
     assert_eq!(
         said,
-        "Your claim on TST-1 ended less than a minute ago: Nonlinear went back to a backup. \
-         Nobody has it now. If you're still working on it, claim it again."
+        "Your claim on TST-1 ended less than a minute ago: Nonlinear restored a backup. \
+         The issue is unclaimed. If you're still working on it, claim it again."
     );
     assert!(notice_at(&p, &c).unwrap().line.contains(&other));
     // The handoff says that the claim was taken after the backup, and what that means.
@@ -1598,7 +1620,10 @@ fn only_the_run_that_claimed_after_the_backup_hears_the_loss() {
     let hears = |spot| p.store.notice_after(1, Some(spot), None).unwrap();
     assert!(hears(&other).is_none());
     let loss = hears(&mine).unwrap();
-    assert!(loss.line.contains(WENT_BACK), "{loss:?}");
+    assert!(
+        loss.line.contains("Nonlinear restored a backup."),
+        "{loss:?}"
+    );
     p.store.told_in(1, Some(&other), &loss).unwrap();
     assert!(hears(&mine).is_some());
     p.store.told_in(1, Some(&mine), &loss).unwrap();
@@ -1657,12 +1682,18 @@ fn going_back_keeps_an_earlier_shifts_loss_when_another_shift_later_held_the_iss
 
         let hears = |s: &nonlinear_core::Spot| p.store.notice_after(1, Some(s), None).unwrap();
         let lost1 = hears(&spot1).expect("earlier shift from backup still hears it lost the issue");
-        assert!(lost1.line.contains(WENT_BACK), "{lost1:?}");
+        assert!(
+            lost1.line.contains("Nonlinear restored a backup."),
+            "{lost1:?}"
+        );
 
         if claimed_by_second {
             let lost2 = hears(&spot2)
                 .expect("later shift that claimed after the backup also hears it lost the issue");
-            assert!(lost2.line.contains(WENT_BACK), "{lost2:?}");
+            assert!(
+                lost2.line.contains("Nonlinear restored a backup."),
+                "{lost2:?}"
+            );
             p.store.told_in(1, Some(&spot2), &lost2).unwrap();
             assert!(hears(&spot2).is_none());
             assert!(hears(&spot1).is_some());
@@ -1815,7 +1846,7 @@ fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
     goes_back(&mut p, &snapshot);
     let said = p.store.left_out_by_going_back("agent b").unwrap().unwrap();
     assert!(
-        said.starts_with("Nonlinear went back to a backup from "),
+        said.starts_with("Nonlinear restored a backup from "),
         "{said}"
     );
     assert!(
@@ -1947,7 +1978,7 @@ fn the_earlier_backups_come_along_and_going_back_can_be_undone() {
     let told = the_notice(&p.store);
     assert!(
         told.contains(
-            "To undo this, go back once more in the same way, to the backup that Nonlinear made \
+            "To undo this, follow the same steps to restore the backup Nonlinear made \
              today at "
         ),
         "{told}"
@@ -2086,7 +2117,7 @@ fn if_the_backups_cant_come_along_nonlinear_goes_back_without_them() {
     assert_eq!(listed(&p.store), [] as [i64; 0]);
     assert!(notices(&p.store).iter().any(|words| {
         words.starts_with("The backup made just before going back")
-            && words.contains("folder from before")
+            && words.contains("previous data folder")
     }));
     let told = the_notice(&p.store);
     assert!(
@@ -2268,7 +2299,7 @@ fn what_is_in_the_trash_by_now_isnt_an_issue_or_a_comment_since_the_backup() {
     );
     // Taking back a filing puts the issue in the trash too.
     let undone = p.store.undo(&owner(), filed, None).unwrap();
-    assert_eq!(undone.message, format!("{last} is in the trash."));
+    assert_eq!(undone.message, format!("{last} is in Trash."));
     let after = since();
     assert_eq!((after.issues, after.comments), (1, 1), "{after:?}");
     // Nothing that somebody did is left out.
@@ -2385,7 +2416,7 @@ fn while_a_backup_is_made_going_back_is_refused_and_nothing_is_left() {
         .unwrap();
     let refused = refused.into_inner().unwrap().unwrap_err();
     assert!(
-        refused.starts_with("Nonlinear didn't go back to the backup, and nothing was changed."),
+        refused.starts_with("Nonlinear couldn't restore the backup. Nothing changed."),
         "{refused}"
     );
     assert!(
@@ -2419,8 +2450,7 @@ fn the_name_that_is_said_when_it_is_ready_is_the_one_that_the_folder_gets() {
     assert!(the_notice(&p.store).contains(&format!("is in the folder \"{wanted}\"")));
 }
 
-/// What is wrong with a backup is said in the words of going back: nothing was "restored",
-/// and nobody "restores" anything here.
+/// A refusal must say that Nonlinear couldn't restore the backup.
 #[test]
 fn what_is_wrong_with_a_backup_is_said_in_the_words_of_going_back() {
     let p = place();
@@ -2430,9 +2460,9 @@ fn what_is_wrong_with_a_backup_is_said_in_the_words_of_going_back() {
     let refused = || {
         let why = p.store.get_ready_to_go_back(&snapshot.dir).unwrap_err();
         let why = why.to_string();
-        assert!(!why.contains("restore"), "{why}");
+        assert!(!why.contains("go back"), "{why}");
         assert!(
-            why.starts_with("Nonlinear didn't go back to the backup"),
+            why.starts_with("Nonlinear couldn't restore the backup"),
             "{why}"
         );
         assert_eq!(beside(p.top.path()), [] as [&str; 0]);
@@ -2447,7 +2477,7 @@ fn what_is_wrong_with_a_backup_is_said_in_the_words_of_going_back() {
     let why = refused();
     assert!(
         why.contains(
-            "was made by a newer version of Nonlinear. Update Nonlinear, then go back to it."
+            "was made by a newer version of Nonlinear. Update Nonlinear, then restore it."
         ),
         "{why}"
     );
@@ -2467,7 +2497,8 @@ fn what_is_wrong_with_a_backup_is_said_in_the_words_of_going_back() {
     let why = p.store.get_ready_to_go_back(&snapshot.dir).unwrap_err();
     let why = why.to_string();
     assert!(
-        why.starts_with("That isn't one of the backups") && why.contains("nothing was changed"),
+        why.starts_with("That backup isn't in Nonlinear's data folder")
+            && why.contains("Nothing changed"),
         "{why}"
     );
 }
@@ -2492,7 +2523,7 @@ fn a_data_folder_that_isnt_the_one_that_is_held_is_never_changed() {
     let whole = all_in(&moved);
     let refused = go_back(ready, home).unwrap_err().to_string();
     assert!(refused.contains("isn't where it was any more"), "{refused}");
-    assert!(refused.contains("nothing was changed"), "{refused}");
+    assert!(refused.contains("Nothing changed"), "{refused}");
     assert_eq!(all_in(&moved), whole);
     assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
     assert_eq!(beside(top.path()), [] as [&str; 0]);
@@ -2513,7 +2544,7 @@ fn after_the_data_folder_was_moved_nothing_is_begun() {
     let refused = refused.unwrap_err().to_string();
     // It says what was moved and what to do about that, before anything was tried.
     assert!(
-        refused.contains("So Nonlinear didn't go back to the backup, and nothing was changed."),
+        refused.contains("So Nonlinear couldn't restore the backup. Nothing changed."),
         "{refused}"
     );
     assert!(!refused.contains("What went wrong"), "{refused}");
@@ -2548,8 +2579,8 @@ fn a_start_that_is_refused_after_going_back_says_that_it_went_back() {
     fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
     assert!(
         refused.contains(&format!(
-            "Nonlinear went back to a backup just before this. Everything as it was before \
-             that is in the folder \"{name}\", beside the data folder, and nothing in it was \
+            "Nonlinear just restored a backup. Your data from just before the \
+             restore is in the folder \"{name}\", beside the data folder, and nothing in it was \
              changed."
         )),
         "{refused}"
@@ -3750,7 +3781,7 @@ fn a_note_that_cannot_be_saved_gives_up_the_copy() {
             .get_ready_with_failed_note(&to.dir, write)
             .unwrap_err()
             .to_string();
-        assert!(why.contains("nothing was changed"), "{why}");
+        assert!(why.contains("Nothing changed"), "{why}");
         assert!(beside(p.top.path()).is_empty(), "write {write}");
         assert!(!p.store.is_going_back());
     }

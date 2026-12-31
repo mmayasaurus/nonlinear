@@ -1,6 +1,6 @@
 import type { Page, Route } from '@playwright/test'
 import type { Store } from '../src/store/store.ts'
-import { expect, test, type Asks } from './nonlinear.ts'
+import { expect, test, wears, type Asks } from './nonlinear.ts'
 
 const title = (id: string) => ({ name: `The title of ${id}`, exact: true })
 
@@ -50,10 +50,10 @@ test('in a browser the key goes out of the address at once, and the page works',
   const page = await context.newPage()
   await page.goto(nonlinear.withKey('/issues?x=1'))
   await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
-  await expect(page.getByText('Open the app')).toHaveCount(0)
+  await expect(page.getByText('Open the Nonlinear app')).toHaveCount(0)
   expect(page.url()).toBe(`${nonlinear.address}/issues?x=1`)
   await page.reload()
-  await expect(page.getByText('Open the app, and you see your issues there.')).toBeVisible()
+  await expect(page.getByText('Open the Nonlinear app to see your issues. This page only works in the app.')).toBeVisible()
   await context.close()
 })
 
@@ -85,7 +85,7 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await expect(page.getByRole('status').first()).toHaveText('away')
   await expect(page.getByRole('row', { name: 'TST-2' })).toContainText('The second')
   await page.getByRole('textbox', { name: 'A comment' }).fill('Half a sentence')
-  await expect(page.getByLabel('The draft')).toHaveText('Kept only in this window until Nonlinear answers.')
+  await expect(page.getByLabel('The draft')).toHaveText('Only in this window until Nonlinear responds.')
   const field = page.getByRole('textbox', title('TST-1'))
   await field.fill('Typed while it was gone')
   await field.press('Enter')
@@ -250,16 +250,15 @@ test('a file goes there and says how far it is, and only the beginning of it com
 })
 
 test('the page has the owner’s colors before anything of it runs, and no others after that', async ({ nonlinear, openWindow }) => {
-  const choose = (key: string, value: string) => nonlinear.call({ window: { set_pref: { key, value } } })
-  await choose('look.theme', 'indigo')
-  await choose('look.font', 'lexend')
+  const paint = { light: { side: '#fff0f0' }, dark: { side: '#300000' } }
+  await wears(nonlinear.call, { theme: 'indigo', fonts: { app: { built: 'lexend' } }, own: { indigo: paint }, paint })
   for (const [mode, colorScheme, theme] of [
     ['mac', 'dark', 'indigo-dark'],
     ['mac', 'light', 'indigo-light'],
     ['dark', 'light', 'indigo-dark'],
     ['light', 'dark', 'indigo-light'],
   ] as const) {
-    await choose('look.mode', mode)
+    await wears(nonlinear.call, { mode })
     // It is loaded twice, and the second time breaks off what was on its way.
     const page = await openWindow({ colorScheme, mayComplain: true })
     const held: Route[] = []
@@ -269,6 +268,10 @@ test('the page has the owner’s colors before anything of it runs, and no other
     const html = page.locator('html')
     await expect(html).toHaveAttribute('data-theme', theme)
     await expect(html).toHaveAttribute('data-font', 'lexend')
+    // One's own colors are there too, before the page can work anything out.
+    const ground = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--side').trim())
+    const own = theme.endsWith('dark') ? paint.dark.side : paint.light.side
+    expect(await ground()).toBe(own)
     // What the browser paints before our colors are there goes by the choice too.
     await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', mode === 'mac' ? 'light dark' : mode)
     await page.evaluate(() => {
@@ -282,6 +285,7 @@ test('the page has the owner’s colors before anything of it runs, and no other
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
     const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
+    expect(await ground()).toBe(own)
   }
 })
 
@@ -401,7 +405,7 @@ test('a title that somebody else changed while the owner was typing isn’t writ
   await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
   // Once the screen that shows it by itself is gone, the window asks which of the two stays.
   await page.getByRole('button', { name: 'Go elsewhere' }).click()
-  await expect(page.getByRole('button', { name: 'Keep what’s there' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep current' })).toBeVisible()
   expect((await nonlinear.call({ view: { id: 'TST-1' } })).title).toBe('What the agent wrote meanwhile')
   await page.getByRole('button', { name: 'Use mine' }).click()
   await expect(page.getByRole('row', { name: 'TST-1' })).toContainText('What the owner types')

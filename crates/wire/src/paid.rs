@@ -9,54 +9,6 @@ use crate::AiProgram;
 /// A program on the Mac can't put a profile here by mistake.
 pub const NO_PROFILES: &str = "/var/empty";
 
-/// Keys that are paid for by use, and what else goes before the sign-in of the owner's
-/// plan, by whose program reads it. A token that belongs to a plan stays.
-pub const PAID: [(&str, &[&str]); 3] = [
-    (
-        "Claude Code",
-        &[
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "ANTHROPIC_BASE_URL",
-            "ANTHROPIC_CUSTOM_HEADERS",
-            "ANTHROPIC_PROFILE",
-            "ANTHROPIC_CONFIG_DIR",
-            "ANTHROPIC_FEDERATION_RULE_ID",
-            "ANTHROPIC_ORGANIZATION_ID",
-            "ANTHROPIC_AWS_API_KEY",
-            "ANTHROPIC_FOUNDRY_API_KEY",
-            "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
-            "AWS_BEARER_TOKEN_BEDROCK",
-            "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-            "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-            "CLAUDE_CODE_USE_BEDROCK",
-            "CLAUDE_CODE_USE_FOUNDRY",
-            "CLAUDE_CODE_USE_MANTLE",
-            "CLAUDE_CODE_USE_VERTEX",
-        ],
-    ),
-    (
-        "Codex",
-        &[
-            "OPENAI_API_KEY",
-            "CODEX_API_KEY",
-            "OPENAI_FEDERATION_RULE_ID",
-        ],
-    ),
-    (
-        "Google's programs",
-        &[
-            "GEMINI_API_KEY",
-            "GOOGLE_API_KEY",
-            "GOOGLE_GEMINI_BASE_URL",
-            "CODE_ASSIST_ENDPOINT",
-            "GOOGLE_GENAI_USE_VERTEXAI",
-            "GOOGLE_GENAI_USE_ENTERPRISE",
-            "AGY_ADC_AUTH",
-        ],
-    ),
-];
-
 /// What each program takes before the sign-in in its folder. Whoever starts one for an account
 /// that has a folder of its own takes this out too, or it would run on the plan that the
 /// owner's shell has a token for. With the usual sign-in it stays: the owner has put it there.
@@ -69,22 +21,28 @@ pub const PAID: [(&str, &[&str]); 3] = [
 /// `take_out_paid` also hides Anthropic profiles. A program can have something else that
 /// goes first, such as an organization's gateway in its settings. That stays.
 pub fn before_the_folder(program: AiProgram) -> &'static [&'static str] {
-    match program {
-        AiProgram::Claude => &["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"],
-        AiProgram::Codex => &["CODEX_ACCESS_TOKEN"],
-        AiProgram::Antigravity => &[],
-    }
+    program.facts().before
 }
 
-/// The names of all variables in `PAID`.
+/// The names that can select a paid service, including when another program starts it.
 pub fn paid() -> impl Iterator<Item = &'static str> {
-    PAID.iter().flat_map(|(_, names)| names.iter().copied())
+    AiProgram::ALL
+        .into_iter()
+        .flat_map(|program| program.facts().paid.iter().copied())
 }
 
 /// Takes out what can cost money by use. Says whether Anthropic profiles were hidden.
 /// Only `non run --keep-env` names anything to keep.
 pub fn take_out_paid(command: &mut Command, keep: &[String]) -> bool {
     let mut hidden = false;
+    // Provider names are chosen by the owner, so the full names aren't known at build time.
+    for (name, _) in std::env::vars_os() {
+        if strip_by_prefix(name.as_encoded_bytes())
+            && !keep.iter().any(|kept| name == kept.as_str())
+        {
+            command.env_remove(name);
+        }
+    }
     for name in paid().filter(|name| !keep.iter().any(|kept| kept == name)) {
         if name == "ANTHROPIC_CONFIG_DIR" {
             // Any program can start Claude Code. Without this name it looks in the
@@ -96,4 +54,13 @@ pub fn take_out_paid(command: &mut Command, keep: &[String]) -> bool {
         }
     }
     hidden
+}
+
+pub fn strip_by_prefix(name: &[u8]) -> bool {
+    AiProgram::ALL.iter().any(|p| {
+        p.facts()
+            .strip_prefixes
+            .iter()
+            .any(|prefix| name.starts_with(prefix.as_bytes()))
+    })
 }

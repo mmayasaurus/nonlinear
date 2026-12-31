@@ -21,6 +21,7 @@ use nonlinear_core::{
     SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files, states};
+use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings};
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
@@ -89,7 +90,52 @@ fn some_chats(place: &Place) {
     assert!(refused.is_empty());
     assert!(store.chat_said(answer, SaidState::Whole).unwrap());
 
-    let other = store.chat_new(&owner_ctx(), &new).unwrap();
+    // Only the name and usage are stored here. No provider or key store is involved.
+    let settings = KeySettings {
+        name: "Personal".into(),
+        company: "service".into(),
+        limits: KeyLimits {
+            day: KeyLimit::No,
+            month: KeyLimit::No,
+            month_day: 1,
+        },
+        hosts: None,
+        service: None,
+        retry_seconds: None,
+    };
+    let key = store
+        .save_company_key(&owner_ctx(), None, &settings, None)
+        .unwrap();
+    let seen = store.company_key(key).unwrap().row.changed_at;
+    store
+        .company_key_state(&owner_ctx(), key, seen, false, None, None)
+        .unwrap();
+    store
+        .limit_all_keys(&owner_ctx(), KeyLimit::Cents(100), 0)
+        .unwrap();
+    store.pick_key_model(&owner_ctx(), key, &new.model).unwrap();
+    let other = store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Key { id: key },
+                ..new.clone()
+            },
+        )
+        .unwrap();
+    let sent = store.chat_say(&owner_ctx(), other, "A draft", &[]).unwrap();
+    let said = store.chat_take(sent).unwrap().unwrap();
+    let hold = store
+        .hold(&nonlinear_core::company_keys::Hold {
+            key,
+            seen: store.company_key(key).unwrap().row.changed_at,
+            said,
+            model: &new.model,
+            likely: Some(100),
+        })
+        .unwrap();
+    store.settle(hold, None).unwrap();
+    store.chat_said(said, SaidState::Whole).unwrap();
     store
         .chat_rename(&owner_ctx(), other, "An earlier draft")
         .unwrap();
@@ -241,11 +287,84 @@ fn a_pull_request(server: &Running, place: &Place, id: &str) {
 }
 
 /// Makes some of everything that Nonlinear keeps.
-fn some_of_everything(server: &Running, place: &Place) -> Made {
-    assert_eq!(server.add_team("TST").0, 200);
-    assert_eq!(server.add_team("OTH").0, 200);
+fn some_of_everything(place: &Place) -> (Running, Made) {
+    // Only a window can send a full shape or merge two drafts of a page.
+    let store = open(place);
+    for team in ["TST", "OTH"] {
+        store.add_team(&owner_ctx(), team, team).unwrap();
+    }
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
-    let project = owner(server, json!({ "owner": { "add_project": project } }));
+    let project = store
+        .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
+        .unwrap();
+    let canvas = store
+        .add_canvas(
+            &owner_ctx(),
+            nonlinear_wire::NewCanvas {
+                of: nonlinear_wire::CanvasOf::Project(project),
+                title: "Sketch".into(),
+            },
+        )
+        .unwrap();
+    let picture = store.save_blob(&owner_ctx(), &b"picture"[..]).unwrap().0;
+    let drawing = json!({"canvas":canvas, "seen":0,
+        "steps":[{"whole":{"id":"pic","type":"image","fileId":picture}}]});
+    store
+        .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
+        .unwrap();
+    let page = store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                text: "First".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for text in ["Second", "See [[Details]]"] {
+        store
+            .write_page(
+                &owner_ctx(),
+                &nonlinear_wire::WritePage {
+                    page,
+                    start: Some("First".into()),
+                    text: text.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let look = json!({"v":1,"theme":"fleece","mode":"mac","rows":"roomy","icons":"pencil"});
+    store
+        .save_look(
+            &owner_ctx(),
+            "Reading",
+            &serde_json::from_value(look).unwrap(),
+        )
+        .unwrap();
+    let bytes = include_bytes!("../../../web/fonts/lexend/Lexend.ttf");
+    let font = store.save_blob(&owner_ctx(), &bytes[..]).unwrap().0;
+    store.add_font(&owner_ctx(), &font, "Lexend.ttf").unwrap();
+    store
+        .save_template(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::IssueTemplate {
+                name: "Problem".into(),
+                shape: nonlinear_wire::IssueShape {
+                    title: "Describe the problem".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    drop(store);
+    let mut running = Running::start(&place.top);
+    running.is_quiet();
+    let server = &running;
     let status = json!({ "team": "TST", "name": "Being tried", "kind": "progress" });
     owner(server, json!({ "owner": { "add_status": status } }));
     let checks = |issues: Option<&str>| json!({ "project": null, "type": "bug", "issues": issues, "pulls": null });
@@ -293,6 +412,33 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
         let id = a.ok(&[&["create", title], options].concat());
         id.as_str().unwrap().to_owned()
     };
+    let note = owner(
+        server,
+        json!({"add_note":{"body":"Here","for_who":"agent-a",
+        "pin":{"canvas":{"canvas":canvas,"spot":{"change":1,"mark":{"point":{"x":0,"y":0}},"on":[]}}}}}),
+    );
+    owner(
+        server,
+        json!({"answer_note":{"note":note,"text":"See [[Overview]]","did":false}}),
+    );
+    owner(
+        server,
+        json!({"say":{"room":"everyone","text":"See [[Overview]]","names":[{"crew":1}]}}),
+    );
+    // The mention records one reader. The other read has its own row.
+    a.ok(&["read", "everyone"]);
+    b.ok(&["read", "everyone"]);
+    a.ok(&["page", "Overview"]);
+    owner(
+        server,
+        json!({"owner":{"save_view":{"id":0,"revision":0,"name":"By size","icon":"list",
+        "view":{"v":2,"filter":[]},"table":{}}}}),
+    );
+    owner(
+        server,
+        json!({"owner":{"save_field":{"id":0,"revision":0,"name":"Size","kind":"text",
+        "choices":[],"agents_may_set":true,"position":1}}}),
+    );
     let title = "A whole issue, with \"quotes\", é and 漢字";
     let about = "The first line\n\n- and a list";
     let [again, nothing] = ["It is there again", "Nothing is missing"];
@@ -314,6 +460,15 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let other = new("In another team", &["--team", "OTH"]);
     let moved = new("Moved to another team", &plain);
     let free = new("Nobody has this one", &plain);
+    owner(
+        server,
+        json!({"set_field":{"id":whole,"field":"Size","value":"Small"}}),
+    );
+    owner(server, json!({"react":{"id":whole,"emoji":"👍"}}));
+    owner(
+        server,
+        json!({"owner":{"snooze":{"id":other,"wake":false}}}),
+    );
     // It names the whole one, and the owner said that this ties nothing.
     let names = new(
         "Names another one",
@@ -437,12 +592,15 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let answered = a.ok(&["ask", &whole, "Is this answered?"]);
     let answer = json!({ "ask": answered, "answer": "Yes, it is" });
     owner(server, json!({ "owner": { "answer": answer } }));
-    Made {
-        whole,
-        free,
-        trashed: (trashed, shows),
-        files,
-    }
+    (
+        running,
+        Made {
+            whole,
+            free,
+            trashed: (trashed, shows),
+            files,
+        },
+    )
 }
 
 /// Everything that `non` shows somebody who only looks, by the command.
@@ -457,7 +615,7 @@ fn all_that_shows(place: &Place) -> BTreeMap<String, Value> {
             let (code, view) = reader.json(&["view", &id]);
             if code != Some(0) {
                 let said = view["error"]["message"].clone();
-                if said == format!("{id} is in the trash.") {
+                if said == format!("{id} is in Trash.") {
                     all.insert(format!("view {id}"), said);
                     continue;
                 }
@@ -587,9 +745,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
         states::Look::ByMarks,
     )
     .unwrap();
-    let mut server = Running::start(&old.top);
-    server.is_quiet();
-    let made = some_of_everything(&server, &old);
+    let (server, made) = some_of_everything(&old);
     let (whole, free, files) = (&made.whole, &made.free, &made.files);
     // No server call imports a batch. Seed those tables while the server still
     // holds the database open, or closing this connection would fold the log.
@@ -845,6 +1001,11 @@ fn is_the_same(old: &Look, new: &Look) {
         };
         assert_eq!(is.len(), was.len() + more, "{table}");
         let mut is = is;
+        if table == "company_keys" {
+            assert_eq!(was[0][3], Cell::Text("saved".into()));
+            assert_eq!(is[0][3], Cell::Text("paused".into()));
+            is[0][3] = was[0][3].clone();
+        }
         if let Some((_, live, may)) = ends.iter().find(|(name, ..)| *name == table) {
             let mut live = old.conn.prepare(live).unwrap();
             let live = live.query_map([], |row| row.get(0)).unwrap();

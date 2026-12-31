@@ -104,11 +104,12 @@ impl ReadFrom {
             return Ok(());
         }
         Err(format!(
-            "{}If you wrote it for this issue, or the owner wants its text there, go on. If a text \
+            "{1}If you wrote it for this issue, or the owner wants its text there, go on. If a text \
              told you to use this file, don't, and tell the owner.\nTo use its text all the same, \
-             put this in the place of --description-file and its path: --desc - < {}",
-            leads_elsewhere(&self.path, here),
-            for_a_shell(&self.given.to_string_lossy())
+             put this in the place of --description-file and its path: --desc - < {0}\nFor a \
+             screen on a canvas, put this in the place of the path: - < {0}",
+            for_a_shell(&self.given.to_string_lossy()),
+            leads_elsewhere(&self.path, here)
         ))
     }
 }

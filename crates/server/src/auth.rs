@@ -59,9 +59,12 @@ pub(crate) enum Address<'a> {
     FetchFile(&'a str),
     /// What changed, as it happens.
     Changes,
+    Folder(&'a str),
     Words,
     /// The page. Every screen has an address of its own, and the same file is there.
     Page,
+    /// The empty page that a screen on a canvas is shown in.
+    Frame,
     /// A file that the page is made of, by its name under `/assets/`.
     Asset(&'a str),
     /// Nothing is there, where programs ask.
@@ -82,12 +85,24 @@ impl<'a> Address<'a> {
         if let Some(sha) = path.strip_prefix("/v1/blobs/") {
             return Address::FetchFile(sha);
         }
+        if has_window
+            && let Some(n) = path
+                .strip_prefix("/v1/folders/")
+                .and_then(|p| p.strip_suffix("/live"))
+            && n.len() == 64
+            && n.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Address::Folder(n);
+        }
         if !has_window || path == "/v1" || path.starts_with("/v1/") {
             return match path {
                 "/v1/changes" if has_window => Address::Changes,
                 "/v1/words" if has_window => Address::Words,
                 _ => Address::NoCall,
             };
+        }
+        if path == pages::FRAME {
+            return Address::Frame;
         }
         match path.strip_prefix("/assets/") {
             Some(name) if pages::is_a_file(name) => Address::Asset(name),
@@ -104,8 +119,10 @@ impl<'a> Address<'a> {
             Address::SaveFile => "save file",
             Address::FetchFile(_) => "fetch file",
             Address::Changes => "changes",
+            Address::Folder(_) => "folder changes",
             Address::Words => "chat words",
             Address::Page => "page",
+            Address::Frame => "frame of a screen",
             Address::Asset(_) => "part of the page",
             Address::NoCall | Address::NoPage => "unknown address",
         }
@@ -119,8 +136,10 @@ impl<'a> Address<'a> {
             Address::Health
             | Address::FetchFile(_)
             | Address::Changes
+            | Address::Folder(_)
             | Address::Words
             | Address::Page
+            | Address::Frame
             | Address::Asset(_)
             | Address::NoCall
             | Address::NoPage => Method::GET,
@@ -134,9 +153,9 @@ impl<'a> Address<'a> {
         match self {
             Address::SaveFile => Some(Needs::Works),
             Address::FetchFile(_) => Some(Needs::Looks),
-            Address::Changes | Address::Words => Some(Needs::Shows),
+            Address::Changes | Address::Words | Address::Folder(_) => Some(Needs::Shows),
             Address::Call => None,
-            Address::Health | Address::Page | Address::Asset(_) => None,
+            Address::Health | Address::Page | Address::Frame | Address::Asset(_) => None,
             Address::NoCall | Address::NoPage => None,
         }
     }
@@ -144,11 +163,16 @@ impl<'a> Address<'a> {
     /// Whether it matters whose key came along.
     pub(crate) fn needs_a_key(self) -> bool {
         match self {
-            Address::Health | Address::Page | Address::Asset(_) | Address::NoPage => false,
+            Address::Health
+            | Address::Page
+            | Address::Frame
+            | Address::Asset(_)
+            | Address::NoPage => false,
             Address::Call
             | Address::SaveFile
             | Address::FetchFile(_)
             | Address::Changes
+            | Address::Folder(_)
             | Address::Words
             | Address::NoCall => true,
         }
@@ -187,14 +211,17 @@ pub(crate) enum No {
 /// It says nothing about what they may do there. That is `Address::needs`, and for a call
 /// what the call itself needs.
 pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Result<(), No> {
-    use Address::{Asset, Call, Changes, FetchFile, Health, NoCall, NoPage, Page, SaveFile, Words};
+    use Address::{
+        Asset, Call, Changes, FetchFile, Folder, Frame, Health, NoCall, NoPage, Page, SaveFile,
+        Words,
+    };
     use Source::{Elsewhere, OurPage, Program, Typed};
     match (address, from, who) {
         // Whatever it asks for and whatever it brings along.
         (_, Elsewhere, _) => Err(No::WebPage),
 
         // These hold nothing private. A browser has to have them before it has a key.
-        (Page | Asset(_), Program | OurPage | Typed, _) => Ok(()),
+        (Page | Frame | Asset(_), Program | OurPage | Typed, _) => Ok(()),
         (NoPage, Program | OurPage | Typed, _) => Err(No::Nothing),
 
         // For programs that look for the server.
@@ -215,10 +242,12 @@ pub(crate) fn judge(address: Address, from: Source, who: Option<Caller>) -> Resu
         (Call | SaveFile | FetchFile(_), OurPage, Some(Caller::Window)) => Ok(()),
         (Call | SaveFile | FetchFile(_), Program, Some(_)) => Ok(()),
 
-        (Changes | Words, OurPage | Program, Some(Caller::Window)) => Ok(()),
-        (Changes | Words, Program, Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_))) => {
-            Err(No::OnlyTheWindow)
-        }
+        (Changes | Words | Folder(_), OurPage | Program, Some(Caller::Window)) => Ok(()),
+        (
+            Changes | Words | Folder(_),
+            Program,
+            Some(Caller::Owner | Caller::ReadOnly | Caller::Crew(_)),
+        ) => Err(No::OnlyTheWindow),
 
         (NoCall, OurPage | Program, Some(_)) => Err(No::Nothing),
     }
@@ -291,9 +320,8 @@ pub(crate) fn unknown_key(from: Source) -> Refusal {
         StatusCode::UNAUTHORIZED,
         match from {
             Source::OurPage => {
-                "Nonlinear was started again since this window was opened, so nothing can be \
-                 saved from it any more. Copy what isn’t saved, then close the window and open a \
-                 new one."
+                "Nonlinear restarted. This window can no longer save changes. Copy your unsaved \
+                 work, then close this window and open a new one."
             }
             Source::Program | Source::Typed | Source::Elsewhere => UNKNOWN_KEY,
         },

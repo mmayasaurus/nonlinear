@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
+import { taskCounts } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { changesOf } from '../../store/ops.ts'
@@ -25,7 +26,7 @@ import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { useFoldersCard } from './live-folders.tsx'
 import { WorkStrip } from './work-strip.tsx'
 
@@ -47,7 +48,7 @@ type Open =
 /** Of somebody who is new, until their work is asked for as well. */
 const noWork: AgentWork = { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [] }
 
-function useMembers() {
+export function useMembers() {
   const { crew } = useBasics()
   // Who is on shift changes with the time alone, so the store asks for it anew each minute.
   const { answer, problem } = useAnswer(CREW, byWork)
@@ -90,6 +91,16 @@ export function LiveCrew() {
   const off = useNotNow()
   const links = useCrewLinks()
   const { members, answer, problem } = useMembers()
+  const store = useStore()
+  const undoing = useUndoing()
+  const move = useSend(undoing.sent)
+  const onAskAgain = () => { askAgain(store, ACCOUNTS) }
+  const { answer: counts, problem: countsProblem } = useAnswer({ window: 'running_counts' }, { parts: ['running', 'crew'] })
+  const running = new Map(counts?.map(({ agent, helpers, commands }) => [agent, taskCounts(helpers, commands, true)]))
+  const total = taskCounts(
+    counts?.reduce((n, one) => n + one.helpers, 0) ?? 0,
+    counts?.reduce((n, one) => n + one.commands, 0) ?? 0,
+  )
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
@@ -124,11 +135,25 @@ export function LiveCrew() {
     )
   }
   const member = members.find((one) => String(one.crew.id) === chosen)
-  const form = { crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
+  const form = { onAskAgain, crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>
       <CrewPage
         members={members}
+        onAskAgain={onAskAgain}
+        moving={move.isSaving}
+        moveRefused={move.refused}
+        onMoveChanged={move.changed}
+        onMove={(agents, target, done) => {
+          const account = { program: target.program, id: target.id }
+          move.send({ window: { move_crew: { crew: agents.map(({ id }) => id), account } } }, (events) => {
+            done()
+            undoing.changed(`Moved ${String(agents.length)} ${agents.length === 1 ? 'agent' : 'agents'} to ${target.label}.`, events ?? [], [])
+          })
+        }}
+        running={running}
+        total={total}
+        countsProblem={countsProblem}
         retired={retired}
         accounts={accounts ?? []}
         links={links}
@@ -137,7 +162,7 @@ export function LiveCrew() {
         writing={writing}
         drop={drop}
         chosen={member?.crew.id ?? null}
-        beside={member && <Beside member={member} onClose={() => { choose('') }} />}
+        beside={member && <Beside member={member} running={running.get(member.crew.id)} onClose={() => { choose('') }} />}
         onAdd={() => { setOpen({ what: 'add' }) }}
         onChange={({ id }) => { setOpen({ what: 'change', id }) }}
         onShowSignOn={(one) => { setOpen({ what: 'sign-on', crew: one }) }}
@@ -178,7 +203,7 @@ export function LiveCrew() {
 
 /** The work of one agent, all of it: the list has only what each of them does now. Who that is,
     and when they were last heard from, is as the list has it, so the two never disagree. */
-function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
+export function Beside({ member, onClose, extra, running }: { member: CrewMember; running?: string | undefined; onClose?: (() => void) | undefined; extra?: ReactNode }) {
   const { teams } = useBasics()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
   // An answer from before stays while the next one is on its way, also if that one fails.
@@ -188,11 +213,12 @@ function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }
     ? { ...answer, crew: { ...member.crew, on_shift: answer.crew.on_shift } }
     : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={shown} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} place="crew-work" />
+  return <WorkStrip member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work" />
 }
 
 interface FormProps {
   form: {
+    onAskAgain: () => void
     crew: readonly CrewView[]
     retired: Parameters<typeof AgentForm>[0]['retired']
     accounts: readonly AccountView[] | undefined

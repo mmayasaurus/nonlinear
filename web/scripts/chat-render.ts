@@ -333,7 +333,7 @@ export function mountOrUpdate(el: ReactElement, prev: Fiber | undefined, parentD
   dom.tabIndex = typeof props['tabIndex'] === 'number' ? props['tabIndex'] : -1
   dom.attrs = {}
   for (const [name, value] of Object.entries(props)) {
-    if (name.startsWith('data-') && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) dom.attrs[name] = String(value)
+    if ((name.startsWith('data-') || name === 'aria-haspopup') && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) dom.attrs[name] = String(value)
   }
   dom.onFocus = typeof props['onFocus'] === 'function' ? (props['onFocus'] as () => void) : undefined
   dom.onBlur = typeof props['onBlur'] === 'function' ? (props['onBlur'] as () => void) : undefined

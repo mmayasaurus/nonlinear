@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { later } from '../../parts/days.ts'
-import { cutsIn, headingsIn, leftOf, middleAt, monthsIn, monthsSaid, numbersIn, PIXELS, shownIn, turned, weeksIn, type Scale } from './scale.ts'
+import { cutsIn, headingsIn, leftOf, middleAt, monthsIn, monthsSaid, numbersIn, PIXELS, railMiddleAt, railMiddleBy, railOf, shownIn, turned, weeksIn, type Scale } from './scale.ts'
 
 const scale = (zoom: keyof typeof PIXELS, middle = '2027-01-15', width = 860): Scale => ({ middle, width, pixels: PIXELS[zoom] })
 
@@ -70,4 +70,16 @@ test('at first today stands further to the left the longer the time is, and neve
 test('a step goes by a week, a month or a quarter, over the end of the year too', () => {
   expect([turned('2026-12-28', 'week', 1), turned('2026-12-28', 'month', 1), turned('2026-12-28', 'quarter', 1)]).toEqual(['2027-01-04', '2027-01-28', '2027-03-28'])
   expect([turned('2027-01-02', 'week', -1), turned('2027-01-02', 'month', -1), turned('2027-01-02', 'quarter', -1)]).toEqual(['2026-12-26', '2026-12-02', '2026-10-02'])
+})
+
+test('the horizontal rail spans all bars with padding and clamps track jumps and thumb drags', () => {
+  const spans = [{ from: '2026-12-01', to: '2026-12-05' }, { from: '2027-01-20', to: '2027-02-09' }]
+  const rail = railOf(spans, '2026-12-26', scale('week', '2026-12-27', 800), 'week')
+  expect([rail.startLabel, rail.endLabel]).toEqual(['Nov', 'Mar'])
+  expect(rail.size).toBeGreaterThan(0.1)
+  expect(rail.size).toBeLessThan(0.5)
+  expect(railMiddleAt(rail, 0)).toBe(rail.minMiddle)
+  expect(railMiddleAt(rail, 1)).toBe(rail.maxMiddle)
+  expect(railMiddleBy(rail, '2026-12-27', -9999, 500)).toBe(rail.minMiddle)
+  expect(railMiddleBy(rail, '2026-12-27', 9999, 500)).toBe(rail.maxMiddle)
 })

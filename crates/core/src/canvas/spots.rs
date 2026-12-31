@@ -3,8 +3,11 @@
 use nonlinear_wire::{Area, CanvasMark, CanvasThing, Found, Spot};
 use rusqlite::Connection;
 
-use super::{Canvas, thing};
+use super::{Canvas, screens, thing};
 use crate::CoreError;
+
+/// So many points a drawing over a part can have. That is some minutes of drawing.
+const POINTS: usize = 20_000;
 
 fn bounds(item: &CanvasThing, within: &Area) -> Area {
     let number = |key: &str| item.body[key].as_f64().unwrap_or_default();
@@ -19,20 +22,28 @@ fn bounds(item: &CanvasThing, within: &Area) -> Area {
 pub(crate) fn check(
     conn: &Connection,
     canvas: &Canvas,
-    spot: &Spot,
+    spot: &mut Spot,
 ) -> Result<Option<String>, CoreError> {
     if spot.change < 0
         || spot.change > canvas.row.change
         || spot.on.len() > 8
         || matches!(&spot.mark,CanvasMark::Loop(points) if points.is_empty())
+        || matches!(&spot.mark,CanvasMark::Strokes(all) if all.iter().all(Vec::is_empty))
         || (spot.mark == CanvasMark::Whole && !spot.on.is_empty())
     {
         return Err(CoreError::Invalid(
             "Choose a spot on up to eight shapes.".into(),
         ));
     }
+    if let CanvasMark::Strokes(all) = &spot.mark
+        && all.iter().map(Vec::len).sum::<usize>() > POINTS
+    {
+        return Err(CoreError::Invalid(
+            "That is too much drawing for one note. Split it into several notes.".into(),
+        ));
+    }
     let mut made_by = None;
-    for on in &spot.on {
+    for on in &mut spot.on {
         let a = &on.within;
         if [a.x, a.y, a.w, a.h].iter().any(|v| !(0.0..=1.).contains(v))
             || a.x + a.w > 1.000001
@@ -45,6 +56,18 @@ pub(crate) fn check(
             .ok_or_else(|| {
                 CoreError::Invalid("The shape changed. Check the spot and try again.".into())
             })?;
+        // The words of the part are those on the screen, whatever came with the note.
+        if let Some(said) = &on.part {
+            let (html, parts) = screens::parts_now(conn, &item)?.ok_or_else(|| {
+                CoreError::Invalid(format!("#{} isn’t a screen with parts.", item.n))
+            })?;
+            let mut part = screens::meant(&parts, said)?.clone();
+            part.at = said.at.clone();
+            (on.part, on.html) = (Some(part), Some(html));
+        }
+        if made_by.is_none() {
+            made_by = screens::made_by(conn, &item)?;
+        }
         if made_by.is_none() {
             made_by = Some(conn.query_row(
                 "SELECT e.actor FROM canvas_changes c JOIN events e ON c.event=e.id
@@ -59,16 +82,51 @@ pub(crate) fn check(
 
 pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Found, CoreError> {
     let mut area: Option<Area> = None;
-    let mut found = Found::Sure;
-    for on in &spot.on {
+    let (mut found, mut is_gone) = (Found::Sure, false);
+    for on in &mut spot.on {
         let Some(item) = thing(conn, id, &format!("#{}", on.thing))? else {
             return Ok(Found::Lost);
         };
+        if let Some(part) = &mut on.part {
+            match screens::parts_now(conn, &item)? {
+                Some((html, _)) if on.html == Some(html) => (),
+                Some((html, parts)) => {
+                    let (place, sure) = super::find_again(part, &parts);
+                    found = worse(found, sure);
+                    // One that is lost keeps its words, so that everybody still knows what was meant.
+                    if let Some(now) = place.and_then(|place| parts.get(place)) {
+                        let at = part.at.clone();
+                        *part = now.clone();
+                        part.at = at;
+                        on.html = Some(html);
+                    }
+                }
+                None => found = Found::Lost,
+            }
+        }
         // A removed shape still gives the last place the note was seen.
         if item.gone {
-            found = Found::Lost;
+            (found, is_gone) = (Found::Lost, true);
         }
-        let next = bounds(&item, &on.within);
+        let next = match &on.part {
+            // As it was when the note was written. Only the window knows where the part is by now.
+            Some(part) => {
+                let whole = Area {
+                    x: 0.,
+                    y: 0.,
+                    w: 0.,
+                    h: 0.,
+                };
+                let thing = bounds(&item, &whole);
+                Area {
+                    x: thing.x + part.at.x + on.within.x * part.at.w,
+                    y: thing.y + part.at.y + on.within.y * part.at.h,
+                    w: on.within.w * part.at.w,
+                    h: on.within.h * part.at.h,
+                }
+            }
+            None => bounds(&item, &on.within),
+        };
         area = Some(match area {
             None => next,
             Some(a) => {
@@ -92,6 +150,16 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
         }
         CanvasMark::Whole => (),
         CanvasMark::Box(rect) => *rect = a,
+        // The strokes went around the part or across it, and not from edge to edge. So they move
+        // with it, and only the window knows by how much.
+        CanvasMark::Strokes(_) if !is_gone => (),
+        // Without the thing they stay where they were last seen.
+        CanvasMark::Strokes(all) => {
+            for (x, y) in all.iter_mut().flatten() {
+                *x = a.x + *x * a.w;
+                *y = a.y + *y * a.h;
+            }
+        }
         CanvasMark::Loop(points) => {
             let range = |axis: fn(&(f64, f64)) -> f64| {
                 points
@@ -110,4 +178,12 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
         }
     }
     Ok(found)
+}
+
+fn worse(one: Found, other: Found) -> Found {
+    match (one, other) {
+        (Found::Lost, _) | (_, Found::Lost) => Found::Lost,
+        (Found::Guess, _) | (_, Found::Guess) => Found::Guess,
+        _ => Found::Sure,
+    }
 }
