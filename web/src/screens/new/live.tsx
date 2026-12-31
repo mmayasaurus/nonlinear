@@ -103,6 +103,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const saved = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
   if (lines.id !== id || lines.its !== saved.doneMeans) setLines({ id, its: saved.doneMeans })
 
+  // At first launch, opens() fills in the team after this render. Both lookups wait for it.
   const templates = useTemplates(saved.team).answer
   const applied = useRef<ReturnType<typeof withTemplate>>(undefined)
   const [switched, setSwitched] = useState<string>()

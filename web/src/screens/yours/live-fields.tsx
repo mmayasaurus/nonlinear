@@ -14,7 +14,7 @@ import { TeamFields } from './team-fields.tsx'
 
 export function useFields(team?: string) {
   const { crew, retired } = useBasics()
-  const { answer, problem } = useAnswer({ fields: { team: team ?? null } }, { parts: ['fields', 'teams', 'trash'] })
+  const { answer, problem } = useAnswer(team === '' ? undefined : { fields: { team: team ?? null } }, { parts: ['fields', 'teams', 'trash'] })
   const fields = useMemo(() => (answer ?? []).filter((f) => team !== undefined || f.team === null).map((f) => f.kind !== 'person' ? f : {
     ...f,
     choices: [{ id: 0, name: 'You' }, ...crew, ...retired].map(({ id, name }, position) => ({ id, name, position, color: 'mut', retired: position > crew.length })),
