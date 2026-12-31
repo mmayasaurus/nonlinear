@@ -424,7 +424,7 @@ Checked until 2027-01-23.
 
 ### Task 7: Web: the page editor
 
-**Live implementation (2026-12-30).** The live screen uses the existing `PlainText` field and `PageText` preview. The trial’s 60 notes are absent from this checkout. The Milkdown editor and its round-trip checks below still need to be built.
+**Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Not built: pictures and files, a part that folds.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*
 
@@ -473,7 +473,7 @@ The slash menu: text, three headings, list, numbered list, boxes, quote, callout
 
 ### Task 8: Web: two at once
 
-**Live implementation (2026-12-30).** `web/src/store/pages.ts` uses the store’s draft and request queue. Each window keeps one draft per page. Leaving the page or closing the window sends any remaining edits after the current save finishes. The focused text waits as a whole until the field loses focus. The conflict panel uses saved alternatives. Per-piece updates, replay on reopening and the two change strips below are still planned.
+**Live implementation (2026-12-30).** `web/src/store/pages.ts` uses the store’s draft and request queue. Each window keeps one draft per page. Leaving the page or closing the window sends any remaining edits after the current save finishes. In the page editor only the piece with the cursor waits. As plain text all of it waits until the field loses focus. The conflict panel uses saved alternatives. Replay on reopening and the two change strips below are still planned.
 **Files:** Create: `web/src/store/pages.ts`, `web/src/screens/docs/Beside.tsx`. Modify: `web/src/store/{store,calls,carrier,listed,ops}.ts`, `web/src/parts/text/`, `web/src/not-saved.tsx`. Test: `web/src/store/pages.test.ts`, `web/tests/page-together.spec.ts` (against a real server, with `non` as the second writer)
 **Interfaces — Consumes:** `openPage`, `Op::WritePage`, 1b's live stream (`Part::Pages`). **Produces:** `follow(page: number, editor): Following`, which belongs to the window's store.
 

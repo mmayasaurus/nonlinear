@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useNotNow, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
 import type { PageAction } from '../../wire/PageAction.ts'
 import type { PageView } from '../../wire/PageView.ts'
@@ -23,11 +23,14 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const fields = usePageWriting(page, answer)
   const { answer: versions } = useAnswer({ page_versions: { page } }, follows)
   const { answer: all } = useAnswer({ pages: { project: null, words: '' } }, follows)
+  const issues = useRows()
+  const go = useGo()
   const targets = new Map(answer?.targets)
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
+    text: { ...fields.text, onGo: go.to, pageNames: all?.filter((line) => line.id !== page).map(({ name }) => name), issues },
     linked: all && ((name) => {
       const id = targets.get(name)
       const found = all.filter((line) => id === undefined ? line.name === name : line.id === id)

@@ -31,7 +31,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 const states: Record<string, string>[] = [
-  { page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
+  { page: '1' }, { page: '1', writes: '' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
   { page: 'private', due: '' }, { page: 'both', due: '' },
 ]
 for (const { theme, mode } of twoPalettes) {

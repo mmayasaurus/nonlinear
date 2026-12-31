@@ -244,8 +244,8 @@ const MOST_CHANGES = 10_000
 /** So long the browser may take to lay out one text, by our own count, in milliseconds. That
     count is for a narrow column, where it takes longest. */
 const LONGEST_LAYOUT = 2 * SHARE
-function isTooMuch(all: string): boolean {
-  if (all.length > LONGEST) return true
+function isTooMuch(all: string, longest = LONGEST): boolean {
+  if (all.length > longest) return true
   const text = outsideOfCode(all)
   if (count(text, /\n/g) > MOST_LINES || count(text, pairs) > MOST_PAIRS) return true
   if (count(text, /\[/g) > MOST_OPENED || hasLongRun(text)) return true
@@ -254,6 +254,14 @@ function isTooMuch(all: string): boolean {
   if (text.length > SHORT && count(text, signs) > text.length * 0.3) return true
   const { deepest, all: holders } = countHolders(text)
   return deepest >= DEEPEST || holders > MOST_HOLDERS
+}
+
+/** In characters. Up to here the editor for pages is quick, see docs/notes/stage-7-trial.md. */
+const LONGEST_PAGE = 250_000
+/** Whether a page is too much for the editor. It reads with the same parser, and no clock can end
+    that there. It also lays the text out as a whole. */
+export function isTooMuchToEdit(text: string): boolean {
+  return isTooMuch(text, LONGEST_PAGE) || layout(slowIn(text), 0) > LONGEST_LAYOUT
 }
 
 /** What can stand at the start of a line and hold others of its kind: a quote, a line of a
@@ -489,7 +497,7 @@ const around = /^[("'“‘<]+|(?<![)"'”’>,.;:!?])[)"'”’>,.;:!?]+$/g
 /** What has to be said about where a link leads, if its words don't say so. Its host, and
     that only counts if it is read letter by letter: `github.com` may lead to `hub.com`. If
     the words name another page of that host, then the whole address. */
-function leadsTo(words: string, url: URL): string | undefined {
+export function leadsTo(words: string, url: URL): string | undefined {
   if (isSame(words, url)) return undefined
   const page = new URL(url)
   // The name to sign in with stands before the host, and can look like one.
@@ -550,7 +558,7 @@ function withLetters(address: string): string {
 const InLink = createContext(false)
 
 /** Only an issue and its file viewer can open inside the window from a written link. */
-function localLink(to: string, picture: boolean) {
+export function localLink(to: string, picture: boolean) {
   const match = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
   return match && anId.test(match[1] ?? '') && (!picture || match[2] !== undefined)
 }

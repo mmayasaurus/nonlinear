@@ -148,7 +148,16 @@ export interface OpenPage {
   /** As `useField` of the store gives them. What somebody else writes meanwhile never takes the
       place of what is being written here. */
   name: Writing
-  text: Writing & { enter?: () => void }
+  text: Writing & {
+    /** From here on somebody goes on writing from `shown`, whatever comes meanwhile. Without it: from
+        what the field shows now. */
+    enter?: (shown?: string) => void
+    /** Opens a page of the window. With both, the text is written where it is read. */
+    onGo?: (href: string) => void
+    /** What a link in the text can lead to. */
+    pageNames?: readonly string[] | undefined
+    issues?: readonly { id: string; title: string }[] | undefined
+  }
   /** Something of this page is on its way to the server. */
   isSaving: boolean
   /** `undefined` while it is looked for. It is only needed while it is open. */

@@ -1,31 +1,74 @@
-import type { ReactNode } from 'react'
-import { Markdown, type PageHref, type Slot } from '../markdown.tsx'
+import { useEffect, useState, type ComponentType } from 'react'
+import { isTooMuchToEdit, Markdown, type PageHref, type Slot } from '../markdown.tsx'
+import type EditorType from './editor.tsx'
 import './page.css'
+
+/** For a page that is written where it is read. */
+export interface Writes {
+  /** Somebody begins to write. */
+  onCome: () => void
+  /** The text was left: what was typed can be saved. */
+  onLeave: () => void
+  /** The cursor has left the piece that kept others waiting. */
+  onFree: () => void
+  /** What others wrote at the cursor waits. This is what the text is meanwhile, and what somebody
+      writes next goes on from it. */
+  onHold: (text: string) => void
+  /** Opens a page of the window. */
+  onGo: (href: string) => void
+  /** What can be linked to: the names of pages, and issues. */
+  pageNames?: readonly string[] | undefined
+  issues?: readonly { id: string; title: string }[] | undefined
+}
 
 export interface PageTextProps {
   /** Markdown. Nothing else is the truth about a page. */
   text: string
   /** Each time that somebody changes something: all of the text. */
   onText: (text: string) => void
-  /** It can only be read now. */
-  readOnly: boolean
+  /** Without it the text can only be read. */
+  writes?: Writes | undefined
   /** What it is the text of, for VoiceOver. */
   name: string
-  /** What draws a block of code with this name in another way, such as `issues`. */
-  blocks: Readonly<Record<string, (code: string) => ReactNode>>
   /** What the page puts between the pieces, such as a question about one of them. */
   slots?: readonly Slot[]
+  /** The lines of the slots count in this very text. Else they are those of the text as it is saved. */
+  areLinesOurs?: boolean
   /** Where a page of this name is, for `[[How claims work]]`. */
   pages?: PageHref | undefined
 }
 
-/** The one door through which a page gets its text. The editor of Task 7 goes in here, and
-    nothing around it changes then. Until it is there the text can only be read here, a block of
-    code is code, and "Show as text" is where somebody writes: `PlainText`. */
-export function PageText({ text, name, slots, pages }: PageTextProps) {
+const noSlots: readonly Slot[] = []
+/** Whether the text can be written where it is read. Another one opens as text. */
+export const canWriteHere = (text: string) => !isTooMuchToEdit(text)
+
+/** The one door through which a page gets its text. The editor is only fetched for a page that can be
+    written. Until it is there, and where it can't be opened, the text can be read. */
+export function PageText({ text, onText, writes, name, slots = noSlots, areLinesOurs = true, pages }: PageTextProps) {
+  const [Editor, setEditor] = useState<ComponentType<Parameters<typeof EditorType>[0]>>()
+  const [hasFailed, setFailed] = useState(false)
+  const needsIt = writes !== undefined && !Editor && !hasFailed
+  useEffect(() => {
+    if (!needsIt) return
+    let isGone = false
+    import('./editor.tsx').then(
+      ({ default: found }) => { if (!isGone) setEditor(() => found) },
+      () => { if (!isGone) setFailed(true) },
+    )
+    return () => { isGone = true }
+  }, [needsIt])
+  const toRead = (
+    <>
+      {!areLinesOurs && slots.map(({ key, show }) => <div key={key} className="markdown-slot">{show}</div>)}
+      <Markdown text={text} pages={pages} {...(areLinesOurs && slots.length > 0 && { slots })} />
+    </>
+  )
   return (
     <div className="page-text" role="group" aria-label={`${name}, the text`}>
-      <Markdown text={text} pages={pages} {...(slots && { slots })} />
+      {hasFailed && writes && <p role="alert" className="page-only-read">This page can’t be edited here. Open the More menu, then choose Show as text.</p>}
+      {writes && Editor && !hasFailed ? (
+        <Editor {...writes} {...{ text, onText, name, slots, areLinesOurs, pages }} onFail={() => { setFailed(true) }}>{toRead}</Editor>
+      ) : toRead}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { stillThere } from '../../parts/changed.ts'
 import { dayAt } from '../../parts/days.ts'
@@ -11,7 +12,7 @@ import type { PageHref, Slot } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { ChangedText } from '../../parts/page/changed-text.tsx'
 import { useKeepsFocus } from '../../parts/page/keeps-focus.ts'
-import { PageText } from '../../parts/page/page-text.tsx'
+import { canWriteHere, PageText, type Writes } from '../../parts/page/page-text.tsx'
 import { PlainText } from '../../parts/page/plain-text.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -72,8 +73,6 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   textOff?: string | undefined
 }
 
-const none = {}
-
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
@@ -88,7 +87,7 @@ export function Article(props: ArticleProps) {
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
   const { says, icon, color } = note?.state ?? (page.private ? onlyMe : (JSON.parse(state) as State))
   /** As text, and behind how many letters somebody goes on writing. */
-  const [isAsText, showText] = useState(() => !!text.enter && (isNew || page.text === '' || page.text.length > 250_000))
+  const [isAsText, showText] = useState(() => !!text.enter && !canWriteHere(page.text))
   const [startsAt, focusAt] = useState<number>()
   const setAsText = (at: number | null) => {
     showText(at !== null)
@@ -155,6 +154,23 @@ export function Article(props: ArticleProps) {
   const isOnlyTags = above > 0 && begins === value.length && !value.endsWith('\n')
   /** What was typed while the menu closed, with what stood around it at the first letter. That is what
       the field shows: the owner's words, if there are some that aren't saved, and never anything else. */
+  const whole = (now: string) => (above === 0 ? now : value.slice(0, begins) + (isOnlyTags && now !== '' ? '\n' : '') + now)
+  /** What is written goes on while Nonlinear is away. Only where nothing may be written is the text
+      just there to be read. */
+  const { enter, onGo } = text
+  const writes: Writes | undefined = enter && onGo && !isAsText && offToWrite(textOff) === undefined ? {
+    onCome: () => { setIn('text') },
+    onLeave: () => {
+      setIn(null)
+      text.saveTyped()
+    },
+    onFree: text.saveTyped,
+    onHold: (now) => { enter(whole(now)) },
+    onGo,
+    pageNames: text.pageNames,
+    issues: text.issues,
+  } : undefined
+  const isLong = useMemo(() => isAsText && enter !== undefined && !canWriteHere(value), [isAsText, enter, value])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
   return (
@@ -195,11 +211,6 @@ export function Article(props: ArticleProps) {
                     About this {what}
                   </Button>
                 </span>
-                {text.enter && (
-                  <Button look="quiet" size="snug" onPress={() => { setAsText(isAsText ? null : 0) }}>
-                    {isAsText ? 'Preview page' : 'Edit page'}
-                  </Button>
-                )}
                 <More
                   {...props}
                   off={textOff}
@@ -294,8 +305,15 @@ export function Article(props: ArticleProps) {
             )}
             <div ref={around}>
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
-              {!canMark && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
+              {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
               {isAsText ? (
+                <>
+                {isLong && (
+                  <div className="docs-long">
+                    <Button size="small" onPress={() => { setAsText(null) }}>Open in the page editor</Button>
+                    <span>This page is long. The editor can get slow.</span>
+                  </div>
+                )}
                 <PlainText
                   name={page.name}
                   text={value}
@@ -314,6 +332,7 @@ export function Article(props: ArticleProps) {
                   {...(startsAt !== undefined && { startsAt })}
                   off={textOff}
                 />
+                </>
               ) : isMarked ? (
                 <ChangedText name={page.name} text={cut(page.text)} places={changed.places.map((place) => ({ ...place, line: place.line - above }))} {...placed} />
               ) : (
@@ -321,12 +340,12 @@ export function Article(props: ArticleProps) {
                   name={page.name}
                   text={cut(text.value)}
                   onText={(now) => {
-                    text.onChange(above === 0 ? now : value.slice(0, begins) + (isOnlyTags && now !== '' ? '\n' : '') + now)
+                    text.onChange(whole(now))
                   }}
-                  readOnly={textOff !== undefined}
-                  blocks={none}
+                  writes={writes}
                   pages={pages}
-                  {...(canMark && placed)}
+                  areLinesOurs={canMark}
+                  {...((canMark || writes) && placed)}
                 />
               )}
             </div>
