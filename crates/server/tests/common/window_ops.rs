@@ -25,6 +25,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
+        WindowOp::RunningCounts,
+        WindowOp::RunningText { id: word.into() },
+        WindowOp::StopRunning { id: word.into() },
         WindowOp::RoomPage {
             room: nonlinear_wire::RoomId::Everyone,
             before: None,

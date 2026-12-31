@@ -149,7 +149,10 @@ impl Listener for Few {
         let (stream, address) = Listener::accept(&mut self.listener).await;
         let room = self.room().await;
         self.count += 1;
-        let link = Link::default();
+        let link = Link(Arc::new(Shared {
+            ends: stream.local_addr().ok().map(|here| (here, address)),
+            ..Shared::default()
+        }));
         self.open.all().insert(self.count, link.clone());
         let watched = Watched {
             stream,
@@ -192,6 +195,7 @@ pub(crate) struct Link(Arc<Shared>);
 
 #[derive(Default)]
 struct Shared {
+    ends: Option<(SocketAddr, SocketAddr)>,
     facts: Mutex<Facts>,
     /// Wakes whatever drives the connection.
     driver: AtomicWaker,
@@ -263,6 +267,10 @@ impl Facts {
 }
 
 impl Link {
+    pub(crate) fn ends(&self) -> Option<(SocketAddr, SocketAddr)> {
+        self.0.ends
+    }
+
     fn facts(&self) -> MutexGuard<'_, Facts> {
         self.0.facts.lock().unwrap_or_else(PoisonError::into_inner)
     }

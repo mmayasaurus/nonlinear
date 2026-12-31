@@ -7558,6 +7558,22 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Ten tabs were open for a long day with a sleep and a locked screen, and the memory is written down.
 - Done: The owner has read one page about what was tried and what stays open, and has said whether websites may be opened.
 
+### watching/7
+
+- For: You can see an agent’s helpers and background commands from Crew and beside a chat.
+- Done: Crew shows each agent’s tasks and counts each task once, even for agents who share a run.
+- Done: Background tasks shows when the program last reported a task and whether it reports helpers or commands.
+- Done: Opening a task shows its available text, and closing it stops requests for the text.
+- Done: The page offers Stop only for a command the server can stop and lets you ask the agent about other tasks.
+
+### watching/8
+
+- For: You can follow work that continues after an agent moves on and stop a command without interrupting other work.
+- Done: On a Mac, stopping a command left by a run stops only that command, even when a process number has been reused.
+- Done: Project chats show each helper and command once, including work reported by more than one source.
+- Done: Each project chat can stop a task when its program supports that action and says when it cannot.
+- Done: A chat with a running task stays active, and stopping a server in use by another tab asks first.
+
 ### watching/10
 
 - For: Somebody away from their Mac sees what works for an agent, and can stop it.

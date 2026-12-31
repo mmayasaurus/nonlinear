@@ -38,6 +38,7 @@ mod program;
 mod programs;
 mod refusal;
 mod removed;
+mod running;
 mod safe;
 mod settings_file;
 mod splice;
@@ -215,6 +216,7 @@ pub async fn serve_until(
     let asking = task::spawn(github::follow(Arc::clone(&app)));
     let plans = task::spawn(usage::plans(Arc::clone(&app)));
     let counting = task::spawn(usage::follow(Arc::clone(&app)));
+    let tracking = task::spawn(running::follow(Arc::clone(&app)));
     let telling = task::spawn(mac_notices::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
@@ -263,6 +265,7 @@ pub async fn serve_until(
     watching.abort();
     asking.abort();
     telling.abort();
+    tracking.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);

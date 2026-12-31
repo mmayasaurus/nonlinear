@@ -1125,7 +1125,14 @@ fn each_goes_on<There>(what: &str, begins: impl FnOnce(&Path) -> There) {
     fs::write(home.join("read.key"), "key").unwrap();
     let _there = begins(&home);
     let session = claude("run-1");
+    let mut many = session.stops(&work, false);
+    many["background_tasks"] = Value::Array(
+        (0..60)
+            .map(|n| json!({"type":"subagent", "id": format!("task-{n}"), "status":"running"}))
+            .collect(),
+    );
     for event in [
+        many,
         session.starts(&work, "startup"),
         session.starts_a_command(&work),
         session.used_a_tool(&work),

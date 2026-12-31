@@ -41,15 +41,17 @@ struct Place {
 struct Hooks<'a> {
     places: &'a Places,
     data: Option<&'a str>,
+    stop: &'a std::sync::atomic::AtomicBool,
 }
 
 /// The files that hooks can be in, and how it is with each.
 pub(crate) fn list(
     places: &Places,
+    stop: &std::sync::atomic::AtomicBool,
     store: &Store,
     data: Option<&str>,
 ) -> Result<Vec<HookPlace>, CoreError> {
-    let hooks = Hooks { places, data };
+    let hooks = Hooks { places, data, stop };
     let all = all(places, &with_settings(store)?);
     let (signs, since) = (store.hook_signs()?, store.hooks_added()?);
     let shown = all.iter().map(|place| {
@@ -68,7 +70,8 @@ pub(crate) fn list(
             part: place.part,
             file: as_read(places, &place.file),
             added,
-            outdated: there.is_some_and(|there| there.outdated > 0),
+            outdated: there
+                .is_some_and(|there| there.outdated > 0 || (there.some && there.missing > 0)),
             last_sign: sign.filter(|sign| added && *sign >= since),
             trouble,
         }
@@ -110,18 +113,19 @@ pub(crate) fn spoke(
 /// What a change would do to one file. Nothing is written.
 pub(crate) fn show(
     places: &Places,
+    stop: &std::sync::atomic::AtomicBool,
     store: &Store,
     data: Option<&str>,
     id: &str,
     does: HookDoes,
 ) -> Result<HookChange, Refusal> {
     let place = find(places, store, id)?;
-    let (read, changed) = Hooks { places, data }.plan(&place, does)?;
+    let (read, changed) = Hooks { places, data, stop }.plan(&place, does)?;
     Ok(HookChange {
         file: as_read(places, &place.file),
+        seen: mark(read.text.as_deref(), &changed.text),
         lines: changed.lines,
         moves: changed.moves,
-        seen: mark(read.text.as_deref()),
     })
 }
 
@@ -129,15 +133,16 @@ pub(crate) fn show(
 /// become: an answer can get lost, and then the window asks again.
 pub(crate) fn change(
     places: &Places,
+    stop: &std::sync::atomic::AtomicBool,
     store: &Store,
     data: Option<&str>,
     ctx: &Ctx,
     (id, does, seen): (&str, HookDoes, &str),
 ) -> Result<(), Refusal> {
     let place = find(places, store, id)?;
-    let (read, changed) = Hooks { places, data }.plan(&place, does)?;
+    let (read, changed) = Hooks { places, data, stop }.plan(&place, does)?;
     let added = does == HookDoes::Add;
-    let is_the_same = mark(read.text.as_deref()) == seen;
+    let is_the_same = mark(read.text.as_deref(), &changed.text) == seen;
     if changed.lines.is_empty() {
         if is_the_same || store.hooks_added()?.contains_key(&place.id) == added {
             return Ok(());
@@ -152,7 +157,7 @@ pub(crate) fn change(
         NotWritten::Changed => changed_meanwhile(),
         NotWritten::CantSwap => cant_swap(does),
         NotWritten::BothWrote(kept) => {
-            let hooks = Hooks { places, data };
+            let hooks = Hooks { places, data, stop };
             let (refusal, are_in) = hooks.both_wrote(&place, &kept);
             // Its program can have taken our lines over into its own text. Then they are there
             // from now on, whatever becomes of this answer.
@@ -337,7 +342,11 @@ impl Hooks<'_> {
                  it to the folder Applications.",
             )
         })?;
-        Ok(hook_groups(program, non, self.data))
+        let mut groups = hook_groups(program, non, self.data);
+        if !crate::programs::helper_hooks(self.places, program, self.stop) {
+            groups.retain(|(event, _)| !matches!(*event, "SubagentStart" | "SubagentStop"));
+        }
+        Ok(groups)
     }
 
     fn look(&self, place: &Place) -> Result<splice::There, Odd> {
@@ -485,11 +494,13 @@ fn nothing(text: &str) -> Changed {
 // ---- The file ----
 
 /// The mark of a file as it is. It says nothing of what is in there.
-fn mark(text: Option<&str>) -> String {
-    text.map_or_else(
+// The installed program can change between preview and approval too.
+fn mark(text: Option<&str>, after: &str) -> String {
+    let before = text.map_or_else(
         || NO_FILE.into(),
         |text| hex(&Sha256::digest(text.as_bytes())),
-    )
+    );
+    format!("{before}-{}", hex(&Sha256::digest(after.as_bytes())))
 }
 
 fn read(place: &Place) -> Result<Seen, Odd> {

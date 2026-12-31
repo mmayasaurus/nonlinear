@@ -80,6 +80,8 @@ pub fn hook_groups(
         // Codex runs the one above, whether or not the tool did what it should.
         ("PostToolUseFailure", run(5)),
         ("Stop", run(5)),
+        ("SubagentStart", run(5)),
+        ("SubagentStop", run(5)),
         ("SessionEnd", run(3)),
     ];
     match program {

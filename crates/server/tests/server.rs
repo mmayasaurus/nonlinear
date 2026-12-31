@@ -887,6 +887,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (Op::Runs(nonlinear_wire::RunsSaid::All(vec![])), false),
         (Op::WhoseRun, true),
         (
             Op::Retired {
@@ -1110,6 +1111,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::RunsAs { .. }
             | Op::Heard { .. }
             | Op::Run(_)
+            | Op::Runs(_)
             | Op::Told { .. }
             | Op::Claim { .. }
             | Op::Unclaim { .. }
@@ -2271,12 +2273,16 @@ async fn what_is_said_about_a_run_is_for_that_run_alone() {
     let session = s.call(&around, on).await.ok();
     let says = async |program: &str, op: Value| {
         let mut place = around.place();
+        place["program"] = json!("claude");
         place["program_run"] = json!(program);
         let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
         s.post(&a.key, serde_json::to_vec(&call).unwrap()).await
     };
     let start = || json!({ "run": { "started": "new" } });
     let started = says("run-1", start()).await;
+    let helper = json!({"runs": {"began": {"id": "one", "what": "Read"}}});
+    assert_eq!(says("run-1", helper.clone()).await.ok(), true);
+    assert_eq!(says("run-2", helper).await.ok(), false);
     assert_eq!(started.body["ok"], json!({ "known": true, "issues": [] }));
     s.clock.advance(MINUTE);
     let heard = "SELECT last_heard FROM sessions WHERE ended_at IS NULL";
@@ -3313,7 +3319,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
         // Not for want of a key: there is no such backup and no such folder from before, and
         // this is no window of a backup.
         let expected = match op {
-            WindowOp::LookInside { .. }
+            WindowOp::RunningText { .. }
+            | WindowOp::StopRunning { .. }
+            | WindowOp::LookInside { .. }
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
@@ -3388,7 +3396,8 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. } => true,
         },
-        WindowOp::SetPref { .. }
+        WindowOp::StopRunning { .. }
+        | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
@@ -3451,6 +3460,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
         | WindowOp::NewWindow { .. }
+        | WindowOp::Running(_)
+        | WindowOp::RunningCounts
+        | WindowOp::RunningText { .. }
         | WindowOp::Crew
         | WindowOp::WorkOf { .. }
         | WindowOp::Accounts
@@ -3711,6 +3723,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink => 400,
+            WindowOp::RunningText { .. } => 404,
             WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(

@@ -176,10 +176,11 @@ pub enum Part {
     Rooms,
     /// Which pages were open lately, in `lately.json`.
     Lately,
+    Running,
 }
 
 impl Part {
-    pub const ALL: [Part; 16] = [
+    pub const ALL: [Part; 17] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -196,6 +197,7 @@ impl Part {
         Part::Chats,
         Part::Rooms,
         Part::Lately,
+        Part::Running,
     ];
 }
 

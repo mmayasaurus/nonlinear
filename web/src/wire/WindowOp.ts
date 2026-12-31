@@ -10,6 +10,7 @@ import type { NewAccount } from "./NewAccount.ts";
 import type { Newest } from "./Newest.ts";
 import type { RoomId } from "./RoomId.ts";
 import type { Rows } from "./Rows.ts";
+import type { RunningFor } from "./RunningFor.ts";
 import type { SaidId } from "./SaidId.ts";
 import type { SignInTo } from "./SignInTo.ts";
 import type { TrashId } from "./TrashId.ts";
@@ -35,4 +36,4 @@ was: string | null,
 /**
  * The owner said "Show it anyway".
  */
-anyway: boolean, } } | { "code_tree": { id: string, folder: string, } } | { "open_tool": { id: string, folder: string, } } | "limits" | { "tokens": { days: number | null, } } | "session_folders" | { "count_tokens": { on: boolean, } } | { "work_stats": { days: number | null, } } | { "at_login": { on: boolean | null, } } | "non_link" | "link_non" | "mac_shows" | "ask_for_notices" | "open_notice_settings" | { "look_inside": { backup: string, } } | "kept_in_copies" | "show_kept_copies" | "close_copy" | "ask_to_go_back" | "backups" | { "look_at_folder": { folder: string, } } | "show_backups" | { "show_from_before": { name: string, } } | "take_away_leftover" | { "before_going_back": { backup: string, } } | { "go_back": { backup: string, } } | { "keep_lately": { address: string, } } | "lately";
+anyway: boolean, } } | { "code_tree": { id: string, folder: string, } } | { "open_tool": { id: string, folder: string, } } | "limits" | { "tokens": { days: number | null, } } | "session_folders" | { "count_tokens": { on: boolean, } } | { "work_stats": { days: number | null, } } | { "at_login": { on: boolean | null, } } | "non_link" | "link_non" | "mac_shows" | "ask_for_notices" | "open_notice_settings" | { "look_inside": { backup: string, } } | "kept_in_copies" | "show_kept_copies" | "close_copy" | "ask_to_go_back" | "backups" | { "look_at_folder": { folder: string, } } | "show_backups" | { "show_from_before": { name: string, } } | "take_away_leftover" | { "before_going_back": { backup: string, } } | { "go_back": { backup: string, } } | { "keep_lately": { address: string, } } | "lately" | { "running": RunningFor } | "running_counts" | { "running_text": { id: string, } } | { "stop_running": { id: string, } };
