@@ -30,6 +30,10 @@
       margin-block: 9px;
       font-size: 13px;
     }
+    p .link {
+      padding-block: 4px;
+      white-space: nowrap;
+    }
     .work-actions {
       margin-top: 16px;
     }
@@ -55,28 +59,6 @@
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
     gap: 32px;
     padding: 26px 32px max(26px, var(--stays-below, 0px));
-
-    > div > :not(:first-child) + h3,
-    .work-strip + h3 {
-      margin-top: 26px;
-    }
-  }
-  .profile-counts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 9px;
-    p {
-      margin: 0;
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 9px 14px;
-      color: var(--mut);
-    }
-    strong {
-      display: block;
-      font-size: 22px;
-      color: var(--ink);
-    }
   }
   @container (width < 680px) {
     .profile-body {

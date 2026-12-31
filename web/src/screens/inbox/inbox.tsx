@@ -99,6 +99,19 @@ export function Inbox(props: InboxProps) {
   // Keep the message open after reading it, even when it leaves the filtered list.
   const all = [...sorted.look, ...sorted.well, ...sorted.before]
   const unreadOnly = (line: NewsLine) => line.read_at === null
+  const unread = all.filter(unreadOnly).map(({ id }) => id)
+  const earlierUnread = hasMore && (unreadCount === undefined || unreadCount > unread.length)
+  const reading = useRef(new Set<number>())
+  const filtering = useRef(false)
+  useLayoutEffect(() => {
+    filtering.current = false
+    if (reading.current.size) reading.current = new Set(unread.filter((id) => reading.current.has(id)))
+  })
+  const read = (ids: number[]) => {
+    if (off !== undefined || !ids.length) return
+    if (onlyUnread) for (const id of ids) reading.current.add(id)
+    onRead(ids)
+  }
   const look = onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
   const well = onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
   const before = onlyUnread ? [] : sorted.before
@@ -142,22 +155,27 @@ export function Inbox(props: InboxProps) {
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
-  const unread = all.filter(unreadOnly).map(({ id }) => id)
   const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore)
   return (
     <Screen
       title="Inbox"
       sub={sub}
       right={<>
-        <Tick label="Unread only" isSelected={onlyUnread} onChange={(on) => {
-          setOnlyUnread(on)
-          const first = unread[0]
-          if (on && first !== undefined && shown?.read_at !== null) onOpen(first)
-        }} />
+        <Tick label="Unread only" isSelected={onlyUnread}
+          off={!onlyUnread && earlierUnread ? 'Show earlier activity to load the remaining unread items.' : undefined}
+          onChange={(on) => {
+            filtering.current = true
+            setOnlyUnread(on)
+            const first = unread[0]
+            if (on && first !== undefined && shown?.read_at !== null) onOpen(first)
+          }} />
         <Button
           icon="check"
           off={off ?? (hasUnread ? undefined : 'No unread activity')}
-          onPress={onReadAll}
+          onPress={() => {
+            if (onlyUnread) reading.current = new Set(unread)
+            onReadAll()
+          }}
         >
           Mark all as read
         </Button>
@@ -170,25 +188,26 @@ export function Inbox(props: InboxProps) {
             ref={list}
             label="What happened"
             groups={groups}
+            isOwn={(key) => filtering.current || reading.current.has(Number(key))}
             open={shown && (!onlyUnread || shown.read_at === null) ? String(shown.id) : null}
             // A press or Enter reads a line, also the one that is open already: the first one
             // of a visit opens by itself, and would stay new otherwise.
             onPress={(key) => {
-              if (off === undefined && unread.includes(Number(key))) onRead([Number(key)])
+              const id = Number(key)
+              if ((!onlyUnread || id === shown?.id) && unread.includes(id)) read([id])
             }}
             onOpen={(key) => {
               const next = Number(key)
               onOpen(next)
-              // Whoever goes on has read the one before, also the first, which opened by itself.
-              const read = all.filter(({ id, read_at: at }) => at === null && (id === next || id === shown?.id)).map(({ id }) => id)
-              if (read.length > 0 && off === undefined) onRead(read)
+              // Keep the new selection under the arrow keys until the reader moves on.
+              read(unread.filter((id) => id === next ? !onlyUnread : id === shown?.id))
             }}
           />
           {onlyUnread && unread.length === 0 && !problem && (
-            <p className="inbox-more" role="status">{hasMore && unreadCount !== 0 ? 'Show earlier activity to look for unread items.' : 'No unread activity.'}</p>
+            <p className="inbox-more" role="status">{earlierUnread ? 'Show earlier activity to look for unread items.' : 'No unread activity.'}</p>
           )}
           {problem !== undefined && <Refused what="Couldn’t load Inbox just now.">{problem}</Refused>}
-          {hasMore && onMore && <More onMore={onMore} isLoading={isLoading} />}
+          {hasMore && (!onlyUnread || earlierUnread) && onMore && <More onMore={onMore} isLoading={isLoading} />}
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet><Empty title="This item is no longer available.">Select another item in the sidebar.</Empty></Quiet>

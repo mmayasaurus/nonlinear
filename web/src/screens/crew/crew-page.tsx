@@ -33,7 +33,7 @@ export interface CrewPageProps {
   /** In the order in which they stand. */
   members: readonly CrewMember[]
   running?: ReadonlyMap<number, string>
-  tasks?: (agent: number) => ReactNode
+  tasks?: (agent: CrewView) => ReactNode
   total?: string
   countsProblem?: string | undefined
   retired: readonly RetiredView[]
@@ -141,7 +141,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                       setChecked((ids) => on ? [...ids, member.crew.id] : ids.filter((id) => id !== member.crew.id))
                     }}
                     running={running?.get(member.crew.id)}
-                    tasks={running?.get(member.crew.id) && does.tasks?.(member.crew.id)}
+                    tasks={running?.get(member.crew.id) && does.tasks?.(member.crew)}
                     href={links.agent(member.crew.id)}
                     isChosen={member.crew.id === chosen}
                     isPaid={isPaid(member)}

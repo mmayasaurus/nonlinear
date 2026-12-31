@@ -100,7 +100,7 @@ function Strip({ profile, member, running, isKnown = true, missing, links, messa
             {rulesHref && <Button href={rulesHref} size="small" label={`View rules for ${crew.name}`}>View rules</Button>}
           </div>
         )}
-        {profile && <div><Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />{running && <p>{running}</p>}</div>}
+        {profile && isKnown && <div><Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />{running && <p>{running}</p>}</div>}
         {work.waiting_on_you > 0 && (
           <Asks href={links.questions(crew)}>
             <Icon name="waiting" size={17} color="ask" />

@@ -6,8 +6,8 @@ import type { Drafting } from '../../parts/drafts.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
-import { TasksSummary } from '../../parts/side-tabs/tasks.tsx'
-import { taskCounts, useRunningNow } from '../../parts/side-tabs/running.ts'
+import { Button } from '../../parts/button.tsx'
+import { taskCounts } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { changesOf, roomKey } from '../../store/ops.ts'
@@ -176,7 +176,7 @@ export function LiveCrew() {
           })
         }}
         running={running}
-        tasks={(agent) => <CrewTasks agent={agent} />}
+        tasks={(agent) => <CrewTasks crew={agent} />}
         total={total}
         countsProblem={countsProblem}
         retired={retired}
@@ -224,19 +224,20 @@ export function LiveCrew() {
   )
 }
 
-function CrewTasks({ agent }: { agent: number }) {
-  const room = { one: agent }
+// Crew needs only the counts. The room asks for the list when somebody opens it.
+function CrewTasks({ crew }: { crew: CrewView }) {
+  const room = { one: crew.id }
+  const built = useIsBuilt()
   const go = useGo()
   const sidebar = useRoomSidebar(room, true, true)
-  const { data, problem } = useRunningNow({ agent })
-  const box = useGoesAway<HTMLDivElement>(() => agentLine(agent))
+  const box = useGoesAway<HTMLDivElement>(() => agentLine(crew.id))
+  if (!built('/rooms')) return null
   return (
     <div ref={box} className="crew-tasks">
-      {problem && <p role="alert"><Words>{problem}</Words></p>}
-      {data && <TasksSummary data={data} onSelect={(selected) => {
-        sidebar.open({ kind: 'tasks', selected })
+      <Button size="small" label={`View background tasks for ${crew.name}`} onPress={() => {
+        sidebar.open({ kind: 'tasks', selected: undefined })
         go.to(roomHref(room))
-      }} />}
+      }}>View background tasks</Button>
     </div>
   )
 }
@@ -265,7 +266,7 @@ export function Beside({ member, onClose, extra, running, profile = false }: { p
       member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={links}
       messageHref={isBuilt('/rooms') && room !== roomKey(direct) ? roomHref(direct) : undefined}
       rulesHref={isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(shown.crew.id)) : undefined}
-      statusName={({ status }) => names.get(status)} onClose={onClose} extra={profile ? <>{questions}{running && <CrewTasks agent={shown.crew.id} />}</> : extra} place="crew-work"
+      statusName={({ status }) => names.get(status)} onClose={onClose} extra={profile ? <>{questions}{running && <CrewTasks crew={shown.crew} />}</> : extra} place="crew-work"
     />
   )
 }

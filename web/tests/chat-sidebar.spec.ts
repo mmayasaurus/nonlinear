@@ -141,6 +141,7 @@ test('background tasks follow the agent, fetch only the open output and leave th
   await expect(page.getByRole('button', { name: 'Hide sidebar, 2 running' })).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole('button', { name: /Run the tests/ })).toContainText('Done')
   const crew = await openWindow({ path: '/crew' })
+  await crew.getByRole('button', { name: `View background tasks for ${agent.crew.name}` }).click()
   await crew.getByRole('button', { name: /Check the build/ }).click()
   await expect(crew.getByRole('region', { name: 'Task output' })).toHaveText('Checking the build')
 })

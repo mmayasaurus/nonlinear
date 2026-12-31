@@ -44,7 +44,7 @@ export function IssueHistory({ issue: id = '' }: ScreenProps) {
 const kinds: readonly Whose[] = ['everyone', 'agents', 'you']
 const byOf: Record<Whose, HistoryBy> = { everyone: 'everyone', agents: 'agents', you: 'owner' }
 
-export function useLines(issue: string | null, by: HistoryBy, count: number, data: number): Read {
+function useLines(issue: string | null, by: HistoryBy, count: number, data: number): Read {
   const store = useStore()
   const read = useMemo(() => reader((part) => store.answered(part) as ReturnType<Parameters<typeof reader>[0]>), [store])
   const now = useSyncExternalStore(store.subscribe, () => read(issue, by, count, data))
