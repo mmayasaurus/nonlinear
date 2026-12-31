@@ -76,6 +76,14 @@ thread_local! {
     static BEFORE_QUICK: RefCell<Option<Retained<NSRunningApplication>>> = const { RefCell::new(None) };
 }
 
+pub fn pick_folder(why: &str) -> Option<PathBuf> {
+    // On the Mac the title is the line above the folders.
+    rfd::FileDialog::new()
+        .set_title(why)
+        .set_can_create_directories(true)
+        .pick_folder()
+}
+
 impl Outside for TheMac {
     fn remember_front(&self) {
         let before = (!NSRunningApplication::currentApplication().isActive())
@@ -208,11 +216,7 @@ impl Outside for TheMac {
     }
 
     fn choose_folder(&self, why: &str) -> Option<PathBuf> {
-        // On the Mac the title is the line above the folders.
-        rfd::FileDialog::new()
-            .set_title(why)
-            .set_can_create_directories(true)
-            .pick_folder()
+        pick_folder(why)
     }
 
     fn choose_file(&self, why: &str) -> Option<PathBuf> {

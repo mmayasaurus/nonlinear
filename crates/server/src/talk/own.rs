@@ -143,6 +143,7 @@ impl Own {
                     return None;
                 }
                 Some(ModelView {
+                    can_work: None,
                     id: 0,
                     place: ChatPlace::Mac { model: model.id },
                     can: self.settings(&**engine, &model),

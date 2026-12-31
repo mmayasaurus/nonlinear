@@ -74,7 +74,7 @@ pub use call::{
 pub use canvas::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
-    ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
+    ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, NotePlace};

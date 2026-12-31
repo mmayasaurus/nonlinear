@@ -73,6 +73,10 @@ pub struct ChatRow {
     /// For a chat that was looked for by words: a few of the words around them, on one
     /// line.
     pub found: Option<String>,
+    // A folder is chosen only in the Mac app. A path never comes from the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub work: Option<ChatWork>,
 }
 
 /// The chats that were asked for, whichever was used last first.
@@ -213,6 +217,15 @@ pub struct ChatPage {
     pub limit_at: Option<Ms>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatWork {
+    pub project: i64,
+    pub folder: String,
+    pub asking: bool,
+    pub mode: String,
+}
+
 /// How a model is set: each setting by its name. Which ones a model has is its program's
 /// business.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -336,11 +349,20 @@ pub enum ChatOp {
     MacKey {
         model: i64,
     },
+    /// Opens the Mac’s own question. No command, folder, right or answer on the wire.
+    WorkPane {
+        chat: i64,
+        project: Option<i64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ModelView {
+    // Only for a program with a native work pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub can_work: Option<bool>,
     pub id: u32,
     pub name: String,
     pub place: ChatPlace,

@@ -1035,7 +1035,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::MacChange { .. }
                     | ChatOp::MacStop { .. }
                     | ChatOp::MacBefore { .. }
-                    | ChatOp::MacKey { .. } => "nothing",
+                    | ChatOp::MacKey { .. }
+                    | ChatOp::WorkPane { .. } => "nothing",
                 },
             },
         }

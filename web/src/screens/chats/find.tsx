@@ -149,7 +149,7 @@ const states = { writes: 'Writing', starts: 'Starting' } as const
 
 function Line({ chat, runs, words, isOpen }: { chat: ChatRow; runs: RunsAt | undefined; words: string; isOpen: boolean }) {
   const { id, place, model, used_at: at, state, found } = chat
-  const doing = typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
+  const doing = chat.work?.asking ? 'Asks you something' : typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
   const says = [isOpen && 'Open', doing].filter(Boolean).join(', ')
   return (
     <ListBoxItem id={String(id)} textValue={chatName(chat)} className="chat-find-line">

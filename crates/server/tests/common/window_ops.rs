@@ -480,6 +480,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
+        WindowOp::Chats(ChatOp::WorkPane {
+            chat: 1,
+            project: None,
+        }),
         WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),

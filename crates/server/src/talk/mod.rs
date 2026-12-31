@@ -7,6 +7,7 @@ mod claude;
 mod codex;
 mod pipe;
 pub use accounts::on_accounts;
+pub(crate) use accounts::start_work;
 pub(crate) use codex::NO_LENGTH;
 pub mod engine;
 pub mod forms;
@@ -158,4 +159,6 @@ pub enum Heard {
     /// The answer ends here, and this says why, in words for the owner.
     Problem(String),
     Tool(String),
+    /// Only the runner’s own words, never raw tool input or output.
+    Step(&'static str),
 }

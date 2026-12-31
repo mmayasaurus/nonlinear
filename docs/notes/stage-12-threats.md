@@ -1,0 +1,35 @@
+# Who can give a chat permission to work?
+
+A message can ask for work. Only the person at the Mac can choose the
+folder and allow the work. The window can ask the Mac to show that choice.
+It has no way to supply a path, press a button, or send a tool reply.
+
+The trusted parts are the app, its local server and the installed program
+that enforces its own permissions. A program already running as the owner
+can do what the owner can. Choosing a working folder alone puts no fence around a command.
+A shell command can reach other files and the network. Even an unchanged
+command can run a script that has changed since the owner saw it.
+
+| Who or what | Boundary and check |
+| --- | --- |
+| A page, a note, an agent, a phone or a copied window key | Only the Mac can answer. No approval in the wire types. Check the operation lists in `server/tests/chats.rs` and `server/tests/server.rs`. The pane ignores early presses and Return. Try Return and dismissal in `working_chats_take_only_a_button_in_the_mac_question`. |
+| A project with its own setup | Show the selected folder and the names of the settings files found. Turn off project hooks and MCP servers. Check the linked worktree and the folder’s identity again before starting and answering. The Claude stand-in changes a settings file during a question. |
+| A program on a different account or using a key | Check the plan before sending, strip paid keys and profiles, check the program’s greeting, mode and usage. Test with the account stand-ins. No automatic change of provider. |
+| A request from another chat, a late answer, a restart or a restored backup | Bind each answer to the live turn and the program’s request. A stopped turn cannot save a choice. Reuse a command only in the scope the owner chose, with the exact input and folder. See `only_the_mac_can_give_this_chat_this_folder_and_this_command`. |
+| An instruction in a file, a web page or model output | Outside text is data. Never parse chat words as a tool request or decision. Show control characters visibly in the Mac’s question. Keep command bodies, file contents and tool output out of logs and history. Test with the program stand-in. |
+| A chat that only talks, including a model on another computer | Keep the existing empty directory and no-tool checks. Never share a tool process with it. Check `a_tool_ends_the_program_and_nothing_after_it_is_shown` and the account tests. An engine that refuses nothing gets no independent authority. |
+
+Codex can make changes and run commands in a writable workspace without
+asking about each one. Its separate Mac choice names that risk. It cannot
+inherit a yes from another chat. A request for more access names the
+current thread, turn and item. A grouped network request is declined.
+See `codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time`.
+
+## Before everyday use
+
+Check the real programs with the owner. Try a long wait, sleep and relaunch,
+a setting that normally allows tools, and a plan that runs out. Verify that
+a second question cannot take a press meant for the first. Check recovery
+of changed files, including what a saved state left out. File copies cannot
+undo effects outside the folder. Keep phone approvals and unverified
+programs off. An independent review and the owner’s read-through remain.

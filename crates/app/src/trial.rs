@@ -66,6 +66,30 @@ for (const [name, kept] of [['givenKey', 'keptKey'], ['givenRegion', 'keptRegion
 }
 ";
 
+/// Try the real folder picker and the app’s permission pane with a program
+/// of our own. Never take a program or a sign-in from the caller’s home.
+pub fn tries_chat() -> bool {
+    env::var_os("NONLINEAR_TRIAL_CHAT").is_some_and(|v| v == "1")
+}
+
+pub fn chat_program() -> io::Result<Option<(tempfile::TempDir, nonlinear_server::Places)>> {
+    if !tries_chat() {
+        return Ok(None);
+    }
+    let home = tempfile::tempdir()?;
+    let places = nonlinear_server::Places::under(home.path());
+    std::fs::create_dir_all(&places.search[0])?;
+    nonlinear_core::testing::stand_in(
+        &places.search[0].join("claude"),
+        include_str!("../../server/tests/stand-ins/claude"),
+    );
+    nonlinear_core::testing::stand_in(
+        &places.search[0].join("codex"),
+        include_str!("../../server/tests/stand-ins/codex"),
+    );
+    Ok(Some((home, places)))
+}
+
 /// Whether the folder for test data is treated as the everyday one.
 pub fn as_everyday() -> bool {
     env::var_os("NONLINEAR_TRIAL_KIND").is_some_and(|kind| kind == "everyday")
@@ -239,6 +263,9 @@ impl Outside for Told {
     }
     fn choose_folder(&self, why: &str) -> Option<PathBuf> {
         let answer = self.answer(json!({ "choose_folder": why }));
+        if tries_chat() && answer.is_null() {
+            return crate::outside::pick_folder(why);
+        }
         answer.as_str().map(PathBuf::from)
     }
     fn choose_file(&self, why: &str) -> Option<PathBuf> {

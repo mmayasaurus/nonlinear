@@ -59,7 +59,7 @@ interface TuneProps {
   more: MoreOfModel | undefined
   writing: Drafting
   saving: ChatSaving
-  does: Pick<ChatDoes, 'onUsual' | 'onMoney'>
+  does: Pick<ChatDoes, 'onUsual' | 'onMoney' | 'onWork'>
   isOpen: boolean
   onOpen: (isOpen: boolean) => void
   /** Another model for this chat. */
@@ -169,6 +169,11 @@ function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, 
         {others > 0 && (
           <Further icon="display" onPress={onFine}>
             Everything there is to set… <small>{others} more</small>
+          </Further>
+        )}
+        {page.chat.work && (
+          <Further icon="folder" onPress={() => { does.onWork?.(null) }}>
+            Without asking <small>{page.chat.work.mode}…</small>
           </Further>
         )}
         <Further icon="write" buttonRef={textButton} onPress={onText}>

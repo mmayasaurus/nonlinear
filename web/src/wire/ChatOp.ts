@@ -22,4 +22,4 @@ instructions: string | null, } } | { "model": { chat: number, model: number, } }
 /**
  * For which program, by its number in `MacEngines`.
  */
-engine: number, what: MacPick, } } | { "mac_add": { picked: number, } } | { "mac_change": { model: number, change: MacChange, } } | { "mac_start": { model: number, } } | { "mac_stop": { model: number, } } | { "mac_before": { model: number, } } | { "mac_key": { model: number, } };
+engine: number, what: MacPick, } } | { "mac_add": { picked: number, } } | { "mac_change": { model: number, change: MacChange, } } | { "mac_start": { model: number, } } | { "mac_stop": { model: number, } } | { "mac_before": { model: number, } } | { "mac_key": { model: number, } } | { "work_pane": { chat: number, project: number | null, } };

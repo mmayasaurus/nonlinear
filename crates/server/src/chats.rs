@@ -24,6 +24,9 @@ use crate::App;
 use crate::refusal::Refusal;
 use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
+#[path = "runner.rs"]
+pub(crate) mod runner;
+
 const ROOM: &str = "All other chats are busy. Nonlinear will send this message when one finishes.";
 pub(crate) const FAILED: &str = "The program couldn't finish its reply. You can retry with this model or switch to another one.";
 const COPY: &str = "This chat continued from Nonlinear's copy.";
@@ -62,6 +65,8 @@ struct Book {
     // A Codex account has one process, however many threads it has.
     codex: BTreeMap<i64, Option<i64>>,
     running: BTreeMap<i64, Running>,
+    work: BTreeMap<i64, Arc<runner::Work>>,
+    rights: runner::Rights,
     waiting: VecDeque<(i64, Request)>,
     states: BTreeMap<i64, ChatState>,
     answers: BTreeMap<i64, Answer>,
@@ -275,6 +280,8 @@ impl App {
             let mut book = self.talks.book();
             self.store.pause_removals(self.asked.is_over());
             book.paused = true;
+            book.work.clear();
+            book.rights = runner::Rights::default();
             self.talks.ended.notify_all();
             book.cancel_starts();
             for answer in book.answers.values() {
@@ -370,7 +377,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let mut list = store.chats(find)?;
             let book = talks.book();
             for row in &mut list.chats {
-                row.state = book.state(row.id);
+                book.fill_row(row);
             }
             drop(book);
             return Ok(json!(list));
@@ -378,7 +385,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::Open { chat, before } => {
             let mut page = store.chat(*chat, *before)?;
             let book = talks.book();
-            page.chat.state = book.state(*chat);
+            book.fill_row(&mut page.chat);
             if let Some((at, limit)) = book.limits.get(chat) {
                 page.limit = Some(limit.clone());
                 page.limit_at = Some(*at);
@@ -399,11 +406,13 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             talks.refresh(app, None);
             let mut models = talks.book().models.clone();
             for model in &mut models {
+                model.can_work = runner::available(app, model.place).then_some(true);
                 let usual = store.tuning_usual(&model.place, &model.name)?;
                 model.usual.0.extend(usual.0);
             }
             return Ok(json!(models));
         }
+        ChatOp::WorkPane { chat, project } => return runner::show(app, ctx, *chat, *project),
         ChatOp::New { .. } | ChatOp::Usual { .. } => 0,
         ChatOp::Say { chat, .. }
         | ChatOp::GoOn { chat }
@@ -567,6 +576,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             } else {
                 false
             };
+            if different && talks.book().work.contains_key(&chat) {
+                return Err(Refusal::invalid(
+                    "Choose Just talk before switching models.",
+                ));
+            }
             store.chat_set_model_from_list(ctx, chat, model, new.as_ref())?;
             if let Some(new) = new {
                 let mut book = talks.book();
@@ -658,6 +672,11 @@ fn keep_chat(app: &App) -> Option<Duration> {
 }
 
 impl Book {
+    fn fill_row(&self, row: &mut nonlinear_wire::ChatRow) {
+        row.state = self.state(row.id);
+        row.work = self.work.get(&row.id).map(|work| work.view(&self.rights));
+    }
+
     fn state(&self, chat: i64) -> ChatState {
         self.states.get(&chat).cloned().unwrap_or(ChatState::Quiet)
     }
@@ -782,6 +801,9 @@ impl Book {
                 Chat(i64),
             }
             let queued = |id: &i64| {
+                if self.work.contains_key(id) {
+                    return Program::Chat(*id);
+                }
                 self.codex
                     .get(id)
                     .copied()
@@ -789,6 +811,9 @@ impl Book {
             };
             // A retiring program still occupies its old account until it ends.
             let slot = |id: &i64| {
+                if self.work.contains_key(id) {
+                    return Program::Chat(*id);
+                }
                 let account = self
                     .running
                     .get(id)
@@ -946,6 +971,9 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
     app.store.chat_said_with_last(id, end, last, note)?;
     let mut book = app.talks.book();
     book.save_failed = false;
+    if let Some(work) = book.work.get(&chat) {
+        work.end_question();
+    }
     if let Some(answer) = book.answers.remove(&chat) {
         // The core may turn a blank answer into an empty one on the last save.
         book.last.insert(chat, (answer.id, answer.piece + 1));
@@ -1088,6 +1116,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         Some(run) => (false, run.program.needs_sign_in(), run.program.check_plan()),
         None => (true, false, None),
     };
+    let work = talks.book().work.get(&chat).cloned();
     let mut using_folder = None;
     let mut launching = None;
     let prepared = (|| {
@@ -1179,10 +1208,23 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         if !current(&run) {
             return Err(problem());
         }
-        let folder = folder(&app.store, chat)?;
+        let folder = match &work {
+            Some(work) => {
+                work.check(app).map_err(wait)?;
+                work.path().to_owned()
+            }
+            None => folder(&app.store, chat)?,
+        };
         let start = |run: &ChatToRun| {
             if !current(run) {
                 return Err(TalkError::Failed);
+            }
+            if let Some(work) = &work {
+                let places = app.settings.places.as_ref().ok_or(TalkError::NoProgram)?;
+                let account = account.as_ref().ok_or(TalkError::SignIn)?;
+                let mut working = run.clone();
+                working.their_id = work.session();
+                return crate::talk::start_work(places, account, &working, &stop, work.clone());
             }
             match (run.place, provider) {
                 (ChatPlace::Key { id }, _) => crate::talk::keyed::talk(id, run),
@@ -1198,6 +1240,12 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             }
         };
         let program = match start(&run) {
+            Err(TalkError::Forgotten) if work.is_some() && current(&run) => {
+                if let Some(work) = &work {
+                    work.forget_session();
+                }
+                start(&run).map_err(wait)?
+            }
             Err(TalkError::Forgotten) if run.their_id.is_some() && current(&run) => {
                 app.store.chat_their_id(chat, None).map_err(|_| problem())?;
                 run.their_id = None;
@@ -1226,6 +1274,35 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             .transpose(),
         _ => Ok(None),
     };
+    let reading = reading.and_then(|limit| {
+        if let Some(work) = &work
+            && request != Request::Begin
+            && prepared.is_ok()
+            && limit.as_ref().is_none_or(|rate| rate.used < 100.)
+            && talks.book().current(app, chat)
+        {
+            work.check(app)?;
+            let said = match request {
+                Request::Message(said) => said,
+                Request::Again {
+                    answer,
+                    go_on: true,
+                } => answer,
+                Request::Again {
+                    answer,
+                    go_on: false,
+                } => {
+                    question(&app.store, chat, answer)
+                        .map_err(|_| TalkError::Failed)?
+                        .id
+                }
+                Request::Begin => unreachable!(),
+            };
+            work.keep(app, said, crate::states::Why::Before)?;
+            work.check(app)?;
+        }
+        Ok(limit)
+    });
     let _one = lock(&gate);
     if !talks.book().current(app, chat) {
         if let Ok((_, Some(run))) = prepared {
@@ -1260,6 +1337,10 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             book.set(app, chat, ChatState::Quiet);
             Ok(())
         } else {
+            let mut run = run;
+            if let Some(work) = &work {
+                run.their_id = work.session();
+            }
             send(app, chat, request, run)
         }
     });
@@ -1655,16 +1736,32 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     let end = match heard {
         Heard::Started { their_id, model } => {
             let retire = book.running.get(&chat).is_some_and(|r| r.retire);
+            let work = book.work.get(&chat).cloned();
             drop(book);
             if app
                 .store
                 .chat_started(
                     chat,
-                    (!retire).then_some(their_id.as_str()),
+                    (!retire && work.is_none()).then_some(their_id.as_str()),
                     Some((id, &model)),
                 )
                 .is_ok()
             {
+                if !retire && let Some(work) = work {
+                    work.remember(their_id);
+                }
+                return true;
+            }
+            book = app.talks.book();
+            SaidState::Stopped
+        }
+        Heard::Step(words) => {
+            if !book.work.contains_key(&chat) {
+                return false;
+            }
+            drop(book);
+            if app.store.chat_note(chat, words).is_ok() {
+                app.live.name(Part::Chats);
                 return true;
             }
             book = app.talks.book();
@@ -2004,6 +2101,7 @@ impl Talks {
                 save_failed(app);
             }
             let mut book = self.book();
+            book.work.remove(&chat);
             book.last.remove(&chat);
             book.codex.remove(&chat);
             book.limits.remove(&chat);

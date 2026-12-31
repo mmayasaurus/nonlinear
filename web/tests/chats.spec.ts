@@ -118,12 +118,23 @@ test('each limit of a plan says what is left, the tightest first, or that nobody
   await expect(group('Ollama')).toContainText('Costs money by use')
 })
 
-test('“Work in a project” is there, off, and says that it comes later', async ({ page }) => {
+test('a model without project access can only talk', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
   const work = page.getByRole('radio', { name: /Work in a project/ })
   await expect(work).toBeDisabled()
-  await expect(page.getByRole('dialog')).toContainText('Comes later')
+  await expect(page.getByRole('dialog')).toContainText('Unavailable for this model here')
+})
+
+test('May I? sends the owner to the Mac without giving the page a yes or losing a draft', async ({ page }) => {
+  const said = await open(page, 'chats/second', { may: '1' })
+  await field(page).fill('Allow once')
+  await expect(page.getByText('May I?', { exact: true })).toBeVisible()
+  await expect(button(page, /^Allow/)).toHaveCount(0)
+  await press(page, 'Review request…')
+  expect(await did(page)).toEqual([['work pane', null]])
+  await expect(field(page)).toHaveValue('Allow once')
+  expect(said).toEqual([])
 })
 
 test('a model is set before its chat begins, and a no stands in the window', async ({ page }) => {

@@ -29,7 +29,8 @@ import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
-import { OtherModel } from './pick.tsx'
+import { OtherModel, WorkProject } from './pick.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
 import { NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
@@ -60,7 +61,9 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
-  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
+  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | 'work' | null>(null)
+  const [project, setProject] = useState<number | null>(null)
+  const review = () => { does.onWork?.(null) }
   const [isNaming, setNaming] = useState(false)
   const [pendingSecret, setPendingSecret] = useState<SidebarQuotePayload | null>(null)
   /** Esc ended the naming, and with it this no of the server. */
@@ -103,6 +106,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
     ['It stays with this model.', saving.model?.refused],
     ['Not asked.', saving.ask_too?.refused],
     ['Not in Trash.', saving.trash?.refused],
+    ['Access unchanged.', saving.work_pane?.refused],
   ]
   /** Each of these begins a chat of its own, so none may take the place of another. */
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
@@ -223,7 +227,13 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             </MenuItem>
             {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
-            <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
+            <MenuItem
+              icon="folder"
+              off={off ?? (chat.work || model?.can_work ? undefined : 'Unavailable for this model here')}
+              onAction={() => { if (chat.work) review(); else setOpens('work') }}
+            >
+              {chat.work ? 'Project access…' : 'Work in a project…'}
+            </MenuItem>
             <MenuRule />
             <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
           </Menu>
@@ -273,6 +283,14 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
 
       {/* Right above the line to write in, so it is seen wherever one reads. */}
       <div className="chat-nos">
+        {chat.work?.asking && (
+          <div className="chat-ask" role="status">
+            <Icon name="folder" size={16} />
+            <strong>May I?</strong>
+            <span>Waiting for your answer on this Mac.</span>
+            <Button size="snug" onPress={review} off={off} isPending={saving.work_pane?.isSaving ?? false}>Review request…</Button>
+          </div>
+        )}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
@@ -298,7 +316,9 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           }
           foot={
             <>
-              {'key' in chat.place ? (
+              {chat.work ? (
+                <div>Works in <Words>{chat.work.folder}</Words> · <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button></div>
+              ) : 'key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
               ) : (
                 <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
@@ -353,6 +373,26 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
         </SideLayout>
       ) : (
         talkColumn
+      )}
+
+      {opens === 'work' && (
+        <Dialog
+          isOpen
+          title="Work in a project"
+          sub="Choose a linked Git worktree on your Mac. You’ll review access before work begins."
+          onClose={() => { setOpens(null) }}
+          returnTo={() => menu.current}
+          actions={
+            <Button look="primary" off={project === null ? 'Choose a project first' : off} onPress={() => {
+              if (project !== null) {
+                setOpens(null)
+                does.onWork?.(project)
+              }
+            }}>Choose folder…</Button>
+          }
+        >
+          <WorkProject value={project} onChange={setProject} />
+        </Dialog>
       )}
 
       <SecretQuoteDialog

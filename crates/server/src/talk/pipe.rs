@@ -123,6 +123,10 @@ impl Link {
         self.inbox.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(super) fn closed(&self) -> bool {
+        self.inbox().closed
+    }
+
     fn close(&self) {
         *self.inbox() = Inbox {
             closed: true,

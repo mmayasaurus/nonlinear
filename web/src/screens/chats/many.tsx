@@ -39,7 +39,7 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
   /** How the chats stand: the preference `chats.page`. */
   kept: KeptPage
   /** Begins a chat. `then` with its number, once the server has it and it is in `list`. */
-  onNew: (model: ModelView, tuning: Tuning | null, then: (chat: number) => void) => void
+  onNew: (model: ModelView, tuning: Tuning | null, then: (chat: number) => void, project?: number) => void
   /** Opens a window at `/chat/<number>`: `WindowOp::NewWindow`. `then` once it is there. */
   onOwnWindow: (chat: number, then: () => void) => void
   opening: Sending
@@ -169,7 +169,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     const row = rows.get(chat)
     if (!row) return []
     const runs = more[models.find(({ name }) => name === row.model)?.id ?? -1]?.runs
-    return [{ chat: row, runs, says: saysOf(row.state, asks?.has(chat) ?? false, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
+    return [{ chat: row, runs, says: saysOf(row.state, row.work?.asking ?? asks?.has(chat) ?? false, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (now === null || !isKeyFor('fill-page', event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return
@@ -263,14 +263,14 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
           if (isTab) onlyTab(id)
           else press(id)
         }}
-        onNew={(model, tuning, isTab, then) => {
+        onNew={(model, tuning, isTab, then, project) => {
           onNew(model, tuning, (chat) => {
             then()
             const target = placeForNew(view, chat, least)
             if (isTab) onlyTab(chat)
             else act(chat, target ? putAt(chat, target) : bringUp(chat, now))
             if (!isTab) leadFromTop(chat)
-          })
+          }, project)
         }}
       >
         <div className="chats-many">

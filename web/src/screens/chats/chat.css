@@ -88,6 +88,22 @@
   }
 
   /* What was said. It stands at the bottom as long as there is little of it. */
+  .chat-ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  .chat-ask > span {
+    flex: 1 1 140px;
+    color: var(--mut);
+  }
+
   .chat-said {
     flex: 1;
     display: flex;

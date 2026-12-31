@@ -473,7 +473,7 @@ pub(crate) fn previous(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Value
         .map(Some)
         .ok_or_else(|| {
             Refusal::invalid(
-                "Nonlinear already received this request. Check the model before trying again.",
+                "Nonlinear already received this request. Check what changed before trying again.",
             )
         })
 }

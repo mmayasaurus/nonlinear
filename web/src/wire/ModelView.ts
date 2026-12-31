@@ -3,4 +3,4 @@ import type { ChatPlace } from "./ChatPlace.ts";
 import type { ChatSetting } from "./ChatSetting.ts";
 import type { Tuning } from "./Tuning.ts";
 
-export type ModelView = { id: number, name: string, place: ChatPlace, can: Array<ChatSetting>, usual: Tuning, note: string | null, };
+export type ModelView = { can_work?: boolean, id: number, name: string, place: ChatPlace, can: Array<ChatSetting>, usual: Tuning, note: string | null, };

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
+import type { ModelView } from '../src/wire/ModelView.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
 import { noPlan } from './real-parts.ts'
 
@@ -235,4 +236,36 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
   await expect(page.getByText('Another question')).toBeVisible()
   expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(1)
+})
+
+test('choosing a project cannot give a chat access without the Mac pane', async ({ nonlinear, openWindow }) => {
+  nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const page = await openWindow({ mayComplain: true })
+  // Show the choice as in the Mac trial. The real server has no native pane.
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { window?: { chats?: unknown } } }
+    if (op.window?.chats !== 'models') return route.fallback()
+    const response = await route.fetch()
+    const answer = await response.json() as { ok: ModelView[] }
+    return route.fulfill({ response, json: { ...answer, ok: answer.ok.map((model) => ({ ...model, can_work: true })) } })
+  })
+  await page.getByRole('link', { name: 'Chats', exact: true }).click()
+  await expect(button(page, /^model-1\b/)).toBeVisible()
+  await button(page, 'New chat').click()
+  const dialog = page.getByRole('dialog', { name: 'New chat' })
+  await dialog.getByRole('radio', { name: /Work in a project/ }).click()
+  const choose = button(page, 'Choose folder…')
+  await expect(choose).toBeDisabled()
+  await dialog.getByRole('button', { name: /Project/ }).click()
+  await page.getByRole('option', { name: 'Wool' }).click()
+  const request = page.waitForRequest((req) => req.url().endsWith('/v1/call') && !!req.postData()?.includes('work_pane'))
+  await choose.click()
+  await expect(field(page)).toBeVisible()
+  const chat = Number(await page.locator('.chat[data-chat]').getAttribute('data-chat'))
+  expect((await request).postDataJSON()).toMatchObject({ op: { window: { chats: { work_pane: { chat, project } } } } })
+  await expect(page.locator('.chats-no')).toContainText(['This model can only talk here.'])
+  await field(page).fill('Hello')
+  await button(page, 'Send').click()
+  await expect(page.getByText('reply', { exact: true })).toBeVisible()
 })

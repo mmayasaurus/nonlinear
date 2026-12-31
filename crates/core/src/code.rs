@@ -92,6 +92,11 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC);
 
 impl CodeRoot {
+    /// Only for a folder chosen in a native dialog. The same checks as an issue’s folder.
+    pub fn picked(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     pub fn open(self, user: Option<&Path>) -> io::Result<Fenced> {
         let path = self.0;
         let user = user.map(|home| home.canonicalize().unwrap_or_else(|_| home.into()));

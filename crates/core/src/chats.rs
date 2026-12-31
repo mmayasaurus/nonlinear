@@ -402,6 +402,7 @@ fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
         used_at: r.get(6)?,
         // Only the server knows more.
         state: ChatState::Quiet,
+        work: None,
         found: None,
     })
 }

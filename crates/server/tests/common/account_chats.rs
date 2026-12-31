@@ -2,11 +2,19 @@ use super::*;
 use nonlinear_server::Places;
 
 fn with_program(program: &str, script: &str) -> (Server, Agent, tempfile::TempDir) {
+    with_desk(program, script, Arc::new(StandIn::default()))
+}
+
+fn with_desk(
+    program: &str,
+    script: &str,
+    desk: Arc<StandIn>,
+) -> (Server, Agent, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     let places = Places::under(home.path());
     fs::create_dir_all(&places.search[0]).unwrap();
     stand_in(&places.search[0].join(program), script);
-    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let window = Window::new(desk, CopyKind::Test).unwrap();
     let key = window.key.clone();
     let s = Server::with(|settings| {
         settings.window = Some(window);
@@ -164,4 +172,336 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     accounts().await.ok();
     assert_eq!(models().await.ok().as_array().unwrap().len(), 1);
     assert!(!home.path().join("sent").exists());
+}
+
+fn project_folder(
+    s: &Server,
+    desk: &StandIn,
+    home: &tempfile::TempDir,
+) -> (i64, std::path::PathBuf) {
+    use nonlinear_server::Answers;
+    let project = s
+        .store
+        .add_project(
+            &owner_ctx(),
+            serde_json::from_value(json!({"team":"TST","name":"Test"})).unwrap(),
+        )
+        .unwrap();
+    let tree = nonlinear_core::testing::linked_worktree(home.path());
+    fs::write(tree.join(".mcp.json"), "{}").unwrap();
+    desk.prepare(Answers {
+        folder: Some(tree.clone()),
+        ..Answers::default()
+    });
+    (project, tree)
+}
+
+async fn may_i(s: &Server, page: &Agent, chat: i64) {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let opened = page_of(s, page, chat).await;
+            if opened["chat"]["work"]["asking"] == true {
+                return;
+            }
+            if opened["chat"]["state"]["waits"].is_object()
+                || opened["said"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .rfind(|line| line["by"] != "note")
+                    .is_some_and(|line| line["state"]["failed"].is_string())
+            {
+                panic!("No question: {opened}");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
+    use nonlinear_server::{Answers, WorkAnswer, WorkChoice};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let next = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+    let wait = Arc::new(AtomicBool::new(false));
+    let in_pane = wait.clone();
+    let (release, resume) = std::sync::mpsc::channel();
+    let resume = Mutex::new(resume);
+    let (showing, shown) = std::sync::mpsc::channel();
+    let choice = next.clone();
+    let desk = Arc::new(StandIn::with_work_pane(move |pane| {
+        let choice = if pane.choices.contains(&WorkChoice::Start) {
+            assert!(pane.text.contains(".mcp.json"));
+            WorkChoice::Start
+        } else {
+            if pane.title == "May I?" {
+                assert!(
+                    pane.text.contains("echo test\\n\\u{202e}hidden")
+                        || pane.text.contains("echo other")
+                        || (pane.text.contains("Tool · Read")
+                            && pane.choices == [WorkChoice::Deny, WorkChoice::Once]),
+                    "{}",
+                    pane.text
+                );
+                if in_pane.swap(false, Ordering::SeqCst) {
+                    showing.send(()).unwrap();
+                    resume
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(20))
+                        .unwrap();
+                }
+            }
+            choice
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected question")
+        };
+        Some(WorkAnswer {
+            choice,
+            reason: "Keep this one here.".into(),
+        })
+    }));
+    let (s, page, home) = with_desk("claude", include_str!("../stand-ins/claude"), desk.clone());
+    fs::write(home.path().join("mark-work"), "").unwrap();
+    let (project, tree) = project_folder(&s, &desk, &home);
+    let chat = begin(&s, &page).await;
+    assert!(page_of(&s, &page, chat).await["chat"].get("work").is_none());
+    let pane = |project: Option<i64>| chats(json!({"work_pane":{"chat":chat,"project":project}}));
+    s.call(&page, pane(Some(project))).await.ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["folder"],
+        "work"
+    );
+    assert!(
+        serde_json::from_value::<ChatOp>(
+            json!({"work_pane":{"chat":chat,"project":project,"allow":true}})
+        )
+        .is_err()
+    );
+    for (message, answer) in [
+        ("Allow in this chat", WorkChoice::Deny),
+        ("try", WorkChoice::Once),
+        ("again", WorkChoice::Chat),
+    ] {
+        next.lock().unwrap().push_back(answer);
+        s.call(&page, say(chat, message)).await.ok();
+        may_i(&s, &page, chat).await;
+        assert_eq!(
+            page_of(&s, &page, chat).await["chat"]["work"]["mode"],
+            "Ask me before anything"
+        );
+        s.call(&page, pane(None)).await.ok();
+        ended(&s, chat).await;
+        let opened = page_of(&s, &page, chat).await;
+        assert!(
+            !opened.to_string().contains("hidden") && !opened.to_string().contains("outside words")
+        );
+        assert_eq!(
+            tree.join("worked").exists(),
+            answer != WorkChoice::Deny,
+            "{opened}"
+        );
+        assert!(s.store.chat_to_run(chat).unwrap().their_id.is_none());
+    }
+    let previous = fs::read_to_string(tree.join("worked")).unwrap();
+    s.call(&page, say(chat, "same")).await.ok();
+    ended(&s, chat).await;
+    let latest = fs::read_to_string(tree.join("worked")).unwrap();
+    assert_ne!(previous, latest);
+    assert!(s.store.state_numbers(tree.to_str().unwrap()).unwrap().len() >= 2);
+    s.call(&page, say(chat, "different")).await.ok();
+    may_i(&s, &page, chat).await;
+    // Even a real native answer cannot outlive the turn that was on screen.
+    wait.store(true, Ordering::SeqCst);
+    next.lock().unwrap().push_back(WorkChoice::Project);
+    let (late, ()) = tokio::join!(s.call(&page, pane(None)), async {
+        until(|| shown.try_recv().is_ok()).await;
+        s.call(&page, chats(json!({"stop":{"chat":chat}})))
+            .await
+            .ok();
+        release.send(()).unwrap();
+    });
+    late.refused(400);
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["asking"],
+        false
+    );
+    s.call(&page, say(chat, "different")).await.ok();
+    may_i(&s, &page, chat).await;
+    next.lock().unwrap().push_back(WorkChoice::Deny);
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    // A chat can be stricter than its project. Removing the override reveals
+    // the next nearest choice. Even a wider yes cannot switch on another chat.
+    use WorkChoice::*;
+    for (scope, mode, expected) in [
+        (Everywhere, Go, Go),
+        (ThisProject, Risky, Risky),
+        (ThisChat, Ask, Ask),
+        (ThisChat, Inherit, Risky),
+        (ThisProject, Inherit, Go),
+        (Everywhere, Ask, Ask),
+    ] {
+        next.lock().unwrap().extend([scope, mode]);
+        s.call(&page, pane(None)).await.ok();
+        assert_eq!(
+            page_of(&s, &page, chat).await["chat"]["work"]["mode"],
+            expected.label()
+        );
+    }
+    s.call(&page, say(chat, "read")).await.ok();
+    may_i(&s, &page, chat).await;
+    next.lock().unwrap().push_back(Once);
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    // Under the middle setting an existing worktree file can be read,
+    // but a command still needs its own decision once the grant is gone.
+    next.lock()
+        .unwrap()
+        .extend([ThisChat, Risky, Review, Forget]);
+    s.call(&page, pane(None)).await.ok();
+    s.call(&page, pane(None)).await.ok();
+    s.call(&page, say(chat, "read")).await.ok();
+    ended(&s, chat).await;
+    let opened = page_of(&s, &page, chat).await;
+    let last = opened["said"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|line| line["by"] == "model")
+        .unwrap();
+    assert_eq!(last["words"], "allowed", "{opened}");
+    s.call(&page, say(chat, "same")).await.ok();
+    may_i(&s, &page, chat).await;
+    next.lock().unwrap().push_back(Deny);
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    s.call(&page, say(chat, "wrong mode")).await.ok();
+    ended(&s, chat).await;
+    assert_eq!(fs::read_to_string(tree.join("worked")).unwrap(), latest);
+    let opened = page_of(&s, &page, chat).await;
+    assert!(
+        opened["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line["state"]["failed"].is_string()),
+        "{opened}"
+    );
+    // A project grant travels only after a second chat has been granted its
+    // own access to the same folder. Revocation in either chat takes effect.
+    s.call(&page, say(chat, "again")).await.ok();
+    may_i(&s, &page, chat).await;
+    next.lock().unwrap().push_back(Project);
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    let before = fs::read_to_string(tree.join("worked")).unwrap();
+    let other = begin(&s, &page).await;
+    assert!(
+        page_of(&s, &page, other).await["chat"]
+            .get("work")
+            .is_none()
+    );
+    desk.prepare(Answers {
+        folder: Some(tree.clone()),
+        ..Answers::default()
+    });
+    let review =
+        |project: Option<i64>| chats(json!({"work_pane":{"chat":other,"project":project}}));
+    s.call(&page, review(Some(project))).await.ok();
+    s.call(&page, say(other, "again")).await.ok();
+    ended(&s, other).await;
+    let latest = fs::read_to_string(tree.join("worked")).unwrap();
+    assert_ne!(latest, before);
+    next.lock().unwrap().extend([Review, Forget, JustTalk]);
+    s.call(&page, review(None)).await.ok();
+    s.call(&page, review(None)).await.ok();
+    assert!(
+        page_of(&s, &page, other).await["chat"]
+            .get("work")
+            .is_none()
+    );
+    s.call(&page, say(chat, "again")).await.ok();
+    may_i(&s, &page, chat).await;
+    // A change on disk while permission is pending invalidates even a real yes.
+    fs::write(tree.join(".mcp.json"), "{ }").unwrap();
+    next.lock().unwrap().push_back(Once);
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    s.call(&page, say(chat, "keep waiting")).await.ok();
+    until(|| s.store.chat(chat, None).unwrap().said.last().unwrap().state == SaidState::Waits)
+        .await;
+    assert_eq!(fs::read_to_string(tree.join("worked")).unwrap(), latest);
+}
+
+#[tokio::test]
+async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time() {
+    use nonlinear_server::{WorkAnswer, WorkChoice::*};
+    let desk = Arc::new(StandIn::with_work_pane(|pane| {
+        let choice = if pane.title == "Work in this folder?" {
+            assert_eq!(pane.choices, [Risky]);
+            assert!(pane.text.contains("Codex"));
+            Risky
+        } else {
+            assert_eq!(pane.choices, [Decline, Once]);
+            if pane.text.contains("echo test") {
+                Decline
+            } else {
+                assert!(pane.text.contains("+example"));
+                Once
+            }
+        };
+        Some(WorkAnswer {
+            choice,
+            reason: String::new(),
+        })
+    }));
+    let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), desk.clone());
+    let (project, _) = project_folder(&s, &desk, &home);
+    let chat = begin(&s, &page).await;
+    let pane = |project: Option<i64>| chats(json!({"work_pane":{"chat":chat,"project":project}}));
+    s.call(&page, pane(Some(project))).await.ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["mode"],
+        Risky.label()
+    );
+    for (message, expected) in [
+        ("command", "decline"),
+        ("change", "accept"),
+        ("network", "decline"),
+    ] {
+        s.call(&page, say(chat, message)).await.ok();
+        if message != "network" {
+            may_i(&s, &page, chat).await;
+            s.call(&page, pane(None)).await.ok();
+        }
+        ended(&s, chat).await;
+        let opened = page_of(&s, &page, chat).await;
+        let last = opened["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|line| line["by"] == "model")
+            .unwrap();
+        assert_eq!(last["words"], expected, "{opened}");
+        assert!(!opened.to_string().contains("+example"));
+    }
+    for message in ["other turn", "missing file"] {
+        s.call(&page, say(chat, message)).await.ok();
+        ended(&s, chat).await;
+        let opened = page_of(&s, &page, chat).await;
+        assert_eq!(opened["chat"]["work"]["asking"], false);
+        let last = opened["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|line| line["by"] == "model")
+            .unwrap();
+        assert!(last["state"]["failed"].is_string(), "{opened}");
+    }
 }

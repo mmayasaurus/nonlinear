@@ -222,6 +222,31 @@ exit 1
 }
 
 impl Desk for Mac {
+    // Stage 12b stays out of the everyday app until the real-program trial,
+    // independent review and file recovery checks.
+    fn has_work_pane(&self) -> bool {
+        #[cfg(feature = "trial")]
+        {
+            !self.everyday && crate::trial::tries_chat()
+        }
+        #[cfg(not(feature = "trial"))]
+        {
+            false
+        }
+    }
+
+    fn show_pane(&self, pane: &nonlinear_server::WorkPane) -> Option<nonlinear_server::WorkAnswer> {
+        if !self.has_work_pane() {
+            return None;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let pane = pane.clone();
+        crate::mac::later(move || {
+            let _ = send.send(crate::mac::work_pane(&pane));
+        });
+        receive.recv().ok().flatten()
+    }
+
     fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped> {
         let (send, receive) = std::sync::mpsc::channel();
         let words = for_what.clone();

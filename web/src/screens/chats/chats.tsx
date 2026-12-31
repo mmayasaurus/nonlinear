@@ -28,7 +28,7 @@ export interface ChatsProps {
   more?: MoreOfModels | undefined
   /** Begins a chat. It begins as usual, and `tuning` is what is changed of that before its first
       message, as in `onTune`. `null`: nothing. `then` once the server has it. */
-  onNew: (model: ModelView, tuning: Tuning | null, isTab: boolean, then: () => void) => void
+  onNew: (model: ModelView, tuning: Tuning | null, isTab: boolean, then: () => void, project?: number) => void
   starting: Sending
   onSearch: (words: string) => void
   /** What was found, and for which words. */
@@ -70,14 +70,14 @@ export function Chats(props: ChatsProps) {
   const hasTabs = tabs !== undefined
   const newButton = () => box.current?.querySelector<HTMLElement>('.chats-head .button-primary')
   const isNone = open.size === 0
-  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean, then?: () => void) => {
+  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean, then?: () => void, project?: number) => {
     const there = goTo.theNewOne()
     onNew(model, tuning, isTab, () => {
       then?.()
       there()
       // Something else can be open by now.
       setShows((now) => (now === 'new' ? null : now))
-    })
+    }, project)
   }
   return (
     <div ref={box} className="chats">
@@ -119,7 +119,7 @@ export function Chats(props: ChatsProps) {
                 }
               : undefined
           }
-          onStart={start}
+          onStart={(model, tuning, isTab, project) => { start(model, tuning, isTab, undefined, project) }}
           onClose={close}
           returnTo={newButton}
         />

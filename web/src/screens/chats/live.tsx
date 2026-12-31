@@ -563,6 +563,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     [readyFiles, uploading, pictures],
   )
 
+  const workPane = useSend()
   const saySend = useSend()
   const stopSend = useSend()
   const goOnSend = useSend()
@@ -638,6 +639,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
     money: { isSaving: false, refused: moneyRefused },
     model: modelQueued.sending,
     start_model: startModelSend,
+    work_pane: workPane,
   }
 
   const writePicks = (next: readonly ReadyFile[]) => {
@@ -645,6 +647,7 @@ function LiveChat({ chat, isLoading, fallback, models, accounts, companyKeys, ke
   }
 
   const does: ChatDoes = {
+    onWork: (project) => { workPane.send({ window: { chats: { work_pane: { chat, project } } } }) },
     onSay: (words, then) => {
       const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => saySend.send(
         {
@@ -898,7 +901,7 @@ export function ChatsScreen() {
       accountsHref={accountsHref}
       isLoading={isLoading}
       off={off}
-      onNew={(model, tuning, then) => {
+      onNew={(model, tuning, then, project) => {
         const settings = tuning && Object.keys(tuning).length > 0 ? { tuning } : {}
         starting.send({ window: { chats: { new: { model: model.id, ...settings } } } }, (chatId) => {
           if (typeof chatId !== 'number') return
@@ -914,6 +917,7 @@ export function ChatsScreen() {
           setPendingNew((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
           store.askAgain(LIST_OP).catch(() => undefined)
           then(chatId)
+          if (project !== undefined) opening.send({ window: { chats: { work_pane: { chat: chatId, project } } } })
         })
       }}
       onOwnWindow={(chat, then) => {

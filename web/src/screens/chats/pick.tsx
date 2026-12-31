@@ -6,6 +6,9 @@ import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { ProjectMark } from '../../icons/marks.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { useBasics } from '../../store/hooks.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -56,36 +59,58 @@ interface PickProps {
 
 interface NewChatProps extends PickProps {
   /** `change`: only what was set here, or `null` for nothing. `isTab`: by Shift and Enter. */
-  onStart: (model: ModelView, change: Tuning | null, isTab: boolean) => void
+  onStart: (model: ModelView, change: Tuning | null, isTab: boolean, project?: number) => void
   /** Chats can stand beside each other here, so it says how one becomes a tab. */
   hasTabs?: boolean
+}
+
+export function WorkProject({ value, onChange }: { value: number | null; onChange: (project: number) => void }) {
+  const { projects } = useBasics()
+  return (
+    <Picker
+      label="Project"
+      showLabel
+      look="field"
+      none="Choose a project"
+      choices={projects.map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))}
+      value={value}
+      onChange={onChange}
+    />
+  )
 }
 
 /** A new chat: which model, and what for. */
 export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
   /** Only what is changed here, for each model by its number. All else is as usual. */
   const [set, setSet] = useState<Readonly<Record<number, Tuning>>>({})
+  const [work, setWork] = useState<number | null>(null)
+  const [project, setProject] = useState<number | null>(null)
+  const works = (model: ModelView | undefined) => model?.can_work === true && model.id === work
   const changeOf = (model: ModelView) => set[model.id] ?? null
   return (
     <Pick
       {...pick}
       label="New chat"
-      verb={({ name }) => `Start ${name}`}
+      verb={(model) => works(model) ? 'Choose folder…' : `Start ${model.name}`}
+      whyNot={(model) => works(model) && project === null ? 'Choose a project first' : undefined}
       onPick={(model, isTab) => {
-        onStart(model, changeOf(model), isTab && hasTabs)
+        onStart(model, changeOf(model), isTab && hasTabs, works(model) ? project ?? undefined : undefined)
       }}
       keys={hasTabs}
-      above={
-        <Choices
-          label="What for?"
-          value="talk"
-          onChange={() => undefined}
-          choices={[
-            { id: 'talk', name: 'Just talk', note: 'It answers. It can’t open files or run anything.' },
-            { id: 'work', name: 'Work in a project', note: 'Comes later', isDisabled: true },
-          ]}
-        />
-      }
+      above={(model) => (
+        <>
+          <Choices
+            label="What for?"
+            value={works(model) ? 'work' : 'talk'}
+            onChange={(id) => { setWork(id === 'work' && model ? model.id : null) }}
+            choices={[
+              { id: 'talk', name: 'Just talk', note: 'It answers. It can’t open files or run anything.' },
+              { id: 'work', name: 'Work in a project', note: model?.can_work ? 'Choose a folder on your Mac. You’ll review access there.' : 'Unavailable for this model here', isDisabled: !model?.can_work },
+            ]}
+          />
+          {works(model) && <WorkProject value={project} onChange={setProject} />}
+        </>
+      )}
       settings={(model, about) => {
         const { free, money } = byMoney(model, about)
         const { small } = inSmallWindow(free)
@@ -190,7 +215,7 @@ interface AnyPickProps extends PickProps {
   /** What its line says instead of the server's own note. */
   noteOf?: (model: ModelView) => string | undefined
   keys?: boolean
-  above: ReactNode
+  above: ReactNode | ((model: ModelView | undefined) => ReactNode)
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
 }
 
@@ -442,7 +467,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
       </Autocomplete>
           {/* Outside of the search, or its lists would take themselves for the one below the line. */}
           <div className="pick-right">
-            {above}
+            {typeof above === 'function' ? above(model) : above}
             {model ? (
               <>
                 <div className="pick-where">
