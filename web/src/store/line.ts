@@ -7,7 +7,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, hasSeen, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, hasSeen, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, savedForm, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import type { OnTop } from './seen.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
@@ -102,6 +102,8 @@ interface Waiting {
   held?: string
   /** It shows on the screen until everything that this load brings is there. */
   untilLoad: number
+  /** A form clears its drafts when it hears this answer. Its saved values must be visible first. */
+  afterLoad?: JsonValue | Refused
   /** When it was sent last. */
   sentAt: number
   /** Somebody was told that it has no answer yet. */
@@ -181,7 +183,7 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
+const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
 
 /** A pasted list has one number of its own, and goes under no other: by that the server knows it,
     whoever sends it again. A call that was refused has used nothing up. */
@@ -466,6 +468,13 @@ export class Line {
     for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
+    if (one.untilLoad && savedForm(one.op)) one.afterLoad = answer
+    else this.#tellSaved(one, answer)
+    this.#around.draw()
+    this.send()
+  }
+
+  #tellSaved(one: Waiting, answer: JsonValue | Refused) {
     // The form can put its draft away, but a caller waiting for a number can't get one.
     const expired = answer instanceof Refused
     if (expired && !this.#newer(one)) this.done.push(answer.message)
@@ -479,8 +488,6 @@ export class Line {
         if (!this.#before) then(expired ? undefined : answer, one.op)
       })
     }
-    this.#around.draw()
-    this.send()
   }
 
   /** The answer got lost. It goes again as the same request, once there is somebody to ask. */
@@ -575,9 +582,11 @@ export class Line {
     if (how === 'all or nothing' && !isPassed) return false
     for (const { what, change, next } of heirs) {
       if (!next) continue
-      next.op = eachChange(next.op, (other, about) =>
-        other.field === change.field && same(about, what) && follows(other, change) ? rebase(other, change.from) : other,
-      )
+      next.op = eachChange(next.op, (other, about) => {
+        if (other.field !== change.field || !same(about, what) || !follows(other, change)) return other
+        // Two successive cycle picks include both changes. Keep the first pick in the final value.
+        return other.field === 'cycles' ? { ...other, from: change.from } : rebase(other, change.from)
+      })
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
         next.then.push(...one.then.splice(0))
@@ -612,8 +621,8 @@ export class Line {
     clearTimeout(this.#later)
     const drafts = new Map<string, Waiting>()
     for (const one of this.#all.splice(0)) {
-      if (one.state === 'said') continue
       for (const { broken } of one.tell.splice(0)) broken(new Lost(words.otherData))
+      if (one.state === 'said') continue
       const pref = prefOf(one.op)
       if (pref && isDraftKey(pref.key)) drafts.set(pref.key, one)
       else this.#remember(before, this.#snapshot(one), one.shown)
@@ -626,9 +635,8 @@ export class Line {
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
     const updatesTemplate = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object'
-      && (('save_template' in op.owner && op.owner.save_template.from !== null)
-        || ('save_house_rule' in op.owner && op.owner.save_house_rule.from !== null))
-    const repeat = mayBeDone && !updatesTemplate && one.choice === undefined && !withExpectations.has(callName(op))
+      && 'save_template' in op.owner && op.owner.save_template.from !== null
+    const repeat = mayBeDone && one.choice === undefined && !updatesTemplate && !savedForm(op)?.checks && !withExpectations.has(callName(op))
     return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }), ...(keepsNumber(op) && { id: one.id }) }
   }
 
@@ -701,6 +709,11 @@ export class Line {
   }
 
   #hold(one: Waiting) {
+    if (one.afterLoad !== undefined) {
+      // No more reads in this window. The server already confirmed this save.
+      this.#tellSaved(one, one.afterLoad)
+      delete one.afterLoad
+    }
     if (!isOnItsWay(one)) return
     this.#noes += 1
     one.held = one.unsure || one.state === 'sending' ? words.overUnsure : words.over
@@ -864,9 +877,12 @@ export class Line {
 
   /** Everything that this load was to bring is here. */
   loaded(number: number, stillOld: (op: Op) => boolean) {
-    this.#all = this.#all.filter((one) =>
-      one.state !== 'said' || one.untilLoad > number || (isSaidToBoxes(one) && stillOld(one.op)),
-    )
+    this.#all = this.#all.filter((one) => {
+      if (one.state !== 'said' || one.untilLoad > number) return true
+      if ((one.afterLoad !== undefined || isSaidToBoxes(one)) && stillOld(one.op)) return true
+      if (one.afterLoad !== undefined) this.#tellSaved(one, one.afterLoad)
+      return false
+    })
     for (const one of this.#all) if (one.untilLoad <= number) one.untilLoad = 0
   }
 
@@ -980,6 +996,8 @@ export class Line {
       !clash || one.untilLoad !== 0 ? undefined
       : ownerName(op) !== undefined ? this.#around.ownerNow()
       : beside && this.#around.valueNow(beside, clash.field)
+    const there = now === undefined ? clash?.now : now
+    const wanted = mine?.change.field === 'cycles' && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
     return {
       key,
       first: one.first,
@@ -990,7 +1008,7 @@ export class Line {
       canDrop: this.#canDrop(one),
       canAgain: true,
       mayBeDone: one.state !== 'said' && (one.unsure || one.mayBeDone === true),
-      ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
+      ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: wanted ?? null } }),
       again: () => {
         const { valueNow, listNow } = this.#around
         const { op } = one

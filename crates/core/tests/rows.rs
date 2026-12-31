@@ -156,7 +156,7 @@ fn five_thousand_rows_come_in_under_150_ms() {
 /// What may be read from one end to the other, as SQLite calls it: a list that came
 /// with the question, the claims that haven't ended, and the few rows that a team
 /// has of these.
-const SHORT: [&str; 14] = [
+const SHORT: [&str; 15] = [
     // A verdict and the steps that took it back or put it back.
     "SCAN CONSTANT ROW",
     "SCAN about_it",
@@ -166,6 +166,7 @@ const SHORT: [&str; 14] = [
     "SCAN statuses",
     "SCAN teams",
     "SCAN projects",
+    "SCAN milestones USING INDEX project_milestones",
     "SCAN project_labels",
     "SCAN labels",
     "SCAN crew_teams",
@@ -422,7 +423,9 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             priority: view.priority,
             kind: view.kind.clone(),
             area: view.area.clone(),
+            cycle: view.cycle,
             project: view.project,
+            milestone: view.milestone.as_ref().map(|one| one.id),
             parent: view.parent.clone(),
             labels: row.labels.clone(),
             owners: view.owners.clone(),

@@ -25,10 +25,11 @@ export interface Throwing extends Pick<Drafting, 'drafts' | 'throwAway'> {
 /** What was thrown away since the message about it came up, and what takes that message away. */
 interface Thrown {
   texts: readonly { name: string; draft: Draft }[]
+  count: number
   close?: () => void
 }
 
-/** Throws a draft away, by its name, and says so with one Undo. Once for each page, however
+/** Throws a draft away, by its name or all the names of one form, with one Undo. Once for each page, however
     many buttons throw something away there: a page that has buttons of its own for that gives
     this to its `YouWereWriting` too, as `drop`.
 
@@ -36,13 +37,13 @@ interface Thrown {
     message with one Undo, and nothing pushes it out. Several messages would cover the page,
     and push each other out. The Undo never writes over newer words: both stay, together or,
     with `placeAgain`, each at a place of its own. */
-export function useThrowAway(writing: Throwing): (name: string) => void {
+export function useThrowAway(writing: Throwing): (names: string | readonly string[]) => void {
   /** The drafts as they are when the Undo is pressed, which is later than when it was drawn. */
   const now = useRef(writing)
   useLayoutEffect(() => {
     now.current = writing
   })
-  const thrown = useRef<Thrown>({ texts: [] })
+  const thrown = useRef<Thrown>({ texts: [], count: 0 })
   // The Undo goes with the page. From somewhere else nobody can see what it would write over:
   // the drafts as this page saw them last may be old by then.
   useEffect(() => {
@@ -77,23 +78,27 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
       const isNewer = stands && stands.text.trim() !== '' && (isGoing || stands.text.trim() !== stands.from.trim())
       const since = isNewer ? [stands.text] : []
       const old = [first, ...others].map(({ text }) => text)
-      const all = isGoing ? [...since, ...old] : [...old, ...since]
+      const all = (isGoing ? [...since, ...old] : [...old, ...since]).filter((text) => text.trim() !== '')
       write(name, all.join(between?.(name) ?? '\n\n'), first.from)
     }
   }
-  const [drop] = useState(() => (name: string) => {
-    const draft = now.current.drafts[name]
-    if (thrown.current.texts.length === 0) now.current.onBegin?.()
-    now.current.throwAway(name)
-    if (!draft || draft.text.trim() === '') return
-    const { texts: before, close } = thrown.current
-    const texts = [...before, { name, draft }]
-    const mine: Thrown = { texts }
+  const [drop] = useState(() => (names: string | readonly string[]) => {
+    const { texts: before, count, close } = thrown.current
+    if (count === 0) now.current.onBegin?.()
+    const texts = [...before]
+    for (const name of typeof names === 'string' ? [names] : names) {
+      const draft = now.current.drafts[name]
+      now.current.throwAway(name)
+      // A field that was emptied is a change too. Only one that never had anything has nothing to give back.
+      if (draft && (draft.text.trim() !== '' || draft.from.trim() !== '')) texts.push({ name, draft })
+    }
+    if (texts.length === before.length) return
+    const mine: Thrown = { texts, count: count + 1 }
     // Before the old message goes, which would begin anew otherwise.
     thrown.current = mine
     close?.()
     mine.close = toast({
-      text: texts.length === 1 ? 'Draft discarded' : `Discarded ${String(texts.length)} drafts`,
+      text: mine.count === 1 ? 'Draft discarded' : `Discarded ${String(mine.count)} drafts`,
       action: {
         name: 'Undo',
         icon: 'undo',
@@ -103,7 +108,7 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
       },
       onlyWayBack: true,
       onGone: () => {
-        if (thrown.current === mine) thrown.current = { texts: [] }
+        if (thrown.current === mine) thrown.current = { texts: [], count: 0 }
       },
     })
   })

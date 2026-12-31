@@ -6,10 +6,11 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useAsSeen } from '../issue/as-seen.ts'
 import { useAsked } from './claim-question.tsx'
-import { choicesFor, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
-import { toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { choicesFor, cycleChoices, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
+import { toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
+import { isOfTeam } from './of-team.ts'
 
 type ChangeMenuProps = {
   what: Changing
@@ -30,7 +31,7 @@ type ChangeMenuProps = {
   | { anchor: RefObject<Element | null>; isOpen: boolean }
 )
 
-const names: Record<Changing, string> = { status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', owners: 'Owners', starts_on: 'Start date', due_on: 'Due date' }
+const names: Record<Changing, string> = { cycle: 'Cycle', status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', milestone: 'Milestone', owners: 'Owners', starts_on: 'Start date', due_on: 'Due date' }
 
 /** What all of them have, or `null` if they differ. */
 function common<T>(rows: readonly IssueRow[], of: (row: IssueRow) => T): T | null {
@@ -113,15 +114,37 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
       return some(choicesFor('owner', rows, known).filter(({ id }) => id !== NONE), ({ owners }) => owners, (id, isOn) => {
         send(toOwner(rows, id, isOn))
       })
+    case 'cycle': {
+      if (teams.size > 1) return menu(0, <MenuItem off="Select issues from one team.">Choose a cycle</MenuItem>)
+      const choices = cycleChoices(known.teams.find(({ prefix }) => teams.has(prefix)))
+        .map(({ id, name }) => ({ id: String(id), name, values: [id], icon: 'cycle' as const }))
+      return oneOf([...choices, { id: NONE, name: 'No cycle', values: [null], icon: 'close' }],
+        common(rows, ({ cycle }) => cycle == null ? NONE : String(cycle)), (id) => { send(toCycle(rows, id === NONE ? null : Number(id))) })
+    }
     case 'project': {
       // A project belongs to one team.
       if (teams.size > 1) return menu(0, <MenuItem off="They are in different teams, and a project belongs to one.">No project for all of them</MenuItem>)
       const choices = [
-        ...projectChoices({ ...known, projects: known.projects.filter(({ team }) => teams.has(team)) }),
+        ...projectChoices({ ...known, projects: known.projects.filter((one) => rows.every((row) => isOfTeam(one, row.team))) }),
         { id: NONE, values: [null], name: 'No project', icon: 'close' as const },
       ]
       return oneOf(choices, common(rows, ({ project }) => (project === null ? NONE : String(project))), (id) => {
         send(toProject(rows, id === NONE ? null : Number(id)))
+      })
+    }
+    case 'milestone': {
+      const [first] = rows
+      const milestones = known.projects.find(({ id }) => id === first?.project)?.milestones ?? []
+      // A milestone is a part of one project.
+      if (first === undefined || rows.some(({ project }) => project !== first.project) || milestones.length === 0) {
+        return menu(0, <MenuItem off={first?.project == null || milestones.length > 0 ? 'Choose issues of one project first. A milestone belongs to one.' : 'Add one on the project’s Plan page first.'}>No milestone to choose</MenuItem>)
+      }
+      const choices = [
+        ...milestones.map(({ id, name }) => ({ id: String(id), values: [id], name, icon: 'goal' as const })),
+        { id: NONE, values: [null], name: 'No milestone', icon: 'close' as const },
+      ]
+      return oneOf(choices, common(rows, ({ milestone }) => (milestone === undefined ? NONE : String(milestone))), (id) => {
+        send(toMilestone(rows, id === NONE ? null : Number(id)))
       })
     }
     case 'labels': {

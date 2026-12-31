@@ -651,7 +651,7 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     assert_eq!(
         undone.message,
         "TST-1 is back in Done. Nobody is working on it now: agent-a had it before. TST-1 was \
-         stuck since then, and isn't any more. It was: The key is missing."
+         later marked as stuck. Undo cleared that flag. The value was “The key is missing.”"
     );
     // It is there again, and it was there before that, so taking it away once more asks
     // nothing.
@@ -701,8 +701,9 @@ fn each_issue_of_a_call_is_asked_about() {
         undone.message,
         "Undid the change to the status of TST-3. TST-2 is back in Done. Nobody is working \
          on it now: agent-c had it before. TST-1 is back in Done. Nobody is working on it now: \
-         agent-a had it before. TST-1 was stuck since then, and isn't any more. It was: TST-1 \
-         waits. TST-2 was stuck since then, and isn't any more. It was: TST-2 waits."
+         agent-a had it before. TST-1 was later marked as stuck. Undo cleared that flag. The value \
+         was “TST-1 waits.” TST-2 was later marked as stuck. Undo cleared that flag. The value was \
+         “TST-2 waits.”"
     );
     let had: Vec<_> = undone
         .had
@@ -745,8 +746,8 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
         undone.message,
-        "Undid the change to the status of TST-1. TST-1 had another status since then, and \
-         that was written over. It was: In review."
+        "Undid the change to the status of TST-1. Undo overwrote a later edit \
+         (TST-1, status). The value was “In review”."
     );
 
     let event = *drag(&b, &one, todo, None).unwrap().last().unwrap();
@@ -762,7 +763,7 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     );
     let undone = undo_anyway(&b, event).unwrap();
     assert!(
-        undone.message.ends_with("It was: below TST-3."),
+        undone.message.ends_with("The value was “below TST-3”."),
         "{}",
         undone.message
     );
@@ -2869,7 +2870,7 @@ fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
     assert_eq!((finished(&id), then.is_some()), (then, true));
     assert_eq!(b.store.view_issue(&id).unwrap().stuck, None);
     assert!(
-        undone.message.contains("OTH-2 was stuck since then"),
+        undone.message.contains("OTH-2 was later marked as stuck"),
         "{}",
         undone.message
     );
@@ -3005,7 +3006,7 @@ fn an_issue_that_was_canceled_again_after_an_undo_is_asked_about() {
     let redone = undo_anyway(&b, undone).unwrap();
     assert_eq!(finished(&there), done);
     assert!(
-        redone.message.contains("It was: Canceled."),
+        redone.message.contains("The value was “Canceled”."),
         "{}",
         redone.message
     );
@@ -3973,7 +3974,7 @@ fn a_level_that_goes_with_a_later_part_of_the_step_isnt_said_to_stay() {
     let undone = undo_anyway(&b, undone.events[0]).unwrap();
     assert_eq!(pair(&b, "OTH-1"), (false, None));
     let says = undone.message;
-    assert!(says.contains("It was: owner."), "{says}");
+    assert!(says.contains("The value was “owner”."), "{says}");
     assert!(!says.contains("stays"), "{says}");
 }
 

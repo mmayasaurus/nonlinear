@@ -72,6 +72,7 @@ const BESIDE = 'left top'
 export function Facts({ issue, choices, people, spent, statusTimes, to, writing, onEdit, snoozed, yours, planned, openFact, onOpenFact }: FactsProps) {
   const { statuses, labels, projects } = choices
   const today = useToday()
+  const milestones = projects.find(({ id }) => id === issue.project)?.milestones ?? []
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
@@ -116,6 +117,7 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
     type: useAsSeen(issue.type),
     area: useAsSeen(issue.area),
     project: useAsSeen(issue.project),
+    milestone: useAsSeen(issue.milestone?.id ?? null),
     proof: useAsSeen(issue.own_proof_level),
   }
   /** A text that is one of a few, or nothing. */
@@ -260,6 +262,22 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
           }}
         />
       </Fact>
+      {milestones.length > 0 && (
+        <Fact name="Milestone" place="milestone" writing={writing}>
+          <Picker
+            label="Milestone"
+            look="plain"
+            none="None"
+            choices={[{ id: 0, name: 'None' }, ...milestones]}
+            value={issue.milestone?.id ?? 0}
+            side={BESIDE}
+            onOpenChange={seen.milestone.onOpenChange}
+            onChange={(now) => {
+              edit('milestone', issue.milestone?.id ?? null, seen.milestone.from, now === 0 ? null : now)
+            }}
+          />
+        </Fact>
+      )}
       {yours?.starts && (
         <Fact name="Start date" place="starts_on" writing={writing}>
           <Starts {...yours.starts} />

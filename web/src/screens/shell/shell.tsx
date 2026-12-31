@@ -18,6 +18,7 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
 import { useLately } from '../command/lately.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
@@ -120,7 +121,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
   const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
-  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
 
   // ---- The team that the sidebar shows ----
 
@@ -128,6 +128,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
+  const teamProjects = team === undefined ? [] : basics.projects.filter((one) => isOfTeam(one, team))
+  const hasCycles = !!basics.teams.find((one) => one.prefix === team)?.cycles
+  const lasting = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
+  const offered = useMemo(() => lasting.filter(({ address }) => address !== '/team/:team/cycles' || hasCycles), [lasting, hasCycles])
   const home = homeOf(built, team)
   const isStarting = useIsStarting()
   const start = isStarting && !isStill ? built.find(({ is }) => is === 'first-start')?.address : undefined
@@ -187,7 +191,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const [followed, setFollowed] = useState<string>()
   if (followed !== addressNamed) {
     setFollowed(addressNamed)
-    if (named !== undefined) setTeam(named)
+    const alreadyListed = shown.to === 'screen' && shown.at.project && teamProjects.includes(shown.at.project)
+    if (named !== undefined && !alreadyListed) setTeam(named)
   }
 
   const onTeam = (prefix: string) => {
@@ -196,7 +201,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (notNow === undefined) keepTeam(prefix)
     // The same place of the other team, if this is a place of a team.
     if (shown.to === 'screen' && shown.parts['team'] !== undefined) {
-      go.to(addressOf(shown.screen.address, { ...shown.parts, team: prefix }) + address.choices)
+      const choices = shown.screen.address === '/team/:team/cycles' ? '' : address.choices
+      go.to(addressOf(shown.screen.address, { ...shown.parts, team: prefix }) + choices)
     }
   }
 
@@ -242,7 +248,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites } = useFavorites(offered, views, currentPlace, canKeepLately && !isStill ? name : undefined)
+  const { star, list: favorites, hasFavorites } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -552,7 +558,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   teams={basics.teams}
                   team={team}
                   onTeam={onTeam}
-                  projects={basics.projects.filter((one) => one.team === team)}
+                  projects={teamProjects}
                   favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
                   rows={rows}

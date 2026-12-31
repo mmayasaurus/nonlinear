@@ -53,6 +53,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
   /** From the page of an issue: what is written belongs to it. */
   const [template] = useWords('template')
+  const [cycle] = useWords('cycle')
   const [parent, setParent] = useWords('parent')
   const parentNow = useCalledNow(parent)
   const parentRow = useRow(parentNow)
@@ -81,12 +82,12 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const onFiled = useEffectEvent(shut)
   useLayoutEffect(() => {
     const place = parentTeam !== undefined ? { team: parentTeam, project: parentProject ?? null } : undefined
-    its.opens(parent === '' ? null : parent, place)
+    its.opens(parent === '' ? null : parent, place, Number(cycle))
     if (parent !== '') {
       const saved = place ?? its.placeOf(parent)
       if (saved) keepInEntry(PARENT_PLACE, { id: parent, ...saved })
     }
-  }, [its, parent, parentTeam, parentProject])
+  }, [its, parent, parentTeam, parentProject, cycle])
   useLayoutEffect(() => {
     const end = its.shows(() => { onFiled() })
     // Until it is saved it stands here, and in no list of what isn't saved.

@@ -2,18 +2,18 @@ import { expect, type Locator, type Page } from '@playwright/test'
 import { button, called, enter, expectGood, looks, open, others, shown, take, test } from './planning.ts'
 import { pointAt, press } from './gallery.ts'
 
-// The overview of a project: its steps, its graph, its latest update and what is set.
+// The overview of a project: its milestones, its graph, its latest update and what is set.
 
 for (const look of looks) {
   test(`${look.theme}, ${look.mode}, ${String(look.size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow()
-    await expectGood(page, look, ['ProjectPlan', 'ProjectPlanPartly', 'ProjectPlanNew', 'ProjectPlanComes'])
+    await expectGood(page, look, ['ProjectPlan', 'ProjectPlanPartly', 'ProjectPlanNew', 'ProjectPlanComes', 'ProjectBare', 'ProjectStepAdd'])
   })
 }
 
 const graph = (page: Page) => page.getByRole('slider', { name: 'Issues, week by week' })
 const says = (page: Page) => page.locator('.graph-says')
-const steps = (page: Page) => page.getByRole('region', { name: 'Steps' })
+const steps = (page: Page) => page.getByRole('region', { name: 'Milestones' })
 
 test('the plan is a tab of the project, and its views show only if there is more than one', async ({ page }) => {
   await open(page, 'ProjectPlan')
@@ -196,7 +196,7 @@ test('somebody who is at a day stays at it when another day comes', async ({ pag
   await expect(page.locator('.graph-name')).toHaveText(['41 in all', '2 begun', '24 done'])
   await expect(says(page)).toContainText('Sunday, December 6')
   await expect(graph(page)).toBeFocused()
-  await expect(page.locator('.course-says')).toHaveText('It’s too early to estimate a finish date. That takes 3 whole weeks, and there are 2 so far. From tomorrow on you read it here.')
+  await expect(page.locator('.course-says')).toHaveText('It’s too early to estimate a finish date. Estimates need 3 full weeks of data. So far, 2 of 3. Check again on Monday.')
 })
 
 test('the table has the same numbers as the graph, and each of them opens its issues', async ({ page }) => {
@@ -222,8 +222,8 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await open(page, 'ProjectPlanPartly')
   await expect(page.locator('.graph-key')).toHaveText('Unknown before November 8: how many had begun.')
   await expect(page.locator('.graph-from')).toHaveCount(1)
-  await expect(page.getByText('2 issues were emptied from the trash and aren’t counted here.')).toBeVisible()
-  await expect(page.locator('.course-says')).toHaveText('Work is added faster than it’s completed. In the last 8 weeks 24 issues were added and 12 were finished. At this rate, the work won’t finish.')
+  await expect(page.getByText('2 issues were permanently removed from Trash and aren’t counted here.')).toBeVisible()
+  await expect(page.locator('.course-says')).toHaveText('Work is added faster than it’s completed. In the last 8 weeks, 24 issues were added and 12 were finished. At this rate, the work won’t finish.')
   await graph(page).focus()
   await page.keyboard.press('Home')
   await expect(graph(page)).toHaveAttribute('aria-valuetext', 'Monday, October 19: 28 in all, unknown: begun, 0 done, unknown: not begun')
@@ -232,42 +232,165 @@ test('what isn’t known is marked, and never 0', async ({ page }) => {
   await expect(page.locator('.graph-key')).toHaveText('Unknown before November 8: how many had begun.')
 })
 
-test('a step says until when it is and how far it has come, and the present one is named', async ({ page }) => {
+/** Goes to a button in the list of milestones as the keys do: into the list, down to its line, and along it. The list is
+    one stop for Tab. A focus that comes from anywhere else goes to the line where it was last. */
+async function walkTo(page: Page, name: string) {
+  const rows = steps(page).getByRole('row')
+  const at = await rows.evaluateAll((all, name) => all.findIndex((row) => [...row.querySelectorAll('button')].some((one) => one.getAttribute('aria-label') === name)), name)
+  await rows.first().focus()
+  for (let i = 0; i < at; i += 1) await page.keyboard.press('ArrowDown')
+  await expect(rows.nth(at)).toBeFocused()
+  for (let i = 0; i < 6 && !(await button(page, name).evaluate((it) => it === document.activeElement)); i += 1) await page.keyboard.press('Tab')
+  await expect(button(page, name)).toBeFocused()
+}
+
+test('a milestone says until when it is and how far it has come, and the present one is named', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  await expect(steps(page).getByRole('listitem')).toHaveText([
+  await expect(steps(page).getByRole('row')).toHaveText([
     'One agent for each issueFinished on December 414 of 14 done',
-    'Everything out of the other trackerNowUntil Friday, December 189 of 16 done, 6 begun',
-    'Undo and checks that holdUntil January 83 of 9 done',
+    'Everything out of the other trackerNowDue Friday, December 189 of 16 done, 6 begun',
+    'Undo and checks that holdDue January 83 of 9 done',
     'The board without a mouseIn January1 of 5 done',
   ])
   await expect(steps(page)).toContainText('1 of 4 finished')
-  await expect(steps(page).getByRole('img', { name: 'Current step' })).toHaveCount(1)
-  await enter(page, '9 of 16 done in Everything out of the other tracker: show the issues')
-  await enter(page, '6 begun in Everything out of the other tracker: show the issues')
-  await enter(page, 'Add a step')
-  expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now', 'onAddStep'])
+  await expect(steps(page).getByRole('img', { name: 'Current milestone' })).toHaveCount(1)
+  for (const number of ['9 of 16 done', '6 begun']) {
+    await walkTo(page, `${number} in Everything out of the other tracker: show the issues`)
+    await page.keyboard.press('Enter')
+  }
+  expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now'])
 })
 
-test('a step that goes away gives the focus to the next one, and one that moves keeps it', async ({ page }) => {
+test('a milestone is added, changed and moved right there, and a month means its last day', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  await enter(page, 'Add a milestone')
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await expect(name).toBeFocused()
+  // What was emptied again leaves nothing to go on with.
+  await name.fill('Bring')
+  await name.fill('')
+  await enter(page, 'Cancel')
+  await enter(page, 'Add a milestone')
+  await name.fill('Bring old comments across')
+  await enter(page, 'Set a due date')
+  await page.getByRole('combobox', { name: 'Enter a date' }).or(page.getByRole('textbox', { name: 'Enter a date' })).fill('Feb 3')
+  await page.keyboard.press('Enter')
+  await page.getByRole('radio', { name: 'Month' }).click()
+  // Esc and Cancel leave it, and what was written is still there.
+  for (const leave of [() => name.press('Escape'), () => enter(page, 'Cancel')]) {
+    await leave()
+    await enter(page, 'Resume milestone draft')
+    await expect(name).toHaveValue('Bring old comments across')
+  }
+  // The name, day and precision go together and come back as one draft.
+  await enter(page, 'Cancel')
+  await enter(page, 'Discard')
+  await expect(button(page, 'Add a milestone')).toBeVisible()
+  await expect(page.locator('.toasts')).toContainText('Draft discarded')
+  await enter(page, 'Undo')
+  await enter(page, 'Resume milestone draft')
+  await name.press('Enter')
+  await expect(steps(page).getByRole('row')).toHaveCount(5)
+  await expect(steps(page).getByRole('row').last()).toContainText('In February')
+
+  await walkTo(page, 'More about Undo and checks that hold')
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('Undo that holds')
+  await enter(page, 'Save')
+  await expect(steps(page).getByRole('row').nth(2)).toContainText('Undo that holds')
+
+  // The grip takes it, the arrows lead to the place, and Enter puts it there.
+  await button(page, 'Move One agent for each issue').focus()
+  for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key)
+  expect((await called(page)).slice(0, 2)).toEqual(['onSaveMilestone new Bring old comments across  2027-02-28 month', 'onSaveMilestone 3 Undo that holds  2027-01-08 day'])
+  expect((await called(page)).at(-1)).toMatch(/^onMoveMilestone 1 /)
+})
+
+test('a milestone that changes in another window while it is written here says so, and keeps both words', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const edit = async () => {
+    await button(page, /^More about/).click()
+    await page.getByRole('menuitem', { name: /edit/i }).click()
+  }
+  const name = page.getByRole('textbox', { name: 'Name' })
+  const planned = await shown(page)
+  const they = (words: string) => others(page, { planned: { ...planned, steps: planned.steps.slice(0, 1).map((one) => ({ ...one, name: words })) } })
+  await they('One agent')
+  await edit()
+  await name.fill('Mine')
+  await they('Theirs')
+  await expect(steps(page).getByRole('alert')).toHaveText('This milestone changed in another window. Saved changes: the name “Theirs”')
+  // Enter is for the words as they stood. Only the button replaces what is there now.
+  await name.press('Enter')
+  expect(await called(page)).toEqual([])
+  // The keys rest for 0.4 seconds after a line came by itself.
+  await page.waitForTimeout(500)
+  await enter(page, 'Keep current')
+  await expect(name).toHaveValue('Theirs')
+  await expect(name).toBeFocused()
+  // They rest once more, because the line went.
+  await page.waitForTimeout(500)
+  await enter(page, 'Undo')
+  await expect(name).toHaveValue('Mine')
+  await expect(steps(page).getByRole('alert')).toContainText('the name “Theirs”')
+  await they('Theirs again')
+  await expect(steps(page).getByRole('alert')).toBeVisible()
+  await page.waitForTimeout(500)
+  await enter(page, 'Use mine')
+  await expect.poll(() => called(page)).toEqual(['onSaveMilestone 1 Mine  2026-12-06 day'])
+
+  // Its form goes with it. The words stay, to be read and copied.
+  await edit()
+  await name.fill('Written in vain')
+  await others(page, { planned: { ...planned, steps: [] } })
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('Written in vain')
+})
+
+test('what the project is for is written where it stands, and saved when its field is left', async ({ page }) => {
+  await open(page, 'ProjectBare')
+  await enter(page, 'Add project goal')
+  const field = page.getByRole('textbox', { name: 'Project goal' })
+  await expect(field).toBeFocused()
+  await field.fill('Everybody finds what they look for.')
+  await field.press('Escape')
+  expect(await called(page)).toEqual(['onGoal Everybody finds what they look for.'])
+  await expect(page.locator('.overview-goal')).toContainText('Everybody finds what they look for.')
+  // Nobody counts from day to day yet, so it says how it stands now.
+  await enter(page, '3 of 11 done in Claims and status: show the issues')
+  expect((await called(page)).at(-1)).toBe('onShow project 1 all now')
+})
+
+test('a draft stands where the latest update does, and is published there', async ({ page }) => {
+  await open(page, 'ProjectStepAdd')
+  const draft = page.getByRole('region', { name: 'Unpublished update' })
+  await expect(draft).toContainText('Drafted by agent-e · 2 more issues completed since then')
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toHaveCount(0)
+  await enter(page, 'Publish')
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeVisible()
+  expect((await called(page))[0]).toMatch(/^onPublish 2 on_track: /)
+})
+
+test('a milestone that goes away gives the focus to the next one, and one that moves keeps it', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const number = '3 of 9 done in Undo and checks that hold: show the issues'
-  await button(page, number).focus()
+  await walkTo(page, number)
   const planned = await shown(page)
   await others(page, { planned: { ...planned, steps: [...planned.steps].reverse() } })
-  await expect(steps(page).getByRole('listitem').first()).toContainText('The board without a mouse')
+  await expect(steps(page).getByRole('row').first()).toContainText('The board without a mouse')
   await expect(button(page, number)).toBeFocused()
   await others(page, { planned: { ...planned, steps: [...planned.steps].reverse().filter(({ id }) => id !== 3) } })
-  await expect(steps(page).getByRole('listitem')).toHaveCount(3)
-  await expect(steps(page).getByRole('listitem').filter({ hasText: 'Everything out of the other tracker' })).toBeFocused()
+  await expect(steps(page).getByRole('row')).toHaveCount(3)
+  await expect(steps(page).getByRole('row').filter({ hasText: 'Everything out of the other tracker' })).toBeFocused()
 })
 
 test('a number that somebody else brings to nothing leaves the focus where it stood', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  await button(page, '6 begun in Everything out of the other tracker: show the issues').focus()
+  await walkTo(page, '6 begun in Everything out of the other tracker: show the issues')
   const planned = await shown(page)
   const none = planned.steps.map((step) => (step.id === 2 ? { ...step, begun: 0 } : step))
   await others(page, { planned: { ...planned, steps: none } })
-  await expect(steps(page).getByRole('listitem').nth(1)).toBeFocused()
+  await expect(steps(page).getByRole('row').nth(1)).toBeFocused()
 
   // In the table too: there a 0 is only a 0. The keys rest for a moment, and a press doesn't.
   await button(page, 'Show as a table').click()
@@ -322,7 +445,7 @@ test('the first update takes the place of none, and its button keeps the focus',
   const update = page.getByRole('region', { name: 'Latest update', exact: true })
   await expect(update).toContainText('Off track')
   await expect(update).toContainText('Written by you')
-  await expect(update.getByRole('listitem')).toHaveText(['0 done', '0 added', '1 waits for you'])
+  await expect(update.getByRole('listitem')).toHaveText(['0 done', '0 added', '1 waiting on you'])
   await expect(button(page, 'Write update…')).toBeFocused()
 })
 
@@ -339,23 +462,22 @@ test('an update keeps apart what somebody said, the words, and what was counted'
   expect(await called(page)).toEqual(['onShowIssues Added, December 7 to 13: TST-41, TST-42', 'onWriteUpdate'])
   await open(page, 'ProjectPlanNew')
   await expect(update).toContainText('No updates yet.')
-  await expect(steps(page).getByRole('heading', { name: 'No steps yet' })).toBeVisible()
-  await enter(page, 'Add a step')
-  expect(await called(page)).toEqual(['onAddStep'])
+  await expect(steps(page).getByRole('heading', { name: 'No milestones yet' })).toBeVisible()
+  await expect(button(page, 'Add a milestone')).toBeVisible()
 })
 
-test('a published "On track" update keeps the late step that stood beside it', async ({ page }) => {
+test('a published "On track" update keeps the late milestone that stood beside it', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const facts = { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 13, 12), done: ['TST-1'], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 }
   const late = [{ id: 2, name: 'Everything out of the other tracker', due_on: '2026-12-13', due_by: 'day', all: 16, done: 12 }]
   await others(page, { update: { id: 2, health: 'on_track', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
   const update = page.getByRole('region', { name: 'Latest update', exact: true })
-  await expect(update.locator('.update-late')).toHaveText('The step Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
+  await expect(update.locator('.update-late')).toHaveText('The milestone Everything out of the other tracker was due on December 13. 4 of 16 issues still open.')
   await others(page, { update: { id: 2, health: 'at_risk', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
   await expect(update.locator('.update-late')).toHaveCount(0)
 })
 
-test('the forecast gives the focus to Steps when the project goes back to planned, and the keys rest', async ({ page }) => {
+test('the forecast gives the focus to Milestones when the project goes back to planned, and the keys rest', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const planned = await shown(page)
   await enter(page, /^More options/)
@@ -386,7 +508,7 @@ test('when the numbers go, the forecast and its open question give the focus to 
 
 test('the added issues and the first update leave the focus in their sections', async ({ page }) => {
   await open(page, 'ProjectGrows')
-  await button(page, 'Show the 24 that were added').focus()
+  await button(page, 'Show 24 added issues').focus()
   await others(page, { sayAfter: null })
   await expect(page.getByRole('region', { name: 'Issues, week by week' })).toBeFocused()
   const planned = await shown(page)
@@ -395,11 +517,11 @@ test('the added issues and the first update leave the focus in their sections', 
   await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeFocused()
 })
 
-test('Add a step leaves the focus at Steps when the last step goes or the first arrives', async ({ page }) => {
+test('Add a milestone leaves the focus at Milestones when the last one goes or the first arrives', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const planned = await shown(page)
   for (const next of [[], planned.steps]) {
-    await button(page, 'Add a step').focus()
+    await button(page, 'Add a milestone').focus()
     await others(page, { planned: { ...planned, steps: next } })
     await expect(steps(page)).toBeFocused()
   }
@@ -407,7 +529,7 @@ test('Add a step leaves the focus at Steps when the last step goes or the first 
 
 test('how far ahead it reckons stays reachable once the project is old enough', async ({ page }) => {
   await open(page, 'ProjectPlan')
-  await expect(page.locator('.course-says')).toContainText('If it goes on like the last 8 weeks')
+  await expect(page.locator('.course-says')).toContainText('At the pace of the last 8 weeks')
   const more = button(page, /^More options/)
   await expect(more).toHaveAttribute('aria-expanded', 'false')
   await enter(page, /^More options/)
@@ -527,9 +649,8 @@ test('a project can’t wait for one that waits for it', async ({ page }) => {
 test('while Nonlinear doesn’t answer nothing changes, and each thing says why', async ({ page }) => {
   await open(page, 'ProjectPlan', { off: '1' })
   await enter(page, '6 begun in Everything out of the other tracker: show the issues')
-  await enter(page, 'Add a step')
-  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await enter(page, 'Write update…')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await enter(page, /State$/)
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await graph(page).focus()
@@ -580,17 +701,17 @@ test('without anything in the graph there is no button for its table', async ({ 
   await expect(button(page, /^Show as a/)).toHaveCount(0)
 })
 
-test('a step that was finished stays finished when all of its issues go', async ({ page }) => {
+test('a milestone that was finished stays finished when all of its issues go', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const planned = await shown(page)
   const [first] = planned.steps
-  await expect(steps(page).getByRole('listitem').first()).toContainText('Finished on')
+  await expect(steps(page).getByRole('row').first()).toContainText('Finished on')
   await others(page, { planned: { ...planned, steps: planned.steps.map((step) => (step.id === first?.id ? { ...step, all: 0, begun: 0, done: 0 } : step)) } })
-  const line = steps(page).getByRole('listitem').first()
+  const line = steps(page).getByRole('row').first()
   await expect(line).toContainText('No issues left')
   await expect(line).toContainText('Finished on')
   await expect(line).not.toContainText('Now')
-  await expect(steps(page).getByRole('listitem').nth(1)).toContainText('Now')
+  await expect(steps(page).getByRole('row').nth(1)).toContainText('Now')
   await expect(steps(page)).toContainText('1 of 4 finished')
 })
 
@@ -601,8 +722,8 @@ test('a project that is over is neither waited for nor waits', async ({ page }) 
   const planned = await shown(page)
   const other = (id: number, name: string, state: string, waits_for: number[]) => ({ ...planned, steps: [], waits_for, project: { ...planned.project, id, name, state } })
   await others(page, { planned: { ...planned, waits_for: [3] }, others: [other(2, 'Phone app', 'canceled', [1]), other(3, 'Look and feel', 'canceled', []), other(4, 'Pull requests', 'started', [])] })
-  await expect(facts.nth(5)).toHaveText('No other project')
-  await expect(facts.nth(4)).toContainText('No other project')
+  await expect(facts.nth(5)).toHaveText('None')
+  await expect(facts.nth(4)).toContainText('None')
   // Another choice there leaves the one that is over as it is.
   await enter(page, /Depends on$/)
   await expect(page.getByRole('option')).toHaveCount(1)
@@ -619,7 +740,7 @@ test('a project that is over is neither waited for nor waits', async ({ page }) 
 test('in the smallest window the latest update is one line, and leads to all of it', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   await open(page, 'ProjectPlan')
-  const short = page.getByRole('region', { name: 'Latest update, in short' })
+  const short = page.getByRole('region', { name: 'Latest update summary' })
   await expect(short).toHaveText('At riskYou, on MondayRead the update')
   expect((await short.boundingBox())?.y).toBeLessThan((await steps(page).boundingBox())?.y ?? 0)
   expect((await page.locator('.graph-area').boundingBox())?.height).toBe(104)
@@ -627,12 +748,19 @@ test('in the smallest window the latest update is one line, and leads to all of 
   const whole = page.getByRole('region', { name: 'Latest update', exact: true })
   await expect(whole).toBeFocused()
   await expect(whole.getByText('Written by agent-e, published by you')).toBeInViewport()
+
+  // While a draft waits, the line is about that one, and leads there.
+  await open(page, 'ProjectStepAdd')
+  await expect(short).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Draft update summary' })).toHaveText('DraftAwaiting publicationRead the draft')
+  await enter(page, 'Read the draft')
+  await expect(page.getByRole('region', { name: 'Unpublished update' })).toBeFocused()
 })
 
 test.describe('with a finger', () => {
   test.use({ hasTouch: true })
 
-  test('two quick taps on the graph open its issues once, while VoiceOver, Enter and a later tap still open them', async ({ page }) => {
+  test('two quick taps on the graph open its issues once, while VoiceOver, Enter and a later tap still open them', { tag: '@clock' }, async ({ page }) => {
     await open(page, 'ProjectPlan')
     const plot = graph(page)
     // In the page itself: from here two taps can come too far apart on a Mac that is busy.

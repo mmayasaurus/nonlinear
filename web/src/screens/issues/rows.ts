@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import type { Selection } from 'react-aria-components/GridList'
-import { letterOf } from '../../keys.ts'
+import { isKeyFor, letterOf } from '../../keys.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
@@ -8,7 +8,7 @@ import { wayOf } from './carry.ts'
 import type { RowsLook } from './row.tsx'
 
 /** What the menu that a key opens changes. */
-export type Changing = 'status' | 'priority' | 'labels' | 'project' | 'owners' | 'starts_on' | 'due_on'
+export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'project' | 'milestone' | 'owners' | 'starts_on' | 'due_on'
 /** What a key on a row opens. */
 export type RowKey = Changing | 'snooze'
 
@@ -38,7 +38,7 @@ const isOnIt = (row: HTMLElement | null, target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false) {
+export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false) {
   /** What Shift and the arrow keys have chosen so far, from where to where. It goes on only
       from there. */
   const span = useRef<{ from: string; to: string } | null>(null)
@@ -148,7 +148,8 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, onLookKey,
         // Only one at a time can be put away, so not while several are chosen.
         const row = groups.flatMap(({ rows }) => rows).find((one) => one.id === id)
         const isSnooze = letterOf(event) === 'H' && snoozing && chosen.size === 0
-        const what = isSnooze ? 'snooze' : keys[key.toLowerCase()]
+        const cycle = isKeyFor('cycle', event.nativeEvent) && known.teams.some((team) => team.prefix === row?.team && team.cycles)
+        const what = cycle ? 'cycle' : isSnooze ? 'snooze' : keys[key.toLowerCase()]
         // A finished one can't be put away, nor one that is on its way, and nothing while the server is away.
         // A menu that opens and closes at once would take the next key with it.
         if (!what || !row || !onChange || (isSnooze && (off !== undefined || row.finished_at !== null || snoozing.going.has(id)))) return

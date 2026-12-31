@@ -21,7 +21,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { asksOthers, callName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, savedForm, statusSeen, textOf } from './ops.ts'
 import { Turns } from './turns.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type OnTop, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
@@ -56,6 +56,7 @@ interface AllGoesBy {
   issues: readonly string[]
   /** Any issue, also one that isn't known yet: such as for a list of what waits. */
   anyIssue: boolean
+  team: string
   parts: readonly Part[]
   /** For a page of what was finished longer than 14 days ago: any issue that was finished in that
       time and isn't among `issues`. It can come out of the trash, or get back the time that it
@@ -202,8 +203,8 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
-  | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
+  | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
 >
@@ -221,11 +222,13 @@ const issueValues = {
     return status === undefined ? undefined : statusSeen(status, view.claim)
   },
   priority: (view) => view.priority,
+  cycle: (view) => view.cycle ?? null,
   estimate: (view) => view.estimate,
   own: (view) => Object.fromEntries(Object.entries(view.fields ?? {}).map(([id, item]) => [id, item.value])),
   starts_on: (view) => view.starts_on,
   due_on: (view) => view.due_on,
   project: (view) => view.project,
+  milestone: (view) => view.milestone?.id ?? null,
   parent: (view) => view.parent,
   proof_level: (view) => view.own_proof_level,
   touches: (view) => view.touches,
@@ -844,7 +847,7 @@ export class Store {
       // A claim’s age changes on the clock. Rooms follow the claim events themselves.
       if (clock && (asked.op === 'rooms' || callName(asked.op) === 'room_page')) continue
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
-      asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues.length > 0, parts)
+      asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues, parts)
     }
   }
 
@@ -1016,13 +1019,16 @@ export class Store {
     const failed = [...this.#asked.values()].filter((one) => one.watchers.size > 0 && (one.retry ?? one.underWay ?? one.next) !== undefined)
     this.#line.loaded(number, (op) => {
       if (failed.length === 0) return false
+      // A failed history or preview must not hold up a form that already has its saved value.
+      const form = savedForm(op)
+      if (form) return failed.some((one) => callName(one.op) === form.read)
       const issues = issuesOf(op)
       const part = moreOf(op)
       const parts = part && part !== 'basics' ? [part] : []
       // What comes with everything else doesn't wait for a slow answer: that would hide newer news.
       const isShown = part !== undefined && part !== 'basics' && basicParts.has(part)
       return failed.some((one) => !(isShown && asksOthers(one.op)) && ((part === 'asks' && isView(one.op)) ||
-        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues.length > 0, parts)))
+        goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues, parts)))
     })
     if (drafts || keys.length > 0) this.#takeAlong()
     this.#draw()
@@ -1363,7 +1369,8 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
-    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] : undefined
+    if (field === 'milestone') return row.milestone ?? null
+    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] ?? null : undefined
   }
 
   /** The same for what is no issue. A comment is on the page of its issue, if a screen shows
@@ -1379,6 +1386,7 @@ export class Store {
     }
     const thing = this.#basics && thingOf(this.#basics, what)
     const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
+    if (field === 'cycles' && thing && 'team' in what) return value ?? null
     return typeof value === 'object' && value !== null ? undefined : value
   }
 
@@ -2193,7 +2201,8 @@ const basicParts: ReadonlySet<Part> = new Set<Part>(['teams', 'projects', 'label
 /** A call that gives issues another ID. */
 const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner
 
-function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, any: boolean, parts: readonly Part[]): boolean {
+function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, issues: readonly string[], parts: readonly Part[]): boolean {
+  const any = issues.length > 0
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
     if (parts.includes('pulls') && (!view || view.pulls?.some(isOpenPull))) return true
@@ -2220,6 +2229,7 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
   return [...watchers].some(
     (by) =>
       (by.anyIssue === true && any) ||
+      (by.team !== undefined && issues.some((id) => id.startsWith(`${by.team ?? ''}-`))) ||
       by.issues?.some(touches) === true ||
       by.parts?.some((part) => parts.includes(part)) === true,
   )

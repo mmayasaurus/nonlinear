@@ -24,6 +24,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { EndClaimQuestion } from '../issue/end-claim.tsx'
 import { crewNowOf, GiveMenu } from '../issue/holder.tsx'
@@ -49,6 +50,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   began: number
   crew: readonly CrewView[]
   teams?: readonly TeamView[] | undefined
+  projects?: readonly Pick<ProjectView, 'id' | 'name'>[] | undefined
   /** The agents that can take work in `team`, with what each is doing now. */
   crewNow?: ((team: string) => readonly CrewNow[]) | undefined
   /** The issue as it is now. */
@@ -122,7 +124,7 @@ export function Inbox(props: InboxProps) {
   const group = (key: string, title: string, some: readonly NewsLine[], more: Partial<PaneGroup>): PaneGroup[] =>
     some.length === 0
       ? []
-      : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={rowOf(line, props)} /> })) }]
+      : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={rowOf(line, props)} projects={props.projects} /> })) }]
   // A line that nobody read yet can be older than that.
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
@@ -218,12 +220,12 @@ const rowOf = ({ issue }: NewsLine, { row }: Pick<InboxProps, 'row'>) => (issue 
 
 function lineSaid(line: NewsLine, props: InboxProps) {
   const row = rowOf(line, props)
-  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.circle ? [inTheRoom(line.circle)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
+  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
 }
 
 const inTheRoom = ({ between: [a, b], room_name: name }: CircleView) => `${a} and ${b}, in the room of ${name}`
 
-function Line({ line, row }: { line: NewsLine; row: IssueRow | undefined }) {
+function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefined; projects: InboxProps['projects'] }) {
   const isNew = line.read_at === null
   const now = sayNow(line, row)
   return (
@@ -235,7 +237,7 @@ function Line({ line, row }: { line: NewsLine; row: IssueRow | undefined }) {
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
+          <span className="news-about"><Title>{line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -244,12 +246,16 @@ function Line({ line, row }: { line: NewsLine; row: IssueRow | undefined }) {
   )
 }
 
+/** The name of the project that an update is about. */
+const projectOf = ({ project }: NewsLine, projects: InboxProps['projects']) => projects?.find(({ id }) => id === project)?.name ?? 'Project unavailable'
+
 function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
     case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
+    case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
     case 'automation':
     case 'triage': return <Icon name="triage" size={17} />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
@@ -261,7 +267,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
+function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
@@ -280,7 +286,7 @@ function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref,
           : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
+      about={line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
@@ -302,6 +308,7 @@ function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref,
           })}
         </div>
       )}
+      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
       {issue !== null && <div className="opened-acts">

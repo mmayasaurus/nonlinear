@@ -12,7 +12,8 @@ import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Gets } from './gets.tsx'
-import { HouseRulesPage, type ActsOnRule, type SavesRule } from './house-rules.tsx'
+import { WORDS } from './composer.tsx'
+import { draftOf, HouseRulesPage, type ActsOnRule, type SavesRule } from './house-rules.tsx'
 import { choicesOf, countOf, EVERY, keyOf, rulesFor, type RulesKnown } from './who.tsx'
 
 // The page "Rules" with what the store has.
@@ -100,16 +101,18 @@ function useActs(): ActsOnRule {
 
 /** Sends a rule. One that seems to have a password in it comes back with a question. */
 function useSaving(): SavesRule {
+  const store = useStore()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   const [looksLike, setLooksLike] = useState<string>()
-  const save = (from: HouseRule | null, to: HouseRule, notAKey: boolean, then: () => void) => {
+  const save: SavesRule['save'] = (from, to, notAKey, then) => {
     sending.send({ owner: { save_house_rule: { from, to, not_a_key: notAKey } } }, (saved) => {
       // Nothing if the answer has gone by now. It was saved then.
       setLooksLike(saved?.looks_like)
       if (saved?.looks_like !== undefined) return
       if (saved) undoing.changed(from ? 'Rule saved.' : 'Rule added.', saved.events, [])
-      then()
+      const draft = store.drafts(draftOf(to.id)).drafts[WORDS]
+      then(draft !== undefined && draft.text !== to.words)
     })
   }
   const letGo = () => {

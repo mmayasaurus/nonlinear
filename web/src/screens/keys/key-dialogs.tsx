@@ -55,7 +55,7 @@ export function KeyReplaceDialog({
       title={`Replace key for “${row.settings.name}”`}
       sub={`${keyDescription(row, companies)} · ${formatMoney(row.spent)} spent this month`}
       onClose={() => { if (canClose) onClose() }}
-      note={isPending ? 'Finish entering the new key in the Mac password window.' : 'Nothing changes if you cancel.'}
+      note={isPending ? 'Enter the new key in the Mac password window. Nonlinear then checks it, which can take a minute or two.' : 'Nothing changes if you cancel.'}
       actions={
         <>
           <Button isDisabled={!canClose} onPress={onClose}>Cancel</Button>

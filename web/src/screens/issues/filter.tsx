@@ -23,6 +23,7 @@ export interface FilterProps {
   showsProject?: boolean | undefined
   /** Whether issues can be put away here. Then what is snoozed is a filter too. */
   canSnooze?: boolean | undefined
+  canFilterByCycle?: boolean
 }
 
 /** What the filter for snoozed issues can be. The first is the usual one. */
@@ -93,11 +94,16 @@ function useDays(view: View, onView: FilterProps['onView']) {
   }
 }
 
+/** On a page that doesn't say the project of each issue, only the projects whose issues are there have milestones to
+    choose from. */
+const near = ({ rows, known, showsProject = false }: Pick<FilterProps, 'rows' | 'known' | 'showsProject'>): Known =>
+  showsProject ? known : { ...known, projects: known.projects.filter(({ id }) => rows.some(({ project }) => project === id)) }
+
 /** The button "Filter" with its menu: one line for each kind, and behind it what it can be. */
-export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false }: FilterProps) {
+export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false, canFilterByCycle = true }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { anchor, open, question } = useDays(view, onView)
-  const kinds = [...filterKinds.filter((by) => by !== 'project' || showsProject), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
+  const kinds = [...filterKinds.filter((by) => (by !== 'project' || showsProject) && (by !== 'milestone' || near({ rows, known, showsProject }).projects.some(({ milestones = [] }) => milestones.length > 0)) && (by !== 'cycle' || canFilterByCycle && known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
   return (
     <>
       <Menu
@@ -108,7 +114,7 @@ export function FilterMenu({ view, onView, rows, known, today, showsProject = fa
         onOpenChange={setIsOpen}
         button={<Button ref={anchor} look="quiet" size="snug" icon="filter">Filter</Button>}
       >
-        {isOpen && kinds.map((by) => <OneKind key={by} by={by} {...{ view, onView, rows, known, today }} />)}
+        {isOpen && kinds.map((by) => <OneKind key={by} by={by} {...{ view, onView, rows, known, today, showsProject }} />)}
         {isOpen && <MenuItem icon="away" onAction={open}>{filters.in_status.name}</MenuItem>}
         {isOpen && canSnooze && (
           <SubMenu label="Snoozed" icon="moon"><SnoozedLines view={view} onView={onView} /></SubMenu>
@@ -120,9 +126,9 @@ export function FilterMenu({ view, onView, rows, known, today, showsProject = fa
 }
 
 /** What a condition can be, as lines to tick, and "is" or "is not" above them. */
-function useKind({ by, view, onView, rows, known, today }: FilterProps & { by: FilterBy }) {
+function useKind({ by, view, onView, rows, known, today, showsProject }: FilterProps & { by: FilterBy }) {
   const condition = conditionBy(view.filter, by)
-  const choices = useMemo(() => choicesFor(by, rows, known), [by, rows, known])
+  const choices = useMemo(() => choicesFor(by, rows, by === 'milestone' ? near({ rows, known, showsProject }) : known), [by, rows, known, showsProject])
   const counts = useMemo(() => counted(by, choices, rows, today, view.finished), [by, choices, rows, today, view.finished])
   const set = (now: Condition) => {
     onView({ ...view, filter: withCondition(view.filter, now) })

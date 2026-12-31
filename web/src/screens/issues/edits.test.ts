@@ -125,6 +125,11 @@ test('a change is one’s own only if it came as it was sent, and nothing else w
   const claim = { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, ends_at: 100, running_quiet: false }
   expect(isOnlyAsSent(free, { ...free, priority: 4, claim }, low)).toBe(false)
   expect(isOnlyAsSent(free, { ...free, labels: [3], claim: null }, toLabel([free], 3, true, known))).toBe(true)
+  // A milestone goes with its project, and comes back with it.
+  const inOne = { ...free, project: 1, milestone: 5 }
+  const out: Partial<typeof inOne> = { ...inOne, project: 2 }
+  delete out.milestone
+  expect(isOnlyAsSent(inOne, out as typeof free, toProject([inOne], 2))).toBe(true)
 })
 
 test('taking off a label doesn’t explain another label coming or going', () => {
@@ -193,13 +198,13 @@ test('each field of a row says whether its change can come with a priority', () 
   const changes: { [K in keyof typeof free]-?: [(typeof free)[K], boolean] } = {
     fields: [{ 1: true }, false], id: ['TST-18', false], team: ['OTH', false], title: ['New words', false], status: [5, false],
     status_kind: ['review', false], priority: [4, true], type: ['bug', false], area: ['core', false],
-    project: [2, false], parent: ['TST-14', false], labels: [[1], false], owners: [[], false],
+    cycle: [1, false], project: [2, false], milestone: [3, false], parent: ['TST-14', false], labels: [[1], false], owners: [[], false],
     claim: [busy.claim, false], flags: [[], false], done_means: [[1, 2], false], children: [[1, 3], false],
     files: [1, false], pulls: [[{ repo: 'a/b', number: 1, state: 'open', from_outside: false }], false], pulls_in_all: [1, false],
     comments: [1, false], starts_on: ['2026-12-01', false], began_at: [3, false], blocked_by: [['TST-99'], false], due_on: ['2026-12-31', false], order: [3, false],
     outside: [true, false], created_by: ['agent-a', false], created_at: [1, false], updated_at: [2, true], status_since: [1, false], finished_at: [1, false],
   }
-  expect(Object.keys(changes).sort()).toEqual(Object.keys({ fields: undefined, ...free }).sort())
+  expect(Object.keys(changes).sort()).toEqual(Object.keys({ fields: undefined, milestone: undefined, cycle: undefined, ...free }).sort())
   const sent = toPriority([free], 4)
   for (const [field, [value, own]] of Object.entries(changes)) {
     expect(isOnlyAsSent(free, { ...free, priority: 4, [field]: value }, sent), field).toBe(own)

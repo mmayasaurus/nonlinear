@@ -13,6 +13,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
+import { useLast } from '../../store/hooks.tsx'
 import type { TriageNeed } from '../../wire/TriageNeed.ts'
 import type { TriageRule } from '../../wire/TriageRule.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -84,7 +85,7 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
     setLast(to)
     send('set', async () => { await onChange(to, now) }, undefined, true)
   }
-  return { now, set, no: <Refused what="Not changed.">{problem}</Refused> }
+  return { now, set, no: <Refused what="Couldn’t confirm this change.">{problem}</Refused> }
 }
 
 const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
@@ -233,18 +234,25 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
 const weeks = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: id === 1 ? '1 week' : `${String(id)} weeks` }))
 const weekdays = [0, 1, 2, 3, 4, 5, 6].map((id) => ({ id, name: weekdayName(id) }))
 
-function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
+export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
   const { now, set, no } = useSet(of)
+  // Off is stored as null. Remember the last settings shown, including changes from another window.
+  const lastOn = useLast(now.on ? now : undefined)
   return (
     <SettingsLine name="Cycles" beside={<AboutCycles />}>
       <div role="group" aria-label="Cycles">
-        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set({ on }) }} /></Row>
+        <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }} /></Row>
         {now.on && (
           <OnlyWhileOn row>{(back) => (<>
-            <span>Each one takes</span>
-            <Picker returnTo={back} label="How long each one takes" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
-            <span>and begins on a</span>
-            <Picker returnTo={back} label="The day on which it begins" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+            <span>Cycle length</span>
+            <Picker returnTo={back} label="Cycle length" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
+            <span>Starts on</span>
+            <Picker returnTo={back} label="Start day" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+            <span>Plan ahead</span>
+            <Picker returnTo={back} label="Cycles to plan ahead" none="" caret off={off}
+              choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}
+              value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
+            <Switch label="Move unfinished issues to the next cycle" off={off} isSelected={now.carry ?? true} onChange={(carry) => { set({ carry }) }} />
           </>)}</OnlyWhileOn>
         )}
         {no}

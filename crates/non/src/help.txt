@@ -3,7 +3,7 @@ agentic AI work.
 Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
   non --practice list     Use the open practice copy. Access is read-only at first.
   1. non sign-on           Start your shift in the folder you'll work in.
-  2. non next              List available work in priority order.
+  2. non next              See what you can claim.
   3. non claim ABC-12      Claim an issue to avoid duplicating work.
   4. non brief ABC-12      Get context. Share findings with non comment.
   5. non done ABC-12 "What you did, and how you know that it works"
@@ -12,8 +12,7 @@ Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
 Exit codes: 0 success. 1 error. 2 stand down. Pick other work without retrying. Stop if retired.
 Name lookup order is --agent NAME, NONLINEAR_AGENT, FLEET_AGENT, then .fleet-agent here or in a parent folder.
 A run keeps its number only for its original name and data folder. No name means read-only access.
-Use --outside with create, edit or comment for outside text. Pass - to read from standard input.
-Lines starting with > quote someone else's text. Nonlinear didn't write them.
+Use --outside for outside text in create, edit or comment. Read stdin with -. Lines starting with > quote others.
 `non` never touches git. Commit and branch yourself, as your project does it.
   sign-on      Start or resume your shift in this folder
   sign-off     End your shift and release all your claims
@@ -21,14 +20,19 @@ Lines starting with > quote someone else's text. Nonlinear didn't write them.
   run          Start an agent program on your shift, without any paid keys
   hooks        Show how AI programs report activity
   mcp          Expose these commands as MCP tools to the calling program
-Find and work on issues:
   pause        Pause new claims with the owner’s confirmation in the Mac app
   resume       Resume new claims with the owner’s confirmation in the Mac app
-  next         List work you can claim now, starting with answers and checks, then new work
+Find and work on issues:
+  next         Show answers, checks, then new work. Urgent issues come first.
+               In each urgency group, waiting projects come last. Ties go by
+               current cycle, priority, current milestone, then oldest issue.
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues
-  projects     List your teams' projects and their numbers
+  cycles       Show a team's cycles with --team PREFIX
+  roadmap      List initiatives and project dates
+  projects     List your teams' projects or show one with milestones and updates
+  update       Draft a project update. Only the owner can publish it
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions
   folders      List the folders in Docs that you can read

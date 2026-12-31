@@ -619,6 +619,20 @@ fn write(
     crate::search::refresh_issue(conn, issue.id)
 }
 
+fn called(name: &str) -> String {
+    format!("“{name}” field")
+}
+
+// A step can change several custom fields. Use today's name even after a rename.
+pub(crate) fn is_about(conn: &Connection, event: i64, field: &str) -> Result<bool, CoreError> {
+    Ok(crate::history::one(
+        conn,
+        "SELECT f.name FROM events e JOIN own_fields f ON f.id=e.after->>'own_field' WHERE e.id=?1",
+        event,
+    )?
+    .is_some_and(|name| called(&name) == field))
+}
+
 pub(crate) fn unfill(
     tx: &Tx,
     event: &Event,
@@ -634,7 +648,9 @@ pub(crate) fn unfill(
     if same_value(now, &event.before["value"]) {
         return Ok(String::new());
     }
-    if let Some((by, at)) = crate::edit::later_choice(tx, event.id)? {
+    let different = !same_value(now, &event.after["value"]);
+    let later = crate::edit::later_choice(tx, event.id, different)?;
+    if different || later.is_some() {
         let text = |value: &Value| {
             (!value.is_null())
                 .then(|| words(tx.conn, &field, value))
@@ -643,15 +659,15 @@ pub(crate) fn unfill(
         over.push(crate::ChangedSince {
             what: issue.name.clone(),
             field: Some(crate::Field::Own),
-            called: format!("“{}” field", field.name),
+            called: called(&field.name),
             now: text(now)?,
             back: text(&event.before["value"])?,
-            by: Some(crate::views::shown(tx.conn, by)?),
-            at: Some(at),
+            at: later.as_ref().map(|(_, at)| *at),
+            by: later
+                .map(|(by, _)| crate::views::shown(tx.conn, by))
+                .transpose()?,
             also: None,
         });
-    } else if *now != event.after["value"] {
-        return Err(changed());
     }
     write(
         tx,

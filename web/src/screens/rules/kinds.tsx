@@ -8,7 +8,30 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Face, OWNER, whoName } from '../issues/words.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { Effect, RuleBy } from './made-of.ts'
-import { added } from './words.ts'
+import type { When } from '../../wire/When.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { added, automationSaid } from './words.ts'
+import { isOfTeam } from '../issues/of-team.ts'
+
+export const triggers = {
+  enters_triage: { name: 'Enters Triage', icon: 'triage' },
+  filed: { name: 'Issue created', icon: 'plus' },
+  becomes: { name: 'Status changes to', icon: 'list' },
+  sent_back: { name: 'Sent back twice', icon: 'flag' },
+  clock: { name: 'Schedule issue…', icon: 'undo' },
+  changed: { name: 'Field changes', icon: 'write' },
+  got_stuck: { name: 'Gets stuck', icon: 'blocked' },
+  parts_ended: { name: 'Last sub-issue closes', icon: 'check' },
+} as const
+
+export type Trigger = keyof typeof triggers
+export const triggerOf = (when: When = 'enters_triage'): Trigger =>
+  typeof when === 'string' ? when : 'clock' in when ? 'clock' : 'becomes' in when ? 'becomes' : 'changed'
+
+export function Sentence({ rule, known }: { rule: Parameters<typeof automationSaid>[0]; known: Known }) {
+  return automationSaid(rule, known).map(({ text, isChosen }, i) =>
+    isChosen ? <strong key={i}><Words>{text}</Words></strong> : <Words key={i}>{text}</Words>)
+}
 
 /** What the rules of a team can ask and set. */
 export interface RuleKnown {
@@ -23,7 +46,7 @@ const plain = (names: readonly string[], icon: Choice['icon']): Choice[] => name
 const ofTeam = ({ known, team }: RuleKnown): Known => ({
   ...known,
   labels: known.labels.filter((one) => one.team === null || one.team === team.prefix),
-  projects: known.projects.filter((one) => one.team === team.prefix),
+  projects: known.projects.filter((one) => isOfTeam(one, team.prefix)),
 })
 const crewOf = (known: Known, id: (name: string) => string): Choice[] =>
   known.crew.map(({ name }) => ({ id: id(name), values: [id(name)], name, icon: <Face name={name} known={known} size={18} /> }))
@@ -80,9 +103,9 @@ export const effects: Record<EffectKind, { name: string; icon: IconName | ReactE
 export const notOutside: Partial<Record<EffectKind, string>> = {
   type: 'Choose a type when you accept the issue.',
   team: 'Outside reports stay in Triage until you accept them.',
-  status: 'Rules can’t set the status of outside submissions. They need your approval.',
-  project: 'Rules can’t set the project for outside submissions. Choose a project when you accept the issue.',
-  owner: 'Rules can’t set the owner for outside submissions. Choose an owner when you accept the issue.',
+  status: 'Outside reports need your approval. Their status can’t change automatically.',
+  project: 'Outside reports can’t go into a project automatically. Choose one when you accept the issue.',
+  owner: 'Outside reports can’t be assigned automatically. Choose an owner when you accept the issue.',
 }
 
 /** What an effect can set, one line for each. Teams are the others: it is in this one already. */
@@ -123,6 +146,11 @@ export function kindOf(effect: Effect): { kind: EffectKind; id: string } | null 
 
 export function effectIcon(effect: Effect, given: RuleKnown): IconName | ReactElement {
   const its = kindOf(effect)
+  if ('tell' in effect) return 'inbox'
+  if ('trash' in effect) return 'trash'
+  if ('comment' in effect) return 'comment'
+  if ('wake' in effect) return 'sun'
+  if ('accept' in effect) return 'check'
   if (!its) return 'write'
   if (its.kind === 'priority') return <PriorityMark level={Number(its.id)} size={14} silent />
   return effectChoices(its.kind, given).find(({ id }) => id === its.id)?.icon ?? effects[its.kind].icon

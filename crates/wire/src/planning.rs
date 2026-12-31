@@ -1,0 +1,99 @@
+//! Team calendars and the workspace roadmap.
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct CycleSettings {
+    pub weeks: u8,
+    /// Sunday is zero.
+    pub weekday: u8,
+    pub ahead: u8,
+    pub carry: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum CycleState {
+    Running,
+    Next,
+    Over,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum CycleProgress {
+    NotBegun,
+    Begun,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CycleDay {
+    /// Only the changes since yesterday. None means the issue left the graph.
+    pub changes: Vec<(String, Option<CycleProgress>)>,
+    pub day: String,
+    pub all: u32,
+    pub begun: u32,
+    pub done: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Cycle {
+    pub id: i64,
+    pub team: String,
+    pub number: i64,
+    pub starts_on: String,
+    pub ends_on: String,
+    pub state: CycleState,
+    pub total: u32,
+    pub completed: u32,
+    pub emptied: u32,
+    pub carried: u32,
+    pub canceled_count: u32,
+    pub moved_to: Option<i64>,
+    pub moves: Vec<(String, u32)>,
+    pub days: Vec<CycleDay>,
+    pub at_start: Vec<String>,
+    pub later: Vec<String>,
+    pub done: Vec<String>,
+    pub canceled: Vec<String>,
+    pub moved: Vec<String>,
+    pub left: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Initiative {
+    pub id: i64,
+    pub name: String,
+    pub goal: String,
+    pub parent: Option<i64>,
+    pub projects: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct RoadmapProject {
+    pub id: i64,
+    pub name: String,
+    pub starts_on: Option<String>,
+    pub due_on: Option<String>,
+    pub outside: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Roadmap {
+    pub initiatives: Vec<Initiative>,
+    pub projects: Vec<RoadmapProject>,
+    /// Project number, total, begun and done.
+    pub counts: Vec<(i64, u32, u32, u32)>,
+    /// Each project with its milestones, its last update and what it waits for. Only the owner gets these.
+    pub planned: Vec<crate::PlannedProject>,
+}

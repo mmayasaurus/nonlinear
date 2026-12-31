@@ -157,6 +157,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   runs: boolean
   sign_off: null
   next: NextItem[]
+  cycles: import('../wire/Cycle.ts').Cycle[]
+  roadmap: import('../wire/Roadmap.ts').Roadmap
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
@@ -167,6 +169,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  project_plan: import('../wire/ProjectPlan.ts').ProjectPlan
+  draft_update: number
   folders: DocsPlace[]
   folder: DocsRead
   pages: PageLine[]
@@ -259,11 +263,15 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  cycle_dates: number[]
+  save_initiative: number[]
   save_automation: import('../wire/SavedAutomation.ts').SavedAutomation
   skip_automation: null
   undo_automation: number[]
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
   save_house_rule: import('../wire/SavedHouseRule.ts').SavedHouseRule
+  save_milestone: import('../wire/SavedMilestone.ts').SavedMilestone
+  publish_update: number
   triage_rule: number[]
   set_waits_for_me: number[]
   set_look: number[]
@@ -329,6 +337,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
+  project_course: import('../wire/ProjectCourse.ts').ProjectCourse
+  project_day: string[]
+  project_updates: import('../wire/UpdatesPage.ts').UpdatesPage
   named_in: NamedIn[]
   history: HistoryLine[]
   pauses: PauseView[]
@@ -498,9 +509,13 @@ const kinds = {
   runs: 'once',
   sign_off: 'changes',
   next: 'looks',
+  cycles: 'looks',
+  roadmap: 'looks',
   automations: 'looks',
   templates: 'looks',
   rules: 'looks',
+  project_plan: 'looks',
+  draft_update: 'changes',
   triage: 'looks',
   judge: 'changes',
   submit: 'changes',
@@ -598,11 +613,15 @@ const ownerKinds = {
   note_to_issue: 'changes',
   pick_to_issue: 'changes',
   call_owner: 'changes',
+  cycle_dates: 'changes',
+  save_initiative: 'changes',
   save_automation: 'changes',
   skip_automation: 'changes',
   undo_automation: 'changes',
   save_template: 'changes',
   save_house_rule: 'changes',
+  save_milestone: 'changes',
+  publish_update: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',
   set_look: 'changes',
@@ -668,6 +687,9 @@ const windowKinds = {
   favorites: 'looks',
   snoozed: 'looks',
   waiting_on_you: 'looks',
+  project_course: 'looks',
+  project_day: 'looks',
+  project_updates: 'looks',
   named_in: 'looks',
   history: 'looks',
   pauses: 'looks',

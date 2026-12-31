@@ -12,9 +12,9 @@ export function isOwn(by: unknown): by is OwnBy {
 
 /** What an issue can be filtered by. */
 export type FilterBy = OwnBy
-  | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project' | 'in_status'
+  | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project' | 'milestone' | 'cycle' | 'in_status'
 
-/** What one can be: the number of a status, a label, a project or a priority, a name, a
+/** What one can be: the number of a status, a label, a project, a milestone or a priority, a name, a
     `FlagKind`, or a `Due`. `null` is "has none". */
 export type Value = string | number | null
 
@@ -34,12 +34,12 @@ export const dues = ['overdue', 'today', 'week', 'later'] as const
 export type Due = (typeof dues)[number]
 
 export type GroupBy = OwnBy
-  | 'status' | 'who' | 'project' | 'priority' | 'area' | 'parent' | 'nothing'
+  | 'status' | 'who' | 'project' | 'cycle' | 'priority' | 'area' | 'parent' | 'nothing'
   /** By the labels of one group. `null`: by any label. An issue stands only once, at the
       first one that it has. */
   | { labels: string | null }
 
-export const sorts = ['hand', 'priority', 'updated', 'created', 'oldest', 'due', 'title', 'in_status'] as const
+export const sorts = ['hand', 'priority', 'updated', 'created', 'oldest', 'due', 'title', 'in_status', 'cycle'] as const
 export type SortBy = (typeof sorts)[number] | OwnBy
 
 /** What a row or a card says beside its title. Flags always show. */

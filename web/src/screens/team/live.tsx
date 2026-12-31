@@ -22,7 +22,7 @@ import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveAutomations } from '../rules/live.tsx'
 import { LiveTemplates, useTemplates } from '../templates/live.tsx'
 import { TriageSettings } from '../triage/live.tsx'
-import { More } from './planning.tsx'
+import { CyclesLine, More } from './planning.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
@@ -139,6 +139,12 @@ function GeneralPage({ team }: { team: TeamView }) {
     <>
       <General planning={<>
         <TriageSettings team={team} counts={counts} />
+        <CyclesLine off={off} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
+          onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
+            field: 'cycles',
+            from: was.on ? { weeks: was.weeks, weekday: was.weekday, ahead: was.ahead, carry: was.carry ?? true } : null,
+            to: on ? { weeks, weekday, ahead, carry: carry ?? true } : null,
+          }] }])} />
         {answer && <More templates={{
           href: addressOf('/team/:team/settings/:page?', { team: team.prefix, page: 'templates' }),
           count: answer.length,

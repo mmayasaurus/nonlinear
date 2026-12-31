@@ -1,5 +1,4 @@
 import { labelName, priorities, priorityName } from '../../icons/marks.tsx'
-import { listed } from '../../parts/listed.ts'
 import { repeatWords } from '../repeats/words.ts'
 import { isOwn, type OwnBy, type Known } from '../issues/view.ts'
 import { ownName } from '../issues/arrange.ts'
@@ -116,8 +115,8 @@ export function ruleSaid({ only_if: conditions, then: effects }: Pick<RuleView, 
     ...(gets.length > 0 ? [{ text: goesTo.length > 0 ? ' with ' : 'gets ' }, ...between(gets, 'and')] : []),
   ]
   return [
-    ...(asks.length === 0 ? [{ text: 'Whatever it is' }] : [{ text: 'If ' }, ...between(asks, 'and')]),
-    { text: ', it ' }, ...(does.length === 0 ? [{ text: 'stays as it is' }] : does), { text: '.' },
+    ...(asks.length === 0 ? [{ text: 'Every issue ' }] : [{ text: 'If ' }, ...between(asks, 'and'), { text: ', it ' }]),
+    ...(does.length === 0 ? [{ text: 'stays unchanged' }] : does), { text: '.' },
   ].filter(({ text }) => text !== '')
 }
 
@@ -214,7 +213,7 @@ const wins: Record<Exclude<Sets, OwnBy>, string> = { where: 'sets the destinatio
 export function clashSaid({ rule, sets, theirs, ours }: Clash, known: Known): { what: string; why: string } {
   return {
     what: `“${rule.name}” ${isOwn(sets) ? 'sets this custom field' : wins[sets]}, too`,
-    why: `It runs first, so the value will be “${effectName(theirs, known)}” instead of “${effectName(ours, known)}”.`,
+    why: `When both match, it runs first and sets “${effectName(theirs, known)}” instead of “${effectName(ours, known)}”.`,
   }
 }
 
@@ -223,7 +222,7 @@ const times = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seve
 /** What happened when two rules handed an issue back and forth. */
 export function circleSaid({ issue, team, rule, times: count }: { issue: string; team: string; rule: string; times: number }): string {
   const after = times[count] === undefined || count < 1 ? `After ${String(count)} times` : `After the ${times[count] ?? ''} time`
-  return `This rule moved ${issue} to ${team}. Their rule “${rule}” moved it back. ${after}, Nonlinear turned off both rules. ${issue} stayed in Triage for your review.`
+  return `This rule moved ${issue} to ${team}. The other team’s rule “${rule}” moved it back. ${after}, Nonlinear turned off both rules. ${issue} stayed in Triage for your review.`
 }
 
 /** Whether it is there for what comes from outside, alone or with something else. */
@@ -232,35 +231,48 @@ export const isForOutside = (only_if: readonly RuleCondition[]) =>
 
 /** "Both have to be so." Nothing for one. */
 export function allHaveToBe(count: number): string | undefined {
-  if (count === 0) return 'Without a condition, this rule applies to every new arrival.'
+  if (count === 0) return 'With no conditions, this rule applies to every issue entering Triage.'
   return count === 1 ? undefined : count === 2 ? 'Both conditions must match.' : 'All conditions must match.'
 }
 
 
 export const triggerField = (field: string) => field === 'own' ? 'any custom field' : field === 'due_on' ? 'due date' : field.replaceAll('_', ' ')
 
-export function sentence(rule: Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>, known: Known): string {
+type SentenceRule = Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>
+
+export function sentence(rule: SentenceRule, known: Known): string {
+  return plainly(automationSaid(rule, known))
+}
+
+export function automationSaid(rule: SentenceRule, known: Known): Piece[] {
   const trigger = rule.options?.when ?? 'enters_triage'
-  if (typeof trigger === 'object' && 'clock' in trigger) return `${repeatWords({ ...trigger.clock, each: 1 })}, file an issue from “${rule.name}”.`
-  const start = typeof trigger === 'string' ? {
-    enters_triage: 'an issue enters Triage', filed: 'an issue is created', got_stuck: 'an issue gets stuck',
-    sent_back: 'an issue is sent back for the second time', parts_ended: 'the last sub-issue closes',
-  }[trigger] : 'changed' in trigger ? trigger.changed === 'own' ? 'a custom field changes' : `the ${triggerField(trigger.changed)} changes` :
-    `the status changes to ${known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE}`
-  const conditions = plainly(between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and'))
-  const actions = rule.then.map((effect) => {
-    if ('own' in effect) return `set ${known.fields?.find((f) => f.id === effect.own)?.name ?? 'an unavailable field'} to ${effectName(effect, known)}`
-    if ('accept' in effect) return `mark “${effect.accept}” as met without proof`
-    if ('field' in effect) return `change the ${effectName(effect, known)}`
-    if ('tell' in effect) return 'notify me in Inbox'
-    if ('comment' in effect) return 'add a comment'
-    if ('wake' in effect) return 'unsnooze it'
-    if ('trash' in effect) return 'move it to Trash'
-    const name = effectName(effect, known)
-    if ('leave_triage' in effect || 'to_team' in effect) return `move it to ${name}`
-    if (effect.set.field === 'labels') return `add the label ${name}`
-    if (effect.set.field === 'owners') return `assign it to ${name}`
-    return `set the ${effect.set.field} to ${name}`
+  if (typeof trigger === 'object' && 'clock' in trigger) return [
+    chosen(repeatWords({ ...trigger.clock, each: 1 })), { text: ', file an issue from “' }, chosen(rule.name), { text: '”.' },
+  ]
+  const start: Piece[] = typeof trigger === 'string' ? {
+    enters_triage: [{ text: 'an issue enters ' }, chosen('Triage')],
+    filed: [{ text: 'an issue is ' }, chosen('created')],
+    got_stuck: [{ text: 'an issue ' }, chosen('gets stuck')],
+    sent_back: [{ text: 'an issue is ' }, chosen('sent back for the second time')],
+    parts_ended: [chosen('the last sub-issue'), { text: ' closes' }],
+  }[trigger] : 'changed' in trigger
+    ? [{ text: trigger.changed === 'own' ? 'a ' : 'the ' }, chosen(trigger.changed === 'own' ? 'custom field' : triggerField(trigger.changed)), { text: trigger.changed === 'owners' || trigger.changed === 'labels' ? ' change' : ' changes' }]
+    : [{ text: 'the status changes to ' }, chosen(known.teams.flatMap((one) => one.statuses).find((one) => one.id === trigger.becomes)?.name ?? GONE)]
+  const conditions = between(rule.only_if.filter((one) => one.any.length).map((one) => conditionSaid(one, known)), 'and')
+  const actions = rule.then.map((effect): Piece[] => {
+    const name = chosen(effectName(effect, known))
+    if ('own' in effect) return [{ text: `set ${known.fields?.find((f) => f.id === effect.own)?.name ?? 'an unavailable field'} to ` }, name]
+    if ('accept' in effect) return [{ text: 'mark “' }, name, { text: '” as met without proof' }]
+    if ('field' in effect) return [{ text: 'change the ' }, name]
+    if ('tell' in effect) return [{ text: 'notify me in Inbox' }]
+    if ('comment' in effect) return [{ text: 'add a comment' }]
+    if ('wake' in effect) return [{ text: 'unsnooze it' }]
+    if ('trash' in effect) return [{ text: 'move it to Trash' }]
+    if ('leave_triage' in effect || 'to_team' in effect) return [{ text: 'move it to ' }, name]
+    if (effect.set.field === 'labels') return [{ text: 'add the label ' }, name]
+    if (effect.set.field === 'owners') return [{ text: 'assign it to ' }, name]
+    return [{ text: `set the ${effect.set.field} to ` }, name]
   })
-  return `When ${start}${conditions ? ` and ${conditions}` : ''}, ${listed(actions, 'and')}.`
+  return [{ text: 'When ' }, ...start, ...(conditions.length ? [{ text: ' and ' }, ...conditions] : []),
+    { text: ', ' }, ...between(actions, 'and'), { text: '.' }]
 }

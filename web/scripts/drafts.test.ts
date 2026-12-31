@@ -9,6 +9,7 @@ import { INSTRUCTIONS, NAME as CHAT_NAME, WORDS, lineDraft } from '../src/screen
 import { agentDraft, WRITTEN } from '../src/screens/crew/agent-draft.ts'
 import { WORDS as RULE_WORDS } from '../src/screens/house-rules/composer.tsx'
 import { draftOf } from '../src/screens/house-rules/house-rules.tsx'
+import { WHOM } from '../src/screens/house-rules/who.tsx'
 import { newLine, placeOf } from '../src/screens/issue/props.ts'
 import { emptyDraft } from '../src/screens/new/draft.ts'
 import { aboutNew, parts } from '../src/screens/new/kept.ts'
@@ -35,11 +36,16 @@ const roomDrafts = {
 /** Where the drafts are kept under a name that is put together there. */
 const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>> = {
   'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop')] },
+  'screens/project/plan.tsx': {
+    abouts: ['project-2'],
+    fields: ['update', 'update health', ...['new milestone', 'milestone 3'].flatMap((one) => ['name', 'note', 'due_on', 'due_by'].map((place) => `${one} ${place}`))],
+  },
   'screens/yours/saved-views.tsx': { abouts: ['team-TST', 'project-2', 'saved-2'], fields: ['view-name'] },
   'screens/templates/templates.tsx': { abouts: ['template-1-new'], fields: ['Title', 'Text', 'Done means', 'Sub-issues', 'Name'] },
+  'screens/initiatives/screen.tsx': { abouts: ['initiative-0', 'initiative-3'], fields: ['name', 'goal', 'parent', 'projects'] },
   'gallery/rooms.tsx': roomDrafts,
   'screens/rooms/live.tsx': roomDrafts,
-  'screens/house-rules/house-rules.tsx': { abouts: [draftOf(0), draftOf(7)], fields: [RULE_WORDS] },
+  'screens/house-rules/house-rules.tsx': { abouts: [draftOf(0), draftOf(7)], fields: [RULE_WORDS, WHOM] },
   'screens/rules/rules.tsx': { abouts: ['rules-1'], fields: ['new', 'hand on'] },
   'screens/rules/live.tsx': { abouts: ['rules-1-schedule'], fields: ['new', '7'] },
 }

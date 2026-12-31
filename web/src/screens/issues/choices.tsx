@@ -37,7 +37,9 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   owner: { name: 'Owner', icon: 'person' },
   type: { name: 'Type', icon: 'shape' },
   area: { name: 'Area', icon: 'folder' },
+  cycle: { name: 'Cycle', icon: 'cycle' },
   project: { name: 'Project', icon: <ProjectMark color={null} /> },
+  milestone: { name: 'Milestone', icon: 'goal' },
 }
 // These have a list of choices. The window asks for a number of days separately.
 export function kindOf(by: FilterBy, known: Known) {
@@ -82,7 +84,14 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
         .map((name) => one(name, whoName(name), <Face name={name} known={known} />)).concat(none('No owner'))
     case 'priority': return priorities.map((level) => one(level, priorityName(level), <PriorityMark level={level} silent />))
     case 'label': return [...labelChoices(known), none('No label')]
+    case 'cycle': return [...known.teams.flatMap((team) => cycleChoices(team, true).map(({ id, name }) =>
+      one(id, known.teams.length > 1 ? `${team.prefix} · ${name}` : name, 'cycle'))), none('No cycle')]
     case 'project': return [...projectChoices(known), none('No project')]
+    case 'milestone': {
+      const its = known.projects.filter(({ milestones = [] }) => milestones.length > 0)
+      // Two projects can each have a "Beta".
+      return [...its.flatMap((project) => (project.milestones ?? []).map(({ id, name }) => one(id, name, 'goal', its.length > 1 ? project.name : null))), none('No milestone')]
+    }
     case 'due':
       return [
         one('overdue', 'Overdue', 'calendar'), one('today', 'Today', 'calendar'), one('week', 'In the next 7 days', 'calendar'),
@@ -98,6 +107,10 @@ export function labelChoices({ labels }: Known): Choice[] {
   // Those of a group first, each group together.
   const groups = sorted(labels.flatMap(({ group }) => group ?? []))
   return [...groups.flatMap((name) => labels.filter(({ group }) => group === name)), ...labels.filter(({ group }) => group === null)].map(line)
+}
+
+export function cycleChoices(team: Known['teams'][number] | undefined, includeFinished = false) {
+  return (team?.cycle_choices ?? []).flatMap(([id, number, over]) => !includeFinished && over ? [] : [{ id, name: `Cycle ${String(number)}` }])
 }
 
 export function projectChoices({ projects }: Known): Choice[] {

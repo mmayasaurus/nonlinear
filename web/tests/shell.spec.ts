@@ -100,7 +100,7 @@ for (const { name, ...look } of looks) {
           - button "On shift now" [expanded]
         - list "Agents on shift":
           - listitem:
-            - link /agent-a:? Waiting on you/
+            - link /agent-a:? Working/
           - listitem:
             - link /agent-b:? Checking/
           - listitem:

@@ -14,12 +14,16 @@ export type ToSignIn = Pick<AccountView, 'id' | 'label' | 'program'>
 /** Which account it is. Its name can change. */
 const keyOf = ({ id, program }: Pick<AccountView, 'id' | 'program'>) => `${program} ${String(id)}`
 
+const UNCLEAR_FOR = 600_000
+
 class SignIns {
   /** By `keyOf`. */
   #open: ReadonlySet<string> = new Set()
   readonly #listeners = new Set<() => void>()
   /** Of the last answer: the answer itself, and whose program didn't say how it is signed in. */
   #last: { accounts: readonly AccountView[]; unknown: ReadonlySet<string> } = { accounts: [], unknown: new Set() }
+  /** Those whose program gave an unclear answer when the sign-in was opened, and since when. */
+  readonly #unclear = new Map<string, number>()
   /** On their way to the Mac: a second press opens no second Terminal. */
   readonly asked = new Set<string>()
 
@@ -28,13 +32,18 @@ class SignIns {
     this.#listeners.add(tell)
     return () => { this.#listeners.delete(tell) }
   }
-  readonly begin = (key: string) => { this.#set(new Set([...this.#open, key])) }
+  readonly begin = (key: string) => {
+    if (this.#last.unknown.has(key)) this.#unclear.set(key, Date.now())
+    else this.#unclear.delete(key)
+    this.#set(new Set([...this.#open, key]))
+  }
   readonly end = (keys: readonly string[]) => {
     if (keys.some((key) => this.#open.has(key))) this.#set(new Set([...this.#open].filter((key) => !keys.includes(key))))
   }
   /** One is over as soon as its line says anything else than that somebody has to sign in. That
       a program didn't say it counts only the second time in a row: on a busy Mac it can be late
-      once. Antigravity never says it once somebody is signed in. */
+      once. If a known program's answer was unclear before, that is nothing new, and it is followed
+      for ten minutes. Antigravity never says it once somebody is signed in. */
   readonly hear = (accounts: readonly AccountView[]) => {
     const unknown = new Set(accounts.filter((one) => stateOf(one).is === 'unknown').map(keyOf))
     const { accounts: last, unknown: before } = this.#last
@@ -43,6 +52,7 @@ class SignIns {
       const { is } = stateOf(one)
       if (one.folder_problem) return true
       if (is === 'unknown' && !programs[one.program].who) return false
+      if (is === 'unknown' && programs[one.program].tried && Date.now() - (this.#unclear.get(keyOf(one)) ?? 0) < UNCLEAR_FOR) return false
       return is === 'unknown' ? accounts !== last && before.has(keyOf(one)) : is !== 'paid' && is !== 'out'
     }
     this.end(accounts.filter(isOver).map(keyOf))

@@ -225,6 +225,8 @@ interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signing
   addOff?: string | undefined
   isWriting?: boolean
   hasKey?: boolean
+  /** An API key was begun and never entered. */
+  isKeyWaiting?: boolean
   onUseKey?: (() => void) | undefined
   onGo: () => void
   onLater: () => void
@@ -237,7 +239,7 @@ export function firstToTry(accounts: readonly AccountView[]) {
   return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
 }
 
-export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, onUseKey, ...rest }: StartAccountsProps) {
+export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, isKeyWaiting = false, onUseKey, ...rest }: StartAccountsProps) {
   const list = useNextLine()
   const installed = accounts?.filter(isListed)
   const more = found.filter((one) => !installed?.some((account) => account.program === one))
@@ -283,7 +285,7 @@ export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], 
       <div className="start-add">
         <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Resume draft' : installed?.length === 0 ? 'Add an account…' : 'Add another account…'}</Button>
         {onUseKey && (
-          <Button look="text" onPress={onUseKey} off={offToWrite(rest.off)}>Use an API key instead</Button>
+          <Button look="text" onPress={onUseKey} off={offToWrite(rest.off)}>{isKeyWaiting ? 'Finish adding your API key…' : 'Use an API key instead'}</Button>
         )}
         <Button look="text" onPress={onAskAgain} isPending={isAsking} off={rest.off}>Check again</Button>
       </div>
@@ -302,6 +304,12 @@ export interface NewAgent {
 export interface StartAgentProps extends StepProps {
   name: string
   onName: (text: string) => void
+  /** What was picked. It is kept outside, so it is still there after a restart. */
+  face: string
+  onFace: (face: FaceName) => void
+  /** `''`: nobody has picked one. */
+  picked: string
+  onPicked: (account: string) => void
   accounts: readonly AccountView[] | undefined
   /** There is an API key. Chats can use it, and agents can't. */
   hasKey?: boolean
@@ -322,10 +330,9 @@ const offered: readonly FaceName[] = [
 ]
 
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
-export function StartAgent({ name, onName, accounts: known, hasKey = false, problem, nonAt, nonProblem, linksNon = true, onLinksNon, onGo, ...rest }: StartAgentProps) {
-  const [face, setFace] = useState<FaceName>('sheep-white')
+export function StartAgent({ name, onName, face: kept, onFace, picked, onPicked, accounts: known, hasKey = false, problem, nonAt, nonProblem, linksNon = true, onLinksNon, onGo, ...rest }: StartAgentProps) {
+  const face = offered.find((one) => one === kept) ?? 'sheep-white'
   const accounts = (known ?? []).filter(isListed)
-  const [picked, setPicked] = useState<string | null>(null)
   const first = firstToTry(accounts)
   const works = first !== undefined || accounts.some((one) => stateOf(one).is === 'paid')
   // A choice can go away. Never pick a key that costs money on somebody's behalf.
@@ -354,7 +361,7 @@ export function StartAgent({ name, onName, accounts: known, hasKey = false, prob
         <Swatches
           label="Pick a face"
           value={face}
-          onChange={setFace}
+          onChange={onFace}
           off={saving}
           choices={offered.map((id) => ({
             id,
@@ -378,7 +385,7 @@ export function StartAgent({ name, onName, accounts: known, hasKey = false, prob
             look="field"
             none="Choose an account"
             value={account}
-            onChange={setPicked}
+            onChange={onPicked}
             off={saving}
             choices={accountChoices(accounts)}
             hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)

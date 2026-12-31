@@ -3,6 +3,8 @@
 
 mod asked;
 mod automation;
+mod planning;
+pub use planning::*;
 mod call;
 mod canvas;
 pub mod carry;
@@ -26,6 +28,8 @@ pub mod phone;
 mod practice;
 mod process;
 mod programs;
+mod project_plan;
+pub use project_plan::*;
 mod pulls;
 mod quote;
 mod reads;
@@ -124,7 +128,7 @@ pub use server_file::{
     everyday_folder, hex,
 };
 pub use shell::for_a_shell;
-pub use show::{Show, counted, size, size_down};
+pub use show::{Show, counted, not_seen, size, size_down};
 pub use shown::{
     hides_in, is_plain, is_readable_line, line_shown, stripped, text_shown, write_json,
 };

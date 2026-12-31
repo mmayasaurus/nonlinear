@@ -1001,9 +1001,11 @@ pub(crate) fn holding(
         TrashKind::Link
         | TrashKind::Comment
         | TrashKind::File
+        | TrashKind::Initiative
         | TrashKind::Automation
         | TrashKind::HouseRule
         | TrashKind::Template
+        | TrashKind::Milestone
         | TrashKind::Label
         | TrashKind::Fact
         | TrashKind::View

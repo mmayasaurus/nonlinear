@@ -146,11 +146,24 @@ const RULES: &[Rule] = &[
         ),
     ),
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Cycle,
+        "issue.cycle",
+        May::Owner("Only the owner can plan a cycle. Leave a comment to suggest a change."),
+    ),
+    rule(Kind::Team, Field::Cycles, "team.cycles", TEAMS),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
     rule(Kind::Issue, Field::Own, "issue.own", May::Agents),
     rule(Kind::Issue, Field::StartsOn, "issue.starts_on", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
     rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
+    rule(
+        Kind::Issue,
+        Field::Milestone,
+        "issue.milestone",
+        May::Agents,
+    ),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
     rule(
         Kind::Issue,
@@ -241,6 +254,12 @@ const RULES: &[Rule] = &[
     rule(Kind::Project, Field::Priority, "project.priority", PROJECTS),
     rule(Kind::Project, Field::Labels, "project.labels", PROJECTS),
     rule(Kind::Project, Field::Look, "project.look", PROJECTS),
+    rule(
+        Kind::Project,
+        Field::WaitsFor,
+        "project.waits_for",
+        PROJECTS,
+    ),
     // ---- Teams, statuses and labels ----
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),

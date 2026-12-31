@@ -13,8 +13,8 @@ You can select several issues in List, Board, Table, or Calendar and update thei
 
 1. Open `screen:/team/:team/issues`, a project’s issues, or `screen:/mine`.
 2. Select issues by focusing a row or card and pressing `key:select`, or by holding Command or Shift while clicking. You can also hold Shift with the up and down arrows, or press `key:select-all` to select everything shown.
-3. To change a field on all selected issues, press `button:Status` (`key:status`), `button:Priority` (`key:priority`), `button:Label` (`key:label`), `button:Project`, or `button:Owner` (`key:owner`) in the bar at the bottom.
-4. Choose `button:Trash` to move the selection to Trash. Choose `button:More` to set a start or due date, move issues to another team, change your flags, or copy the issues as Markdown.
+3. To change a field on all selected issues, press `button:Status` (`key:status`), `button:Priority` (`key:priority`), `button:Label` (`key:label`), `button:Project`, or `button:Owner` (`key:owner`) in the bar at the bottom. If the issues are all on one team with cycles turned on, you can also choose **Cycle**.
+4. Choose `button:Trash` to move the selection to Trash. Choose `button:More` to set a milestone, a start or due date, move issues to another team, change your flags, or copy the issues as Markdown.
 5. If any selected issue is held by an agent and the change would end its `word:claim`, read the warning and confirm before anything changes.
 6. To clear the selection, press `key:back` or the close button on the right end of the bar. If a [look at an issue](guide:look-quickly) is open, `key:back` closes that first.
 

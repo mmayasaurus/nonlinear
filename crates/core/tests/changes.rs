@@ -2119,6 +2119,91 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     record(&|| put_back(b, TrashKind::HouseRule, 1));
     record(&|| trash(b, TrashKind::Automation, rule.id));
     record(&|| put_back(b, TrashKind::Automation, rule.id));
+    let settings = json!({"weeks":1,"weekday":1,"ahead":2,"carry":false});
+    let configure = |from, to| {
+        common::edits::change_it(b, What::Team("TST".into()), Field::Cycles, from, to).unwrap()
+    };
+    record(&|| drop(configure(json!(null), settings.clone())));
+    let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let next = &cycles[1];
+    record(&|| {
+        drop(
+            b.store
+                .cycle_dates(
+                    &owner(),
+                    next.id,
+                    &next.starts_on,
+                    &next.starts_on,
+                    &(next.starts_on.clone(), next.ends_on.clone()),
+                )
+                .unwrap(),
+        )
+    });
+    let mut work = new_issue("Plan this");
+    work.cycle = Some(cycles[0].id);
+    record(&|| drop(common::create(b, work.clone())));
+    record(&|| drop(configure(settings.clone(), json!(null))));
+    let goal = nonlinear_wire::Initiative {
+        id: 0,
+        name: "Goal".into(),
+        goal: String::new(),
+        parent: None,
+        projects: vec![],
+    };
+    record(&|| drop(b.store.save_initiative(&owner(), None, &goal).unwrap()));
+    let goal = b.store.roadmap(Actor::Owner).unwrap().initiatives[0].id;
+    record(&|| trash(b, TrashKind::Initiative, goal));
+    record(&|| put_back(b, TrashKind::Initiative, goal));
+    let newest = |table: &str| -> i64 {
+        let sql = format!("SELECT max(id) FROM {table}");
+        b.store
+            .read(|c| Ok(c.query_row(&sql, [], |r| r.get(0))?))
+            .unwrap()
+    };
+    let add = |name| {
+        b.store
+            .add_project(&owner(), common::edits::new_project(name))
+            .unwrap()
+    };
+    let (shop, first) = (add("Shop"), add("First"));
+    let mut form = nonlinear_wire::MilestoneForm {
+        project: shop,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    record(&|| done(b.store.save_milestone(&owner(), None, &form, None).unwrap()));
+    form.id = newest("milestones");
+    let id = b.issue("The door");
+    let edit =
+        |what, field, to| drop(common::edits::change_it(b, what, field, json!(null), to).unwrap());
+    record(&|| {
+        edit(
+            What::Project(shop),
+            Field::WaitsFor,
+            json!({ "add": [first] }),
+        )
+    });
+    edit(What::Issue(id.clone()), Field::Project, json!(shop));
+    record(&|| edit(What::Issue(id.clone()), Field::Milestone, json!(form.id)));
+    record(&|| trash(b, TrashKind::Milestone, form.id));
+    record(&|| put_back(b, TrashKind::Milestone, form.id));
+    let fine = nonlinear_wire::ProjectHealth::OnTrack;
+    let draft = std::cell::Cell::new(0);
+    record(&|| {
+        let shop = shop.to_string();
+        let new = b
+            .store
+            .draft_update(&agent, &shop, None, fine, "The door opens.");
+        draft.set(new.unwrap());
+    });
+    record(&|| {
+        b.store
+            .publish_update(&owner(), shop, Some(draft.get()), fine, "The door opens.")
+            .unwrap();
+    });
+    configure(json!(null), settings.clone());
+    b.clock.sleep(8 * 86_400_000);
+    record(&|| b.store.tick().unwrap());
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

@@ -9,7 +9,9 @@ import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
-import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { PlanFacts } from './plan-facts.tsx'
+import { cycleChoices } from '../issues/choices.tsx'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
@@ -52,6 +54,7 @@ import { crewNowOf } from './holder.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
 import { useSendsFrom } from './sent.ts'
+import { isOfTeam } from '../issues/of-team.ts'
 
 // The page of an issue, with what the store has.
 
@@ -71,14 +74,6 @@ function IssueTabs({ id, code }: { id: string; code: boolean }) {
 export function IssueScreen({ issue: id = '' }: ScreenProps) {
   const name = useSameIssue(id)
   return <OneIssue key={name} id={id} name={name} />
-}
-
-/** The last answer there was, while the next one is on its way: what an issue has is asked for
-    anew once it has another ID, and nothing goes away meanwhile. */
-function useLast<T>(now: T): T {
-  const [last, setLast] = useState(now)
-  if (now !== undefined && now !== last) setLast(now)
-  return now ?? last
 }
 
 function OneIssue({ id, name }: { id: string; name: string }) {
@@ -123,7 +118,7 @@ export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
     return {
       statuses: team?.statuses ?? [],
       labels: labels.filter((one) => one.team === null || one.team === prefix),
-      projects: projects.filter((one) => one.team === prefix),
+      projects: projects.filter((one) => isOfTeam(one, prefix)),
       types: unique([...types, ...ruled, ...rows.map(({ type }) => type)]),
       areas: unique(rows.map(({ area }) => area)).sort(),
     }
@@ -221,6 +216,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
+  const cycleTeam = teams.find((team) => team.prefix === issue.team)
   const crew = useCrewNow(issue)
   const [allNames, setAllNames] = useState(false)
   const names = useMemo(() => ({ window: { named_in: { id } } }), [id])
@@ -442,6 +438,14 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
+        planning={{ facts: cycleTeam?.cycles && <PlanFacts off={off} cycle={{
+          value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
+          onChange: (to, from) => {
+            const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })
+            undoing.sent(answer)
+            return answer
+          },
+        }} /> }}
         onEdit={edit}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))

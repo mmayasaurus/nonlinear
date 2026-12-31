@@ -99,6 +99,8 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         .draw(&owner(), serde_json::from_value(frame).unwrap())
         .unwrap();
     let canvas = || What::Canvas(canvas);
+    let settings = json!({"weeks":1,"weekday":1,"ahead":1,"carry":true});
+    change_it(&b, team(), Field::Cycles, Value::Null, settings.clone()).unwrap();
     let cases = vec![
         (
             project(),
@@ -134,7 +136,19 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             remove(json!(["Red"])),
             add(json!(["Red"])),
         ),
+        (
+            project(),
+            Field::WaitsFor,
+            remove(json!([run])),
+            add(json!([run])),
+        ),
         (team(), Field::Name, json!("Test"), json!("Tests")),
+        (
+            team(),
+            Field::Cycles,
+            settings,
+            json!({"weeks":1,"weekday":1,"ahead":1,"carry":false}),
+        ),
         (team(), Field::RelatedByName, json!(false), json!(true)),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
         (team(), Field::WhoChecks, who("other_kind"), who("owner")),
@@ -252,6 +266,7 @@ fn each_field_has_one_event_with_both_values() {
         // Somebody was quicker, with something else.
         if ![
             Field::Labels,
+            Field::WaitsFor,
             Field::Links,
             Field::Hidden,
             Field::PickOne,
@@ -278,6 +293,7 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::Orchestrator | Field::CheckedBy, _) => json!("agent-b"),
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
+        (Field::Cycles, _) => json!(null),
         (Field::ProofRules, _) => json!({ "*": "checks" }),
         (Field::WhoChecks, _) => who("any_other"),
         (Field::Teams, _) => json!(["OTH"]),

@@ -1,0 +1,605 @@
+//! The overview of a project, and what was said about how it is going.
+//!
+//! An update has three parts that never mix: what somebody chose ("On track"), their words, and
+//! what Nonlinear counted. An agent writes a draft, and only the owner publishes one. What was
+//! counted is kept as it was then, because a reader has to find what was read. The next count begins
+//! right after the last event of that one, so nothing is counted twice and nothing is missed.
+
+use std::collections::HashMap;
+
+use nonlinear_wire::{
+    HealthSaid, LateMilestone, Milestone, PlannedProject, ProjectHealth, ProjectPlan,
+    ProjectUpdate, UpdateDraft, UpdateFacts, UpdatesPage, name_key,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::access::{visible_names, visible_projects};
+use crate::sizes::{LONG, SHORTER, at_most};
+use crate::store::newest_event;
+use crate::things::Thing;
+use crate::views::shown;
+use crate::{
+    Actor, CoreError, Ctx, InboxKind, Ms, ProjectView, Store, What, error::given_back, inbox,
+};
+
+/// How `Counted` is written. Whoever changes it takes the next number and still reads this one.
+const FORM: i64 = 1;
+
+/// How many updates come at once. The older ones come when somebody asks for them.
+const SHOWN: usize = 20;
+
+/// What is kept of a count: the numbers of issues and milestones, and no word.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+struct Counted {
+    from: Ms,
+    to: Ms,
+    done: Vec<i64>,
+    added: Vec<i64>,
+    canceled: Vec<i64>,
+    sent_back: Vec<i64>,
+    stuck: Vec<i64>,
+    waits_for_owner: Vec<i64>,
+    late: Vec<Late>,
+}
+
+/// A milestone whose day had gone by.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Late {
+    milestone: i64,
+    due_on: String,
+    due_by: nonlinear_wire::DueBy,
+    all: u32,
+    done: u32,
+}
+
+impl Store {
+    /// The overview of a project, by its number or its name. An agent sees those of its teams.
+    pub fn project_plan(&self, ctx: &Ctx, project: &str) -> Result<ProjectPlan, CoreError> {
+        self.read(|conn| {
+            let actor = ctx.actor;
+            let all = visible_projects(conn, actor)?;
+            let one = find(&all, project)?;
+            let mut query = conn.prepare(
+                "SELECT iif(then_id = ?1, first_id, then_id) FROM project_links WHERE ?1 IN (first_id, then_id)",
+            )?;
+            // The owner works across teams, so one of another team shows here once one of the two waits for the
+            // other. Otherwise nobody could take that off again.
+            let tied: Vec<i64> = query
+                .query_map([one.id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            let near = all
+                .iter()
+                .filter(|other| other.team == one.team || tied.contains(&other.id));
+            let (mut mine, others): (Vec<_>, Vec<_>) =
+                planned_projects(conn, &all, near.cloned().collect())?
+                    .into_iter()
+                    .partition(|other| other.project.id == one.id);
+            let planned = mine.pop().ok_or_else(|| {
+                CoreError::Internal(format!("The project number {} isn't on its list.", one.id))
+            })?;
+            let since = last_count(conn, one.id)?;
+            let since = count(conn, one.id, since, self.now(), &planned.milestones)?;
+            Ok(ProjectPlan {
+                updates: updates(conn, actor, one.id, None)?,
+                draft: draft(conn, actor, one.id)?,
+                since: named(&since, &visible_names(conn, actor, &since.issues())?),
+                planned,
+                others,
+            })
+        })
+    }
+
+    /// Those that came out before that one, the newest first.
+    pub fn project_updates(&self, project: i64, before: i64) -> Result<UpdatesPage, CoreError> {
+        self.read(|conn| updates(conn, Actor::Owner, project, Some(before)))
+    }
+
+    /// Writes the draft of an update, or writes it anew. Gives back its number, which is another one each time:
+    /// so nobody saves over words that they haven't seen, or publishes them. `over` is the one that the owner
+    /// began with. An agent writes over another agent's, and the history keeps those words.
+    pub fn draft_update(
+        &self,
+        ctx: &Ctx,
+        project: &str,
+        over: Option<i64>,
+        health: ProjectHealth,
+        text: &str,
+    ) -> Result<i64, CoreError> {
+        fits(text)?;
+        self.write(ctx, "draft_update", &(project, over, health, text), |tx| {
+            let project = find(&visible_projects(tx.conn, tx.ctx.actor)?, project)?.id;
+            if tx.ctx.actor == Actor::Owner && number_of_draft(tx.conn, project)? != over {
+                return Err(another_draft());
+            }
+            let was: Option<(i64, String, String, String)> = tx
+                .conn
+                .query_row(
+                    "SELECT id, health, text, drafted_by FROM updates
+                     WHERE project_id = ?1 AND state = 'draft'",
+                    [project],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            let author = tx.ctx.actor.author()?;
+            if let Some((_, _, _, by)) = &was
+                && by == "owner"
+                && tx.ctx.actor != Actor::Owner
+            {
+                return Err(CoreError::Invalid(
+                    "The owner already has a draft for this project. Share your update in a comment."
+                        .into(),
+                ));
+            }
+            let word = word_of(health);
+            let id = match &was {
+                Some((id, ..)) => {
+                    tx.conn.execute(
+                        "UPDATE updates SET health = ?2, text = ?3, drafted_by = ?4, at = ?5
+                         WHERE id = ?1",
+                        params![id, word, text, author, tx.now],
+                    )?;
+                    *id
+                }
+                None => {
+                    tx.conn.execute(
+                        "INSERT INTO updates(project_id, state, health, text, drafted_by, at)
+                         VALUES(?1, 'draft', ?2, ?3, ?4, ?5)",
+                        params![project, word, text, author, tx.now],
+                    )?;
+                    tx.conn.last_insert_rowid()
+                }
+            };
+            // The history keeps the words of a draft that another one takes the place of.
+            let side = |health: &str, text: &str| json!({ "project": project, "update": id, "health": health, "text": text });
+            tx.event(
+                "update.draft",
+                None,
+                was.map_or(Value::Null, |(_, health, text, _)| side(&health, &text)),
+                side(&word, text),
+            )?;
+            // What was done since a draft was written is counted from here. It is the number of these words, too.
+            let written = newest_event(tx.conn)?;
+            tx.conn.execute(
+                "UPDATE updates SET upto = ?2 WHERE id = ?1",
+                (id, written),
+            )?;
+            inbox::tell(tx, InboxKind::UpdateDrafted, inbox::About::default())?;
+            Ok(written)
+        })
+    }
+
+    /// Publishes an update with what was counted since the last one. `draft` is the one that the
+    /// owner began with: if there is another one by now, they are asked to look again.
+    pub fn publish_update(
+        &self,
+        ctx: &Ctx,
+        project: i64,
+        draft: Option<i64>,
+        health: ProjectHealth,
+        text: &str,
+    ) -> Result<i64, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can publish updates. Save a draft for the owner to review.".into(),
+            ));
+        }
+        fits(text)?;
+        self.write(ctx, "publish_update", &(project, draft, health, text), |tx| {
+            Thing::find(tx.conn, &What::Project(project))?;
+            if number_of_draft(tx.conn, project)? != draft {
+                return Err(another_draft());
+            }
+            let there: Option<i64> = tx
+                .conn
+                .query_row(
+                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft'",
+                    [project],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let since = last_count(tx.conn, project)?;
+            let milestones = crate::milestones::list(tx.conn, &[project])?;
+            let counted = count(tx.conn, project, since, tx.now, &milestones)?;
+            let upto = newest_event(tx.conn)?;
+            let facts = serde_json::to_string(&counted)?;
+            let word = word_of(health);
+            let id = match there {
+                Some(id) => {
+                    tx.conn.execute(
+                        "UPDATE updates SET state = 'out', health = ?2, text = ?3, facts = ?4,
+                             facts_form = ?5, upto = ?6, published_by = 'owner', at = ?7
+                         WHERE id = ?1",
+                        params![id, word, text, facts, FORM, upto, tx.now],
+                    )?;
+                    id
+                }
+                None => {
+                    tx.conn.execute(
+                        "INSERT INTO updates(project_id, state, health, text, facts, facts_form, upto,
+                             drafted_by, published_by, at)
+                         VALUES(?1, 'out', ?2, ?3, ?4, ?5, ?6, 'owner', 'owner', ?7)",
+                        params![project, word, text, facts, FORM, upto, tx.now],
+                    )?;
+                    tx.conn.last_insert_rowid()
+                }
+            };
+            // Its words stand in its row, which never changes again.
+            tx.event(
+                "update.publish",
+                None,
+                Value::Null,
+                json!({ "project": project, "update": id, "health": word }),
+            )?;
+            Ok(id)
+        })
+    }
+}
+
+fn fits(text: &str) -> Result<(), CoreError> {
+    at_most(LONG, text, "An update", SHORTER)?;
+    if text.trim().is_empty() {
+        return Err(CoreError::Invalid("Enter an update.".into()));
+    }
+    Ok(())
+}
+
+/// The event that wrote the draft that is there now.
+fn number_of_draft(conn: &Connection, project: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft'";
+    Ok(conn.query_row(sql, [project], |r| r.get(0)).optional()?)
+}
+
+fn another_draft() -> CoreError {
+    CoreError::Invalid("The draft changed while you were writing. Review it and try again.".into())
+}
+
+/// As it is stored.
+fn word_of(health: ProjectHealth) -> String {
+    json!(health).as_str().unwrap_or_default().to_owned()
+}
+
+pub(crate) fn health_of(word: String) -> Result<ProjectHealth, CoreError> {
+    Ok(serde_json::from_value(json!(word))?)
+}
+
+/// A project by its number or its name, among those that somebody may see.
+fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, CoreError> {
+    let named = named.trim();
+    let found: Vec<&ProjectView> = all
+        .iter()
+        .filter(|one| one.id.to_string() == named || name_key(&one.name) == name_key(named))
+        .collect();
+    // A number is never a guess, even if another project is called like that.
+    if let Some(one) = found.iter().find(|one| one.id.to_string() == named) {
+        return Ok(one);
+    }
+    match found[..] {
+        [one] => Ok(one),
+        [] => Err(CoreError::NotFound(format!(
+            "No project named “{}” on your teams. Run non projects to see the list.",
+            given_back(named)
+        ))),
+        _ => {
+            let all: Vec<String> = found
+                .iter()
+                .map(|one| format!("{} ({})", one.id, one.team))
+                .collect();
+            Err(CoreError::Invalid(format!(
+                "Several projects have that name. Choose a project number: {}.",
+                all.join(", ")
+            )))
+        }
+    }
+}
+
+/// Some projects with what is counted of them. `all`: those that whoever asks may see.
+pub(crate) fn planned_projects(
+    conn: &Connection,
+    all: &[ProjectView],
+    these: Vec<ProjectView>,
+) -> Result<Vec<PlannedProject>, CoreError> {
+    let ids: Vec<i64> = these.iter().map(|one| one.id).collect();
+    let mut milestones: HashMap<i64, Vec<Milestone>> = HashMap::new();
+    for one in crate::milestones::list(conn, &ids)? {
+        milestones.entry(one.project).or_default().push(one);
+    }
+    let ids = json!(ids).to_string();
+    let mut counts: HashMap<i64, [u32; 3]> = HashMap::new();
+    let mut query = conn.prepare(
+        "SELECT i.project_id, count(*), count(iif(s.kind IN ('progress','review','needs_check'), 1, NULL)),
+             count(iif(s.kind = 'done', 1, NULL))
+         FROM json_each(?1) these CROSS JOIN issues i ON i.project_id = these.value
+         JOIN statuses s ON s.id = i.status_id JOIN teams t ON t.id = i.team_id
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND s.kind NOT IN ('canceled','duplicate')
+         GROUP BY i.project_id",
+    )?;
+    let mut rows = query.query([&ids])?;
+    while let Some(r) = rows.next()? {
+        counts.insert(r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?]);
+    }
+    let mut said: HashMap<i64, HealthSaid> = HashMap::new();
+    let mut query = conn.prepare(
+        "SELECT project_id, health, published_by, at FROM updates
+         WHERE id IN (SELECT max(id) FROM updates WHERE state = 'out'
+             AND project_id IN (SELECT value FROM json_each(?1)) GROUP BY project_id)",
+    )?;
+    let mut rows = query.query([&ids])?;
+    while let Some(r) = rows.next()? {
+        said.insert(
+            r.get(0)?,
+            HealthSaid {
+                health: health_of(r.get(1)?)?,
+                by: shown(conn, r.get(2)?)?,
+                at: r.get(3)?,
+            },
+        );
+    }
+    these
+        .into_iter()
+        .map(|project| {
+            let id = project.id;
+            let [in_all, begun, done] = counts.remove(&id).unwrap_or_default();
+            let (seen, unseen): (Vec<_>, Vec<_>) = crate::milestones::waits_for(conn, id)?
+                .into_iter()
+                .partition(|first| all.iter().any(|one| one.id == *first));
+            Ok(PlannedProject {
+                outside: crate::imported::from_outside(conn, "project", id)?,
+                milestones: milestones.remove(&id).unwrap_or_default(),
+                all: in_all,
+                begun,
+                done,
+                said: said.remove(&id),
+                waits_for_unseen: u32::try_from(unseen.len()).unwrap_or(u32::MAX),
+                waits_for: seen,
+                project,
+            })
+        })
+        .collect()
+}
+
+/// The event that the last published count ended with, and when. Nothing if there is none.
+fn last_count(conn: &Connection, project: i64) -> Result<Option<(i64, Ms)>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT upto, at FROM updates WHERE project_id = ?1 AND state = 'out'
+             ORDER BY id DESC LIMIT 1",
+            [project],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// What happened to the issues that are in the project now, since an event. The order of the history
+/// decides and never a clock. What was done and opened again isn't done.
+fn count(
+    conn: &Connection,
+    project: i64,
+    since: Option<(i64, Ms)>,
+    now: Ms,
+    milestones: &[Milestone],
+) -> Result<Counted, CoreError> {
+    let (after, from) = match since {
+        Some(since) => since,
+        None => {
+            let first: Option<Ms> = conn.query_row(
+                // Said as the index `edits_of_project` says it.
+                "SELECT min(at) FROM events
+                 WHERE kind GLOB 'project.*' AND kind = 'project.add' AND after ->> 'project' = ?1",
+                [project],
+                |r| r.get(0),
+            )?;
+            (0, first.unwrap_or(now))
+        }
+    };
+    let now_so = |condition: &str, value: Value| {
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT i.id FROM issues i JOIN teams t ON t.id = i.team_id
+             WHERE i.project_id = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
+             ORDER BY i.id"
+        ))?;
+        let all = statement.query_map(params![project, value.to_string()], |r| r.get(0))?;
+        Ok::<Vec<i64>, CoreError>(all.collect::<Result<_, _>>()?)
+    };
+    let [done, added, canceled, sent_back] = happened(conn, project, after)?;
+    let today = crate::days::day_of(now, &jiff::tz::TimeZone::system()).map(|day| day.to_string());
+    let late = milestones
+        .iter()
+        .filter(|one| one.all == 0 || one.done < one.all)
+        .filter_map(|one| {
+            let due_on = one
+                .due_on
+                .clone()
+                .filter(|day| Some(day) < today.as_ref())?;
+            Some(Late {
+                milestone: one.id,
+                due_on,
+                due_by: one.due_by,
+                all: one.all,
+                done: one.done,
+            })
+        })
+        .collect();
+    Ok(Counted {
+        from,
+        to: now,
+        done,
+        added,
+        canceled,
+        sent_back,
+        stuck: now_so("i.stuck_reason IS NOT NULL AND ?2 = 'null'", Value::Null)?,
+        waits_for_owner: now_so(
+            "(i.id IN (SELECT value FROM json_each(?2))
+                 OR EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL))",
+            json!(inbox::to_check(conn, true)?),
+        )?,
+        late,
+    })
+}
+
+/// The issues that were done, added, canceled and sent back after an event. One that goes from one status for
+/// done to another was done before, and counts there.
+fn happened(conn: &Connection, project: i64, after: i64) -> Result<[Vec<i64>; 4], CoreError> {
+    let came_to = |kinds: &str| {
+        format!(
+            "max(CASE WHEN e.kind = 'issue.status' AND s.kind IN ({kinds})
+                 THEN e.after ->> 'kind' IN ({kinds}) AND coalesce(e.before ->> 'kind', '') NOT IN ({kinds}) ELSE 0 END)"
+        )
+    };
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT i.id, {},
+             max(CASE e.kind WHEN 'issue.create' THEN 1
+                 WHEN 'issue.project' THEN e.after -> 'fields' ->> 'project' IS i.project_id
+                 WHEN 'issue.team' THEN e.after ->> 'project' IS i.project_id ELSE 0 END),
+             {}, max(e.kind = 'check.fail')
+         FROM issues i JOIN statuses s ON s.id = i.status_id JOIN teams t ON t.id = i.team_id
+         JOIN events e ON e.issue_id = i.id AND e.id > ?2
+         WHERE i.project_id = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND e.kind IN ('issue.status','issue.create','issue.project','issue.team','check.fail')
+         GROUP BY i.id ORDER BY i.id",
+        came_to("'done'"),
+        came_to("'canceled','duplicate'")
+    ))?;
+    let mut rows = query.query((project, after))?;
+    let mut all: [Vec<i64>; 4] = Default::default();
+    while let Some(r) = rows.next()? {
+        for (i, ids) in all.iter_mut().enumerate() {
+            if r.get::<_, Option<bool>>(i + 1)? == Some(true) {
+                ids.push(r.get(0)?);
+            }
+        }
+    }
+    Ok(all)
+}
+
+impl Counted {
+    fn issues(&self) -> Vec<i64> {
+        let lists = [
+            &self.done,
+            &self.added,
+            &self.canceled,
+            &self.sent_back,
+            &self.stuck,
+            &self.waits_for_owner,
+        ];
+        let mut all: Vec<i64> = lists.into_iter().flatten().copied().collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+}
+
+/// The same with the IDs that the issues have today. `names`: of those that whoever asks may see.
+fn named(counted: &Counted, names: &HashMap<i64, String>) -> UpdateFacts {
+    let of = |ids: &[i64]| ids.iter().filter_map(|id| names.get(id).cloned()).collect();
+    let all = counted.issues();
+    let unseen = all.iter().filter(|id| !names.contains_key(id)).count();
+    UpdateFacts {
+        // The clock can have been set back in between.
+        from: counted.from.min(counted.to),
+        to: counted.to,
+        done: of(&counted.done),
+        added: of(&counted.added),
+        canceled: of(&counted.canceled),
+        sent_back: of(&counted.sent_back),
+        stuck: of(&counted.stuck),
+        waits_for_owner: of(&counted.waits_for_owner),
+        unseen: u32::try_from(unseen).unwrap_or(u32::MAX),
+    }
+}
+
+fn updates(
+    conn: &Connection,
+    actor: Actor,
+    project: i64,
+    before: Option<i64>,
+) -> Result<UpdatesPage, CoreError> {
+    let mut query = conn.prepare_cached(
+        "SELECT id, health, text, facts, facts_form, drafted_by, published_by, at FROM updates
+         WHERE project_id = ?1 AND state = 'out' AND id < ?2 ORDER BY id DESC LIMIT ?3",
+    )?;
+    let limit = i64::try_from(SHOWN + 1).unwrap_or(i64::MAX);
+    let mut rows = query.query((project, before.unwrap_or(i64::MAX), limit))?;
+    let mut found: Vec<(ProjectUpdate, Counted)> = Vec::new();
+    while let Some(r) = rows.next()? {
+        // One that a later version wrote says nothing here, rather than something wrong.
+        let counted: Counted = match r.get::<_, Option<i64>>(4)? {
+            Some(FORM) => serde_json::from_str(&r.get::<_, String>(3)?)?,
+            _ => Counted::default(),
+        };
+        let mut late = Vec::new();
+        for one in &counted.late {
+            // A name of today, and nothing of one that was removed for good.
+            let name: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM milestones WHERE id = ?1 AND emptied_at IS NULL",
+                    [one.milestone],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(name) = name {
+                late.push(LateMilestone {
+                    id: one.milestone,
+                    name,
+                    due_on: one.due_on.clone(),
+                    due_by: one.due_by,
+                    all: one.all,
+                    done: one.done,
+                });
+            }
+        }
+        let update = ProjectUpdate {
+            id: r.get(0)?,
+            health: health_of(r.get(1)?)?,
+            text: r.get(2)?,
+            facts: UpdateFacts::default(),
+            late,
+            drafted_by: shown(conn, r.get(5)?)?,
+            published_by: shown(conn, r.get(6)?)?,
+            at: r.get(7)?,
+        };
+        found.push((update, counted));
+    }
+    let more = found.len() > SHOWN;
+    let issues: Vec<i64> = found
+        .iter()
+        .flat_map(|(_, counted)| counted.issues())
+        .collect();
+    let names = visible_names(conn, actor, &issues)?;
+    let with_facts = |(update, counted): (ProjectUpdate, Counted)| ProjectUpdate {
+        facts: named(&counted, &names),
+        ..update
+    };
+    Ok(UpdatesPage {
+        updates: found.into_iter().take(SHOWN).map(with_facts).collect(),
+        more,
+    })
+}
+
+fn draft(conn: &Connection, actor: Actor, project: i64) -> Result<Option<UpdateDraft>, CoreError> {
+    type Row = (String, String, String, Ms, i64);
+    let found: Option<Row> = conn
+        .query_row(
+            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft'",
+            [project],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    let Some((health, text, by, at, written)) = found else {
+        return Ok(None);
+    };
+    let [done, ..] = happened(conn, project, written)?;
+    let names = visible_names(conn, actor, &done)?;
+    Ok(Some(UpdateDraft {
+        id: written,
+        health: health_of(health)?,
+        text,
+        drafted_by: shown(conn, by)?,
+        at,
+        done_since: done
+            .iter()
+            .filter_map(|id| names.get(id).cloned())
+            .collect(),
+    }))
+}

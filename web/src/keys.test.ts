@@ -118,7 +118,8 @@ test('G is nothing while somebody types, also if it was pressed just before', ()
 
 test('Caps Lock changes nothing, and Shift, Option and Control make it another key', () => {
   expect(readKey({ ...plain, key: 'C' }, at('page')).does).toBe('new')
-  for (const key of ['⇧c', '⌃c', '⌘c', '⇧⌘z', '⌥⌘k', '⌃⌘k', '⌃k']) {
+  expect(does('⇧c', at('list'))).toBe('cycle')
+  for (const key of ['⌃c', '⌘c', '⇧⌘z', '⌥⌘k', '⌃⌘k', '⌃k']) {
     expect(readKey(press(key), at('list')), key).toEqual({})
   }
   // On many keyboards these two need Shift.

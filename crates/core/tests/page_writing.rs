@@ -670,6 +670,32 @@ fn a_live_list_shows_an_agent_only_its_issues_and_keeps_every_line() {
         );
         assert!(block.unknown.is_empty(), "{text}");
     }
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Hidden"))
+        .unwrap();
+    s.save_milestone(
+        &owner_ctx(),
+        None,
+        &nonlinear_wire::MilestoneForm {
+            project,
+            name: "First".into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let mut new = common::new_issue("To hide");
+    new.kind = Some("Task".into());
+    new.area = Some("Filing".into());
+    new.labels = vec!["Local".into()];
+    s.file_issue(&owner_ctx(), new, true, &[]).unwrap();
+    let lines = "project: Hidden\nmilestone: First\ntype: Task\narea: Filing\nlabel: Local";
+    assert!(ids(&owner_ctx(), lines).1.is_empty());
+    common::bin::trash(&b, nonlinear_core::TrashKind::Team, "TST");
+    assert_eq!(
+        ids(&owner_ctx(), lines).1,
+        lines.lines().collect::<Vec<_>>()
+    );
 }
 
 #[test]

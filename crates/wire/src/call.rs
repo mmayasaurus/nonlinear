@@ -185,6 +185,13 @@ pub enum Op {
         room: crate::RoomId,
         before: Option<crate::SaidId>,
     },
+    Cycles {
+        team: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        show: Option<i64>,
+    },
+    Roadmap,
     Automations {
         team: String,
     },
@@ -278,6 +285,19 @@ pub enum Op {
     /// The projects of the teams that the caller works in, by team and name. Answers a list
     /// of `ProjectLine`.
     Projects,
+    /// The overview of a project, by its number or its name.
+    ProjectPlan {
+        project: String,
+    },
+    /// Writes the draft of an update for a project. The owner publishes it.
+    DraftUpdate {
+        project: String,
+        /// The draft that the owner began with, if there was one. An agent doesn't say it.
+        #[serde(default)]
+        over: Option<i64>,
+        health: crate::ProjectHealth,
+        text: String,
+    },
     /// What the caller has claimed or owns, in any team, as `IssueView`.
     Mine,
     /// Answers an `IssueView`.
@@ -613,6 +633,16 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
+    SaveInitiative {
+        from: Option<crate::Initiative>,
+        to: crate::Initiative,
+    },
+    CycleDates {
+        cycle: i64,
+        starts_on: String,
+        ends_on: String,
+        from: (String, String),
+    },
     SaveAutomation {
         from: Option<crate::Automation>,
         to: crate::Automation,
@@ -638,6 +668,20 @@ pub enum OwnerOp {
         to: crate::HouseRule,
         #[serde(default)]
         not_a_key: bool,
+    },
+    /// Adds a milestone, changes one or gives it another place. `before` is the one that it
+    /// stands before then, and without one it stands last.
+    SaveMilestone {
+        from: Option<crate::MilestoneForm>,
+        to: crate::MilestoneForm,
+        before: Option<i64>,
+    },
+    /// Publishes an update. `draft` is the one that it began with.
+    PublishUpdate {
+        project: i64,
+        draft: Option<i64>,
+        health: crate::ProjectHealth,
+        text: String,
     },
     TriageRule {
         team: String,

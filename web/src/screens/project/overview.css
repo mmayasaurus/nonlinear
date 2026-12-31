@@ -34,12 +34,29 @@
     font-size: 17px;
     line-height: 1.45;
     text-wrap: pretty;
+
+    .markdown {
+      font-size: inherit;
+      line-height: inherit;
+    }
+    .button {
+      margin-top: 4px;
+    }
   }
 
-  /* ---------- Steps ---------- */
+  /* ---------- Milestones ---------- */
 
   .step-add {
-    display: contents;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .overview .course-head:has(.step-add) {
+    flex-wrap: wrap;
+
+    .step-add {
+      margin-left: auto;
+    }
   }
   .overview .course-head .button-quiet {
     padding-right: 2px;
@@ -61,15 +78,23 @@
     min-height: 51px;
     padding: 5px 0;
     border-top: 1px solid var(--line);
+    outline-offset: -2px;
 
-    > .mark {
+    .mark {
       flex: none;
     }
-    > .plan-bar {
-      flex: 0 0 170px;
+    .plan-bar {
+      flex: 0 0 132px;
     }
-    &:focus-visible {
-      outline-offset: -2px;
+    .table-grip {
+      margin: 0 -6px 0 -4px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--mut);
+    }
+    &[data-dragging] {
+      opacity: 0.45;
     }
   }
   .step-words {
@@ -100,6 +125,74 @@
     }
   }
 
+  .plan-steps .react-aria-DropIndicator[data-drop-target] {
+    outline: 1px solid var(--acc);
+  }
+
+  /* What a milestone is written in: `ProjectStepAdd` in docs/mockups. */
+  .step-new {
+    padding: 12px 13px;
+    border-bottom: 1px solid var(--line);
+    background: var(--soft);
+  }
+  .step-form {
+    flex: 1;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--acc);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+
+    .field {
+      flex: 1 1 220px;
+      margin: 0;
+    }
+    .refused:not(:empty) {
+      margin-top: 8px;
+    }
+  }
+  .step-form-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+
+    & + & {
+      margin-top: 9px;
+    }
+  }
+  .step-form-ends {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .step-form-conflict {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .in-all {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 6px;
+
+    p {
+      flex: none;
+      font-variant-numeric: tabular-nums;
+    }
+    strong {
+      font-weight: 600;
+    }
+  }
+
   .overview-agents {
     max-width: 72ch;
     margin-top: 16px;
@@ -119,6 +212,20 @@
     }
     > * + * {
       margin-top: 10px;
+    }
+  }
+  .update-draft {
+    border: 1px solid var(--acc);
+    background: var(--card);
+    --ko: var(--card);
+
+    .step-now {
+      margin-right: 6px;
+      font-family: inherit;
+      font-weight: 600;
+    }
+    .refused:empty {
+      display: none;
     }
   }
   .update-head {
@@ -301,6 +408,10 @@
     .step {
       min-height: 45px;
       padding: 2px 0;
+
+      .plan-bar {
+        flex-basis: 90px;
+      }
     }
   }
 }

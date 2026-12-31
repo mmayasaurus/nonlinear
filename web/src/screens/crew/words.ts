@@ -35,7 +35,9 @@ export function doingNow(work: AgentWork, isOnShift: boolean, isAskedToStop = fa
   const on = (word: string, row: IssueRow, color: Color) => ({ word, words: `${word} on ${row.id}`, color })
   const stuck = flagged('stuck')
   if (stuck) return on('Stuck', stuck, 'stuck')
-  if (work.waiting_on_you > 0) return { word: 'Waiting on you', words: 'Waiting on you', color: 'ask' }
+  // A question about something else doesn't hold up what it works on.
+  const isFree = work.has.length + work.checks.length === 0
+  if (flagged('waiting_on_you') || (isFree && work.waiting_on_you > 0)) return { word: 'Waiting on you', words: 'Waiting on you', color: 'ask' }
   const quiet = flagged('running_quiet')
   if (quiet) return on('Quiet', quiet, 'prog')
   const [has] = work.has

@@ -7,6 +7,8 @@ import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Issues } from '../issues/issues.tsx'
+import { SMALL } from '../planning/pieces.tsx'
+import { useNarrow } from '../usage/narrow.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import type { Cycle } from '../planning/made-of.ts'
 import type { OnShow } from '../planning/pieces.tsx'
@@ -19,6 +21,7 @@ export type CycleDays = Pick<Cycle, 'starts_on' | 'ends_on'>
 export interface CycleNextProps extends CycleHrefs {
   /** The one that comes next. */
   cycle: Cycle
+  planned?: number
   /** The one that runs, and how many of its issues are still open. */
   running: { cycle: Cycle; open: number } | null
   /** The least and the most that were done in one of the last three. `null`: not known yet. */
@@ -47,70 +50,104 @@ export function CycleNext(props: CycleNextProps) {
 
 const same = (a: CycleDays, b: CycleDays) => a.starts_on === b.starts_on && a.ends_on === b.ends_on
 
-function Inside({ cycle, running, usual, issues, today, onShow, onDays, onBegin, off }: CycleNextProps) {
-  const planned = issues.rows.length
+function Inside({ carry, cycle, planned: count, running, usual, issues, today, onShow, onDays, onBegin, off }: CycleNextProps) {
+  const planned = count ?? issues.rows.filter((row) => row.status_kind !== 'canceled' && row.status_kind !== 'duplicate').length
   const { before, strong } = howUsual(planned, usual)
   const days = useGoesOn<CycleDays>({ starts_on: cycle.starts_on, ends_on: cycle.ends_on }, same)
   const { starts_on, ends_on } = days.now
+  const [short, watch] = useNarrow(SMALL)
+  const pick = <CycleDateButtons value={days.now} fixedStart={!running} short={short} today={today} off={off}
+    least={running ? later(running.cycle.ends_on, { days: 1 }) : cycle.starts_on}
+    onPick={(now) => {
+      if (same(now, days.now)) return
+      const over = days.sent(now)
+      onDays(now, days.now).then(over, over)
+    }} />
+  const why = !running ? undefined
+    : running.cycle.starts_on >= today ? 'The current cycle needs at least one day.'
+    : ends_on > later(today, { days: 55 }) ? 'Choose an earlier end date to keep this cycle within eight weeks.' : undefined
+  const begin = <Button isDisabled={!running} off={off ?? why} onPress={onBegin}>Start now…</Button>
+  return (
+    <OneCycle>
+      <div ref={watch} className="cycle-room" data-above={short || undefined}>
+        <Issues
+          {...issues}
+          today={today}
+          {...(off !== undefined && { off })}
+          beside={
+            <div className="cycle-side" role="group" aria-label="About this cycle">
+              {short ? <>
+                <section aria-label="Planned work">
+                  <div className="cycle-short-head">
+                    <h2><Words>{nameOf(cycle)}</Words></h2>
+                    <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
+                  </div>
+                  <p><strong>{strong}.</strong> {before} {running && running.open > 0 && <span className="plan-quiet">{number(running.open)} open in cycle {running.cycle.number}.</span>}</p>
+                </section>
+                <section aria-label="Cycle dates" className="cycle-days">{pick}{begin}</section>
+              </> : <>
+                <section aria-label="Planned work">
+                  <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
+                  <h2><Words>{nameOf(cycle)}</Words></h2>
+                  <p className="cycle-says cycle-large"><strong>{strong}.</strong> {before}</p>
+                  {usual !== null && <Usual planned={planned} usual={usual} />}
+                  {running && (
+                    <p className="cycle-says">
+                      {running.open === 0 ? `No open issues in cycle ${String(running.cycle.number)}.` : (
+                        <>
+                          <Opens label={`${number(running.open)} ${running.open === 1 ? 'issue' : 'issues'} in cycle ${String(running.cycle.number)} still open: show the issues`} off={off} onPress={() => { onShow({ cycle: running.cycle.id }, 'open', null) }}>{number(running.open)} {running.open === 1 ? 'issue' : 'issues'}</Opens> in cycle {running.cycle.number} {running.open === 1 ? 'is' : 'are'} still open. {carry === false ? 'You choose what moves here.' : <>When that cycle ends {whenItEnds(running.cycle, today)}, unfinished issues carry over, except those in Backlog or Triage.</>}
+                        </>
+                      )}
+                    </p>
+                  )}
+                </section>
+                <section aria-label="Cycle dates" className="cycle-part">
+                  <h3>Cycle dates</h3>
+                  {pick}
+                </section>
+                <section aria-label="Start now" className="cycle-part">
+                  {begin}
+                  {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. {carry === false ? 'Open issues will stay in that cycle.' : 'Open issues will move here, except those in Backlog or Triage.'}</p>}
+                </section>
+              </>}
+            </div>
+          }
+        />
+      </div>
+    </OneCycle>
+  )
+}
+
+export function CycleDateButtons({ value: { starts_on, ends_on }, least, today, off, short, fixedStart, onPick }: {
+  value: CycleDays
+  least: string
+  today: string
+  off?: string | undefined
+  short?: boolean
+  fixedStart?: boolean
+  onPick: (value: CycleDays) => void
+}) {
   const day = (begin: 'from' | 'to', label: string, on: string) => (
     <DayRange
       label="Cycle dates"
       begin={begin}
+      fixedStart={!!fixedStart}
       from={starts_on}
       to={ends_on}
       today={today}
       // Two cycles never overlap, and what is behind us can't be changed any more.
-      least={running ? later(running.cycle.ends_on, { days: 1 }) : today}
+      least={least}
       isWhole
       side="left top"
       onChange={({ from, to }) => {
         if (from === null || to === null || off !== undefined) return
-        const [now, was] = [{ starts_on: from, ends_on: to }, days.now]
-        if (same(now, was)) return
-        const over = days.sent(now)
-        onDays(now, was).then(over, over)
+        onPick({ starts_on: from, ends_on: to })
       }}
-      button={<Button icon="calendar" off={off}><span className="unseen">{label}: </span>{dayInWords(on, today, 'plain')}</Button>}
+      button={<Button icon="calendar" off={off}>{short ? 'Change dates…' : <><span className="unseen">{label}: </span>{dayInWords(on, today, 'plain')}</>}</Button>}
     />
   )
-  return (
-    <OneCycle>
-      <Issues
-        {...issues}
-        today={today}
-        {...(off !== undefined && { off })}
-        beside={
-          <div className="cycle-side" role="group" aria-label="About this cycle">
-            <section aria-label="Planned work">
-              <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
-              <h2><Words>{nameOf(cycle)}</Words></h2>
-              <p className="cycle-says cycle-large"><strong>{strong}.</strong> {before}</p>
-              {usual !== null && <Usual planned={planned} usual={usual} />}
-              {running && (
-                <p className="cycle-says">
-                  {running.open === 0 ? `Everything in cycle ${String(running.cycle.number)} is done.` : (
-                    <>
-                      <Opens label={`${number(running.open)} ${running.open === 1 ? 'issue' : 'issues'} of cycle ${String(running.cycle.number)} still open: show the issues`} off={off} onPress={() => { onShow({ cycle: running.cycle.id }, 'open', null) }}>{number(running.open)} {running.open === 1 ? 'issue' : 'issues'}</Opens> of cycle {running.cycle.number} {running.open === 1 ? 'is' : 'are'} still open. What isn’t done {whenItEnds(running.cycle, today)} comes on top.
-                    </>
-                  )}
-                </p>
-              )}
-            </section>
-            <section aria-label="Cycle dates" className="cycle-part">
-              <h3>Cycle dates</h3>
-              <div className="cycle-days">
-                {day('from', 'First day', starts_on)}
-                <span className="cycle-to">to</span>
-                {day('to', 'Last day', ends_on)}
-              </div>
-            </section>
-            <section aria-label="Start now" className="cycle-part">
-              <Button off={off} onPress={onBegin}>Start now…</Button>
-              {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. Open issues will move to this cycle.</p>}
-            </section>
-          </div>
-        }
-      />
-    </OneCycle>
-  )
+  return <div className="cycle-days">
+    {fixedStart ? <span>{dayInWords(starts_on, today, 'plain')}</span> : day('from', 'First day', starts_on)}
+    {(!short || fixedStart) && <><span className="cycle-to">to</span>{day('to', 'Last day', ends_on)}</>}
+  </div>
 }

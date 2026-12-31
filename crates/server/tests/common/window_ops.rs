@@ -155,6 +155,16 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::PracticeDiscard,
         WindowOp::PracticeSaveReport { since: 1 },
         WindowOp::PracticeIssueUrl { id: "TST-1".into() },
+        WindowOp::ProjectCourse { project: 1 },
+        WindowOp::ProjectDay {
+            project: 1,
+            day: "2026-12-31".into(),
+            which: nonlinear_wire::CourseWhich::All,
+        },
+        WindowOp::ProjectUpdates {
+            project: 1,
+            before: 9,
+        },
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,

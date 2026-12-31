@@ -10,6 +10,7 @@ import { useThrowAway, type Throwing } from '../../parts/thrown-away.ts'
 
 /** What was begun on such a page, by a name of its own. */
 export interface Begun extends Pick<Throwing, 'placeAgain'> {
+  heading?: string | undefined
   drafts: Readonly<Record<string, Draft>>
   /** Puts one back as it was, for the Undo. */
   write: (key: string, text: string, from: string) => void

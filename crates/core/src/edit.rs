@@ -262,9 +262,14 @@ fn goes_by_others(kind: Kind, field: Field) -> bool {
 
 /// The owner can pick an intermediate value, even by undoing a later edit.
 /// Once this batch has undone an edit from before that choice, the owner
-/// already agreed to replace it. Custom fields share a kind but not a value.
-pub(crate) fn later_choice(tx: &Tx, event: i64) -> Result<Option<(String, i64)>, CoreError> {
-    let Some(call) = tx.call.filter(|call| call.op == "undo_since") else {
+/// already agreed to replace it. An automation belongs to the step that ran it.
+/// A different value needs confirmation even when the same person wrote it.
+pub(crate) fn later_choice(
+    tx: &Tx,
+    event: i64,
+    different: bool,
+) -> Result<Option<(String, i64)>, CoreError> {
+    let Some(call) = tx.call.filter(|call| different || call.op == "undo_since") else {
         return Ok(None);
     };
     Ok(tx
@@ -272,7 +277,9 @@ pub(crate) fn later_choice(tx: &Tx, event: i64) -> Result<Option<(String, i64)>,
         .prepare_cached(
             "SELECT later.actor, later.at FROM events later JOIN events first ON first.id=?1
          WHERE later.issue_id=first.issue_id AND later.id>?1 AND later.id<?2
-           AND later.kind=first.kind AND later.actor<>first.actor
+           AND later.kind=first.kind AND (?3 OR
+             iif(later.op='automation_run', (SELECT actor FROM events WHERE id=later.step), later.actor)
+             <> iif(first.op='automation_run', (SELECT actor FROM events WHERE id=first.step), first.actor))
            AND (first.kind!='issue.own' OR later.after->>'own_field'=first.after->>'own_field')
            AND NOT EXISTS (SELECT 1 FROM events taken WHERE taken.id>=?2
              AND taken.issue_id=first.issue_id AND taken.kind=first.kind
@@ -280,7 +287,7 @@ pub(crate) fn later_choice(tx: &Tx, event: i64) -> Result<Option<(String, i64)>,
              AND taken.undoes<later.id)
          ORDER BY later.id DESC LIMIT 1",
         )?
-        .query_row([event, call.step], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row((event, call.step, different), |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?)
 }
 
@@ -297,6 +304,8 @@ fn compare(
         (Kind::Issue, _) => edit_issue::as_seen(tx, thing, change, purpose)?,
         // Two who link it to different places don't undo each other.
         (Kind::Canvas, Field::Links) => true,
+        // Neither do two who choose different projects that it waits for.
+        (Kind::Project, Field::WaitsFor) => true,
         (Kind::Project, Field::Labels) => {
             projects::labels(tx.conn, thing)?.as_seen(change, purpose)?
         }
@@ -331,7 +340,7 @@ fn compare(
     if as_seen {
         if let Purpose::TakeBack { event, .. } = purpose
             && thing.kind == Kind::Issue
-            && later_choice(tx, event)?.is_some()
+            && later_choice(tx, event, false)?.is_some()
         {
             let there = now_there(tx.conn, thing, change)?;
             let changes = if field == Field::Labels {
@@ -351,6 +360,8 @@ fn compare(
         (Field::Order, Purpose::TakeBack { .. }) => json!(place_in_words(tx.conn, thing.id)?),
         // One in the trash doesn't show, and can be what makes the difference.
         (Field::Teams, Purpose::TakeBack { .. }) => json!(teams_in_words(tx.conn, thing)?),
+        // So can one of another project.
+        (Field::Milestone, Purpose::TakeBack { .. }) => thing.column(tx.conn, "milestone_id")?,
         _ => now_there(tx.conn, thing, change)?,
     };
     changed(thing, field, now, purpose)

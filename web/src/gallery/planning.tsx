@@ -69,9 +69,9 @@ function useDraftsHere(first: Record<string, Draft> = {}): DraftsOver {
   }
   return {
     drafts,
-    write: (name, text) => { put(name, (now) => ({ from: now?.from ?? '', text })) },
+    write: (name, text, shown = '') => { put(name, (now) => ({ from: now?.from ?? shown, text })) },
     writeOver: (name, text, shown) => { put(name, (now) => ({ from: now?.from ?? shown, text })) },
-    putAway: (name, sent) => { put(name, (now) => draftAfter(now, sent)) },
+    putAway: (name, sent, saved) => { put(name, (now) => draftAfter(now, sent, saved)) },
     throwAway: (name) => { put(name, () => null) },
   }
 }
@@ -111,7 +111,7 @@ function answer(then: () => void): Promise<unknown> {
 type Props = Parameters<typeof Overview>[0]
 const days = ({ starts_on, due_on }: Parameters<Props['onDays']>[0]) => `${starts_on ?? 'none'} to ${due_on ?? 'none'}`
 
-type ProjectGiven = Pick<Props, 'today' | 'planned' | 'course' | 'sayAfter' | 'update' | 'ways' | 'others'>
+type ProjectGiven = Pick<Props, 'today' | 'planned' | 'course' | 'sayAfter' | 'update' | 'waiting' | 'roomHref' | 'ways' | 'others'>
 
 /** The head of a project with its tabs, around one view of its plan. */
 function Around({ of, children }: { of: PlannedProject; children: ReactNode }) {
@@ -135,6 +135,14 @@ function OneProject(first: Partial<ProjectGiven>) {
   useEffect(() => { window.planning = planned }, [planned])
   const set = (more: Partial<typeof planned.project>) => { change(({ planned: now }) => ({ planned: { ...now, project: { ...now.project, ...more } } })) }
   const soon = (what: string) => () => { called(what) }
+  const writing = useDraftsHere()
+  const saveGoal = () => {
+    const text = writing.drafts['goal']?.text
+    if (text === undefined) return
+    called('onGoal', text)
+    set({ goal: text })
+    writing.throwAway('goal')
+  }
   return (
     <Around of={planned}>
       <Overview
@@ -142,7 +150,20 @@ function OneProject(first: Partial<ProjectGiven>) {
         {...{ crew, onWay, onShow, onShowIssues, off }}
         projectHref={(id) => `#project-${String(id)}`}
         timelineHref="#timeline"
-        onAddStep={soon('onAddStep')}
+        writing={writing}
+        goal={{ value: writing.drafts['goal']?.text ?? planned.project.goal, isWritten: writing.drafts['goal'] !== undefined, state: undefined, onChange: (text) => { writing.write('goal', text) }, saveTyped: saveGoal, saveShown: saveGoal, reset: () => { writing.throwAway('goal') } }}
+        isGoalSaving={false}
+        onPublish={({ draft: of, health, text }) => { called('onPublish', `${String(of)} ${health}: ${text}`); return answer(() => { change({ waiting: null }) }) }}
+        onSaveMilestone={(to, was) => {
+          called('onSaveMilestone', was?.id ?? 'new', to.name, to.note, to.due_on ?? 'none', to.due_by)
+          return answer(() => {
+            change(({ planned: now }) => ({ planned: { ...now, steps: was
+              ? now.steps.map((one) => (one.id === was.id ? { ...one, ...to } : one))
+              : [...now.steps, { id: 99, project: now.project.id, all: 0, begun: 0, done: 0, finished_on: null, ...to }] } }))
+          })
+        }}
+        onMoveMilestone={({ id }, before) => { called('onMoveMilestone', id, before ?? 'last'); return answer(() => undefined) }}
+        onTrashMilestone={({ id }) => { called('onTrashMilestone', id) }}
         onWriteUpdate={soon('onWriteUpdate')}
         onSayAfter={(weeks) => {
           called('onSayAfter', weeks ?? 'never')
@@ -456,6 +477,9 @@ const states: Record<string, () => ReactNode> = {
   ProjectPlanPartly: () => <OneProject course={{ needs: 3, flow: partlyKnown, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} ways={['overview']} />,
   ProjectPlanNew: () => <OneProject planned={bare} course={{ needs: 3, flow: { points: [], begun_known_from: null, emptied: 0 }, pace: 'nothing_left' }} update={null} />,
   ProjectPlanComes: () => <OneProject course={null} />,
+  // As the window has it: a project with a name and issues, and nothing that anybody wrote.
+  ProjectBare: () => <OneProject planned={{ ...bare, all: 11, begun: 2, done: 3 }} course={undefined} update={null} ways={['overview', 'updates']} />,
+  ProjectStepAdd: () => <OneProject waiting={{ draft, since }} roomHref="#room" />,
   ProjectYoung: () => <OneProject planned={looks} others={[claims]} update={null} course={{ needs: 3, flow: young, pace: { too_short: { weeks: 2 } } }} />,
   ProjectGrows: () => <OneProject planned={looks} others={[claims]} update={null} course={{ needs: 3, flow: growing, pace: { more_comes_than_goes: { weeks: 8, added: some(24, 100), done: some(12, 200) } } }} />,
   ProjectWaits: () => <OneProject planned={waiting} others={[claims, looks, code]} update={null} course={null} />,

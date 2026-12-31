@@ -234,12 +234,21 @@ pub(crate) fn reverse(
             Way::Automation => said
                 .also
                 .push((None, crate::automations::take_back(tx, &event)?)),
+            Way::Initiative => said
+                .also
+                .push((None, crate::initiatives::take_back(tx, &event)?)),
+            Way::CycleDates => said
+                .also
+                .push((None, crate::cycles::take_back(tx, &event)?)),
             Way::HouseRule => said
                 .also
                 .push((None, crate::house_rules::take_back(tx, &event)?)),
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),
+            Way::Milestone => said
+                .also
+                .push((None, crate::milestones::take_back(tx, &event)?)),
             Way::Triage => said
                 .also
                 .push((None, crate::triage::take_back(tx, &event)?)),
@@ -796,7 +805,7 @@ fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
     let was =
         |at: Option<String>| at.map_or("has no known date".into(), |at| format!("is from {at}"));
     format!(
-        "The check there now {}. The one that would come back {}.",
+        "The current check {}. The check you’d restore {}.",
         was(now),
         was(back)
     )
@@ -894,7 +903,12 @@ pub(crate) fn who_changed(
     // A move to another team changes these too, and a proof changes a line. So does a check that
     // passes.
     let also: &[&str] = match field {
-        Field::Status | Field::Order | Field::Project | Field::Labels => &["issue.team"],
+        Field::Status
+        | Field::Order
+        | Field::Project
+        | Field::Milestone
+        | Field::Cycle
+        | Field::Labels => &["issue.team"],
         Field::DoneMeans => &["proof.add", "check.pass"],
         _ => &[],
     };
@@ -1141,17 +1155,14 @@ impl Told {
                 } else {
                     "."
                 };
-                format!(" It was: {now}{end}")
+                format!(" The value was “{now}”{end}")
             });
             let (what, was) = (begin(&one.what), was.unwrap_or_default());
             said.push(match one.field {
                 Some(Field::NotStuck) if one.back.is_none() => {
-                    format!("{what} was stuck since then, and isn't any more.{was}")
+                    format!("{what} was later marked as stuck. Undo cleared that flag.{was}")
                 }
-                _ => format!(
-                    "{what} had another {} since then, and that was written over.{was}",
-                    one.called
-                ),
+                _ => format!("Undo overwrote a later edit ({what}, {}).{was}", one.called),
             });
         }
         let with_more = |fields: &[Field]| {

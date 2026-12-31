@@ -42,14 +42,14 @@ describe('what somebody has changed since', () => {
   const changed: ChangedSince = { what: 'TST-14', field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner', at: now - 5 * 60_000, also: null }
   const of = (set: string | null, more: Partial<ChangedSince> = {}) => movedOn({ event: 1, issue: 'TST-14', set, changed: { ...changed, ...more } }, 'agent-a', now)
   it('names both values, and who set them', () => {
-    expect(of('High')).toEqual({ what: 'The priority', said: 'agent-a set High. You set Medium at 2:50 PM.', keep: 'Keep Medium', back: 'Restore Urgent' })
+    expect(of('High')).toEqual({ what: 'The priority', said: 'agent-a set it to High. You set it to Medium at 2:50 PM.', keep: 'Keep Medium', back: 'Restore Urgent' })
   })
   it('names no value that is a whole text, or none', () => {
     const long = 'A sentence that is far too long for a button.'
     expect(of(long, { now: long, back: null, by: 'agent-b', also: 'agent-c would lose it.' })).toEqual({
-      what: 'The priority', said: 'agent-a changed it. agent-b changed it at 2:50 PM. agent-c would lose it.', keep: 'Keep it', back: 'Restore',
+      what: 'The priority', said: 'agent-a changed it. agent-b changed it at 2:50 PM. agent-c would lose it.', keep: 'Keep current', back: 'Restore',
     })
-    expect(of('High', { by: null, at: null }).said).toBe('agent-a set High.')
+    expect(of('High', { by: null, at: null }).said).toBe('agent-a set it to High.')
   })
 })
 

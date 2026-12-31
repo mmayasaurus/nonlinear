@@ -4,6 +4,7 @@
 
 mod common;
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use common::asked::{all, ask, asked, lines_after, undo, undo_anyway};
@@ -11,8 +12,8 @@ use common::edited::{
     Said, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
 };
 use common::edits::{
-    add, agent_in, basics, change, change_it, difference, drag, edit, invalid, nothing_changes,
-    project, row, set, status,
+    add, agent_in, basics, change, change_it, difference, drag, edit, invalid, new_project,
+    nothing_changes, project, row, set, status,
 };
 use common::kinds::{all_calls, all_kinds};
 use common::{LABELS, World, create, led_by, new_issue, newest_event, question, seed, step};
@@ -192,6 +193,76 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let goal = nonlinear_wire::Initiative {
+        id: 0,
+        name: "First".into(),
+        goal: String::new(),
+        parent: None,
+        projects: vec![],
+    };
+    b.store.save_initiative(&owner_ctx(), None, &goal).unwrap();
+    let goal = b.store.roadmap(Actor::Owner).unwrap().initiatives.remove(0);
+    let changed = nonlinear_wire::Initiative {
+        name: "Second".into(),
+        ..goal.clone()
+    };
+    says(
+        &|| {
+            drop(
+                b.store
+                    .save_initiative(&owner_ctx(), Some(&goal), &changed)
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+    let settings = json!({"weeks":1,"weekday":1,"ahead":2,"carry":true});
+    let team = What::Team("TST".into());
+    change_it(
+        &b,
+        team.clone(),
+        Field::Cycles,
+        Value::Null,
+        settings.clone(),
+    )
+    .unwrap();
+    says(
+        &|| {
+            drop(
+                change_it(
+                    &b,
+                    team.clone(),
+                    Field::Cycles,
+                    settings.clone(),
+                    json!({"weeks":1,"weekday":1,"ahead":2,"carry":false}),
+                )
+                .unwrap(),
+            )
+        },
+        &[],
+    );
+    let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
+    says(
+        &|| drop(set(&b, &first, Field::Cycle, Value::Null, json!(cycles[0].id)).unwrap()),
+        &[],
+    );
+    let next = &cycles[1];
+    says(
+        &|| {
+            drop(
+                b.store
+                    .cycle_dates(
+                        &owner_ctx(),
+                        next.id,
+                        &next.starts_on,
+                        &next.starts_on,
+                        &(next.starts_on.clone(), next.ends_on.clone()),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
     let automation = common::edited::automation("Alert");
     says(
         &|| {
@@ -285,6 +356,51 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let mut milestone = nonlinear_wire::MilestoneForm {
+        project: 1,
+        name: "Doors open".into(),
+        ..Default::default()
+    };
+    let mut save = |from: Option<&nonlinear_wire::MilestoneForm>, to: &_, before| {
+        let done = Cell::new(0);
+        says(
+            &|| {
+                let saved = b.store.save_milestone(&owner_ctx(), from, to, before);
+                done.set(saved.unwrap().id);
+            },
+            &[],
+        );
+        done.get()
+    };
+    milestone.id = save(None, &milestone, None);
+    let later = nonlinear_wire::MilestoneForm {
+        due_on: Some("2027-02-28".into()),
+        ..milestone.clone()
+    };
+    save(Some(&milestone), &later, None);
+    let other = b.store.add_project(&owner_ctx(), new_project("Other"));
+    let waits = (
+        Field::WaitsFor,
+        json!(null),
+        json!({ "add": [other.unwrap()] }),
+    );
+    for (what, (field, from, to)) in [
+        (What::Project(1), waits),
+        (
+            What::Issue(first.clone()),
+            (Field::Project, json!(null), json!(1)),
+        ),
+        (
+            What::Issue(first.clone()),
+            (Field::Milestone, json!(null), json!(milestone.id)),
+        ),
+    ] {
+        says(
+            &|| drop(change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()),
+            &[],
+        );
+    }
+
     let page = |name: &str| {
         let new = nonlinear_wire::NewPage {
             name: name.into(),
@@ -327,20 +443,21 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 /// Every kind of event that can be taken back, if somebody made it by hand.
 const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
+    initiative.save cycle.dates issue.cycle team.cycles
     automation.save issue.own issue.snooze_time owner.favorites view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
+    issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.pause owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.priority project.shown_name
-    project.starts_on project.state status.hidden status.position status.rename
+    project.starts_on project.state project.waits_for milestone.save status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     docs_folder.trash docs_folder.put_back page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    automation.trash automation.put_back house_rule.trash house_rule.put_back template.trash template.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    initiative.trash initiative.put_back automation.trash automation.put_back house_rule.trash house_rule.put_back template.trash template.put_back milestone.trash milestone.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash view.trash view.put_back own_field.trash own_field.put_back";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -349,13 +466,13 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
+    cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
     proof.add pull.change pull.new pull.verdict repo.name room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
-    session.run_end session.start session.take_over session.watch status.add team.add tokens.count
+    session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle
@@ -686,8 +803,8 @@ fn undo_of_something_changed_since_shows_both_values() {
     assert_eq!(undone.over, [changed]);
     assert_eq!(
         undone.message,
-        "Undid the change to the priority of TST-1. TST-1 had another priority since then, \
-         and that was written over. It was: Medium."
+        "Undid the change to the priority of TST-1. Undo overwrote a later edit \
+         (TST-1, priority). The value was “Medium”."
     );
     // That is a change like any other.
     undo(&b, undone.events[0]).unwrap();
@@ -1068,6 +1185,16 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     let a = b.agent("agent-a", "one");
     led_by(&b, a.id);
     let (first, id) = (b.issue("Above it"), b.issue("An issue"));
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":1,"carry":true}),
+    )
+    .unwrap();
+    let cycle = b.store.cycles(Actor::Owner, "TST").unwrap()[0].id;
+    set(&b, &id, Field::Cycle, json!(null), json!(cycle)).unwrap();
     set(&b, &id, Field::Project, json!(null), json!(1)).unwrap();
     b.store.add_label(&owner_ctx(), &id, "Red").unwrap();
     drag(&b, &id, status(&b, "TST", "todo"), Some(&first)).unwrap();
@@ -1082,7 +1209,9 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
             )
             .unwrap()
     });
+    assert_eq!(row(&b, "OTH-1").cycle, None);
     let undone = undo(&b, moved).unwrap();
+    assert_eq!(row(&b, &id).cycle, Some(cycle));
     assert_eq!(difference(&before, &all(&b)), [""; 0]);
     assert_eq!(undone.message, "OTH-1 is TST-2 again.");
     assert_eq!(
@@ -1132,6 +1261,27 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
         [""; 0]
     );
     assert_eq!(b.store.view_issue(&id).unwrap().claim, None);
+
+    change_it(
+        &b,
+        What::Team("OTH".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":1,"carry":true}),
+    )
+    .unwrap();
+    let other = b.store.cycles(Actor::Owner, "OTH").unwrap()[0].id;
+    let ids = [first.clone()];
+    let moved = event_of(&b, || {
+        b.store
+            .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+            .unwrap()
+    });
+    let there = b.store.view_issue(&first).unwrap().id;
+    set(&b, &there, Field::Cycle, json!(null), json!(other)).unwrap();
+    assert_eq!(since(undo(&b, moved))[0].field, Some(Field::Cycle));
+    undo_anyway(&b, moved).unwrap();
+    assert_eq!(row(&b, &first).cycle, None);
 }
 
 /// Moved on by hand, or back: then there is no way back from the first move.

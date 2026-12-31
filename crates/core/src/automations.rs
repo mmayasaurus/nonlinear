@@ -232,7 +232,7 @@ fn save(
         || !has_fields(tx.conn, team, &to, from)?
     {
         return Err(CoreError::Invalid(
-            "Choose an action and finish each condition.".into(),
+            "Choose an action and complete every condition.".into(),
         ));
     }
     for effect in &to.then {
@@ -329,12 +329,11 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         crate::trash::put_in(tx, &item, None)?;
         return Ok("Moved the automation to Trash.".into());
     }
-    save(
-        tx,
-        Some(&from),
-        read(&event.before)?,
-        event.before["before"].as_i64(),
-    )?;
+    // The one that it stood before can be in the trash by now. Then it stands last.
+    let there = list(tx.conn, team_id(tx.conn, &from.team)?)?;
+    let before = event.before["before"].as_i64();
+    let before = before.filter(|id| there.iter().any(|one| one.id == *id));
+    save(tx, Some(&from), read(&event.before)?, before)?;
     Ok("Restored the automation.".into())
 }
 
@@ -607,6 +606,7 @@ fn triggers(op: &str) -> bool {
             | "create_many"
             | "edit"
             | "place"
+            | "cycle_dates"
             | "move_to_team"
             | "add_label"
             | "join_labels"
@@ -971,12 +971,27 @@ fn run_changes(
     end: i64,
 ) -> Result<Vec<(i64, Way, String)>, CoreError> {
     let mut changes = Vec::new();
-    let mut query = conn.prepare_cached("SELECT id,kind,after FROM events WHERE id>=?1 AND id<?2 AND op='automation_run' ORDER BY id")?;
+    // These reversals require the original move or comment to still be in place.
+    // A later trip to Trash belongs to a different decision.
+    let mut query = conn.prepare_cached(
+        "SELECT e.id,e.kind,e.after,CASE e.kind
+           WHEN 'comment.add' THEN EXISTS(SELECT 1 FROM comments
+             WHERE id=e.after->>'comment' AND trashed_at IS NULL)
+           WHEN 'issue.team' THEN EXISTS(SELECT 1 FROM issues
+             WHERE id=e.issue_id AND team_id<>e.before->>'team')
+           WHEN 'issue.trash' THEN NOT EXISTS(SELECT 1 FROM events later
+             WHERE later.issue_id=e.issue_id AND later.id>e.id
+               AND later.kind='issue.trash' AND later.undoes IS NULL)
+           ELSE 1 END
+         FROM events e WHERE e.id>=?1 AND e.id<?2 AND e.op='automation_run' ORDER BY e.id",
+    )?;
     let mut rows = query.query((first, end))?;
     while let Some(row) = rows.next()? {
         let kind: String = row.get(1)?;
         let after: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
-        let back = if kind == "comment.add" {
+        let back = if !row.get::<_, bool>(3)? {
+            Way::Never
+        } else if kind == "comment.add" {
             Way::Reason
         } else {
             way(&kind)
@@ -1020,7 +1035,7 @@ fn run_changes(
 fn can_reverse(changes: &[(i64, Way, String)], trashed: bool) -> bool {
     !changes.is_empty()
         && changes.iter().all(|(_, way, _)| *way != Way::Never)
-        && (!trashed || changes.iter().any(|(_, way, _)| *way == Way::PutBack))
+        && trashed == changes.iter().any(|(_, way, _)| *way == Way::PutBack)
 }
 
 impl Store {
@@ -1032,7 +1047,7 @@ impl Store {
             let since = crate::days::last_days(30, now, &zone).unwrap_or(now);
             let mut query = conn.prepare(
                 "SELECT r.event,r.automation,r.at,r.first_event,r.failed,r.undone,e.step,
-                t.prefix||'-'||i.number,i.title,i.emptied_at IS NOT NULL,e.after ->> 'held',e.after ->> 'reason',i.id,i.trashed_at IS NOT NULL
+                t.prefix||'-'||i.number,i.title,i.emptied_at IS NOT NULL,e.after ->> 'held',e.after ->> 'reason',i.id,i.trashed_at IS NOT NULL,t.trashed_at IS NOT NULL
                 FROM automation_runs r JOIN automations a ON a.id=r.automation JOIN events e ON e.id=r.event
                 LEFT JOIN issues i ON i.id=r.issue LEFT JOIN teams t ON t.id=i.team_id
                 WHERE a.team_id=?1 AND a.trashed_at IS NULL AND r.at>=?2 ORDER BY r.event DESC",
@@ -1051,7 +1066,7 @@ impl Store {
                 } else {
                     run_changes(conn, r.get(3)?, event)?
                 };
-                let mut can_undo = !undone && can_reverse(&changes, r.get(13)?);
+                let mut can_undo = !undone && !r.get::<_, bool>(14)? && can_reverse(&changes, r.get(13)?);
                 let mut words: Vec<_> = changes
                     .iter()
                     .filter_map(|(_, _, text)| (!text.is_empty()).then_some(text.clone()))
@@ -1059,7 +1074,7 @@ impl Store {
                 if failed {
                     words.extend(r.get::<_, Option<String>>(11)?);
                 } else if r.get::<_, Option<bool>>(10)?.unwrap_or(false) {
-                    words.push("The issue stayed out of Trash because an agent was working on it.".into());
+                    words.push("An agent was working on the issue, so it wasn’t moved to Trash.".into());
                 }
                 if can_undo
                     && changes
@@ -1105,6 +1120,7 @@ impl Store {
             let mut query = tx.conn.prepare(
                 "SELECT r.first_event,r.event,e.step,i.trashed_at IS NOT NULL FROM automation_runs r
                 JOIN events e ON e.id=r.event JOIN automations a ON a.id=r.automation JOIN issues i ON i.id=r.issue
+                JOIN teams t ON t.id=i.team_id AND t.trashed_at IS NULL
                 WHERE r.automation=?1 AND r.event IN (SELECT value FROM json_each(?2)) AND NOT r.failed
                 AND r.undone IS NULL AND a.trashed_at IS NULL AND i.emptied_at IS NULL ORDER BY r.event",
             )?;

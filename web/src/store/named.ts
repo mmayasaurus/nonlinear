@@ -1,5 +1,7 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
+import { weekdayName } from '../screens/planning/words.ts'
+import type { CycleSettings } from '../wire/CycleSettings.ts'
 import type { CanvasPick } from '../wire/CanvasPick.ts'
 import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
@@ -20,9 +22,13 @@ const fields: Record<Field, string> = {
   area: 'area',
   status: 'status',
   priority: 'priority',
+  cycle: 'cycle',
+  cycles: 'cycle settings',
   estimate: 'estimate',
   due_on: 'due date',
   project: 'project',
+  milestone: 'milestone',
+  waits_for: 'dependencies',
   parent: 'parent issue',
   proof_level: 'level of proof',
   touches: 'list of affected files',
@@ -109,11 +115,16 @@ const calls: Record<string, (id: string) => string> = {
   comment: (id) => `A comment on ${id}`,
   submit: () => 'A new issue',
   judge: () => 'A Triage decision',
+  save_initiative: () => 'An initiative',
+  cycle_dates: () => 'Cycle dates',
   save_automation: () => 'An automation',
   skip_automation: () => 'Skipping a scheduled issue',
-  undo_automation: () => 'Undoing an automation',
+  undo_automation: () => 'Undoing automation runs',
   save_template: () => 'An issue template',
   save_house_rule: () => 'A rule',
+  save_milestone: () => 'A milestone',
+  draft_update: () => 'A project update draft',
+  publish_update: () => 'A project update',
   triage_rule: () => 'Triage settings',
   create: () => 'A new issue',
   create_many: () => 'New issues',
@@ -250,6 +261,11 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
   if (field === 'status') {
     const status = statusNumber(value)
     if (typeof status === 'number') return nameOfStatus(status, teams)
+  }
+  if (field === 'cycles') {
+    if (value === null) return 'off'
+    const { weeks, weekday, ahead, carry } = value as CycleSettings
+    return `${weeks === 1 ? '1 week' : `${String(weeks)} weeks`}, starting ${weekdayName(weekday)}, ${String(ahead)} ahead, ${carry ? 'move' : 'leave'} unfinished issues`
   }
   if (field === 'who_checks') {
     const line = asLine(value)

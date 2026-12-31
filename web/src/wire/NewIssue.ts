@@ -19,6 +19,10 @@ team: string | null, title: string, description: string, kind: string | null, ar
  */
 priority: number, project: number | null, 
 /**
+ * The number of a milestone of that project.
+ */
+milestone?: number, 
+/**
  * The parent issue's ID.
  */
 parent: string | null, 
@@ -42,7 +46,7 @@ status: number | null,
 /**
  * Who owns it from the start: crew members' names, or `owner`.
  */
-owners: Array<string>, starts_on?: string, 
+owners: Array<string>, starts_on?: string, cycle?: number, 
 /**
  * A day such as `2026-12-31`.
  */

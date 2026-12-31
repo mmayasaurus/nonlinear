@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 53] = [
+const TOOLS: [&str; 56] = [
     "areas",
     "ask",
     "ask_answered",
@@ -54,6 +54,7 @@ const TOOLS: [&str; 53] = [
     "comment",
     "comments",
     "create",
+    "cycles",
     "done",
     "edit",
     "fields",
@@ -74,6 +75,7 @@ const TOOLS: [&str; 53] = [
     "react",
     "read",
     "resolve",
+    "roadmap",
     "rooms",
     "rules",
     "say",
@@ -84,6 +86,7 @@ const TOOLS: [&str; 53] = [
     "stuck",
     "templates",
     "unclaim",
+    "update",
     "view",
     "wait",
     "whoami",
@@ -125,6 +128,8 @@ fn it_offers_exactly_these_tools() {
         "notes",
         "wait",
         "next",
+        "cycles",
+        "roadmap",
         "automations",
         "templates",
         "rules",
@@ -158,20 +163,23 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 512, "{size}");
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    // Keep the existing budget and count the room, template, custom field and reaction tools separately.
+    // Keep the existing budget. Tools that few agents use are counted beside it.
     let (mut size, mut rooms, mut extra) = (0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
-            Some("fields" | "set" | "react" | "templates" | "rules") => extra += length,
+            Some(
+                "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
+                | "update",
+            ) => extra += length,
             _ => size += length,
         }
     }
     assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
-    assert!(extra <= 1_000, "{extra}");
+    assert!(extra <= 1_400, "{extra}");
 }
 
 #[test]
@@ -389,7 +397,7 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     mcp.does("claim", json!({ "ids": [id], "folder": folder }));
     let listed = mcp.does("projects", json!({}));
     assert!(
-        listed.starts_with(&format!("Project {project} of TST, ")),
+        listed.starts_with(&format!("Project {project} · TST · ")),
         "{listed}"
     );
     let seen = a.ok(&["view", &id])["seen"].clone();

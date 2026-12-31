@@ -303,6 +303,14 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
     b.issue("Another issue");
     b.store.add_label(&owner_ctx(), "TST-2", "Red").unwrap();
     b.store.stuck(&owner_ctx(), &id, Some("No idea.")).unwrap();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":1,"carry":true}),
+    )
+    .unwrap();
     let line = |at: usize| b.store.view_issue(&id).unwrap().done_means[at].id;
     let (first, second) = (line(0), line(1));
     let lines = json!([
@@ -321,6 +329,7 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         ),
         (Field::Priority, json!(0), json!(2)),
         (Field::Estimate, json!(null), json!(2.5)),
+        (Field::Cycle, json!(null), json!(1)),
         (Field::StartsOn, json!(null), json!("2026-12-01")),
         (Field::DueOn, json!(null), json!("2026-12-31")),
         (Field::Project, json!(null), json!(1)),
@@ -346,6 +355,8 @@ pub fn issue_fields() -> (Bench, Agent, Vec<Field>) {
     let (b, a, cases) = every_field_of_an_issue();
     let mut fields: Vec<_> = cases.into_iter().map(|case| case.0).collect();
     fields.push(Field::Own);
+    // One needs a project first. `projects.rs` and `undo.rs` hold what it does.
+    fields.push(Field::Milestone);
     (b, a, fields)
 }
 
@@ -439,6 +450,8 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("note_seen", &[], "note_id, who"),
         ("templates", &[], "id"),
         ("house_rules", &["version"], "id"),
+        ("project_links", &[], "then_id, first_id"),
+        ("updates", &[], "id"),
         ("looks", &[], "id"),
         ("fonts", &[], "id"),
         ("font_files", &[], "id"),
@@ -449,24 +462,28 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("mac_engines", &[], "id"),
         ("mac_models", &[], "id"),
         ("own_tokens", &[], "day, mac_model, what"),
+        ("cycles", &[], "id"),
+        ("initiative_projects", &[], "initiative, project"),
         ("search", &[], "rowid"),
         ("search_chats", &[], "rowid"),
     ] {
         all[name] = table(name, &columns(name, without), order);
     }
     // Undoing creation leaves the view or field in Trash. Clearing a value leaves its row.
-    for name in ["saved_views", "own_fields"] {
+    for name in ["saved_views", "own_fields", "milestones"] {
         all[name] = table(
             &format!("{name} WHERE trashed_at IS NULL"),
             &columns(name, &["revision"]),
             "id",
         );
     }
-    all["automations"] = table(
-        "automations WHERE trashed_at IS NULL",
-        &columns("automations", &[]),
-        "id",
-    );
+    for name in ["automations", "initiatives"] {
+        all[name] = table(
+            &format!("{name} WHERE trashed_at IS NULL"),
+            &columns(name, &[]),
+            "id",
+        );
+    }
     all["issue_fields"] = table(
         "issue_fields WHERE value IS NOT NULL",
         &columns("issue_fields", &[]),

@@ -73,6 +73,13 @@ export function useAnswer<O extends Look>(op: O | undefined, goesBy: GoesBy): An
   return (seen ?? { answer: undefined, problem: undefined, isGone: false }) as Answered<AnswerTo<O>>
 }
 
+/** Remember the last value while there is none. A different key starts with its own value. */
+export function useLast<T>(now: T, key?: string): T {
+  const [last, setLast] = useState({ key, now })
+  if (last.key !== key || (now !== undefined && now !== last.now)) setLast({ key, now })
+  return last.key === key ? now ?? last.now : now
+}
+
 export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined; goneIssue: string | undefined } {
   const { answer, problem, isGone, goneIssue } = useAnswer({ view: { id } }, { issues: [id] })
   return { issue: answer, isGone, problem, goneIssue }

@@ -2,11 +2,15 @@ import { nameOfChange } from '../../store/named.ts'
 import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
+import { namedOf, readWhom, WHOM } from '../house-rules/who.tsx'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
 import { parseChatFiles } from '../chats/live.tsx'
+import { KEY_FORM, keptIn } from '../keys/kept-form.ts'
 import { roomExtras, WORDS } from '../rooms/write.tsx'
+import { initiativeWords } from '../initiatives/words.ts'
+import { scheduleDraftWords } from '../repeats/words.ts'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
@@ -33,9 +37,12 @@ function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
+  if (/^rule-(new|\d+)$/.test(about)) return 'words'
+  if (about.startsWith('initiative-')) return 'initiative'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
+  if (about.startsWith('project-')) return name.startsWith('update') ? 'update' : /^(new milestone|milestone \d+) /.exec(name)?.[1]
   if (about === 'crew' && name.startsWith('account ')) return 'account'
   if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT)) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
@@ -43,6 +50,9 @@ function formOf({ about, name }: Kept): string | undefined {
 }
 
 export const isIssue = (about: string) => /^[A-Z][A-Z0-9]*-\d+$/.test(about)
+
+/** Drafts of the automations of a team that run on a schedule, each by the number of its automation. */
+export const isSchedule = (about: string) => /^rules-\d+-schedule$/.test(about)
 
 /** A new issue that is on its way to the server is no draft now, and one with nothing but a team
     has nothing that anybody would write again. */
@@ -80,7 +90,10 @@ export interface Said {
   isGone?: true
 }
 
-type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'>
+type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'> & {
+  initiatives?: readonly { id: number; name: string }[] | undefined
+  templates?: readonly { id: number; name: string }[] | undefined
+}
 
 /** Names of drafts that are no fields, and what stands before "TST-14". The third part says
     whether the issue page has a place to show the words (its own field, or "You were writing"
@@ -134,6 +147,11 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       at: { screen: '/new' },
     }
   }
+  if (/^initiative-\d+$/.test(about)) return {
+    title: about === 'initiative-0' ? 'New initiative' : 'Edit initiative',
+    words: initiativeWords(Object.fromEntries(drafts.map((one) => [one.name, one])), known),
+    at: { screen: '/roadmap', choices: { initiative: about.slice(11) } },
+  }
   if (about === 'add-team') {
     return { title: 'A new team', words: all(['name', 'prefix']) || 'Something that you chose', at: { screen: '/teams/new' } }
   }
@@ -158,6 +176,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
+  if (about === 'crew' && name.startsWith(KEY_FORM)) {
+    const { customName, address } = keptIn(words) ?? {}
+    return {
+      title: 'A new API key', words: [customName, address].filter(Boolean).join('\n') || 'Something that you chose',
+      at: { screen: '/crew/:page?', parts: { page: 'accounts' } },
+    }
+  }
   if (about === 'welcome') {
     const start = ofStart[name]
     const canGo = start !== undefined && (welcome === undefined || welcome === start.step)
@@ -205,7 +230,18 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
   if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
   if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (first && isSchedule(about)) {
+    const team = known.teams.find(({ id }) => about === `rules-${String(id)}-schedule`)
+    const its = scheduleDraftWords(first, known.templates)
+    return {
+      title: `${name === 'new' ? 'New schedule' : its.name === undefined ? 'Schedule changes' : `Changes to schedule “${its.name}”`}${team ? ` · ${team.name}` : ''}`,
+      words: its.words,
+      ...(team ? { at: { screen: '/team/:team/settings/:page?', parts: { team: team.prefix, page: 'automations' } } } : { isGone: true }),
+    }
+  }
   if (/^rule-(new|\d+)$/.test(about)) {
+    const forWhom = readWhom(textOf(WHOM)).map((key) => namedOf(key, known).name)
+    const words = [textOf('words'), forWhom.length ? `For: ${forWhom.join(', ')}` : ''].filter(Boolean).join('\n')
     return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
   }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {
@@ -243,6 +279,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
     const [, kind] = /^new (rule|learned|decision)$/.exec(name) ?? []
     const called = its?.name ?? 'a project'
+    const [milestone] = /^(new milestone|milestone \d+) /.exec(name) ?? []
+    if (milestone !== undefined || name.startsWith('update')) return {
+      title: milestone === undefined ? `An update of ${called}` : `${milestone.startsWith('new') ? 'A new milestone' : 'A milestone'} of ${called}`,
+      words: milestone === undefined ? textOf('update') : all([`${milestone}name`, `${milestone}note`]),
+      at: { screen: '/project/:project/:page?', parts: { project: what.project }, ...(milestone === undefined && { choices: { way: 'updates' } }) },
+      ...((!its || (milestone?.startsWith('milestone ') === true && !its.milestones?.some(({ id }) => milestone === `milestone ${String(id)} `))) && { isGone: true }),
+    }
     const at: Said['at'] =
       name === 'agreement' || name === 'new rule' || name === 'new decision'
         ? { screen: '/project/:project/:page?', parts: { project: what.project, page: 'brain' } }

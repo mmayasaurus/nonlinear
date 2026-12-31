@@ -65,6 +65,7 @@ test('who finished an issue is whoever said so last, and what a check or a proof
 test('a notice is what happened, and then what to do', () => {
   expect(noticeOf('It failed. Free up some space. Then wait.')).toEqual({ what: 'It failed', advice: 'Free up some space. Then wait.' })
   expect(noticeOf('Version 1.2 is broken.')).toEqual({ what: 'Version 1.2 is broken', advice: '' })
+  expect(noticeOf("There's a file that couldn't be read: Captain's list.md.").what).toBe("There’s a file that couldn’t be read: Captain's list.md")
 })
 
 test('an agent that passes on an answer without saying it has passed on nothing', () => {

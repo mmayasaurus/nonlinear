@@ -205,11 +205,11 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
       }}
     />
   )
-  if (project === null || pages.length === 0 || isVersionsOpen) return list
+  if (project === null || isVersionsOpen) return list
   const ways = <Segments label="Page layout" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
   return (
     <div className="docs-ways">
-      {isMap ? (
+      {isMap && pages.length > 0 ? (
         <PagesMap
           key={data}
           ways={ways}
@@ -220,7 +220,8 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
           hrefOf={(page) => hrefOf(page)}
           {...{ folded, onFold }}
         />
-      ) : <><div className="docs-ways-bar">{ways}</div>{list}</>}
+      // With the first page the bar comes, and the list stays the same one: it is making that page.
+      ) : <>{pages.length > 0 && <div className="docs-ways-bar">{ways}</div>}{list}</>}
     </div>
   )
 }

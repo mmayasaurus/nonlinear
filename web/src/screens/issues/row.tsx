@@ -137,7 +137,7 @@ export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: 
 
 /** Once or twice is nothing to look at. */
 function movedWords(times = 0): string | null {
-  return times < 3 ? null : `Moved on for the ${ordinal(times)} time`
+  return times < 3 ? null : `Carried over for the ${ordinal(times)} time`
 }
 
 /** One issue on a board. */

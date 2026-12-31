@@ -214,8 +214,10 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
+        TrashKind::Initiative => ["initiative", "initiatives", "initiative"],
         TrashKind::Automation => ["automation", "automations", "automation"],
         TrashKind::HouseRule => ["house_rule", "house_rules", "rule"],
+        TrashKind::Milestone => ["milestone", "milestones", "milestone"],
         TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
@@ -303,13 +305,15 @@ impl Binned {
             TrashKind::Message => {
                 "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
             }
-            TrashKind::DocsFolder | TrashKind::Page => {
+            TrashKind::Milestone | TrashKind::DocsFolder | TrashKind::Page => {
                 "name, NULL, project_id, NULL, NULL, emptied_at"
             }
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
-            TrashKind::Look | TrashKind::Font => "name, NULL, NULL, NULL, NULL, emptied_at",
+            TrashKind::Initiative | TrashKind::Look | TrashKind::Font => {
+                "name, NULL, NULL, NULL, NULL, emptied_at"
+            }
         };
         let sql = format!(
             "SELECT trashed_at, {columns} FROM {} WHERE id = ?1",
@@ -333,8 +337,10 @@ impl Binned {
                     TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
+                    TrashKind::Initiative => format!("the initiative “{name}”"),
                     TrashKind::Automation => format!("the automation \"{name}\""),
                     TrashKind::HouseRule => format!("rule number {id}"),
+                    TrashKind::Milestone => format!("the milestone \"{name}\""),
                     TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
@@ -721,9 +727,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Page
         | TrashKind::Canvas
         | TrashKind::Note
+        | TrashKind::Initiative
         | TrashKind::Automation
         | TrashKind::HouseRule
         | TrashKind::Template
+        | TrashKind::Milestone
         | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
@@ -740,9 +748,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Comment => "comment.trash",
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
+        TrashKind::Initiative => "initiative.trash",
         TrashKind::Automation => "automation.trash",
         TrashKind::HouseRule => "house_rule.trash",
         TrashKind::Template => "template.trash",
+        TrashKind::Milestone => "milestone.trash",
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
@@ -818,11 +828,16 @@ pub(crate) fn take_out(
     let mut said = one.said();
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
+        TrashKind::Initiative => "initiative.put_back",
         TrashKind::Automation => "automation.put_back",
         TrashKind::HouseRule => "house_rule.put_back",
         TrashKind::Template => {
             crate::templates::can_restore(conn, one.id)?;
             "template.put_back"
+        }
+        TrashKind::Milestone => {
+            crate::milestones::can_restore(conn, one.id)?;
+            "milestone.put_back"
         }
         TrashKind::Label => {
             said = comes_back(tx, one.id, said, over)?;
@@ -836,6 +851,7 @@ pub(crate) fn take_out(
         TrashKind::Fact => "brain.put_back",
         TrashKind::Team => {
             pass_projects(conn, one.id, Lead::PutBack)?;
+            crate::cycles::restore_team(tx, one.id)?;
             "team.put_back"
         }
         TrashKind::View => "view.put_back",
@@ -1019,8 +1035,8 @@ fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Resul
         return Ok(());
     }
     Err(CoreError::Invalid(format!(
-        "Something has changed on {} since then. Move it to Trash instead. You’ll see what else \
-         will move before you confirm.",
+        "You can’t undo creating {} because it’s changed. Move it to Trash instead. You’ll see \
+         what else will move before you confirm.",
         one.name
     )))
 }

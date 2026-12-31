@@ -727,6 +727,10 @@ impl Going {
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
             ),
             (
+                TrashKind::Milestone,
+                "SELECT id FROM milestones WHERE project_id IN (SELECT value FROM json_each(:projects))",
+            ),
+            (
                 TrashKind::DocsFolder,
                 "SELECT id FROM docs_folders WHERE project_id IN (SELECT value FROM json_each(:projects))",
             ),
@@ -1026,9 +1030,15 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
+        "UPDATE projects SET emptied = emptied + (SELECT count(*) FROM issues WHERE project_id = projects.id
+             AND id IN (SELECT value FROM json_each(:these)))
+         WHERE id IN (SELECT project_id FROM issues WHERE id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
         "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
-             starts_on = NULL, due_on = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
+             starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1173,6 +1183,12 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::Team,
+        "DELETE FROM inbox WHERE event_id IN
+          (SELECT id FROM events WHERE kind='cycle.end'
+           AND after ->> 'team' IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
         TrashKind::Automation,
         "DELETE FROM inbox WHERE kind='automation' AND event_id IN
           (SELECT id FROM events WHERE kind IN ('automation.stop','automation.tell')
@@ -1199,6 +1215,30 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::HouseRule,
         "UPDATE house_rule_versions SET body = '{}' WHERE rule_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Milestone,
+        "UPDATE issues SET milestone_id = NULL WHERE milestone_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Milestone,
+        "UPDATE milestones SET name = '', note = '', due_on = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM project_links WHERE first_id IN (SELECT value FROM json_each(:these))
+             OR then_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM updates WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM inbox WHERE kind = 'update_drafted' AND event_id IN
+          (SELECT id FROM events WHERE kind = 'update.draft'
+           AND after ->> 'project' IN (SELECT value FROM json_each(:these)))",
     ),
     (
         TrashKind::Template,
@@ -1228,7 +1268,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
+        "UPDATE teams SET name = '', cycles = NULL, related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1290,6 +1330,23 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Initiative,
+        "DELETE FROM initiative_projects WHERE initiative IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Project,
+        "DELETE FROM initiative_projects WHERE project IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Initiative,
+        "UPDATE initiatives SET parent=NULL WHERE parent IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Initiative,
+        "UPDATE initiatives SET name='', goal='', parent=NULL, emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Look,
@@ -2297,6 +2354,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     for kind in [
         TrashKind::Project,
         TrashKind::Template,
+        TrashKind::Milestone,
         TrashKind::Automation,
         TrashKind::HouseRule,
         TrashKind::Label,
@@ -2313,6 +2371,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         // every line about something that is gone says the same.
         TrashKind::Chat,
         TrashKind::Look,
+        TrashKind::Initiative,
         TrashKind::Font,
     ] {
         if going.of(kind).next().is_none() {
@@ -2343,7 +2402,25 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
             going.list(TrashKind::Project),
         )?;
     }
+    if going.of(TrashKind::Project).next().is_some() {
+        blank(
+            conn,
+            "kind LIKE 'update.%' AND after ->> 'project' IN (SELECT value FROM json_each(?2))",
+            going.list(TrashKind::Project),
+        )?;
+    }
     if going.of(TrashKind::Team).next().is_some() {
+        // The date changes name the cycle alone. Clear them before its row goes.
+        blank(
+            conn,
+            "kind IN ('cycle.end','cycle.dates') AND after ->> 'cycle' IN
+                 (SELECT id FROM cycles WHERE team_id IN (SELECT value FROM json_each(?2)))",
+            going.list(TrashKind::Team),
+        )?;
+        conn.execute(
+            "DELETE FROM cycles WHERE team_id IN (SELECT value FROM json_each(?1))",
+            [going.list(TrashKind::Team)],
+        )?;
         blank(
             conn,
             "kind LIKE 'status.%' AND coalesce(after ->> 'status', before ->> 'status') IN

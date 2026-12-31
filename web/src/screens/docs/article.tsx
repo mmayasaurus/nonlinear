@@ -203,7 +203,7 @@ export function Article(props: ArticleProps) {
                 <IconButton icon="list" iconSize={19} label="Show the list of pages" onPress={onList} />
               </span>
             )}
-            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={textOff} />
+            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onward={() => box.current?.querySelector<HTMLElement>('.page-write')} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={textOff} />
             <div className="docs-page-facts">
               <span className="docs-fact">
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}

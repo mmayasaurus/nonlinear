@@ -31,6 +31,7 @@ interface DisplayProps {
 }
 
 const sortNames: Record<SortBy, string> = {
+  cycle: 'Cycle',
   hand: 'By hand', priority: 'Priority', updated: 'Last changed', created: 'Newest', oldest: 'Oldest', due: 'Due', title: 'Title', in_status: 'Longest in status',
 }
 const showNames: Record<Show, string> = {
@@ -43,11 +44,12 @@ const pickable = <K extends string>(names: Record<K, string>) =>
   (Object.entries(names) as [K, string][]).map(([id, name]) => ({ id, name }))
 
 /** The ways to group, by a word that a picker can keep. */
-function groupings({ labels, fields }: Known, showsProject: boolean): { id: string; name: string; by: GroupBy }[] {
+function groupings({ labels, fields, teams }: Known, showsProject: boolean): { id: string; name: string; by: GroupBy }[] {
   const plain = (by: Extract<GroupBy, string>, name: string) => ({ id: by, name, by })
   const groups = [...new Set(labels.flatMap(({ group }) => group ?? []))].sort((one, other) => words.compare(one, other))
   return [
     plain('status', 'Status'), plain('who', 'Claimed by'), plain('priority', 'Priority'),
+    ...(teams.some((team) => team.cycles) ? [plain('cycle', 'Cycle')] : []),
     ...(showsProject ? [plain('project', 'Project')] : []),
     { id: 'labels', name: 'Label', by: { labels: null } },
     ...groups.map((group) => ({ id: `labels ${group}`, name: `Label: ${group}`, by: { labels: group } })),
@@ -80,7 +82,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
         <Line name={sortLabel}>
           {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
+            label={sortLabel} none={columns?.sortedBy ?? ''} caret width={190} choices={[...pickable(sortNames).filter(({ id }) => id !== 'cycle' || (!columns && known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map((f) => ({ id: `own ${String(f.id)}` as `own ${number}`, name: f.name }))]}
             value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
               if (columns) columns.onSortBy(sortBy)

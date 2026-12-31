@@ -2,11 +2,13 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 use common::{
-    edits::{row, set, status, status_from},
+    asked::undo,
+    bin::{put_back, trash},
+    edits::{edit, row, set, status, status_from},
     new_issue,
 };
 use nonlinear_core::{
-    Field, NewIssue,
+    CoreError, Field, NewIssue, TrashKind,
     testing::{Bench, owner_ctx},
 };
 use nonlinear_wire::{Automation, Change, Edit, What};
@@ -22,6 +24,50 @@ fn rule(b: &Bench, name: &str, when: Value, then: Value) -> i64 {
         .save_automation(&owner_ctx(), None, &rule, None)
         .unwrap()
         .id
+}
+
+fn undo_last_run(b: &Bench) {
+    let run = &b.store.automation_runs("TST").unwrap()[0];
+    b.store
+        .undo_automation(&owner_ctx(), run.automation, &[run.event], None)
+        .unwrap();
+}
+
+#[test]
+fn moving_open_work_triggers_cycle_rules_once_at_each_boundary() {
+    let b = Bench::quick();
+    common::edits::change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    )
+    .unwrap();
+    let id = b.issue("Open");
+    let cycles = || b.store.cycles(nonlinear_core::Actor::Owner, "TST").unwrap();
+    set(&b, &id, Field::Cycle, Value::Null, json!(cycles()[0].id)).unwrap();
+    rule(
+        &b,
+        "Moved",
+        json!({"changed":"cycle"}),
+        json!([{"comment":"New cycle"}]),
+    );
+    b.clock.sleep(7 * common::DAY);
+    b.store.tick().unwrap();
+    let after_tick = row(&b, &id).comments;
+    let now = cycles();
+    let next = &now[2];
+    b.store
+        .cycle_dates(
+            &owner_ctx(),
+            next.id,
+            &now[1].days.last().unwrap().day,
+            &next.ends_on,
+            &(next.starts_on.clone(), next.ends_on.clone()),
+        )
+        .unwrap();
+    assert_eq!((after_tick, row(&b, &id).comments), (1, 2));
 }
 
 #[test]
@@ -53,25 +99,222 @@ fn first_wins_and_one_undo_reverses_the_whole_chain() {
             .iter()
             .all(|rule| rule.on)
     );
-    b.store.undo(&owner_ctx(), event, None).unwrap();
+    let back = undo(&b, event).unwrap();
     let r = row(&b, &id);
     assert_eq!(
         (r.title.as_str(), r.priority, r.comments),
         ("Original", 0, 0)
     );
+    let redo = undo(&b, back.events[0]).unwrap();
+    let r = row(&b, &id);
+    assert_eq!((r.title.as_str(), r.priority, r.comments), ("Edited", 1, 1));
+    let comment = b.store.view_issue(&id).unwrap().comments[0].id;
+    trash(&b, TrashKind::Comment, comment);
+    assert!(!b.store.automation_runs("TST").unwrap()[0].can_undo);
+    put_back(&b, TrashKind::Comment, comment);
+    undo_last_run(&b);
+    undo(&b, redo.events[0]).unwrap();
+    assert_eq!(row(&b, &id).title, "Original");
     // Undo from the run log first, then take the original edit back.
     let event = set(&b, &id, Field::Title, json!("Original"), json!("Again")).unwrap()[0];
-    let run = &b.store.automation_runs("TST").unwrap()[0];
-    b.store
-        .undo_automation(&owner_ctx(), run.automation, &[run.event], None)
-        .unwrap();
-    b.store.undo(&owner_ctx(), event, None).unwrap();
+    undo_last_run(&b);
+    undo(&b, event).unwrap();
     assert_eq!(row(&b, &id).title, "Original");
     rule(&b, "Discard", json!({"changed":"title"}), json!(["trash"]));
     let changed = set(&b, &id, Field::Title, json!("Original"), json!("Discarded")).unwrap()[0];
-    b.store.undo(&owner_ctx(), changed, None).unwrap();
+    let back = undo(&b, changed).unwrap();
     let r = row(&b, &id);
     assert_eq!((r.title.as_str(), r.priority), ("Original", 0));
+    let redo = undo(&b, back.events[0]).unwrap();
+    undo_last_run(&b);
+    assert_eq!(row(&b, &id).title, "Discarded");
+    undo(&b, redo.events[0]).unwrap();
+    assert_eq!(row(&b, &id).title, "Original");
+}
+
+#[test]
+fn taking_back_an_agents_edits_shows_the_automations_too() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Original");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    rule(
+        &b,
+        "Follow",
+        json!({"changed":"title"}),
+        json!([{"set":{"field":"priority","to":1}},{"comment":"Changed"}]),
+    );
+    let change = |id: &str, field, from, to| {
+        let edit = edit(What::Issue(id.into()), field, from, to);
+        b.store.edit(&a.ctx(), &[edit]).unwrap();
+    };
+    change(&id, Field::Title, json!("Original"), json!("Edited"));
+    let other = b.issue("Other");
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    change(&other, Field::Title, json!("Other"), json!("More"));
+    // The same agent's next edit isn't an intervening owner edit.
+    change(&other, Field::Priority, json!(1), json!(2));
+    let preview = || {
+        b.store
+            .undo_since(&owner_ctx(), a.id, 0, None, None)
+            .unwrap()
+    };
+    let all = preview();
+    assert!(all.moved_on.is_empty());
+    let priority = all
+        .back
+        .iter()
+        .find(|line| line.what == "issue.priority" && line.issue.as_ref() == Some(&id))
+        .unwrap();
+    assert!(all.back.iter().any(|line| line.what == "comment.add"));
+    set(&b, &id, Field::Priority, json!(1), json!(3)).unwrap();
+    let all = preview();
+    let conflict = &all.moved_on[0];
+    assert_eq!(conflict.set, priority.after);
+    assert!(conflict.automated);
+    assert!(
+        conflict
+            .together
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|line| line.what == "issue.title")
+    );
+    let taken = b
+        .store
+        .undo_since(
+            &owner_ctx(),
+            a.id,
+            0,
+            None,
+            Some((&all.shown, &[conflict.event])),
+        )
+        .unwrap();
+    assert_eq!(row(&b, &id).title, "Original");
+    assert_eq!(row(&b, &other).priority, 0);
+    undo(&b, taken.events[0]).unwrap();
+    assert_eq!(row(&b, &other).priority, 2);
+    let r = row(&b, &id);
+    assert_eq!((r.title.as_str(), r.priority, r.comments), ("Edited", 3, 1));
+
+    let runs = b.store.automation_runs("TST").unwrap();
+    let run = runs.iter().find(|r| r.issue.as_ref() == Some(&id)).unwrap();
+    let take = |mark| {
+        b.store
+            .undo_automation(&owner_ctx(), run.automation, &[run.event], mark)
+    };
+    let Err(CoreError::ChangedSince { shown, .. }) = take(None) else {
+        panic!("The new priority needs confirmation")
+    };
+    take(Some(&shown)).unwrap();
+    let again = preview();
+    assert!(
+        !again
+            .back
+            .iter()
+            .any(|line| line.by == "system" && line.issue.as_ref() == Some(&id))
+    );
+}
+
+#[test]
+fn only_runs_that_can_still_go_back_are_offered() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("Original");
+    rule(&b, "Discard", json!({"changed":"title"}), json!(["trash"]));
+    set(&b, &id, Field::Title, json!("Original"), json!("Edited")).unwrap();
+    let offered = || b.store.automation_runs("TST").unwrap()[0].can_undo;
+    assert!(offered());
+    put_back(&b, TrashKind::Issue, &id);
+    assert!(!offered());
+    // Moving it to Trash by hand later is a different decision.
+    trash(&b, TrashKind::Issue, &id);
+    assert!(!offered());
+    put_back(&b, TrashKind::Issue, &id);
+
+    rule(
+        &b,
+        "Move",
+        json!({"changed":"priority"}),
+        json!([{"to_team":"OTH"}]),
+    );
+    let event = set(&b, &id, Field::Priority, json!(0), json!(1)).unwrap()[0];
+    let back = undo(&b, event).unwrap();
+    let redo = undo(&b, back.events[0]).unwrap();
+    assert!(offered());
+    trash(&b, TrashKind::Team, "OTH");
+    assert!(!offered());
+    put_back(&b, TrashKind::Team, "OTH");
+    undo_last_run(&b);
+    undo(&b, redo.events[0]).unwrap();
+    assert_eq!(row(&b, &id).priority, 0);
+    set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap();
+    let moved = b.store.automation_runs("TST").unwrap()[0]
+        .issue
+        .clone()
+        .unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &[moved], "TST", &Default::default())
+        .unwrap();
+    assert!(!offered());
+}
+
+#[test]
+fn redoing_an_edit_does_not_bring_back_an_undone_notification() {
+    let b = Bench::quick();
+    let id = b.issue("Original");
+    rule(
+        &b,
+        "Notice",
+        json!({"changed":"title"}),
+        json!([{"tell":"Changed"}]),
+    );
+    let event = set(&b, &id, Field::Title, json!("Original"), json!("Edited")).unwrap()[0];
+    let told = || {
+        b.store
+            .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+            .unwrap()
+            .lines
+            .len()
+    };
+    assert_eq!(told(), 1);
+    undo_last_run(&b);
+    assert_eq!(told(), 0);
+    let back = undo(&b, event).unwrap();
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(told(), 0);
+}
+
+#[test]
+fn an_undone_status_change_reopens_the_waiting_check() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Check");
+    common::seed(&b, "seed", common::OWNER_CHECKS);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    let waiting = || {
+        b.store
+            .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+            .unwrap()
+            .lines
+            .iter()
+            .filter(|line| {
+                line.kind == nonlinear_core::InboxKind::NeedsYourCheck && line.done_at.is_none()
+            })
+            .count()
+    };
+    assert_eq!(waiting(), 1);
+    rule(
+        &b,
+        "Move",
+        json!({"changed":"labels"}),
+        json!([{"set":{"field":"status","to":status(&b,"TST","todo")}}]),
+    );
+    b.store.add_label(&owner_ctx(), &id, "bug").unwrap();
+    assert_eq!(waiting(), 0);
+    undo_last_run(&b);
+    assert_eq!(waiting(), 1);
 }
 
 #[test]
@@ -250,7 +493,7 @@ fn a_circle_stops_both_rules_and_each_failure_is_told_once() {
     );
     let runs = b.store.automation_runs("TST").unwrap();
     assert_eq!(runs.iter().filter(|run| run.failed).count(), 2);
-    b.store.undo(&owner_ctx(), event, None).unwrap();
+    undo(&b, event).unwrap();
     assert_eq!(
         b.store
             .read(|conn| Ok(conn.query_row(
@@ -414,18 +657,19 @@ fn an_automatic_update_keeps_the_snooze_and_uses_the_owners_fields() {
     .unwrap();
     b.store.tick().unwrap();
     assert_eq!(b.store.snoozed().unwrap().len(), 1);
-    for (name, key, value) in [
+    let [_, keep, _] = [
         ("Check", checked, true),
         ("Keep", kept, true),
         ("Later", checked, false),
-    ] {
+    ]
+    .map(|(name, key, value)| {
         rule(
             &b,
             name,
             json!({"changed":"priority"}),
             json!([{"set":{"field":"own","to":{(key.to_string()):value}}}]),
-        );
-    }
+        )
+    });
     let follow: Automation = serde_json::from_value(json!({
         "id":0, "name":"Move", "team":"TST", "when":{"changed":"own"},
         "only_if":[{"by":{"own":checked},"is":true,"any":[true]}],
@@ -442,14 +686,50 @@ fn an_automatic_update_keeps_the_snooze_and_uses_the_owners_fields() {
     assert_eq!(values[&checked.to_string()], true);
     assert_eq!(values[&kept.to_string()], true);
     assert_eq!(b.store.snoozed().unwrap().len(), 1);
-    b.store.undo(&owner_ctx(), event, None).unwrap();
+    undo(&b, event).unwrap();
     assert!(row(&b, &id).fields.unwrap_or_default().is_empty());
     assert_eq!(b.store.snoozed().unwrap().len(), 1);
     rule(&b, "Wake", json!({"changed":"title"}), json!(["wake"]));
     let event = set(&b, &id, Field::Title, json!("Review again"), json!("Open")).unwrap()[0];
     assert!(b.store.snoozed().unwrap().is_empty());
-    b.store.undo(&owner_ctx(), event, None).unwrap();
+    let back = undo(&b, event).unwrap();
     assert_eq!(b.store.snoozed().unwrap().len(), 1);
+    let redo = undo(&b, back.events[0]).unwrap();
+    undo_last_run(&b);
+    undo(&b, redo.events[0]).unwrap();
+    assert_eq!(b.store.snoozed().unwrap().len(), 1);
+
+    let other = b.issue("Another");
+    for issue in [&id, &other] {
+        set(&b, issue, Field::Priority, json!(0), json!(2)).unwrap();
+    }
+    let today: Vec<_> = b
+        .store
+        .automation_runs("TST")
+        .unwrap()
+        .iter()
+        .filter(|r| r.automation == keep && r.today && r.can_undo)
+        .map(|r| r.event)
+        .collect();
+    assert_eq!(today.len(), 2);
+    b.store
+        .set_field(&owner_ctx(), &id, "Kept", Some("no"))
+        .unwrap();
+    let undo_field = |mark| b.store.undo_automation(&owner_ctx(), keep, &today, mark);
+    let Err(CoreError::ChangedSince { shown, .. }) = undo_field(None) else {
+        panic!("The new value needs confirmation")
+    };
+    assert_eq!(row(&b, &id).fields.unwrap()[&kept.to_string()], false);
+    assert_eq!(row(&b, &other).fields.unwrap()[&kept.to_string()], true);
+    undo_field(Some(&shown)).unwrap();
+    for issue in [&id, &other] {
+        assert!(
+            !row(&b, issue)
+                .fields
+                .unwrap()
+                .contains_key(&kept.to_string())
+        );
+    }
 }
 
 #[test]
@@ -465,6 +745,29 @@ fn a_rule_can_set_its_own_field_without_starting_a_circle() {
     set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap();
     assert!(b.store.automations("TST").unwrap()[0].on);
     assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
+}
+
+/// Where it stood before is said by the next one, and that can be gone.
+#[test]
+fn a_change_goes_back_when_the_next_rule_lies_in_the_trash() {
+    let b = Bench::quick();
+    let when = || json!({"changed":"title"});
+    let to = |level: i64| json!([{"set":{"field":"priority","to":level}}]);
+    let first = rule(&b, "First", when(), to(1));
+    let next = rule(&b, "Next", when(), to(2));
+    let from = b.store.automations("TST").unwrap()[0].clone();
+    let renamed = Automation {
+        name: "Another".into(),
+        ..from.clone()
+    };
+    let saved = b
+        .store
+        .save_automation(&owner_ctx(), Some(&from), &renamed, Some(next))
+        .unwrap();
+    common::bin::trash(&b, nonlinear_core::TrashKind::Automation, next);
+    b.store.undo(&owner_ctx(), saved.events[0], None).unwrap();
+    let left = b.store.automations("TST").unwrap();
+    assert_eq!((left[0].id, &*left[0].name), (first, "First"));
 }
 
 #[test]

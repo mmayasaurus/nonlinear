@@ -130,8 +130,11 @@ export function Pages(props: PagesProps) {
   })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
+  /** The very first page is being made. It is in the list before the answer is here. */
+  const [isFirst, setFirst] = useState(false)
   const make = (parent?: number) => {
     const from = at
+    setFirst(pages.length === 0)
     send('new', async () => {
       const made = await onNew(NEW, parent)
       // Whoever went to another page meanwhile stays there.
@@ -142,7 +145,8 @@ export function Pages(props: PagesProps) {
   }
   const refused = problem !== undefined && <Refused what="Couldn’t create the page.">{problem}</Refused>
   // Unless somebody else took the last one away: then the page says so, with what was being written.
-  const isNothing = pages.length === 0 && (open === null || open === goneHere)
+  // And the first one waits for its answer, or it would open like one of somebody else.
+  const isNothing = (pages.length === 0 && (open === null || open === goneHere)) || (isFirst && isSending && open === null)
   // In a narrow window the list goes when a page is opened in it, and the focus with it. The page
   // has it then: a new one has it already, at its name.
   const before = useRef(named)
@@ -168,7 +172,7 @@ export function Pages(props: PagesProps) {
     if (isLost) closeVersions()
   }, [isLost])
   if (isNothing) {
-    return <None onMake={make} {...{ isSending, off, refused }} />
+    return <None onMake={() => { make() }} {...{ isSending, off, refused }} />
   }
   const linked = (to: string) => {
     const matches = pages.filter((one) => one.name === to)

@@ -756,7 +756,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::PageWrong { .. }
             | Op::IssuesBlock { .. }
             | Op::AttachToPage { .. }
+            | Op::Cycles { .. }
+            | Op::Roadmap
             | Op::Projects
+            | Op::ProjectPlan { .. }
+            | Op::DraftUpdate { .. }
             | Op::Mine
             | Op::View { .. }
             | Op::Links { .. }
@@ -815,6 +819,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::MovePage { .. }
                 | OwnerOp::DuplicatePage { .. }
                 | OwnerOp::AddProject(_)
+                | OwnerOp::SaveMilestone { .. }
+                | OwnerOp::PublishUpdate { .. }
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
                 | OwnerOp::Place { .. }
@@ -835,6 +841,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::CycleDates { .. }
+                | OwnerOp::SaveInitiative { .. }
                 | OwnerOp::SaveAutomation { .. }
                 | OwnerOp::SkipAutomation { .. }
                 | OwnerOp::UndoAutomation { .. }
@@ -876,6 +884,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Rows(_)
                 | WindowOp::Basics
                 | WindowOp::WaitingOnYou
+                | WindowOp::ProjectCourse { .. }
+                | WindowOp::ProjectDay { .. }
+                | WindowOp::ProjectUpdates { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }

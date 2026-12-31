@@ -302,7 +302,7 @@ fn all_fields_of_an_issue_change_in_one_step_and_go_back_in_one() {
     };
     let (done, events) = left(&b, || b.store.edit(&owner_ctx(), &[all]).unwrap());
     // The place comes with the status.
-    assert_eq!((done.len(), events.len()), (18, 18));
+    assert_eq!((done.len(), events.len()), (19, 19));
     let issue = view(&b, "TST-1");
     assert_eq!(
         (issue.title.as_str(), issue.priority, issue.estimate),
@@ -1485,7 +1485,7 @@ fn agents_change_only_what_they_may() {
         }
     }
     // By the two that may change the issue.
-    assert_eq!(said, 2 * 8);
+    assert_eq!(said, 2 * (cases.len() - FOR_AGENTS.len()));
     let line = cases
         .iter()
         .find(|case| case.0 == Field::DoneMeans)

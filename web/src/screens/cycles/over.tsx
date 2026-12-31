@@ -29,6 +29,7 @@ export interface PastCycle {
 }
 
 export interface CycleOverProps extends CycleHrefs {
+  decide?: ReactNode
   /** The finished one that shows. `null`: none has ended yet. */
   cycle: Cycle | null
   /** All finished ones, the newest first. */
@@ -40,6 +41,8 @@ export interface CycleOverProps extends CycleHrefs {
   flow: Flow | null
   /** What wasn't done and moved on when it ended, and to which cycle. */
   moved: { to: Cycle; issues: readonly string[]; rows: readonly IssueRow[] }
+  carried?: number
+  canceledCount?: number
   canceled: readonly string[]
   /** Those that were opened again after its end, and on which day. */
   reopened: readonly { issue: string; on: string }[]
@@ -61,7 +64,7 @@ export function CycleOver(props: CycleOverProps) {
     <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
-        : <div className="cycle-none"><Empty title="No completed cycles yet" icon="calendar">After three cycles, you’ll see how much work you typically finish.</Empty></div>}
+        : <div className="cycle-none"><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></div>}
     </CycleFrame>
   )
 }
@@ -76,8 +79,9 @@ function Inside(props: CycleOverProps & { cycle: Cycle }) {
         {...(off !== undefined && { off })}
         above={moved.rows.length > 0 && <Moved {...props} />}
         beside={
-          <div className="cycle-side" role="group" aria-label="About completed cycles">
+          <div className="cycle-side" role="group" aria-label="About finished cycles">
             <How {...props} />
+            {props.decide}
             <Past {...props} />
           </div>
         }
@@ -156,12 +160,12 @@ function TakeOut({ id, onTakeOut, off }: { id: string } & Pick<CycleOverProps, '
   )
 }
 
-function How({ cycle, flow, moved, canceled, reopened, today, onShow, onShowIssues, off }: CycleOverProps & { cycle: Cycle }) {
+function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, today, onShow, onShowIssues, off }: CycleOverProps & { cycle: Cycle }) {
   const [asTable, setAsTable] = useState(false)
   const { id, number: n, starts_on, ends_on } = cycle
   const last = flow?.points.at(-1)
-  const part = (ids: readonly string[], what: string): ReactNode => ids.length > 0 && (
-    <>, <span className="plan-whole"><Opens label={`${number(ids.length)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Carried over'}, cycle ${String(n)}`) }}>{number(ids.length)} {what}</Opens></span></>
+  const part = (ids: readonly string[], what: string, count = ids.length): ReactNode => count > 0 && (
+    <>, <span className="plan-whole"><Opens label={`${number(count)} ${what}: show the issues`} onPress={() => { onShowIssues([...ids], `${what === 'canceled' ? 'Canceled' : 'Carried over'}, cycle ${String(n)}`) }}>{number(count)} {what}</Opens></span></>
   )
   return (
     <section aria-label="Progress">
@@ -172,16 +176,16 @@ function How({ cycle, flow, moved, canceled, reopened, today, onShow, onShowIssu
           <div className="cycle-sum">
             <p>
               <Opens label={`${number(last.done.issues)} of ${number(last.all.issues)} done: show the issues`} off={off} onPress={() => { onShow({ cycle: id }, 'all', ends_on) }}><strong>{number(last.done.issues)} of {number(last.all.issues)} done</strong></Opens>
-              {part(moved.issues, 'moved on')}{part(canceled, 'canceled')}
+              {part(moved.issues, 'carried over', carried)}{part(canceled, 'canceled', canceledCount)}
             </p>
             <TableButton asTable={asTable} onChange={setAsTable} />
           </div>
-          <Course label={`Issues of cycle ${String(n)}, day by day`} today={today} flow={flow} asTable={asTable} height={168} onPick={(day, which) => { onShow({ cycle: id }, which, day) }} off={off} />
+          <Course label={`Daily progress in cycle ${String(n)}`} today={today} flow={flow} asTable={asTable} height={168} onPick={(day, which) => { onShow({ cycle: id }, which, day) }} off={off} />
         </>
       )}
       {reopened.length > 0 && (
         <p className="cycle-says cycle-again plan-quiet">
-          <Words>{`${reopened.slice(0, FIRST).map(({ issue, on }) => `${issue} was opened again on ${dayInWords(on, today, 'plain')}.`).join(' ')}${reopened.length > FIRST ? ` So were ${number(reopened.length - FIRST)} more.` : ''} The numbers of a finished cycle stay as they were.`}</Words>
+          <Words>{`${reopened.slice(0, FIRST).map(({ issue, on }) => `${issue} was reopened on ${dayInWords(on, today, 'plain')}.`).join(' ')}${reopened.length > FIRST ? ` ${number(reopened.length - FIRST)} more ${reopened.length - FIRST === 1 ? 'was' : 'were'} reopened.` : ''} Finished cycle totals don’t change.`}</Words>
         </p>
       )}
     </section>

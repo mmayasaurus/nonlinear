@@ -60,6 +60,41 @@ pub(crate) fn field_words(
             };
             words.to_owned()
         }),
+        Field::Cycles => Some(if value.is_null() {
+            "Off".to_owned()
+        } else {
+            let settings: nonlinear_wire::CycleSettings = serde_json::from_value(value.clone())?;
+            let week = if settings.weeks == 1 { "week" } else { "weeks" };
+            let weekday = [
+                "Sunday",
+                "Monday",
+                "Tuesday",
+                "Wednesday",
+                "Thursday",
+                "Friday",
+                "Saturday",
+            ]
+            .get(usize::from(settings.weekday))
+            .copied()
+            .unwrap_or("Unknown day");
+            let carry = if settings.carry {
+                "Move unfinished issues"
+            } else {
+                "Leave unfinished issues"
+            };
+            format!(
+                "{} {week}, starting on {weekday}, {} ahead · {carry}",
+                settings.weeks, settings.ahead
+            )
+        }),
+        Field::Cycle => match value.as_i64() {
+            Some(id) => one(
+                conn,
+                "SELECT 'Cycle ' || number FROM cycles WHERE id=?1",
+                id,
+            )?,
+            None => None,
+        },
         Field::Estimate => value.as_f64().map(|estimate| estimate.to_string()),
         Field::Project => match value.as_i64() {
             Some(id) => one(
@@ -70,6 +105,22 @@ pub(crate) fn field_words(
             )?,
             None => None,
         },
+        Field::Milestone => match value.as_i64() {
+            Some(id) => one(
+                conn,
+                "SELECT iif(emptied_at IS NULL, name, 'a milestone that was permanently removed')
+                 FROM milestones WHERE id = ?1",
+                id,
+            )?,
+            None => None,
+        },
+        Field::WaitsFor => {
+            let mut names = Vec::new();
+            for id in value["add"].as_array().into_iter().flatten() {
+                names.extend(field_words(conn, Field::Project, id)?);
+            }
+            (!names.is_empty()).then(|| names.join(", "))
+        }
         Field::Picked => match (value["name"].as_str(), value["why"].as_str()) {
             (Some(name), Some("") | None) => Some(name.to_owned()),
             (Some(name), Some(why)) => Some(format!("{name}: {why}")),

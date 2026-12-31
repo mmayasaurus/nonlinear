@@ -384,7 +384,7 @@ fn help_is_there_for_each_command() {
     assert_eq!(top, shown(&["-h"]));
     assert_eq!(top, shown(&[]));
     assert_eq!(top, shown(&["help"]));
-    assert!(top.lines().count() <= 70, "{} lines", top.lines().count());
+    assert!(top.lines().count() <= 75, "{} lines", top.lines().count());
     let first = "Find, claim and finish issues in Nonlinear, an issue tracker and workspace for\n\
                  agentic AI work.\n";
     assert!(top.starts_with(first), "{top}");
@@ -419,7 +419,7 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 50);
+    assert_eq!(looked_at, 53);
 }
 
 #[test]

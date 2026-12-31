@@ -344,14 +344,22 @@ pub(crate) fn by_agent(
         }
     }
     let sql = format!(
-        "{} AND events.actor=?1 AND coalesce(events.step,events.id) IN
-        (SELECT value FROM json_each(?2)) ORDER BY events.id DESC",
+        "{} AND coalesce(events.step,events.id) IN (SELECT value FROM json_each(?2))
+        AND (events.actor=?1 OR (events.op='automation_run'
+          AND events.kind NOT IN ('automation.run','automation.stop')
+          AND (SELECT first_event<=events.id AND undone IS NULL FROM automation_runs
+               WHERE event>=events.id ORDER BY event LIMIT 1)))
+        ORDER BY events.id DESC",
         history_select("events", "events.id")
     );
-    Ok((
-        lines(conn, &sql, params![who, json!(steps).to_string()], false)?,
-        left,
-    ))
+    let mut group = lines(conn, &sql, params![who, json!(steps).to_string()], false)?;
+    // Automations use the owner’s rights. The owner didn’t make these edits by hand.
+    for line in &mut group {
+        if line.by == "owner" {
+            line.by = "system".into();
+        }
+    }
+    Ok((group, left))
 }
 
 // Both ways of reading a line leave out the same private and removed words.
@@ -663,6 +671,7 @@ fn trashed_words(
             false,
         ),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
+        "milestone" => (named("SELECT name FROM milestones WHERE id = ?1")?, false),
         "team" => (
             named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
             false,
@@ -673,6 +682,10 @@ fn trashed_words(
         "chat" => (id.map(chat_number), false),
         "canvas" => (id.map(|n| format!("Canvas {n}")), false),
         "note" => (id.map(|n| format!("Note {n}")), false),
+        "initiative" => (
+            named("SELECT name FROM initiatives WHERE id=?1 AND emptied_at IS NULL")?,
+            false,
+        ),
         "look" => (named("SELECT name FROM looks WHERE id = ?1")?, false),
         "font" => (named("SELECT name FROM fonts WHERE id = ?1")?, false),
         _ => return Ok(None),
@@ -754,10 +767,29 @@ fn words(
             1 => "Undid one run".into(),
             n => format!("Undid {n} runs"),
         }),
-        "automation.run" | "automation.save" | "template.save" => {
+        "initiative.save" => {
+            return its(side["value"]["name"].as_str().map(str::to_owned), Text::Own);
+        }
+        "cycle.dates" => side["dates"].as_array().and_then(|dates| {
+            Some(format!(
+                "{} to {}",
+                dates.first()?.as_str()?,
+                dates.get(1)?.as_str()?
+            ))
+        }),
+        "cycle.end" => text("ends_on"),
+        "automation.run" | "automation.save" | "template.save" | "milestone.save" => {
             return its(text("name"), Text::Own);
         }
         "house_rule.save" => return its(text("words"), Text::Own),
+        // The words are on the project's page.
+        "update.draft" | "update.publish" => {
+            let name = match number("project") {
+                Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,
+                None => None,
+            };
+            return its(name, Text::Own);
+        }
         "team.triage" => {
             let rule = &side["rule"];
             let intake = if rule["agents_wait"] == true {

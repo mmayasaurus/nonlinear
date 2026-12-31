@@ -6,6 +6,7 @@ import { BothValues } from '../../parts/both-values.tsx'
 import { Boxes } from '../../parts/boxes.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
+import { Dialog } from '../../parts/dialog.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { few } from '../../parts/listed.ts'
@@ -23,6 +24,7 @@ import { capital, counted, everyWords, healthName, hours, lateSteps, lateWords }
 import { useNarrow } from '../usage/narrow.ts'
 import { anewWords, useAnew } from './anew.ts'
 import { asMarkdown } from './as-markdown.ts'
+import { Said } from './latest.tsx'
 import { PlanWays, type PlanWay } from './ways.tsx'
 import './overview.css'
 import './updates.css'
@@ -47,16 +49,21 @@ export interface UpdatesProps {
   since: Facts | null
   /** Those that are out, the newest first. */
   earlier: readonly ProjectUpdate[]
-  every: UpdateEvery
+  /** Brings some that are older than those, and gives back what ends once they are there. Nothing if there are none. */
+  onOlder?: (() => Promise<unknown>) | undefined
+  /** How often one is asked for. Without it nobody asks. */
+  every?: UpdateEvery | undefined
   /** What the owner is writing here, under `update` and `update health`. */
   writing: DraftsOver
+  /** What was sent from here before somebody looked at something else and came back. */
+  onItsWay?: 'publish' | 'keep' | undefined
   /** Both give back what ends with the server's answer, with a yes or a no. */
   onPublish: (update: WrittenUpdate) => Promise<unknown>
   onKeep: (update: WrittenUpdate) => Promise<unknown>
   /** Puts it where ⌘V finds it, and says so. */
   onCopy: (markdown: string) => void
   /** Opens where it is set how often an update is asked for. */
-  onEvery: () => void
+  onEvery?: (() => void) | undefined
   onShowIssues: OnShowIssues
   off?: string | undefined
 }
@@ -73,14 +80,17 @@ export function Updates(props: UpdatesProps) {
 }
 
 function Inside(props: UpdatesProps) {
-  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, every, writing, onCopy, onEvery, onShowIssues, off } = props
+  const { planned: { project, steps }, crew, today, ways, onWay, draft, since, earlier, onOlder, every, writing, onItsWay, onCopy, onEvery, onShowIssues, off } = props
   const [isNarrow, watch] = useNarrow(SMALL)
   const [last] = earlier
   const behind = lateSteps(steps, today)
   const lastDay = last ? dayAt(last.at) : null
   const field = useRef<HTMLTextAreaElement>(null)
   const publish = useRef<HTMLButtonElement>(null)
-  const [going, setGoing] = useState<'publish' | 'keep' | null>(null)
+  const [sending, setSending] = useState<'publish' | 'keep' | null>(null)
+  const going = sending ?? onItsWay ?? null
+  /** One that is out, and that somebody reads again. */
+  const [reading, setReading] = useState<ProjectUpdate | null>(null)
   const [refused, setRefused] = useState<{ how: 'publish' | 'keep'; why: string } | null>(null)
   const { before, isJustNow, onSeen, onSent } = useAnew(draft)
   const drop = useThrowAway({ ...writing, write: writing.writeOver, isOnItsWay: () => going !== null })
@@ -90,22 +100,27 @@ function Inside(props: UpdatesProps) {
   /** Chosen here, or by whoever wrote the draft. Never by Nonlinear. */
   const health = healths.find((one) => one === written) ?? draft?.health ?? null
   const isReady = health !== null && text.trim() !== ''
+  /** The draft that these words began with is another one by now, or was published. Until somebody has chosen, a press
+      would put them over words that they haven't read, or publish a second update. */
+  const isOther = going === null && isOtherDraft(writing, shown)
+  const unsure = off ?? (!isOther ? undefined : draft ? 'Choose between the two drafts first' : 'Choose whether to keep your text first')
   // Whoever has words of their own in the field is told about the others below it, and can look at both.
   const anew = draft && before && (writing.drafts[WORDS] === undefined || draft.health !== before.health) ? anewWords(draft, before) : null
 
   const send = (how: 'publish' | 'keep') => {
-    if (health === null || going !== null || !isReady || isJustNow()) return
+    if (health === null || going !== null || !isReady || isOther || isJustNow()) return
     setRefused(null)
-    setGoing(how)
+    setSending(how)
     const finishSent = onSent(how === 'publish' ? null : { health, text })
-    const over = () => { setGoing(null) }
+    const over = () => { setSending(null) }
     Promise.resolve()
       .then(() => props[how === 'publish' ? 'onPublish' : 'onKeep']({ draft: draft?.id ?? null, health, text }))
       .then(() => {
         // Its fields are empty then, and the button turns itself off.
         if (how === 'publish' && document.activeElement === publish.current) field.current?.focus()
-        writing.putAway(WORDS, text)
-        writing.putAway(HEALTH, health)
+        // What was written on after a press on Publish belongs to the next update, which has no draft yet.
+        writing.putAway(WORDS, text, how === 'publish' ? '' : text)
+        writing.putAway(HEALTH, health, how === 'publish' ? '' : health)
         finishSent(true)
         over()
       }, (wrong: unknown) => {
@@ -124,14 +139,14 @@ function Inside(props: UpdatesProps) {
       <PlanWays way="updates" ways={ways} onWay={onWay} />
       <div ref={watch} className="overview updates" data-alone={ways.every((way) => way === 'updates') || undefined}>
         <div className="overview-main">
-          <section aria-label="The next update">
-            <h2>Update of {dayInWords(today, today, 'plain')}</h2>
+          <section aria-label="Next update">
+            <h2>Update for {dayInWords(today, today, 'plain')}</h2>
             {draft && <WrittenBy draft={draft} crew={crew} onShowIssues={onShowIssues} />}
           </section>
-          <section aria-label="How is it going?">
-            <h3>How is it going?</h3>
+          <section aria-label="Project health">
+            <h3>Project health</h3>
             <Boxes
-              label="How is it going?"
+              label="Project health"
               look="wide"
               off={off}
               choices={healths.map((id) => ({ id, name: healthName(id), show: <HealthWord health={id} size={15} /> }))}
@@ -147,15 +162,15 @@ function Inside(props: UpdatesProps) {
               {health === 'on_track' && behind.map((step) => (
                 <p key={step.id} className="update-late">
                   <Icon name="calendar" size={17} color="prog" />
-                  <span>The step <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} Both will stand in the update.</span>
+                  <span>The milestone <strong><Words>{step.name}</Words></strong> {lateWords(step, today)} The update will show both the missed due date and your “On track” rating.</span>
                 </p>
               ))}
             </div>
           </section>
-          <section aria-label="In words">
-            <h3>In words</h3>
+          <section aria-label="Update text">
+            <h3>Update text</h3>
             <Field
-              label="In words"
+              label="Update text"
               hideLabel
               lines={isNarrow ? 4 : 7}
               value={text}
@@ -168,34 +183,63 @@ function Inside(props: UpdatesProps) {
               }}
             />
             <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
-            {draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
+            {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
+            {isOther && !draft && (
+              <WhileHere role="status" className="update-changed" returnTo={() => field.current}>
+                <p>This draft was published without your local edits. Your text is still here.</p>
+                <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use text for next update</Button>
+                <Button look="text" onPress={() => { drop(WORDS) }}>Discard edited text</Button>
+              </WhileHere>
+            )}
           </section>
           {isNarrow && counts}
           <div className="update-send">
             <div className="update-ways">
-              <Button ref={publish} look="primary" size="tall" off={off} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
-              <Button size="tall" off={off} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
+              <Button ref={publish} look="primary" size="tall" off={unsure} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
+              <Button size="tall" off={unsure} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
               <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
             </div>
             <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
           </div>
-          <MoreLine count={1} about={`${everyWords(every)} You don’t need this.`} off={off} onPress={onEvery} />
+          {every && onEvery && <MoreLine count={1} about={`${everyWords(every)} Change the schedule.`} off={off} onPress={onEvery} />}
         </div>
-        <aside aria-label="Beside the update" className="overview-side">
+        <aside aria-label="Update details" className="overview-side">
           {!isNarrow && counts}
           {earlier.length > 0 && (
             <section aria-label="Earlier updates" className="update-earlier">
               <h3>Earlier updates</h3>
               <ul>
-                {earlier.map(({ id, health: said, at }) => (
-                  <li key={id}><HealthWord health={said} /><span className="plan-quiet">{dayInWords(dayAt(at), today, 'plain')}</span></li>
+                {earlier.map((one) => (
+                  <li key={one.id} data-key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update from ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button></li>
                 ))}
               </ul>
+              {onOlder && <Older onOlder={onOlder} off={off} />}
             </section>
           )}
         </aside>
       </div>
+      {reading && (
+        <Dialog title={`Update for ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}>
+          <div className="update-whole"><Said update={reading} {...{ today, crew, onShowIssues }} /></div>
+        </Dialog>
+      )}
     </>
+  )
+}
+
+function Older({ onOlder, off }: { onOlder: () => Promise<unknown>; off: string | undefined }) {
+  const [isLoading, setLoading] = useState(false)
+  const [refused, setRefused] = useState<string>()
+  return (
+    // With the oldest one the button goes, and the last line has the focus.
+    <WhileHere returnTo={(section) => section.querySelector<HTMLElement>('li:last-child button')}>
+      <Button size="small" look="quiet" off={off} isPending={isLoading} onPress={() => {
+        setLoading(true)
+        setRefused(undefined)
+        onOlder().catch((why: unknown) => { setRefused(why instanceof Error && why.message ? why.message : 'Try again.') }).finally(() => { setLoading(false) })
+      }}>Show earlier updates</Button>
+      <Refused what="Couldn’t load earlier updates.">{refused}</Refused>
+    </WhileHere>
   )
 }
 
@@ -211,10 +255,15 @@ function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }
       <Who name={drafted_by} crew={crew} size={20} />
       <span>
         <Words>{whoName(drafted_by)}</Words> wrote this draft <Ago at={at} />.
-        {count > 0 && <> <Opens label={`${more} finished since: show the issues`} onPress={() => { onShowIssues(done_since, 'Finished since the draft was written') }}>{more}</Opens> {count === 1 ? 'was' : 'were'} finished since.</>}
+        {count > 0 && <> <Opens label={`${more} completed since the draft: show issues`} onPress={() => { onShowIssues(done_since, 'Finished since the draft was written') }}>{more}</Opens> {count === 1 ? 'was' : 'were'} completed since then.</>}
       </span>
     </p>
   )
+}
+
+/** Whether the words in the field began with another draft than the one that is there. */
+function isOtherDraft({ drafts: { [WORDS]: mine } }: DraftsOver, shown: string): boolean {
+  return mine !== undefined && mine.from !== shown && mine.text !== shown
 }
 
 /** Whoever wrote the draft has changed it while the owner was writing here. The owner's words stay
@@ -222,8 +271,7 @@ function WrittenBy({ draft: { drafted_by, at, done_since }, crew, onShowIssues }
 function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { draft: UpdateDraft; crew: readonly CrewView[]; writing: DraftsOver; shown: string; onSeen: () => void; onDrop: () => void; returnTo: () => HTMLElement | null }) {
   const [isOpen, setOpen] = useState(false)
   const mine = writing.drafts[WORDS]
-  const isOther = mine !== undefined && mine.from !== shown && mine.text !== shown
-  if (!isOther) return null
+  if (mine === undefined) return null
   const pick = (by: () => void) => () => {
     by()
     onSeen()
@@ -232,15 +280,15 @@ function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { dr
   const who = capital(whoName(draft.drafted_by))
   return (
     <WhileHere role="status" className="update-changed" returnTo={returnTo}>
-      <p><Words>{`${who} changed the draft while you were writing. Yours is still here.`}</Words></p>
+      <p><Words>{`${who} changed the draft while you were editing. Your changes are still here.`}</Words></p>
       <Button look="text" onPress={() => { setOpen(true) }}>Compare both</Button>
       <BothValues
-        title={`${who} changed the draft while you were writing`}
+        title={`${who} changed the draft while you were editing`}
         isOpen={isOpen}
         onClose={() => { setOpen(false) }}
         returnTo={returnTo}
         texts={[
-          { title: 'Current', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep this one', onPress: pick(onDrop) },
+          { title: 'Current', face: <Who name={draft.drafted_by} crew={crew} size={32} />, note: <>{who}, <Ago at={draft.at} /></>, text: draft.text, press: 'Keep saved draft', onPress: pick(onDrop) },
           { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.throwAway(WORDS); writing.writeOver(WORDS, mine.text, shown) }) },
         ]}
       />
@@ -260,7 +308,7 @@ interface CountedProps {
 /** What Nonlinear counted. It goes along as it is. */
 function Counted({ facts, lastDay, today, isShort, onShowIssues }: CountedProps) {
   const since = lastDay === null ? 'Since the project began' : `Since the last update, on ${dayInWords(lastDay, today, 'plain')}`
-  const worked = hours(facts.worked)
+  const worked = hours(facts.worked ?? 0)
   return (
     <section aria-label="Counted by Nonlinear" className="update-counts" data-short={isShort || undefined}>
       <h3>Counted by Nonlinear</h3>

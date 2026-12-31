@@ -13,13 +13,14 @@ for (const left of [1, 0]) {
     const onGo = vi.fn<(agent: NewAgent) => void>()
     function Choose() {
       const [first, setFirst] = useState(true)
+      const [picked, onPicked] = useState('')
       const choices = first ? accounts : accounts.slice(0, left)
-      const step = StartAgent({ name: 'agent-a', accounts: choices, nonAt: null, isGoing: false, error: null, onName: vi.fn(), onLater: vi.fn(), onGo }) as Step
+      const step = StartAgent({ name: 'agent-a', face: '', onFace: vi.fn(), picked, onPicked, accounts: choices, nonAt: null, isGoing: false, error: null, onName: vi.fn(), onLater: vi.fn(), onGo }) as Step
       const picker = step.props.children[0].props.children[2].props.children.props
       if (first) {
-        const picked = accounts[1]
-        if (!picked) throw new Error('This needs two accounts.')
-        picker.onChange(picked.label)
+        const other = accounts[1]
+        if (!other) throw new Error('This needs two accounts.')
+        picker.onChange(other.label)
         setFirst(false)
       } else {
         expect(picker.value).toBe(choices[0]?.label ?? null)
@@ -40,7 +41,7 @@ test('the first agent can try an unknown sign-in, but a paid key has to be chose
   const unknown = { ...one, signed_in: { unknown: why } }
   const paid = { ...one, signed_in: 'paid_key' as const }
   const show = (choices: typeof accounts) => renderToStaticMarkup(
-    <StartAgent name="agent-a" accounts={choices} nonAt={null} isGoing={false} error={null} onName={vi.fn()} onLater={vi.fn()} onGo={vi.fn()} />,
+    <StartAgent name="agent-a" face="" onFace={vi.fn()} picked="" onPicked={vi.fn()} accounts={choices} nonAt={null} isGoing={false} error={null} onName={vi.fn()} onLater={vi.fn()} onGo={vi.fn()} />,
   )
   expect(show([unknown])).toContain(why)
   expect(show([unknown, other])).toContain('Signed in with a plan')

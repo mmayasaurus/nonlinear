@@ -177,6 +177,21 @@ pub enum WindowOp {
     WaitingOnYou,
     /// Answers `Basics`.
     Basics,
+    /// Answers a `ProjectCourse`. Ask again when the project or any issue changes.
+    ProjectCourse {
+        project: i64,
+    },
+    /// Answers a list of IDs: the issues behind one number of that course.
+    ProjectDay {
+        project: i64,
+        day: String,
+        which: crate::CourseWhich,
+    },
+    /// Answers an `UpdatesPage`: the updates of a project that came out before this one.
+    ProjectUpdates {
+        project: i64,
+        before: i64,
+    },
     /// Up to 500 issues that name this one, with tied issues first.
     NamedIn {
         id: String,

@@ -266,6 +266,34 @@ impl About<'_> {
                 lines.push(field("Project goal", &goal, project));
             }
         }
+        if let Some(number) = view.cycle_number {
+            lines.push(format!("Cycle {number}"));
+        }
+        if let Some(milestone) = &view.milestone {
+            let note: String = self.conn.query_row(
+                "SELECT note FROM milestones WHERE id = ?1",
+                [milestone.id],
+                |r| r.get(0),
+            )?;
+            let words = if note.is_empty() {
+                milestone.name.clone()
+            } else {
+                format!("{}\n{note}", milestone.name)
+            };
+            lines.push(field("Milestone", &words, false));
+        }
+        if let Some(of) = view.project {
+            let (waits, outside) = crate::milestones::held_back_by(self.conn, self.ctx.actor, of)?;
+            if !waits.is_empty() {
+                let label = if waits.len() == 1 {
+                    "Project dependency"
+                } else {
+                    "Project dependencies"
+                };
+                lines.push(field(label, &waits.join("\n"), outside));
+                lines.push("You can still work on this issue.".into());
+            }
+        }
         if let Some(start) = &view.starts_on {
             lines.push(field("Starts", start, false));
         }

@@ -80,6 +80,9 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0024_automation_days.sql")),
     TableFile::new(include_str!("migrations/0025_canvas_picture.sql")),
     TableFile::new(include_str!("migrations/0026_house_rules.sql")),
+    TableFile::new(include_str!("migrations/0027_milestones.sql")),
+    TableFile::new(include_str!("migrations/0028_updates.sql")),
+    TableFile::new(include_str!("migrations/0029_cycles.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1161,9 +1164,13 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// claims from that day aren't ended as "quiet": the restore ends them with its note.
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
+    let pending = put_back::skip_claims_through(tx.conn)?;
+    if pending.is_none() {
+        crate::cycles::advance(tx, None)?;
+    }
     crate::snooze::wake_due(tx)?;
     claims::catch_up(tx)?;
-    match put_back::skip_claims_through(tx.conn)? {
+    match pending {
         Some(None) => Ok(()),
         Some(Some(through)) => claims::end_quiet_after(tx, through),
         None => claims::end_quiet(tx),
@@ -1203,6 +1210,22 @@ fn earlier_reply(
             "That request id was already used for a different request.".into(),
         )),
     }
+}
+
+pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
+    // A broken rule must never take the caller's work or reply with it.
+    let kept = tx.shifts.borrow().len();
+    if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
+        tx.shifts.borrow_mut().truncate(kept);
+        if tx.conn.is_autocommit() {
+            return Err(error);
+        }
+        crate::asks::add_notice(
+            tx,
+            "Automations couldn’t run. Your change was saved. Check your team’s automations.",
+        )?;
+    }
+    Ok(())
 }
 
 /// Runs the change, checks it left history, and remembers the reply.
@@ -1246,18 +1269,7 @@ fn change<T: Serialize>(
         ));
     }
     if newest_event(tx.conn)? > history {
-        // A broken rule must never take the caller's work or reply with it.
-        let kept = tx.shifts.borrow().len();
-        if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
-            tx.shifts.borrow_mut().truncate(kept);
-            if tx.conn.is_autocommit() {
-                return Err(error);
-            }
-            crate::asks::add_notice(
-                tx,
-                "Automations couldn’t run. Your change was saved. Check your team’s automations.",
-            )?;
-        }
+        follow(tx, history)?;
     }
     if let Some(id) = tx.ctx.request_id {
         tx.conn.execute(

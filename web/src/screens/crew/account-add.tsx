@@ -20,6 +20,8 @@ export interface AccountAddProps {
   companies?: readonly Company[] | undefined
   found?: readonly AiProgram[] | undefined
   startWith?: AiProgram | undefined
+  /** It is open during the first start, where the button to look again has another name. */
+  isSettingUp?: boolean
   onKey?: (company: string, done: () => void) => void
   /** Each program's usual sign-in. One that was taken out of the list comes back before the
       program gets another account. */
@@ -51,7 +53,7 @@ export function isWritingAnAccount(drafts: Readonly<Record<string, Draft>>): boo
 
 const glmPrograms = programIds.filter((id) => programs[id].glm_guide !== null).sort((a, b) => Number(b === 'codex') - Number(a === 'codex'))
 
-export function AccountAdd({ accounts, usual, writing, startWith, companies = [], found, onKey, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
+export function AccountAdd({ accounts, usual, writing, startWith, companies = [], found, isSettingUp = false, onKey, isSaving = false, off, refused, onAdd, onClose }: AccountAddProps) {
   const [seed, setSeed] = useState(startWith)
   const kind = writing.drafts[ACCOUNT_KIND]?.text
   const choice = kind?.endsWith(':shared') ? kind.slice(0, -7) : kind
@@ -171,7 +173,7 @@ export function AccountAdd({ accounts, usual, writing, startWith, companies = []
       }
     >
       <form id={form} className="account-add" onSubmit={(event) => { event.preventDefault(); save() }}>
-        {full && !key && <p>{unavailable ? `Install ${program.title}, then choose Refresh in AI accounts.` : `${program.title} uses one sign-in on this Mac. To switch accounts, sign in again in ${program.title}.`}</p>}
+        {full && !key && <p>{unavailable ? `Install ${program.title}, then choose ${isSettingUp ? '“Check again”' : '“Refresh” in AI accounts'}.` : `${program.title} uses one sign-in on this Mac. To switch accounts, sign in again in ${program.title}.`}</p>}
         {ways.length > 1 && <Choices look="beside" label="How do you want to connect?" choices={ways} value={useKey ? 'key' : way} onChange={(value) => {
             setWay(value)
             if (shared && !sharedOnly && value !== 'key') {

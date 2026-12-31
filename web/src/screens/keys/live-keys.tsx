@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useNotNow, usePref, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useDrafts, useNotNow, usePref, useStore } from '../../store/hooks.tsx'
 import type { Company } from '../../wire/Company.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyLimit } from '../../wire/KeyLimit.ts'
@@ -19,6 +19,7 @@ import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { AllKeysLimitDialog, KeyRemoveDialog, KeyReplaceDialog } from './key-dialogs.tsx'
 import { KeyFormDialog } from './key-form.tsx'
+import { KEY_FORM } from './kept-form.ts'
 import { KeyModelsDialog } from './key-models.tsx'
 import { KeysSection } from './keys-section.tsx'
 
@@ -60,9 +61,12 @@ export function useStarredKeyModels(keyId: number) {
 export function LiveAddKeyDialog({
   data: given,
   company,
+  resumes = false,
   onAdded,
   onClose,
 }: {
+  /** Goes on with a key that was begun and never entered. For where nothing else lists it. */
+  resumes?: boolean
   data?: CompanyKeys | undefined
   company?: string
   onAdded?: ((keyId: number) => void) | undefined
@@ -76,6 +80,16 @@ export function LiveAddKeyDialog({
   const [isAskingKey, setAskingKey] = useState(false)
   const [refused, setRefused] = useState<string>()
   const [waitingForKey, setWaitingForKey] = useState<{ cancelled: boolean; rowId: number }>()
+  // Once, with the first answer: the list of keys can still be on its way when this opens.
+  const [looksForOne, setLooksForOne] = useState(resumes)
+  if (looksForOne && data) {
+    setLooksForOne(false)
+    const row = data.keys.find(({ state }) => state === 'waiting')
+    if (row) setWaitingForKey({ cancelled: false, rowId: row.id })
+  }
+  const [changing, setChanging] = useState<'edit' | 'remove'>()
+  const { drafts, write, putAway } = useDrafts('crew')
+  const draft = company === undefined ? KEY_FORM : `${KEY_FORM} ${company}`
 
   const waiting = data?.keys.find((one) => one.id === waitingForKey?.rowId)
   useEffect(() => {
@@ -115,6 +129,8 @@ export function LiveAddKeyDialog({
   )
 
   const handleSave = (settings: KeySettings) => {
+    // The fields stay open meanwhile. Whatever is changed in them until then stays a draft.
+    const sent = drafts[draft]?.text
     setSaving(true)
     setRefused(undefined)
     store
@@ -122,6 +138,7 @@ export function LiveAddKeyDialog({
       .then(
         async (rowId) => {
           setSaving(false)
+          if (sent !== undefined) putAway(draft, sent)
           const needsKey = settings.service === null || settings.service.needs_key
           if (!needsKey) {
             store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
@@ -150,12 +167,21 @@ export function LiveAddKeyDialog({
       </Dialog>
     )
   }
+  if (waiting && changing) {
+    const Change = changing === 'edit' ? LiveEditKeyDialog : LiveRemoveKeyDialog
+    return <Change data={data} row={waiting} off={off} onClose={() => { setChanging(undefined) }} />
+  }
   return (
     <KeyFormDialog
       mode="add"
+      kept={drafts[draft]?.text}
+      onKeep={(fields) => { write(draft, fields, undefined, 'choice') }}
       companies={company ? data.companies.filter((one) => one.id === company) : data.companies}
       existingKeys={data.keys}
       waitingForKey={waitingForKey}
+      waitingName={waiting?.settings.name}
+      onEditWaiting={waiting && (() => { setChanging('edit') })}
+      onDiscardWaiting={waiting && (() => { setChanging('remove') })}
       isSaving={isSaving}
       isAskingKey={isAskingKey}
       refused={refused}

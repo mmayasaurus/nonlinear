@@ -333,6 +333,7 @@ export function Issues(props: IssuesProps) {
     },
     onLookKey: looking.onKey,
     onChange: (what: RowKey, row: IssueRow) => {
+      if (what === 'cycle' && picked.some((one) => one.team !== row.team)) return
       setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
   }

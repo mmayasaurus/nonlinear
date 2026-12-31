@@ -987,6 +987,15 @@ test('"New issue" belongs to nothing after a sub-issue in which nobody wrote', a
   expect(its.draft(its.now().open).parent).toBe('TST-1')
   its.opens()
   expect(its.draft(its.now().open)).toMatchObject(blank)
+  its.begin('', { team: 'TST', cycle: 5, priority: 0, parent: null, project: null })
+  its.opens(null, undefined, 5)
+  expect(its.draft(its.now().open).cycle).toBe(5)
+  its.opens()
+  expect(its.draft(its.now().open).cycle).toBeFalsy()
+  its.begin('', { team: 'TST', cycle: 5, priority: 0, parent: null, project: null })
+  write(its, 'Keep this')
+  its.opens()
+  expect(its.draft(its.now().open)).toMatchObject({ cycle: 5, title: 'Keep this' })
   // Also if somebody wrote and took it back: only what it began with is left.
   its.opens('TST-1')
   write(its, 'Buy')
@@ -1118,7 +1127,7 @@ async function pasted() {
   /** As the page does it: with the ticks of the draft, and `anyway` if it showed likely copies. */
   const press = (at: Window, how: { ticks?: boolean[]; anew?: boolean } = {}) => {
     const draft = at.its.draft(id)
-    const { issues, under } = toCreateMany(lines, how.ticks ?? resolveTicks(lines, draft.listTicks), draft, [])
+    const { issues, under } = toCreateMany(lines, how.ticks ?? resolveTicks(lines, draft.listTicks), draft, [], [])
     const isShown = at !== first && [...server.rows.values()].some(({ title }) => issues.some((issue) => issue.title === title))
     at.its.createMany(issues, under, isShown || how.anew === true, how.anew)
   }
@@ -1320,7 +1329,7 @@ test('a stale paste conversion never overwrites newer words, and a second window
   await until('list draft synced', () => there.its.draft(id).list === 'title')
 
   server.byHand.add('create_many')
-  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], here.its.draft(id), [])
+  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], here.its.draft(id), [], [])
   here.its.createMany(issues, under, false)
   const held = await waiting(server)
 

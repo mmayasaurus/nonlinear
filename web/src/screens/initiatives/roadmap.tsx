@@ -14,13 +14,14 @@ import { Screen } from '../panes/panes.tsx'
 import type { DueBy, HealthSaid, Initiative, PlannedProject, Scope } from '../planning/made-of.ts'
 import { HealthWord, Progress, SaidBy, SMALL, Ways, type OnShow, type Way } from '../planning/pieces.tsx'
 import { dueWords, isCanceled, isFinished, isOver, withHealth } from '../planning/words.ts'
+import { waitsFor } from '../project/overlap.ts'
 import { About } from '../said/about.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { roadmap, summed, type RoadLine } from './arrange.ts'
 import './roadmap.css'
 
 export type RoadWay = 'list' | 'timeline'
-const everyWay: readonly Way<RoadWay>[] = [
+export const everyWay: readonly Way<RoadWay>[] = [
   { id: 'list', name: 'List', icon: 'list' },
   { id: 'timeline', name: 'Timeline', icon: 'timeline' },
 ]
@@ -40,6 +41,8 @@ export interface RoadmapProps {
   projectHref: (id: number) => string
   onShow: OnShow
   /** Opens what a new one is written in. */
+  onEdit?: (id: number) => void
+  dates?: (project: PlannedProject) => ReactNode
   onNew: () => void
   off?: string | undefined
 }
@@ -47,7 +50,7 @@ export interface RoadmapProps {
 const many = (count: number, what: string) => `${number(count)} ${what}${count === 1 ? '' : 's'}`
 
 /** The big goals, the smaller ones below them, and the projects that lead there. */
-export function Roadmap({ initiatives, projects, today, folded, onFold, ways, onWay, projectHref, onShow, onNew, off }: RoadmapProps) {
+export function Roadmap({ initiatives, projects, today, folded, onFold, ways, onWay, projectHref, onShow, onNew, onEdit, dates, off }: RoadmapProps) {
   const list = useNextLine()
   const [isNarrow, watch] = useNarrow(SMALL)
   const lines = roadmap(initiatives, projects, folded)
@@ -55,11 +58,11 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
   const count = projects.filter((one) => inOne.has(one.project.id) && !isCanceled(one)).length
   const make = <WhileHere><Button icon="plus" off={off} onPress={onNew}>New initiative</Button></WhileHere>
   return (
-    <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.length, 'initiative')}, ${many(count, 'project')}`} {...(initiatives.length > 0 && { right: make })}>
+    <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.filter(({ id }) => id !== 0).length, 'initiative')}, ${many(count, 'project')}`} {...(initiatives.length > 0 && { right: make })}>
       {initiatives.length === 0 ? (
         <WhileHere className="roadmap-empty">
           <Empty title="No initiatives yet" icon="goal" actions={<Button off={off} onPress={onNew}>New initiative</Button>}>
-            An initiative groups projects under a common goal. It helps when your projects no longer fit on one screen.
+            Group projects that share a goal into an initiative.
           </Empty>
         </WhileHere>
       ) : (
@@ -70,7 +73,7 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
               <span>
                 Initiative{' '}
                 <About what="About initiatives">
-                  An initiative groups projects and smaller goals under a larger goal. A project can belong to two initiatives.
+                  An initiative groups projects and smaller initiatives under one goal. A project can belong to several initiatives.
                 </About>
               </span>
               <span>Progress</span>
@@ -79,8 +82,8 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
             </WhileHere>
             <ul ref={list} aria-label="Roadmap">
               {lines.map((line) => line.project
-                ? <ProjectLine key={line.key} line={line} project={line.project} {...{ projects, today, isNarrow, projectHref, onShow, off }} />
-                : <GoalLine key={line.key} {...{ line, today, isNarrow, onFold, onShow, off }} />)}
+                ? <ProjectLine key={line.key} line={line} project={line.project} {...{ projects, today, isNarrow, projectHref, onShow, off, dates }} />
+                : <GoalLine key={line.key} {...{ line, today, isNarrow, onFold, onShow, off, onEdit }} />)}
             </ul>
           </div>
         </>
@@ -89,7 +92,7 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
   )
 }
 
-interface EachLine extends Pick<RoadmapProps, 'today' | 'onShow' | 'off'> {
+interface EachLine extends Pick<RoadmapProps, 'today' | 'onShow' | 'off' | 'dates' | 'onEdit'> {
   line: RoadLine
   /** There is only room for what is most important. */
   isNarrow: boolean
@@ -108,7 +111,7 @@ interface LineProps extends Omit<EachLine, 'isNarrow'> {
   of: Scope
 }
 
-function Line({ line: { key, deep }, kind, lead, name, named, sub, going, much: { all, done }, due, of, today, onShow, off }: LineProps) {
+function Line({ line: { key, deep, project }, dates, kind, lead, name, named, sub, going, much: { all, done }, due, of, today, onShow, off }: LineProps) {
   return (
     <li data-key={key} data-kind={kind} aria-level={deep + 1} className="road-line road-columns" style={{ '--deep': deep } as CSSProperties}>
       <div className="road-what">
@@ -125,7 +128,7 @@ function Line({ line: { key, deep }, kind, lead, name, named, sub, going, much: 
           {all === 0 ? <span className="plan-quiet">No issues</span> : <Opens label={`${name}, ${number(done)} of ${number(all)} issues done. Show issues`} off={off} onPress={() => { onShow(of, 'all', null) }}>{number(done)} of {number(all)}</Opens>}
         </span>
       </div>
-      <div>{due.on !== null && <><span className="unseen">End date </span>{dueWords(due.on, due.by, today)}</>}</div>
+      <div>{project && dates ? dates(project) : due.on !== null && <><span className="unseen">End date </span>{dueWords(due.on, due.by, today)}</>}</div>
     </li>
   )
 }
@@ -136,15 +139,16 @@ const finished = <span className="road-finished"><StatusMark kind="done" size={1
 const resting: Record<string, string> = { paused: 'Paused', canceled: 'Canceled' }
 
 function Going({ said, isNarrow }: { said: HealthSaid | null; isNarrow: boolean }) {
-  return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No updates yet</span>
+  return said ? <span className="road-said"><HealthWord health={said.health} />{!isNarrow && <SaidBy said={said} />}</span> : <span className="road-none">No update shown</span>
 }
 
-function GoalLine({ line, isNarrow, onFold, ...rest }: Pick<RoadmapProps, 'onFold'> & EachLine) {
+function GoalLine({ line, isNarrow, onFold, onEdit, ...rest }: Pick<RoadmapProps, 'onFold'> & EachLine) {
   const { goal, isOpen, hasMore, deep } = line
   // One that was canceled still has its line, and counts nowhere.
   const projects = line.projects.filter((one) => !isCanceled(one))
   const { id, name, said, state, due_on, due_by } = goal
   // What was said about its projects stands beside what somebody said about it, and never takes its place.
+  // An initiative that nobody said anything about misses nothing: only projects have updates so far.
   const counted = projects.length > 1 && !isNarrow ? withHealth(projects) : ''
   const has = `${goal.goal}${goal.goal === '' ? '' : ' · '}${many(projects.length, 'project')}`
   return (
@@ -152,7 +156,7 @@ function GoalLine({ line, isNarrow, onFold, ...rest }: Pick<RoadmapProps, 'onFol
       line={line}
       kind="goal"
       name={name}
-      named={<Title>{name}</Title>}
+      named={onEdit && id !== 0 ? <Button look="plain" off={rest.off} onPress={() => { onEdit(id) }}><Title>{name}</Title></Button> : <Title>{name}</Title>}
       lead={
         <>
           <span className="road-fold" data-open={isOpen || undefined}>
@@ -162,7 +166,7 @@ function GoalLine({ line, isNarrow, onFold, ...rest }: Pick<RoadmapProps, 'onFol
         </>
       }
       sub={isOpen || !hasMore || isNarrow ? goal.goal : has}
-      going={<>{state === 'done' ? finished : <Going said={said} isNarrow={isNarrow} />}{counted !== '' && <span className="road-counted plan-quiet">{counted}</span>}</>}
+      going={<>{state === 'done' ? finished : said !== null && <Going said={said} isNarrow={isNarrow} />}{counted !== '' && <span className="road-counted plan-quiet">{counted}</span>}</>}
       much={summed(projects)}
       due={{ on: due_on, by: due_by }}
       of={{ initiative: id }}
@@ -179,12 +183,15 @@ function Fold({ name, isOpen, onFold }: { name: string; isOpen: boolean; onFold:
 /** Whom it waits for, or else at which step it is. */
 function whereItIs(planned: PlannedProject, projects: readonly PlannedProject[], isNarrow: boolean): string {
   const { steps, waits_for } = planned
-  const waits = isOver(planned) ? [] : projects.filter((one) => waits_for.includes(one.project.id) && !isOver(one)).map(({ project }) => project.name)
+  if (isCanceled(planned)) return ''
+  const waits = isOver(planned) || waits_for.length === 0 ? [] : waitsFor(planned, projects)
   const [first] = waits
-  if (first !== undefined) return `Waits for ${first}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
+  if (first !== undefined) return `Depends on ${first.project.name}${waits.length > 1 ? ` and ${String(waits.length - 1)} more` : ''}`
   if (steps.length === 0) return ''
   const at = steps.findIndex((step) => !isFinished(step))
-  return at < 0 ? `Completed all ${many(steps.length, 'step')}` : `Step ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
+  if (at < 0) return `${many(steps.length, 'milestone')} complete`
+  if (isOver(planned)) return ''
+  return `Milestone ${String(at + 1)} of ${String(steps.length)}${isNarrow ? '' : `: ${steps[at]?.name ?? ''}`}`
 }
 
 function ProjectLine({ line, project: planned, projects, projectHref, isNarrow, ...rest }: Pick<RoadmapProps, 'projects' | 'projectHref'> & EachLine & { project: PlannedProject }) {

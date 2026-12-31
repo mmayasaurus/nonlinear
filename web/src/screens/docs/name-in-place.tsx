@@ -14,6 +14,9 @@ interface NameInPlaceProps {
   startsHere: boolean
   /** The name as something to press. */
   back: RefObject<HTMLButtonElement | null>
+  /** The text below. Whoever has just named a new page with Enter goes on writing there: on the name,
+      the first space would open it again. */
+  onward?: (() => HTMLElement | null | undefined) | undefined
   /** Somebody begins to write it, or has left it. */
   onWriting: (isWriting: boolean) => void
   off?: string | undefined
@@ -21,15 +24,19 @@ interface NameInPlaceProps {
 
 /** The name of a page, changed where it stands, as the title of an issue is. It is saved with
     Enter, and when its field is left. */
-export function NameInPlace({ writing, name, startsHere, back, onWriting, off }: NameInPlaceProps) {
+export function NameInPlace({ writing, name, startsHere, back, onward, onWriting, off }: NameInPlaceProps) {
   const isEmpty = writing.value.trim() === ''
   // Somebody left the field empty and went elsewhere: then it is still there, and says so.
   const [isWriting, setWriting] = useState((startsHere || isEmpty) && off === undefined)
   /** Whether the field has the focus once it is there: not if somebody only looks at the page. */
   const takesFocus = useRef(startsHere)
+  /** It is new only until somebody has been there once. Here it stays so. */
+  const [isNew] = useState(startsHere)
   const field = useRef<HTMLTextAreaElement>(null)
   const goesBack = useRef(false)
+  const goesOn = useRef(false)
   const say = useEffectEvent(onWriting)
+  const next = useEffectEvent(() => (goesOn.current ? onward?.() : undefined) ?? back.current)
   useEffect(() => {
     say(isWriting)
   }, [isWriting])
@@ -40,9 +47,10 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
       field.current?.select()
     } else if (goesBack.current) {
       goesBack.current = false
-      back.current?.focus()
+      next()?.focus()
+      goesOn.current = false
     }
-  }, [isWriting, back])
+  }, [isWriting])
   const leave = (isAsked = false) => {
     // Without a name the page couldn't be found again, so the field stays and says so.
     if (isEmpty) return
@@ -79,6 +87,7 @@ export function NameInPlace({ writing, name, startsHere, back, onWriting, off }:
         if (event.key !== 'Enter' && event.key !== 'Escape') return
         event.preventDefault()
         goesBack.current = !isEmpty
+        goesOn.current = event.key === 'Enter' && isNew
         leave(event.key === 'Enter')
       }}
     >

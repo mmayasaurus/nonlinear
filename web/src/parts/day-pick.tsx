@@ -129,15 +129,16 @@ type DayRangeProps = Common & {
   least?: string
   /** It always has both days: neither can be taken away. A beginning after the end moves the end along. */
   isWhole?: boolean
+  fixedStart?: boolean
 }
 
 /** Two days that belong together: when something begins, and when it ends. It hangs on its
     button, and closes when the end is picked. */
-export function DayRange({ label, from, to, onChange, today, begin, least, isWhole = false, ...hung }: DayRangeProps) {
+export function DayRange({ label, from, to, onChange, today, begin, least, fixedStart = false, isWhole = false, ...hung }: DayRangeProps) {
   return (
     <Popup side="right top" {...hung} label={label} width={300}>
       {(close) => (
-        <TwoDays from={known(from)} to={known(to)} today={today} begin={begin} least={least} isWhole={isWhole} onChange={onChange} onEnd={close} />
+        <TwoDays from={known(from)} to={known(to)} today={today} begin={fixedStart ? 'to' : begin} fixedStart={fixedStart} least={least} isWhole={isWhole} onChange={onChange} onEnd={close} />
       )}
     </Popup>
   )
@@ -148,12 +149,13 @@ interface TwoDaysProps extends Pick<DayRangeProps, 'from' | 'to' | 'onChange'> {
   begin: End | undefined
   least: string | undefined
   isWhole: boolean
+  fixedStart: boolean
   onEnd: () => void
 }
 
 type End = 'from' | 'to'
 
-function TwoDays({ from, to, today: given, begin, least, isWhole, onChange, onEnd }: TwoDaysProps) {
+function TwoDays({ from, to, today: given, begin, least, isWhole, fixedStart, onChange, onEnd }: TwoDaysProps) {
   const today = useToday(given)
   const region = useLocale().locale
   const order = orderIn(region)
@@ -254,6 +256,7 @@ function TwoDays({ from, to, today: given, begin, least, isWhole, onChange, onEn
       >
         <TextField
           className="day-field"
+          isDisabled={fixedStart && which === 'from'}
           data-on={which === end || undefined}
           {...wrongIf(isOdd, `${wrong}${which}`)}
         >

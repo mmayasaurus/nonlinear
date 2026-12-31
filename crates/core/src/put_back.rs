@@ -479,6 +479,12 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     };
     settled.ended = end_all_after_going_back(&step_tx, &claim_note, claim_through)?;
     crew::end_everybodys(&step_tx, session_ids, after_event)?;
+    // Finish the gap once, after claims from the backup have ended.
+    let saved_at = match &way {
+        Way::GoBack { to, .. } => *to,
+        Way::ByHand { pending } => pending.last.unwrap_or(0),
+    };
+    crate::cycles::advance(&step_tx, Some(saved_at))?;
     // Keep unread messages, but don't repeat a notice from the backup's day.
     // A delayed restore can already have newer deliveries.
     step_tx.conn.execute(
@@ -648,14 +654,17 @@ pub(crate) struct Again {
 }
 
 /// What can be removed for good. Nobody of the crew ever is.
-const REMOVABLE: [TrashKind; 20] = [
+const REMOVABLE: [TrashKind; 23] = [
     TrashKind::Page,
     TrashKind::DocsFolder,
     TrashKind::Issue,
     TrashKind::Comment,
+    TrashKind::Link,
     TrashKind::File,
     TrashKind::Project,
     TrashKind::Template,
+    TrashKind::Initiative,
+    TrashKind::Milestone,
     TrashKind::Automation,
     TrashKind::HouseRule,
     TrashKind::Label,

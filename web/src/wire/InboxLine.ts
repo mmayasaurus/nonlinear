@@ -10,7 +10,11 @@ export type InboxLine = {
 /**
  * Where to answer a message. An issue room follows its issue when it moves.
  */
-room?: RoomId, id: number, 
+room?: RoomId, 
+/**
+ * The project that it is about, for an update.
+ */
+project?: number, id: number, 
 /**
  * When it happened, or happened last.
  */

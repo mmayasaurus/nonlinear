@@ -550,6 +550,22 @@ fn owner_ops() -> Vec<OwnerOp> {
         id: "1".into(),
     };
     vec![
+        OwnerOp::SaveMilestone {
+            from: None,
+            to: nonlinear_wire::MilestoneForm {
+                project: 1,
+                name: "The first half".into(),
+                ..Default::default()
+            },
+            before: None,
+        },
+        // The one that the calls of the agents left there.
+        OwnerOp::PublishUpdate {
+            project: 1,
+            draft: None,
+            health: nonlinear_wire::ProjectHealth::OnTrack,
+            text: "It goes on.".into(),
+        },
         OwnerOp::SettleNote {
             note: 1,
             settled: true,
@@ -716,6 +732,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveInitiative {
+            from: None,
+            to: nonlinear_wire::Initiative {
+                id: 0, name: "Goal".into(), goal: String::new(), projects: vec![], parent: None,
+            },
+        },
+        OwnerOp::CycleDates {
+            cycle: 1, from: ("2027-01-04".into(), "2027-01-10".into()),
+            starts_on: "2027-01-04".into(), ends_on: "2027-01-09".into(),
+        },
         OwnerOp::SaveAutomation {
             from: None,
             to: common::window_ops::automation("Welcome"),
@@ -777,6 +803,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 area: None,
                 priority: 0,
                 project: None,
+                milestone: None,
                 parent: None,
                 labels: Vec::new(),
                 done_means: Vec::new(),
@@ -784,6 +811,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 outside: false,
                 status: None,
                 owners: Vec::new(),
+                cycle: None,
                 starts_on: None,
                 due_on: None,
                 files: Vec::new(),
@@ -876,6 +904,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -883,6 +912,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -905,6 +935,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Next {
                 area: None,
                 limit: 5,
+            },
+            true,
+        ),
+        (Op::Roadmap, true),
+        (
+            Op::Cycles {
+                team: "TST".into(),
+                show: None,
             },
             true,
         ),
@@ -1211,6 +1249,21 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (
+            Op::ProjectPlan {
+                project: "1".into(),
+            },
+            true,
+        ),
+        (
+            Op::DraftUpdate {
+                project: "1".into(),
+                over: None,
+                health: nonlinear_wire::ProjectHealth::AtRisk,
+                text: "It waits.".into(),
+            },
+            false,
+        ),
         (Op::Folders, true),
         (
             Op::Folder {
@@ -1342,6 +1395,18 @@ async fn with_a_file(s: &Server) {
             },
         )
         .unwrap();
+    let project = NewProject {
+        team: "TST".into(),
+        name: "The project".into(),
+        goal: String::new(),
+        color: None,
+        state: None,
+        priority: 0,
+        lead: None,
+        starts_on: None,
+        due_on: None,
+    };
+    s.store.add_project(&owner_ctx(), project).unwrap();
     let id = s.issue("one").await;
     let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
@@ -1533,8 +1598,13 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
                 .unwrap()
                 .event;
         }
+        if let OwnerOp::PublishUpdate { draft, .. } = &mut op {
+            *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
+        }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // Cycles are off.
+            OwnerOp::CycleDates { .. } => 400,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
@@ -3095,6 +3165,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         area: None,
         priority: 0,
         project: None,
+        milestone: None,
         parent: None,
         labels: Vec::new(),
         done_means: Vec::new(),
@@ -3102,6 +3173,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         outside: false,
         status: None,
         owners: Vec::new(),
+        cycle: None,
         starts_on: None,
         due_on: None,
         files: vec![nonlinear_core::NewFile {
@@ -3888,6 +3960,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::TryAutomation(_)
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
+        | WindowOp::ProjectCourse { .. }
+        | WindowOp::ProjectDay { .. }
+        | WindowOp::ProjectUpdates { .. }
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }

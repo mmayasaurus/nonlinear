@@ -45,6 +45,11 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
       return of.crew === null
         ? { title: 'Unclaimed', mark: <Icon name="nobody" size={size} /> }
         : { title: whoName(of.crew), mark: <Face name={of.crew} known={known} size={size + 2} /> }
+    case 'cycle': {
+      const team = known.teams.find((one) => one.cycle_choices?.some(([id]) => id === of.cycle))
+      const cycle = team?.cycle_choices?.find(([id]) => id === of.cycle)
+      return { title: cycle ? `${known.teams.length > 1 ? team?.prefix ?? '' : ''} Cycle ${String(cycle[1])}`.trim() : of.cycle === null ? 'No cycle' : `Unavailable cycle #${String(of.cycle)}`, mark: <Icon name="cycle" size={size} /> }
+    }
     case 'project': {
       const project = known.projects.find(({ id }) => id === of.project)
       return { title: of.project === null ? 'No project' : (project?.name ?? 'Another project'), mark: <ProjectMark color={project?.color} size={size} /> }

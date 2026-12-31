@@ -330,8 +330,8 @@ fn a_name_that_was_changed_again_since_is_only_written_over_with_a_yes() {
     assert_eq!(called(&b), None);
     assert_eq!(
         undone.message,
-        "Your agents have no name for you again. The owner had another name since then, and \
-         that was written over. It was: Captain."
+        "Your agents have no name for you again. Undo overwrote a later edit \
+         (The owner, name). The value was “Captain”."
     );
 }
 

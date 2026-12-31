@@ -4,10 +4,12 @@ import type { Field } from '../wire/Field.ts'
 import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { Part } from '../wire/Part.ts'
 import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { prefixFrom } from '../screens/welcome/prefix.ts'
 import { lookPref } from '../theme/look.ts'
 import { callName, kindOf } from './calls.ts'
 import type { Draft } from './store.ts'
@@ -66,11 +68,11 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
-/** What a change wants once something else stands there. The rules for proof go out as a whole
-    table, and somebody picked one line of it: only that one goes onto what is there. */
+/** What a change wants once something else stands there. Proof and cycle settings go out as a whole.
+    Only the settings picked here replace what another window chose. */
 export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
-  if (field !== 'proof_rules' || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  if ((field !== 'proof_rules' && field !== 'cycles') || !isTable(from) || !isTable(to) || !isTable(now)) return to
   return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
 }
 
@@ -231,10 +233,64 @@ export function choiceOf(op: Op): string | undefined {
   return undefined
 }
 
+/** These forms send a whole value and show it again from a separate read. A new item
+    has no earlier version to check. Even the absence of an update draft is checked. */
+export function savedForm(op: Op): {
+  part: 'projects' | 'teams' | 'rules'
+  read: 'project_plan' | 'roadmap' | 'cycles' | 'automations' | 'house_rules'
+  thing: string
+  checks: boolean
+} | undefined {
+  if (typeof op === 'string') return
+  if ('draft_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.draft_update.project}`, checks: true }
+  if (!('owner' in op) || typeof op.owner === 'string') return
+  const { owner } = op
+  if ('publish_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.publish_update.project)}`, checks: true }
+  if ('cycle_dates' in owner) return { part: 'teams', read: 'cycles', thing: `cycle ${String(owner.cycle_dates.cycle)}`, checks: true }
+  if ('save_milestone' in owner) {
+    const { from, to } = owner.save_milestone
+    return { part: 'projects', read: 'project_plan', thing: `milestone ${String(to.id)}`, checks: from !== null }
+  }
+  if ('save_initiative' in owner) {
+    const { from, to } = owner.save_initiative
+    return { part: 'projects', read: 'roadmap', thing: `initiative ${String(to.id)}`, checks: from !== null }
+  }
+  if ('save_automation' in owner) {
+    const { from, to } = owner.save_automation
+    return { part: 'teams', read: 'automations', thing: `automation ${String(to.id)}`, checks: from !== null }
+  }
+  if ('save_house_rule' in owner) {
+    const { from, to } = owner.save_house_rule
+    return { part: 'rules', read: 'house_rules', thing: `house_rule ${String(to.id)}`, checks: from !== null }
+  }
+  return undefined
+}
+
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
+  const form = savedForm(op)
+  if (form) return [form.thing]
   if (typeof op === 'object') {
+    if ('answer_note' in op) return [`note ${String(op.answer_note.note)}`]
+    if ('add_note' in op) {
+      const { pin } = op.add_note
+      return ['lines' in pin ? `new note on ${pin.lines.issue}` : `new note on canvas ${String(pin.canvas.canvas)}`]
+    }
+    if ('owner' in op && typeof op.owner === 'object') {
+      const { owner } = op
+      if ('place_note' in owner) return [`note ${String(owner.place_note.note)}`]
+      if ('settle_note' in owner) return [`note ${String(owner.settle_note.note)}`]
+      if ('note_to_issue' in owner) return [`note ${String(owner.note_to_issue.note)}`]
+      if ('skip_automation' in owner) return [`automation ${String(owner.skip_automation.rule)}`]
+      if ('undo_automation' in owner) return [`automation ${String(owner.undo_automation.rule)}`]
+      if ('trash' in owner || 'put_back' in owner) {
+        const items = 'trash' in owner ? owner.trash : owner.put_back
+        return items.flatMap(({ kind, id }) =>
+          ['milestone', 'initiative', 'automation', 'house_rule', 'note'].includes(kind) ? [`${kind} ${id}`] : [],
+        )
+      }
+    }
     if ('write_page' in op) return [`page ${String(op.write_page.page)}`]
     if ('check_page' in op) return [`page ${String(op.check_page.page)}`]
     if ('page_wrong' in op) return [`page ${String(op.page_wrong.page)}`]
@@ -270,8 +326,11 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'pages' | 'usage' | 'chats' | 'canvases' | undefined {
+export function moreOf(op: Op): 'basics' | Part | undefined {
   if (typeof op === 'string') return undefined
+  const form = savedForm(op)
+  if (form) return form.part
+  if ('add_note' in op || 'answer_note' in op) return 'notes'
   if ('learn' in op) return 'brain'
   if ('new_page' in op || 'write_page' in op || 'check_page' in op || 'page_wrong' in op) return 'pages'
   if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return 'pages'
@@ -286,7 +345,9 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
-    if ('place_note' in op.owner || 'pause' in op.owner || 'go_on' in op.owner) return 'crew'
+    if ('place_note' in op.owner || 'settle_note' in op.owner || 'note_to_issue' in op.owner) return 'notes'
+    if ('skip_automation' in op.owner || 'undo_automation' in op.owner) return 'teams'
+    if ('pause' in op.owner || 'go_on' in op.owner) return 'crew'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }
@@ -442,6 +503,9 @@ export function writtenIn(op: Op): Written[] {
       // A name is already kept in the page draft. The other calls contain only choices.
       // The account was picked, and its family goes with it.
       if ('add_crew' in op.owner) return textsIn('', op.owner.add_crew, new Set([...picked, 'account_label', 'family']))
+      // As long as nobody writes another prefix, it was made from the name.
+      const team = 'add_team' in op.owner ? op.owner.add_team : 'add_team_like' in op.owner ? op.owner.add_team_like : undefined
+      if (team?.prefix === prefixFrom(team?.name ?? '')) return textsIn('', team, new Set([...picked, 'prefix']))
       if ('change_page' in op.owner || 'pause' in op.owner || 'go_on' in op.owner || 'undo_since' in op.owner) return []
     }
   }

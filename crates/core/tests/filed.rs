@@ -430,7 +430,7 @@ fn the_history_shows_no_undo_beside_a_filing() {
     assert!(of_the_agent.iter().all(|line| line.why_not.is_some()));
 }
 
-const HAPPENED: &str = "Something has changed on TST-1 since then. Move it to Trash instead. \
+const HAPPENED: &str = "You can’t undo creating TST-1 because it’s changed. Move it to Trash instead. \
                         You’ll see what else will move before you confirm.";
 
 /// What the owner has just filed can be taken back by the event that the filing answered, for

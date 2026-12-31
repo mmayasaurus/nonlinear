@@ -41,7 +41,7 @@ export function Course({ label, today, flow, asTable, height, until, onPick, off
         off={off}
       />
       {flow.emptied > 0 && (
-        <p className="plan-quiet">{flow.emptied === 1 ? '1 issue was' : `${number(flow.emptied)} issues were`} emptied from the trash and {flow.emptied === 1 ? 'isn’t' : 'aren’t'} counted here.</p>
+        <p className="plan-quiet">{flow.emptied === 1 ? '1 issue was' : `${number(flow.emptied)} issues were`} permanently removed from Trash{flow.frozen ? '. The counts haven’t changed.' : ` and ${flow.emptied === 1 ? 'isn’t' : 'aren’t'} counted here.`}</p>
       )}
     </>
   )

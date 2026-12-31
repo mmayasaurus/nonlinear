@@ -41,6 +41,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
     holds.pages > 0 && counted(holds.pages, kind === 'page' ? 'subpage' : 'page'),
     holds.projects > 0 && counted(holds.projects, 'project'),
     issues > 0 && counted(issues, 'issue'),
+    holds.milestones > 0 && counted(holds.milestones, 'milestone'),
+    holds.updates > 0 && counted(holds.updates, 'published update'),
     holds.canvases > 0 && counted(holds.canvases, 'canvas', 'canvases'),
     holds.notes > 0 && counted(holds.notes, 'note'),
     holds.files > 0 && counted(holds.files, 'file'),
@@ -88,8 +90,10 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return author === null ? 'Room message' : `Room message by ${who(author) ?? ''}`
     case 'comment':
       return `Comment${there}${author === null ? '' : `, by ${who(author) ?? ''}`}`
+    case 'initiative': return 'Initiative'
     case 'automation': return 'Automation'
     case 'house_rule': return 'Rule for agents'
+    case 'milestone': return 'Milestone'
     case 'template':
       return 'Issue template'
     case 'label': {

@@ -2927,7 +2927,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If the Mac slept over the end of two cycles, both are closed rightly.
 - Done: The numbers of a finished cycle never change.
 - Done: All other tests that the plan names for this task pass, too.
-- Question 1: In a cycle, does `non next` offer only what is in the cycle?
+- Question 1: In a cycle, are agents offered only what is in the cycle?
 - Pick: No, that comes first and then the rest
 - Choice: Yes, only that
 - Because: Otherwise agents stand still on Thursday.

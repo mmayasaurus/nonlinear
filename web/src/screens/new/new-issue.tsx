@@ -33,6 +33,7 @@ import type { NewIssue as WireNewIssue } from '../../wire/NewIssue.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
 import { typeName } from '../said/said.ts'
+import { cycleChoices } from '../issues/choices.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
@@ -241,8 +242,14 @@ function Writing({
   isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, addTeamHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, own, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
+  // A draft can outlive its cycle. Let the owner choose where to file it.
+  const team = basics.teams.find((one) => one.prefix === given.team)
+  const cycles = team?.cycles ? cycleChoices(team) : []
+  const expired = given.cycle && !cycles.some(({ id }) => id === given.cycle)
+  const fileOff = off ?? (expired ? 'This cycle is no longer available. Choose another cycle or No cycle.' : undefined)
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const needsTeam = basics.teams.length === 0 && addTeamHref !== undefined
+  const [asksTeam, setAsksTeam] = useState(false)
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
@@ -291,7 +298,7 @@ function Writing({
   const ticks: readonly boolean[] = listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS
   const canReadList = onReadList !== undefined
   const readProblem = listState ? listState.problem : (readError?.key === listKey ? readError.says : undefined)
-  const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList)
+  const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList && !needsTeam)
   const announced = listState
     ? (lines.length > 0 ? `${String(lines.length)} lines in the list` : '')
     : (hasLoaded ? loaded.announced : '')
@@ -361,7 +368,8 @@ function Writing({
   // Reopening a saved list draft (or switching team while in list mode) asks ReadList again.
   const { id: openDraftId, team: openTeam, description: openDescription } = draft
   useEffect(() => {
-    if (!isOpen || listState !== undefined || !isList || hasLoaded || !canReadList) return
+    // Without a team the list waits. It is read once there is one.
+    if (!isOpen || listState !== undefined || !isList || hasLoaded || !canReadList || needsTeam) return
     let active = true
     const answer = askList(openTeam, openDescription)
     if (!answer) return
@@ -393,7 +401,7 @@ function Writing({
     return () => {
       active = false
     }
-  }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList])
+  }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList, needsTeam])
 
   // All of it is there, so nothing is left to do with the draft but this. If some of it is gone, the
   // owner has to read which first.
@@ -454,7 +462,13 @@ function Writing({
     set(change)
     if (comes.current === from && canReadList && rests === undefined && hasLineBreak(text)) {
       const { id, team, title, description } = { ...draft, ...change }
-      setLanded({ id, team, from, text, title, description })
+      const paste = { id, team, from, text, title, description }
+      if (!needsTeam) setLanded(paste)
+      // Nobody can read a list for no team. The title has room for one line only, so the lines wait
+      // as a list until there is a team.
+      else if (from === 'title') onConvertToList?.(paste).catch(() => {
+        // The store says what isn't saved.
+      })
     }
     comes.current = undefined
   }
@@ -478,7 +492,7 @@ function Writing({
   )
   const tickedCount = selectedKeys.size
   const addLabel = tickedCount === 0 ? 'Add issues' : `Add ${countedIssues(tickedCount)}`
-  const addOff = off
+  const addOff = fileOff
     ?? (isReading ? 'Reading the list…' : undefined)
     ?? (readProblem !== undefined ? 'The list couldn’t be read' : undefined)
     ?? (tickedCount === 0 ? 'Select at least one line to add' : undefined)
@@ -517,13 +531,17 @@ function Writing({
       addButton.current?.focus()
       return
     }
-    const { issues, under } = toCreateMany(lines, ticks, draft, basics.labels)
+    const { issues, under } = toCreateMany(lines, ticks, draft, basics.labels, basics.projects)
     if (issues.length === 0) return
     onCreateMany?.(draft, { issues, under, anyway: anew || hasShownDuplicates(lines, ticks), anew })
   }
 
   const create = () => {
-    if (off !== undefined || isCreating) return
+    if (needsTeam) {
+      setAsksTeam(true)
+      return
+    }
+    if (fileOff !== undefined || isCreating) return
     if (hasTitle) onCreate(draft)
     else goTo(title.current)
   }
@@ -609,7 +627,9 @@ function Writing({
       {isList ? (
         <div className="new-issue-body new-issue-body-list">
           <span className="unseen" role="status">{announced}</span>
-          {isReading ? (
+          {needsTeam ? (
+            <p role="status" className="new-issue-list-state">These issues need a team. Choose “Add a team first” above.</p>
+          ) : isReading ? (
             <p role="status" className="new-issue-list-state">Reading the list…</p>
           ) : readProblem !== undefined ? (
             <div className="new-issue-list-error">
@@ -738,7 +758,7 @@ function Writing({
               </div>
             )}
             {coming}
-            <Picks draft={draft} set={set} basics={basics} more={more} />
+            <Picks draft={draft} set={set} basics={basics} more={more} cycles={cycles} />
           </div>
           {/* Beside what scrolls: nobody has to look for it. */}
           <div className="new-issue-list-said">
@@ -888,8 +908,9 @@ function Writing({
         )}
         {own}
         {coming}
-        <Picks draft={draft} set={set} basics={basics} more={more} />
+        <Picks draft={draft} set={set} basics={basics} more={more} cycles={cycles} />
         {refused !== undefined && <Refused what="It wasn’t filed.">{refused}</Refused>}
+        {asksTeam && needsTeam && <Refused what="Nothing was created.">This issue needs a team. Choose “Add a team first” above.</Refused>}
         <div role="status">
           {unsure !== undefined && (
             <p className="new-issue-filed">
@@ -952,7 +973,7 @@ function Writing({
         <span className="new-issue-another">
           <Switch label="Create another" isSelected={another} onChange={onAnother} />
         </span>
-        <Button look="primary" keys="⌘ Enter" isDisabled={!hasTitle} isPending={isCreating} off={off} onPress={create}>
+        <Button look="primary" keys="⌘ Enter" isDisabled={!hasTitle} isPending={isCreating} off={fileOff} onPress={create}>
           Create issue
         </Button>
       </footer>
@@ -1118,18 +1139,23 @@ function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps)
 }
 
 interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
+  cycles: ReturnType<typeof cycleChoices>
   set: (change: Partial<IssueDraft>) => void
 }
 
 /** What else is known about it already. All of it can stay empty. */
-function Picks({ draft, set, basics, more }: PicksProps) {
+function Picks({ draft, set, basics, more, cycles }: PicksProps) {
   const { team, startsOn, dueOn } = draft
   const moreButton = useRef<HTMLButtonElement>(null)
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
+  const milestones = basics.projects.find(({ id }) => id === draft.project)?.milestones ?? []
   // What the server takes by itself.
   const status = draft.status ?? statuses.find(({ kind }) => kind === 'todo')?.id ?? null
   return (
     <div className="new-issue-picks">
+      {(cycles.length > 0 || !!draft.cycle) && <Picker label="Cycle" none={draft.cycle ? 'Cycle unavailable' : 'Cycle'} icon="cycle"
+        choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={cycles.find(({ id }) => id === draft.cycle)?.id ?? null}
+        onChange={(id) => { set({ cycle: id || null }) }} />}
       <Picker
         label="Project"
         none="Project"
@@ -1137,9 +1163,21 @@ function Picks({ draft, set, basics, more }: PicksProps) {
         choices={[{ id: NO_PROJECT, name: 'No project' }, ...projectChoices(basics.projects, team)]}
         value={draft.project}
         onChange={(project) => {
-          set({ project: project === NO_PROJECT ? null : project })
+          set({ project: project === NO_PROJECT ? null : project, milestone: undefined })
         }}
       />
+      {milestones.length > 0 && (
+        <Picker
+          label="Milestone"
+          none="Milestone"
+          icon="goal"
+          choices={[{ id: NO_PROJECT, name: 'No milestone' }, ...milestones]}
+          value={milestones.some(({ id }) => id === draft.milestone) ? (draft.milestone ?? null) : null}
+          onChange={(milestone) => {
+            set({ milestone: milestone === NO_PROJECT ? undefined : milestone })
+          }}
+        />
+      )}
       <Picker
         label="Status"
         none="Status"

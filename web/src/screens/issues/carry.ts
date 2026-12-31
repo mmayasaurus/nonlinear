@@ -30,6 +30,7 @@ export function statusIn({ of }: Pick<Group, 'of'>, team: string, { teams }: Kno
 export const canCarry = ({ layout, groupBy }: View) => layout === 'board' && groupBy === 'status'
 
 const orderLead: Record<Exclude<SortBy, 'hand'>, string> = {
+  cycle: 'Cards are sorted by cycle.',
   priority: 'The most urgent ones come first, so cards keep their places.',
   updated: 'The last changed ones come first, so cards keep their places.',
   created: 'The newest ones come first, so cards keep their places.',

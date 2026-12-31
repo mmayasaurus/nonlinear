@@ -1032,9 +1032,10 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
     assert_eq!(
         a.does(&["projects"]),
         format!(
-            "Project {alpha} of TST, planned, 0 open issues. It is called:\n> alpha\n\nProject \
-             {beta} of TST, started, 2 open issues. It is called:\n> Beta\n\nAssign an issue to a \
-             project with non edit ID --project NUMBER\n"
+            "Project {alpha} · TST · planned · 0 open issues:\n> alpha\n\nProject \
+             {beta} · TST · started · 2 open issues:\n> Beta\n\nAssign an issue to a \
+             project with non edit ID --project NUMBER\nSee milestones and the latest update \
+             with non projects NUMBER\n"
         )
     );
     let line = json!({ "id": beta, "team": "TST", "name": "Beta", "state": "started", "open": 2, "outside": false });

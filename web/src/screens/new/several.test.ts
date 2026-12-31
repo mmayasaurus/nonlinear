@@ -65,7 +65,7 @@ test('toCreateMany sends only ticked lines, remaps under, and lets the core inhe
     files: [{ sha: 'a'.repeat(64), name: 'spec.txt' }],
   }
 
-  const { issues, under } = toCreateMany(lines, initialTicks(lines), draft, labels)
+  const { issues, under } = toCreateMany(lines, initialTicks(lines), draft, labels, [])
   expect(issues.map(({ title }) => title)).toEqual(['First parent', 'Kept part', 'Grandchild', 'Second parent'])
   expect(under).toEqual([null, 0, 1, null])
 

@@ -37,10 +37,19 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
         Field::Type => column("type")?,
         Field::Area => column("area")?,
         Field::Priority => column("priority")?,
+        Field::Cycle => column("cycle_id")?,
         Field::Estimate => column("estimate")?,
         Field::StartsOn => column("starts_on")?,
         Field::DueOn => column("due_on")?,
         Field::Project => column("project_id")?,
+        Field::Milestone => conn.query_row(
+            &format!(
+                "SELECT {} FROM issues i WHERE i.id = ?1",
+                crate::milestones::SHOWN
+            ),
+            [issue.id],
+            |r| Ok(json!(r.get::<_, Option<i64>>(0)?)),
+        )?,
         Field::ProofLevel => column("proof_level")?,
         Field::Order => column("board_order")?,
         Field::Status => conn.query_row(
@@ -132,6 +141,10 @@ pub(crate) fn as_seen(
         Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
             Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
         }
+        // One of another project or in the trash doesn't show, and somebody may have chosen it since.
+        Field::Milestone if let Purpose::TakeBack { event, .. } = purpose => {
+            Ok(milestone_is_from(conn, issue.id, event)?)
+        }
         // Whoever would end a claim by it has to have seen that claim.
         Field::Status => {
             if !(there(from)? || there(to)?) {
@@ -207,6 +220,19 @@ pub(crate) fn set(
         Field::Type => ("type", to.clone()),
         Field::Area => ("area", to.clone()),
         Field::Priority => ("priority", to.clone()),
+        Field::Cycle => {
+            if let Some(id) = to.as_i64() {
+                // Undo can put an issue back where it waited for a decision.
+                // The event that closed the cycle still fixes its results.
+                crate::cycles::check(
+                    tx,
+                    issue.team,
+                    id,
+                    matches!(purpose, Purpose::TakeBack { .. }).then_some(issue.id),
+                )?;
+            }
+            return crate::cycles::assign(tx, issue.id, to.as_i64(), None);
+        }
         Field::Estimate => ("estimate", to.clone()),
         Field::StartsOn => ("starts_on", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
@@ -227,6 +253,7 @@ pub(crate) fn set(
             }
             ("project_id", to.clone())
         }
+        Field::Milestone => return set_milestone(tx, issue, rule, to.as_i64(), purpose),
         Field::Touches => {
             let (before, after) = (now(tx.conn, issue, field)?, to.clone());
             if before != after {
@@ -453,6 +480,71 @@ fn set_parent(
         .note("parent", before, after)
         .field(Field::Parent, shows, now(tx.conn, issue, Field::Parent)?)
         .save(tx, rule.event)
+}
+
+/// As with a parent, there may be one that doesn't show: that of the project before, or one in the trash. Whoever
+/// says that there should be none doesn't see it, and the way back keeps it.
+fn set_milestone(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    to: Option<i64>,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    let shows = now(tx.conn, issue, Field::Milestone)?;
+    let to = match (to, purpose) {
+        // What a change is taken back to can be one of the project before, too.
+        (Some(milestone), Purpose::TakeBack { .. }) => {
+            let sql = "SELECT emptied_at IS NOT NULL FROM milestones WHERE id = ?1";
+            if tx.conn.query_row(sql, [milestone], |r| r.get(0))? {
+                return Err(CoreError::NotFound(format!(
+                    "The milestone that {} had was removed for good.",
+                    issue.name
+                )));
+            }
+            to
+        }
+        (Some(milestone), Purpose::Change) => {
+            let project = issue.column(tx.conn, "project_id")?.as_i64();
+            crate::milestones::fits_issue(tx.conn, milestone, project, &issue.name)?;
+            to
+        }
+        (None, Purpose::Change) if shows.is_null() => return Ok(()),
+        (None, Purpose::Change) => None,
+        // The one that didn't show before that, unless it was removed for good.
+        (None, Purpose::TakeBack { event, .. }) => tx.conn.query_row(
+            "SELECT (SELECT id FROM milestones WHERE id = before ->> 'milestone' AND emptied_at IS NULL)
+             FROM events WHERE id = ?1",
+            [event],
+            |r| r.get(0),
+        )?,
+    };
+    let (before, after) = (issue.column(tx.conn, "milestone_id")?, json!(to));
+    if before == after {
+        return Ok(());
+    }
+    issue.store(tx, "milestone_id", &after)?;
+    touch(tx, issue.id)?;
+    issue
+        .said()
+        .note("milestone", before, after)
+        .field(
+            Field::Milestone,
+            shows,
+            now(tx.conn, issue, Field::Milestone)?,
+        )
+        .save(tx, rule.event)
+}
+
+/// Whether an issue has the milestone that an event left it with, or already the one from before it, also if that
+/// doesn't show. One that was removed for good is gone from the issue.
+fn milestone_is_from(conn: &Connection, issue: i64, event: i64) -> Result<bool, CoreError> {
+    let sql =
+        "SELECT milestone_id IS after ->> 'milestone' OR milestone_id IS before ->> 'milestone'
+                   OR milestone_id IS NULL AND EXISTS(SELECT 1 FROM milestones gone
+                       WHERE gone.id = after ->> 'milestone' AND gone.emptied_at IS NOT NULL)
+               FROM issues, events WHERE issues.id = ?1 AND events.id = ?2";
+    Ok(conn.query_row(sql, [issue, event], |r| r.get(0))?)
 }
 
 /// Whether an issue still has the parent that an event left it with, also if that is in the

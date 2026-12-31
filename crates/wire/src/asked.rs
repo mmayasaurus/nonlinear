@@ -45,6 +45,10 @@ pub struct NewIssue {
     #[serde(default)]
     pub priority: u8,
     pub project: Option<i64>,
+    /// The number of a milestone of that project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub milestone: Option<i64>,
     /// The parent issue's ID.
     pub parent: Option<String>,
     /// Each written as `Name` or `Group › Name`.
@@ -71,6 +75,9 @@ pub struct NewIssue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub starts_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub cycle: Option<i64>,
     /// A day such as `2026-12-31`.
     #[serde(default)]
     pub due_on: Option<String>,

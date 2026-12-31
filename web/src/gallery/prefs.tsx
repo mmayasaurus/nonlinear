@@ -178,7 +178,7 @@ const issues: Record<string, { title: string; href: string }> = {
 }
 
 const holds: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, canvases: 0, notes: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, pages: 0, milestones: 0, updates: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, canvases: 0, notes: 0, facts: 0, messages: 0,
 }
 /** The line of the made-up history that put it there: 903 for number 3. */
 const lineOf = (id: string) => 900 + Number(id.replace('TST-', ''))
@@ -675,10 +675,12 @@ function FirstAccounts({ found = accounts, signingIn, looking = false, onChange,
   )
 }
 
-function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName'>) {
+function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName' | 'face' | 'onFace' | 'picked' | 'onPicked'>) {
   const [name, setName] = useState('')
+  const [face, setFace] = useState('')
+  const [picked, setPicked] = useState('')
   const [linksNon, setLinksNon] = useState(true)
-  return <Alone><StartAgent {...props} name={name} onName={setName} linksNon={linksNon} onLinksNon={setLinksNon} /></Alone>
+  return <Alone><StartAgent {...props} face={face} onFace={setFace} picked={picked} onPicked={setPicked} name={name} onName={setName} linksNon={linksNon} onLinksNon={setLinksNon} /></Alone>
 }
 
 /** The last step, before it is known which AI programs are on this Mac. */

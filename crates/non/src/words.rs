@@ -327,8 +327,9 @@ pub(crate) fn nothing_next(non: &str, in_an_area: bool) -> String {
         "No work to claim right now.".into()
     };
     format!(
-        "{first}\nThis list excludes issues claimed by others, blocked, stuck, in the backlog, \
-         waiting for an answer or in a project the owner paused. List all open issues with {non} list --limit 0"
+        "{first}\nOnly unclaimed work and reviews you can take on your teams appear here. \
+         New work excludes Triage, Backlog, owner-only work, paused projects and issues that \
+         are blocked, stuck or waiting for an answer. See all open issues with {non} list --limit 0"
     )
 }
 

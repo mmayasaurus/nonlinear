@@ -4,7 +4,7 @@
 
 **Goal:** The owner decides what work begins and in which order, and sees at any moment where a project really stands, without reading every issue that the agents write.
 
-**Architecture:** Nothing here is a second truth. What stood where on an earlier day is counted from the history, which nobody can change, so no snapshot is ever kept. Rules are the conditions of a saved view plus changes that `edit` already knows; they run inside the same change that set them off. A milestone, a cycle and an initiative are only new things to sort issues and projects by. One table says in which order `next` offers work, and every part of this stage that touches the order changes that table and nothing else.
+**Architecture:** Nothing here is a second truth. Daily progress comes from history. A cycle keeps its final counts when it ends, even after Trash is emptied. Rules are the conditions of a saved view plus changes that `edit` already knows; they run inside the same change that set them off. A milestone, a cycle and an initiative are only new things to sort issues and projects by. One table says in which order `next` offers work, and every part of this stage that touches the order changes that table and nothing else.
 
 **Tech Stack:** as in 1b and stage 4. **No new library.** Days and time zones: jiff, which the core has already. The lines of the graph are drawn as in 1b's "Usage and stats".
 
@@ -54,8 +54,8 @@ One table, in `next.rs`. Answered questions and waiting checks stay at the top, 
 |---|---|---|
 | 1 | Urgent first | 1a |
 | 2 | Issues whose project waits for another project come last | Task 8 |
-| 3 | Priority | 1a |
-| 4 | In the running cycle | Task 15 |
+| 3 | In the running cycle | Task 15 |
+| 4 | Priority | 1a |
 | 5 | In the project's present milestone | Task 8 |
 | 6 | Oldest first | 1a |
 
@@ -65,7 +65,7 @@ Left out completely, at first: Triage, projects in draft, paused projects. `next
 
 | Choice | Ways, and what each costs | Pick |
 |---|---|---|
-| Earlier days: keep or count | **A snapshot at the end of a cycle,** as Linear does: quick, but the list and the numbers drift apart. **Count from the history:** some milliseconds, and always the same answer, because `events` can't be changed | Count |
+| Earlier days: keep or count | Count from history while work is in progress. Keep the daily counts and issue numbers when a cycle ends. | Keep finished cycles |
 | How to count back | Play the history from the beginning: `issue.create` doesn't say which project or priority an issue began with. **Go back from today:** the value on a day is the `before` of the first change after it, or today's value if there was none | Back from today |
 | Issues without an estimate | Linear can count them as the team's default. **Say it:** "31 points, and 6 without an estimate" | Say it: a default would be a made-up number |
 | When rules run | After the change, by a job that remembers how far it got: a mark to keep, and for a moment an issue stands in the wrong place. **Inside the change:** all at once, one undo for all of it. A rule that fails is rolled back alone (a savepoint) and never stops the agent's change | Inside |
@@ -308,6 +308,7 @@ OwnerOp::{AddMilestone, MilestoneToProject { milestone }, ProjectWaits { project
 // milestones(…, trashed_at)   issues.milestone_id   project_links(first_id, then_id, PRIMARY KEY)   projects.due_by TEXT NOT NULL DEFAULT 'day'
 ```
 `due_on` is always the last day of the time that was meant. The **present** milestone is the first one in order that isn't finished.
+**As built (2026-12-31):** one call, `OwnerOp::SaveMilestone { from, to, before }`, adds, changes and orders, as `SaveTemplate` does, and the general trash call removes. `due_by` belongs to a milestone and not to a project. A project that waits is an edit of `Field::WaitsFor`, and moving its days is an edit of both dates. An issue keeps the number of its milestone when it goes to another project, and it only counts in its own, so undo brings it back by itself. The parts of an issue and the issue above them all count, so that the number is the same as in the list that it opens.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 an_issue_is_only_in_a_milestone_of_its_own_project()       // another project or team takes it out, in the same change, and one undo brings it back
@@ -341,6 +342,7 @@ pub fn pace(flow: &Flow, rested: &[Date], least: Option<u32>, today: Date) -> Re
 pub struct Pace { pub weeks: u32, pub rested: u32, pub early: Date, pub late: Option<Date> }     pub enum NoPace { TooShort { weeks: u32 }, MoreComesThanGoes { in_: f64, out: f64 }, NothingLeft }
 pub fn day_of(at: Ms, zone: &TimeZone) -> Date      pref "days.zone"
 ```
+**As built for a project (2026-12-31):** `course.rs` with `WindowOp::{ProjectCourse, ProjectDay}`. The forecast is worked out in the window (`project/pace.ts`), from the points that the core gives.
 **How to go back:** for each field that decides (status, team, project, milestone, cycle, estimate, trash; for a filter also those it asks about), the value at the end of a day is `before` of the first event about it after that day, or today's value if there is none. An issue exists from `created_at` on. `issue.create` holds only number and title, so playing the history forward doesn't work.
 **What can be one day off:** tokens were put on a day when they were read, by the time zone that the Mac had then, and only the day is kept (`token_days`). If the Mac was in another zone before `days.zone` came, those days stay as they are.
 **What isn't known:** an issue from Linear has `created_at` and `finished_at`, but its older changes are lines to read and not events (1c). So before the last import that touched it `begun` is `None`, and `all` and `done` are right only for the project that it is in today; `Flow` says from which day on it is exact. An issue emptied from the trash has no fields left in the history; it is in `emptied` and in no point.
@@ -372,6 +374,7 @@ impl Store { pub fn facts(&self, of: &Scope, from_event: i64, to_event: i64) -> 
 Op::{Facts { project }, DraftUpdate { project, health, text }};  OwnerOp::{PublishUpdate { draft, health, text }, UpdateEvery { of: About, weeks: Option<u16>, weekday, old_after: Option<u16> }}      enum About { Project(i64), Initiative(i64) }    // Task 16 brings the second
 // updates(id, project_id, initiative_id, health, text, facts, facts_form, drafted_by, published_by, at, state CHECK(state IN ('draft','out')), trashed_at)
 ```
+**As built (2026-12-31):** the overview is one answer, `Op::ProjectPlan { project }`, with the count since the last update in it, so there is no `Op::Facts`. `OwnerOp::PublishUpdate` names the project and the draft that was seen, and is refused if there is another one by then. A published update can't be undone or go to Trash. `non projects "Shop"` prints the count and the last update, and `non update` only drafts.
 Commands: `non update "Shop"` prints the count, the last update, and where people and agents talked about the project since then (its room, once stage 5 is in); `non update "Shop" --health at-risk --text -` saves a draft.
 `facts` is kept with the update as it was counted, with the number of its form, because the reader must find what was read. The free text that `projects.health` holds since 1a stays as a note until the first update; from then on the health of a project is that of its last published one.
 - [ ] **Step 1: Write the failing tests:** `each_number_names_its_issues`; `finished_and_reopened_is_not_done`; `the_count_begins_where_the_last_one_ended` (by event, not by the clock: nothing twice, nothing missed); `an_agent_drafts_and_never_publishes` (at first; with the owner's tick it can, and the update says who did); `a_draft_says_what_happened_since_it_was_written` ("3 more were finished since"); `on_track_beside_a_late_step_shows_both`; `the_lead_hears_when_one_is_due` (at its next action; without a lead the orchestrator, else the owner; a whole round without a draft becomes one line in the owner's inbox); `it_is_asked_for_only_while_the_project_runs` (not paused, not a draft, not in the trash, and never on the day after an update); `an_old_one_says_how_old_it_is` ("On track, said 24 days ago", in words, and gray once the next one has been due for three days); `what_was_said_in_the_room_is_named_and_never_counted`; `a_word_about_an_update_goes_to_the_room_with_a_link` (the update itself stays as it was); `a_link_without_a_day_goes_by_the_pace` ("By its pace it ends 9 days too late", called a guess, where Task 8 says "not known"); `a_changed_update_keeps_what_it_said` (history); `an_update_can_be_reacted_to_and_answers_nothing`.
@@ -420,18 +423,12 @@ Commands: `non votes`, `non vote TST-12 5 --why "two screens and a table"`, `non
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: add recurring issues and votes"`
 
 ### Task 15: Core and `non`: cycles
-**Files:** Create: `crates/core/src/cycles.rs`, `NNNN_cycles.sql`. Modify: `next.rs`, `moved_issues.rs`, `store.rs` (`tick`), `inbox.rs`, `rows.rs`. Test: `crates/core/tests/cycles.rs`. **Waits for:** Tasks 8, 9 and 12
+**First working version (#0).** `crates/core/src/cycles.rs`, `migrations/0029_cycles.sql`, `crates/wire/src/planning.rs`, `crates/core/tests/cycles.rs`. The store runs `cycles::advance` during housekeeping. Dates use the Mac’s local calendar. A cycle keeps its daily counts and issue numbers when it ends. Starting early cannot be undone. Turning cycles back on the same day resumes the same work. Restoring a backup moves open work directly to the current cycle and sends one notice per affected team. A longer cycle shortens the next one. When a cycle ends with open work, one Inbox line reports the move or asks the owner to review it. The owner can remove issues one at a time. Automatic carryover has no single Undo yet.
 
-**Interfaces. Produces:**
-```rust
-pub struct CycleSettings { pub on: bool, pub weeks: u8, pub weekday: Weekday, pub rest_weeks: u8, pub ahead: u8, pub adds_begun: bool, pub adds_done: bool }   // 1 to 8 weeks, up to 15 ahead
-pub struct Cycle { pub id: i64, pub team: String, pub number: u32, pub name: Option<String>, pub note: String, pub starts_on: Date, pub ends_on: Date, pub state: CycleState }  // Next, Running, Over
-Field::Cycle (an issue's);  What::Cycle(i64);  OwnerOp::{SetCycles, BeginNow { cycle }, EndToday { cycle }};  Op::Cycles { team }
-pub struct Came { pub at_start: Vec<String>, pub later: Vec<String>, pub in_the_break: Vec<String> }      // in_the_break: done in the break after it
-impl Store { pub fn came(&self, cycle: i64) -> Result<Came, CoreError>; }
-pub fn usual(over: &[Sum]) -> Option<(u32, u32)>                                            // pure: least and most of the last three that had any issue
-// cycles(id, team_id, number, name, note, starts_on, ends_on, ended_at)   issues.cycle_id   teams.cycles TEXT
-```
+**Interfaces in use.** `Field::Cycles` on a team takes `null` for off or `CycleSettings { weeks, weekday, ahead, carry }` (Sunday is zero, 1–8 weeks, 1–15 ahead). `Field::Cycle` and `NewIssue.cycle` take a cycle ID. `Op::Cycles { team, show }` gives daily counts and changes for the selected cycle (zero for the current one), plus summaries for the other cycles. Omitting `show` gives full details for all cycles. `OwnerOp::CycleDates` takes the dates shown and both new dates. Agents read with `non cycles --team TST`.
+
+**Further work.** The cases below describe the full plan. Breaks, notes and rules for adding work automatically have no settings yet. Extend the existing checks only where a regression could otherwise go unnoticed.
+
 **With teams under teams** (9f, Task 7) an issue can be in a cycle of a team above its own, and a team that takes its cycles from above makes none. So whatever asks for "the team's cycles" asks one function, which 9f changes.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -448,20 +445,19 @@ the_past_cant_be_moved();  beginning_the_next_one_early_ends_this_one();  turnin
 begun_without_a_cycle_joins_it_if_the_team_says_so();  another_team_takes_it_out_of_the_cycle()
 open_parts_go_along()                                      // those of the same team that are in no other cycle
 a_recurring_one_joins_the_cycle_of_its_due_day()
-next_offers_the_running_cycle_first();  an_agent_sees_the_cycle_and_cant_change_it()
+next_offers_urgent_then_the_running_cycle();  an_agent_sees_the_cycle_and_cant_change_it()
 usual_is_what_was_really_done()                            // fewer than three: "Not known yet"; a cycle without any issue doesn't count; never a guess from the number of agents
 ```
 - [ ] **Step 2: Run, implement, run.** Expected: 18 passed. There is no "success" in percent: Linear counts begun work as a quarter done, and that quarter is made up. We say "12 of 20 done, 3 begun". **Commit.** `git commit -m "core: add cycles"`
 
 ### Task 16: Core and `non`: initiatives
-**Files:** Create: `crates/core/src/initiatives.rs`, `NNNN_initiatives.sql`. Modify: `updates.rs`, `facts.rs`, `past.rs`, `trash.rs`, `search.rs`, `brief_parts.rs`. Test: `crates/core/tests/initiatives.rs`. **Waits for:** Task 10
+**First working version (#0).** `crates/core/src/initiatives.rs`, the same `0029_cycles.sql` and `cycles.rs` tests as Task 15. `Initiative { id, name, goal, parent, projects }` belongs to the workspace. It has one optional parent. Projects can belong to several initiatives. `OwnerOp::SaveInitiative { from, to }` checks what the owner saw. `Op::Roadmap` and `non roadmap` list goals, project dates and counts. Undoing creation sets `trashed_at` and keeps the links. Restore initiatives from Trash with their links. Emptying Trash clears their text and links and keeps the projects. Agent briefs include goals from the project’s active initiatives. Updates, health and search remain.
 
-**Interfaces. Produces:** `Initiative { id, name, goal, note, color, state, priority, labels, due_on, due_by, parent: Option<i64>, position, health, projects: Vec<i64> }` (`note`: a longer text, also with links to pages), `enum InitiativeState { Idea, Planned, Running, Done, Canceled }`; `OwnerOp::{AddInitiative, InInitiative { project, initiative, on }}`; `What::Initiative(i64)`; `TrashKind::Initiative`; tables `initiatives`, `initiative_parents`, `initiative_projects`, `initiative_labels`. The window gives an initiative one parent. The table can hold more, so Task 20 changes none. `UpdateEvery` takes one from here on. An initiative belongs to the whole workspace, not to a team.
 - [ ] **Step 1: Write the failing tests:** `a_project_can_be_in_two_and_counts_once_in_each`; `the_upper_one_holds_the_projects_of_the_lower_ones` (five deep and fifty deep, no circle; from the sixth on it says that it can get slow); `its_course_is_the_sum_of_its_projects` (`flow`; a project that joined later counts from the day it joined); `its_health_is_said_by_somebody_and_never_worked_out` (beside it: "2 on track, 1 at risk, 1 without an update, 1 finished": one that is finished or paused is said as that and not by the health it had last, one whose health is old counts as without an update, canceled ones and drafts aren't named); `an_agent_reads_the_goal_in_its_brief` (one line, only if there is one); `a_draft_project_isnt_named_to_an_agent`; `a_step_that_becomes_a_project_stays_in_its_initiatives`; `in_the_trash_its_projects_stay`; `undo_and_search_know_it`.
 - [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Commit.** `git commit -m "core: add initiatives"`
 
 ### Task 17: Web: cycles, the roadmap, and days for your calendar
-**Files:** Create: `web/src/screens/{cycles,initiatives}/`, `crates/core/src/calendar_file.rs`. Test: `web/tests/{cycles,initiatives}.spec.ts`, `crates/core/tests/calendar_file.rs`. **Waits for:** Tasks 1 (fourth group), 11, 15, 16
+**Live pages (#0).** The gallery pages are connected by `web/src/screens/{cycles,initiatives}/screen.tsx`. The routes are `/team/:team/cycles` and `/roadmap`. They reuse the issue list, board, history graph, timeline and date controls. The browser check is in `web/tests/real-teams.spec.ts`. The calendar file is a separate, later step.
 
 **Interfaces. Produces:** `CalendarDay { uid: String, title: String, starts_on: Date, ends_on: Date }`, both days included; `calendar_file(days: &[CalendarDay], now: Ms) -> String`, pure, in the form that calendar programs read (`.ics`, RFC 5545); `WindowOp::DaysForCalendar { ticked }`. It is saved as 1b saves an attached file. So this opens no way to the internet.
 - [ ] **Step 1: Write the failing browser tests:** "Cycles" and "Roadmap" have a line in the sidebar under "All issues", each only where it is on; the page Roadmap calls one goal an "Initiative", with the little "i"; the running cycle is a list or a board like any other, with the graph beside it, and says how many were in it at the start and how many came later; the next one says "You usually finish 9 to 14" and shows when more is planned; an issue gets its cycle with `⇧C`, by dragging, or for twenty at once; a finished cycle shows what moved on, with "Take it out again" beside each; a break has its own days; dates move with the mouse and the keyboard and can't go into the past; initiatives as a list that folds, with health, milestones and projects, and on the timeline; dragging one under another, or `⇧⌘P`; each opens its projects; the graph has one line for each project, one of which can be brought forward; an update of an initiative is made as that of a project; "Save days for your calendar" lists what will be in the file, and says "This is how it is today. Save it again after a change" and "Your calendar may send it to its company".

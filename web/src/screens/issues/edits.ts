@@ -30,8 +30,16 @@ export function toPriority(rows: readonly IssueRow[], priority: number): Edit[] 
   return rows.filter((row) => row.priority !== priority).map((row) => edit(row, 'priority', row.priority, priority))
 }
 
+export function toCycle(rows: readonly IssueRow[], cycle: number | null): Edit[] {
+  return rows.filter((row) => (row.cycle ?? null) !== cycle).map((row) => edit(row, 'cycle', row.cycle ?? null, cycle))
+}
+
 export function toProject(rows: readonly IssueRow[], project: number | null): Edit[] {
   return rows.filter((row) => row.project !== project).map((row) => edit(row, 'project', row.project, project))
+}
+
+export function toMilestone(rows: readonly IssueRow[], milestone: number | null): Edit[] {
+  return rows.filter((row) => (row.milestone ?? null) !== milestone).map((row) => edit(row, 'milestone', row.milestone ?? null, milestone))
 }
 
 /** Adds an owner to the others, or takes one off. */
@@ -122,7 +130,9 @@ function ownSent(changes: readonly Edit['changes'][number][]): Map<string, JsonV
 /** Whether an issue is by now as it was sent. */
 export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   return changes.every(({ field, to }) => {
+    if (field === 'cycle') return (row.cycle ?? null) === to
     if (field === 'flagged') return row.flags.includes('flagged') === to
+    if (field === 'milestone') return (row.milestone ?? null) === to
     if ((field as string) === 'own') return isOwnAsSent(row, to)
     if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
     const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as Diff]
@@ -159,7 +169,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // These have to stay the same unless we asked for them. Even a count can change a card's
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
-  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'project', 'parent', 'owners', 'labels',
+  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'cycle', 'project', 'milestone', 'parent', 'owners', 'labels',
   'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 
@@ -224,5 +234,6 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
     })
     if (JSON.stringify(left(before)) !== JSON.stringify(left(row))) return false
   }
-  return named.every((field) => sent.has(field) || isSame(field))
+  // A milestone goes and comes with its project.
+  return named.every((field) => sent.has(field) || (field === 'milestone' && sent.has('project')) || isSame(field))
 }

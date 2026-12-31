@@ -183,7 +183,9 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::Font => "fonts",
         TrashKind::Template => "templates",
         TrashKind::Automation => "automations",
+        TrashKind::Initiative => "initiatives",
         TrashKind::HouseRule => "house_rules",
+        TrashKind::Milestone => "milestones",
     };
     let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
     texts(b, &sql)
@@ -907,7 +909,7 @@ fn has_the_name(why: &str) -> bool {
 
 /// A filing isn't taken back once something has happened to the issue, whoever did it.
 fn has_happened(why: &str) -> bool {
-    why.starts_with("Something has changed on ")
+    why.starts_with("You can’t undo creating ")
         && why.ends_with(
             " Move it to Trash instead. You’ll see what else will move before you confirm.",
         )

@@ -161,6 +161,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Mcp
         | Command::Next { .. }
         | Command::Fields { .. }
+        | Command::Cycles { .. }
+        | Command::Roadmap
         | Command::Automations { .. }
         | Command::Templates { .. }
         | Command::Rules
@@ -174,7 +176,7 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: None | Some(crate::args::PageCommand::Versions { .. }),
             ..
         }
-        | Command::Projects
+        | Command::Projects { .. }
         | Command::Mine
         | Command::View { .. }
         | Command::Rooms
@@ -212,6 +214,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Triage { what: Some(_), .. }
         | Command::Create { .. }
         | Command::Edit { .. }
+        | Command::Update { .. }
         | Command::Learn { .. } => true,
     }
 }
@@ -790,6 +793,71 @@ impl Ready {
                     },
                 )
             }
+            Command::Cycles { team } => self.look(
+                command,
+                Op::Cycles {
+                    team: team.clone(),
+                    show: None,
+                },
+                |_, all: Vec<nonlinear_wire::Cycle>| {
+                    if all.is_empty() {
+                        return "No cycles for this team.".into();
+                    }
+                    all.into_iter()
+                        .map(|c| {
+                            let state = match c.state {
+                                nonlinear_wire::CycleState::Next => "Upcoming",
+                                nonlinear_wire::CycleState::Running => "Current",
+                                nonlinear_wire::CycleState::Over => "Finished",
+                            };
+                            let ids = c.at_start.into_iter().chain(c.later).collect::<Vec<_>>();
+                            format!(
+                                "{} · Cycle {} · {} to {} · {} of {} done  {}",
+                                state,
+                                c.number,
+                                c.starts_on,
+                                c.ends_on,
+                                c.completed,
+                                c.total,
+                                ids.join(" ")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
+            Command::Roadmap => {
+                self.look(command, Op::Roadmap, |_, map: nonlinear_wire::Roadmap| {
+                    if map.projects.is_empty() && map.initiatives.is_empty() {
+                        return "No projects or initiatives yet.".into();
+                    }
+                    let mut lines = Vec::new();
+                    for goal in map.initiatives {
+                        let projects = goal.projects.iter().map(i64::to_string).collect::<Vec<_>>();
+                        let mut line = format!("Initiative {}", goal.id);
+                        if let Some(parent) = goal.parent {
+                            line.push_str(&format!(" under initiative {parent}"));
+                        }
+                        if !projects.is_empty() {
+                            line.push_str(&format!(" · Projects {}", projects.join(", ")));
+                        }
+                        lines.push(format!("{line}\n{}", quoted_from(&goal.name, false)));
+                        if !goal.goal.is_empty() {
+                            lines.push(quoted_from(&goal.goal, false));
+                        }
+                    }
+                    for p in map.projects {
+                        lines.push(format!(
+                            "Project {} · {} to {}\n{}",
+                            p.id,
+                            p.starts_on.as_deref().unwrap_or("No start date"),
+                            p.due_on.as_deref().unwrap_or("no end date"),
+                            quoted_from(&p.name, p.outside)
+                        ));
+                    }
+                    lines.join("\n")
+                })
+            }
             Command::Automations { team } => self.look(
                 command,
                 Op::Automations { team: team.clone() },
@@ -972,13 +1040,42 @@ impl Ready {
             | Command::Folder { .. }
             | Command::Pages { .. }
             | Command::Page { .. } => self.pages(command),
-            Command::Projects => {
+            Command::Projects { name } if !name.is_empty() => {
+                let op = Op::ProjectPlan {
+                    project: name.join(" "),
+                };
+                self.look(command, op, |show, plan: nonlinear_wire::ProjectPlan| {
+                    show.project_plan(&plan)
+                })
+            }
+            Command::Update {
+                project,
+                health,
+                text,
+            } => {
+                use nonlinear_wire::ProjectHealth;
+                let op = Op::DraftUpdate {
+                    project: project.clone(),
+                    over: None,
+                    health: match health {
+                        args::Health::OnTrack => ProjectHealth::OnTrack,
+                        args::Health::AtRisk => ProjectHealth::AtRisk,
+                        args::Health::OffTrack => ProjectHealth::OffTrack,
+                    },
+                    text: text.join(" "),
+                };
+                self.change(command, op, |_, _: i64| {
+                    "Draft saved for the owner to review and publish. Continue working.".into()
+                })
+            }
+            Command::Projects { .. } => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {
                         return "Your teams have no projects. Only the owner can add one.".into();
                     }
                     format!(
-                        "{}\n\nAssign an issue to a project with {non} edit ID --project NUMBER",
+                        "{}\n\nAssign an issue to a project with {non} edit ID --project NUMBER\nSee \
+                         milestones and the latest update with {non} projects NUMBER",
                         show.projects(&projects)
                     )
                 })
@@ -1415,6 +1512,7 @@ impl Ready {
             area: area.clone(),
             priority: priority.unwrap_or_default(),
             project: *project,
+            milestone: None,
             parent: parent.clone(),
             labels,
             done_means: done_means.clone(),
@@ -1422,6 +1520,7 @@ impl Ready {
             outside: *outside,
             status: None,
             owners: Vec::new(),
+            cycle: None,
             starts_on: start.clone(),
             due_on: due.clone(),
             files: Vec::new(),
@@ -1764,6 +1863,7 @@ fn automation_line(rule: nonlinear_wire::Automation) -> String {
         When::Filed => "When an issue is filed".into(),
         When::EntersTriage => "When an issue enters Triage".into(),
         When::Becomes(_) => "When an issue reaches a selected status".into(),
+        When::Changed(nonlinear_wire::Field::Own) => "When a custom field changes".into(),
         When::Changed(field) => format!("When the {} changes", field.called()),
         When::GotStuck => "When work gets stuck".into(),
         When::SentBack => "When work is sent back a second time".into(),
@@ -1781,8 +1881,8 @@ fn automation_line(rule: nonlinear_wire::Automation) -> String {
             Effect::Set { field, .. } => format!("set the {}", field.called()),
             Effect::ToTeam(team) => format!("move to {team}"),
             Effect::Comment(_) => "add a comment".into(),
-            Effect::Tell(_) => "notify you in Inbox".into(),
-            Effect::Accept(_) => "accept a requirement".into(),
+            Effect::Tell(_) => "send an Inbox alert".into(),
+            Effect::Accept(_) => "mark requirement met".into(),
             Effect::Trash => "move to Trash".into(),
             Effect::Wake => "unsnooze the issue".into(),
         })

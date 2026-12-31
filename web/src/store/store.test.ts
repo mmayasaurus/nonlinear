@@ -1,4 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import type { Drafting } from '../parts/drafts.ts'
+import { noteOnFile } from '../screens/code/use-notes.tsx'
+import { writeRuleWords, WORDS } from '../screens/house-rules/composer.tsx'
+import { ruleScope, WHOM } from '../screens/house-rules/who.tsx'
+import { keptThings, saidOf } from '../screens/new/kept-things.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Edit } from '../wire/Edit.ts'
@@ -212,6 +217,36 @@ test('both values are there when the field has moved on, and either can win', as
     expect(store.drafts('TST-1').drafts).toEqual({})
     expect(server.drafts.has('draft.TST-1.title')).toBe(false)
   }
+})
+
+test('two successive cycle picks go onto the settings shown when the owner answers', async () => {
+  const server = one()
+  const what = { team: 'TST' }
+  const first = { weeks: 2, weekday: 1, ahead: 2, carry: true }
+  const other = { ...first, weekday: 3 }
+  const latest = { ...other, carry: false }
+  const teams = (cycles: typeof first) => server.basics.teams.map((team) => ({ ...team, cycles }))
+  server.basics = { ...server.basics, teams: teams(first) }
+  const store = await open(server)
+  server.byHand.add('edit')
+  const edit = (from: typeof first, to: typeof first): Edit[] => [{ what, changes: [{ field: 'cycles', from, to }] }]
+  const longer = { ...first, weeks: 3 }
+  const oneMore = { ...longer, ahead: 3 }
+  const saved = [outcome(store.edit(edit(first, longer))), outcome(store.edit(edit(longer, oneMore)))]
+  const conflict = () => { held(server).refuse(409, 'Changed.', { field: 'cycles', changed: what, now: other }) }
+  server.basics = { ...server.basics, teams: teams(other) }
+  conflict()
+  await until('the second pick', () => server.held.length === 1)
+  conflict()
+  await Promise.all(saved)
+  server.changePart('teams', { teams: teams(latest) })
+  await until('the latest settings', () => same(store.unsaved()[0]?.both?.now, latest))
+  const [change] = store.unsaved()
+  const combined = { ...latest, weeks: 3, ahead: 3 }
+  expect(change?.both?.mine).toEqual(combined)
+  change?.answer('mine', latest)
+  expect(held(server).call.op).toEqual({ edit: edit(latest, combined) })
+  held(server).answer([])
 })
 
 /** Two issues get a new title in one call, and somebody else changes one of them first. */
@@ -2130,6 +2165,23 @@ test('an answer from before Nonlinear came back with other data names nothing th
   expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
 })
 
+test('a code note follows its issue and only belongs on its own file in its own folder', async () => {
+  const server = one()
+  const store = await open(server)
+  const place = { folder: '1', path: 'before.rs' }
+  store.write('TST-1', 'code note place', JSON.stringify(place), undefined, 'choice')
+  store.write('TST-1', 'code note', 'Why twice?')
+  await learnsTheNewId(server, store)
+  const drafts = store.drafts('OTH-1').drafts
+  expect(drafts['code note']?.text).toBe('Why twice?')
+  expect(drafts['code note place']?.text).toBe(JSON.stringify(place))
+  const file = { path: 'after.rs', was: place.path, how: null, at: null }
+  expect(noteOnFile(place, '1', file)).toBe(true)
+  expect(noteOnFile(place, '2', file)).toBe(false)
+  expect(noteOnFile(place, '1', { ...file, was: null })).toBe(false)
+  expect(noteOnFile(place, '1', undefined)).toBe(false)
+})
+
 test('what is written for an issue that has another ID by now is kept under that ID', async () => {
   const server = one()
   const store = await open(server)
@@ -3039,6 +3091,40 @@ test('a line that counts in two projects saves the words of the project where so
   expect(store.drafts('fact-4').drafts).toEqual({
     'text.1': { from: 'Old words', text: 'From the first' },
     'text.2': { from: 'From the second', text: 'From the second, and more' },
+  })
+})
+
+test('a rule keeps its recipients and their original value across a reload, and later edits survive a save', async () => {
+  const server = one()
+  const writing = (store: Store): Drafting => ({
+    ...store.drafts('rule-1'),
+    write: (name, text, from, kind) => { store.write('rule-1', name, text, from, kind) },
+    throwAway: (name) => { store.write('rule-1', name, null) },
+    putAway: (name, text) => { store.putAway('rule-1', name, text) },
+  })
+  const store = await open(server)
+  const first = [{ team: 1 }]
+  ruleScope(writing(store), first, false).onWhom(['crew-2', 'crew-3'])
+  writeRuleWords(writing(store), 'New', 'First', false)
+  store.saveDrafts()
+  await until('both drafts', () => store.allDrafts().length === 2 && store.allDrafts().every(({ at }) => at !== null))
+  const again = await open(server)
+  const drafts = keptThings(again.allDrafts())
+  expect(drafts).toHaveLength(1)
+  const begins = { team: 'TST', project: null, priority: 0, parent: null } as const
+  expect(drafts.map((draft) => saidOf(draft, fewBasics, begins).words)).toEqual([expect.stringMatching(/^New\nFor: (?!\[)/)])
+  const form = writing(again)
+  expect(form.drafts[WHOM]?.chosen).toBeTypeOf('number')
+  const sent = ruleScope(form, [{ team: 4 }], false)
+  expect(sent.from).toEqual(first)
+  expect(sent.whom).toEqual(['crew-2', 'crew-3'])
+  writeRuleWords(form, 'First', 'First', true)
+  ruleScope(form, first, true).onWhom(['team-1'])
+  form.putAway(WORDS, 'New')
+  sent.saved()
+  expect(writing(again).drafts[WORDS]).toEqual({ from: 'New', text: 'First' })
+  expect(ruleScope(writing(again), [{ crew: 3 }, { crew: 2 }], false)).toMatchObject({
+    whom: ['team-1'], from: [{ crew: 3 }, { crew: 2 }],
   })
 })
 
@@ -6437,7 +6523,107 @@ test.each(['sending', 'waiting', 'undo', 400, 409, 500])('a backup keeps a confi
   await until('a new question', () => store.unsaved()[0]?.shown === 'new')
 })
 
+const milestone = { id: 1, project: 2, name: 'First', note: '', due_on: null, due_by: 'day' as const }
+const initiative = { id: 1, name: 'First', goal: '', parent: null, projects: [2] }
+const automation = { id: 1, team: 'TST', name: 'First', when: 'filed' as const, only_if: [], then: [], on: true, minute: null, hour: null, next_at: null, why: null, stopped_at: null }
+const rule = { id: 1, words: 'First', is_for: [{ team: 1 }], on: true }
+
+test('a draft update and its publication go in order and see the new plan before putting words away', async () => {
+  const server = one()
+  const store = await open(server)
+  const plan = { project_plan: { project: '2' } }
+  server.byHand.add('project_plan')
+  server.byHand.add('draft_update')
+  server.byHand.add('publish_update')
+  store.watch(plan, { parts: ['projects'] })
+  held(server).answer({ draft: 'Before' })
+  await until('the plan', () => store.answered(plan).answer !== undefined)
+  const update = { text: 'New words', health: 'on_track' as const }
+  const seen: unknown[] = []
+  const saving = store.send({ draft_update: { ...update, project: '2', over: null } }, () => { seen.push(store.answered(plan).answer) })
+  const saved = saving.answer.then(() => { seen.push(store.answered(plan).answer) })
+  const publishing = store.call({ owner: { publish_update: { ...update, project: 2, draft: 7 } } })
+  expect(server.held.map(({ name }) => name)).toEqual(['draft_update'])
+  held(server).answer(7)
+  await until('the next send and the read', () => server.held.length === 2)
+  expect(seen).toEqual([])
+  server.held.find(({ name }) => name === 'project_plan')?.answer({ draft: update.text })
+  await saved
+  expect(seen).toEqual([{ draft: update.text }, { draft: update.text }])
+  held(server).answer(8)
+  await until('the published update', () => server.held.length === 1)
+  held(server).answer({ draft: null })
+  await publishing
+})
+
+test('a saved rule still gets its answer if history fails or the window expires', async () => {
+  const server = one()
+  const store = await open(server, { first: 1000 })
+  server.byHand.add('house_rules')
+  server.byHand.add('house_rule_versions')
+  server.byHand.add('save_house_rule')
+  const op = { owner: { save_house_rule: { from: rule, to: { ...rule, words: 'Second' }, not_a_key: false } } }
+  const rules = { window: 'house_rules' } as const
+  store.watch(rules, { parts: ['rules'] })
+  held(server).answer({ rules: [rule] })
+  store.watch({ window: { house_rule_versions: { id: 1 } } }, { parts: ['rules'] })
+  held(server).answer([])
+  await until('the rule', () => store.answered(rules).answer !== undefined)
+  const saved = outcome(store.call(op))
+  held(server).answer({ events: [1] })
+  await until('both reads', () => server.held.length === 2)
+  server.held.find(({ name }) => name === 'house_rule_versions')?.refuse(503, 'Later.')
+  held(server).answer({ rules: [op.owner.save_house_rule.to] })
+  expect(await saved).toBe('kept')
+  const next = outcome(store.call(op))
+  held(server).answer({ events: [2] })
+  await until('another read', () => server.held.length > 0)
+  held(server).refuse(401, 'Nonlinear was started again.')
+  expect(await next).toBe('kept')
+})
+
+test('a confirmed save waiting for a read cannot put away a draft in a restored copy', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('roadmap')
+  server.byHand.add('save_initiative')
+  const stop = store.watch('roadmap', { parts: ['projects'] })
+  held(server).answer({ initiatives: [initiative] })
+  await until('the roadmap', () => store.answered('roadmap').answer !== undefined)
+  const putAway = vi.fn()
+  const saved = outcome(store.send({ owner: { save_initiative: { from: initiative, to: { ...initiative, goal: 'More' } } } }, putAway).answer)
+  held(server).answer([1])
+  await until('another roadmap', () => server.held.length > 0)
+  stop()
+  await loadBackup(server, store)
+  expect(await saved).toEqual(new Lost(words.otherData))
+  expect(putAway).not.toHaveBeenCalled()
+  expect(store.unsaved()).toEqual([])
+})
+
+test('a creation with a lost reply keeps its request number on a backup', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('save_milestone')
+  const op = { owner: { save_milestone: { from: null, to: { ...milestone, id: 0 }, before: null } } }
+  const sent = outcome(store.call(op))
+  const original = held(server).call
+  await loadBackup(server, store)
+  await sent
+  store.unsaved()[0]?.again()
+  expect(held(server).call.request_id).toBe(original.request_id)
+})
+
 const withExpectations: [string, Op][] = [
+  ['save_milestone', { owner: { save_milestone: { from: milestone, to: { ...milestone, name: 'Second' }, before: null } } }],
+  ['save_initiative', { owner: { save_initiative: { from: initiative, to: { ...initiative, goal: 'Next' } } } }],
+  ['save_automation', { owner: { save_automation: { from: automation, to: { ...automation, on: false }, before: null } } }],
+  ['save_house_rule', { owner: { save_house_rule: { from: rule, to: { ...rule, words: 'Second' }, not_a_key: false } } }],
+  ['skip_automation', { owner: { skip_automation: { rule: 1, at: 10 } } }],
+  ['undo_automation', { owner: { undo_automation: { rule: 1, events: [2], anyway: null } } }],
+  ['cycle_dates', { owner: { cycle_dates: { cycle: 1, starts_on: '2026-12-14', ends_on: '2026-12-22', from: ['2026-12-14', '2026-12-21'] } } }],
+  ['draft_update', { draft_update: { project: '2', over: null, health: 'on_track', text: 'First' } }],
+  ['publish_update', { owner: { publish_update: { project: 2, draft: 1, health: 'on_track', text: 'Second' } } }],
   ['check', verdict(true, '')],
   ['edit', change('priority', 1, 3)],
   ['move_to_team', moveAway],
@@ -7097,6 +7283,7 @@ test('valueNow ignores names inherited from Object.prototype', async () => {
     expect(store.valueNow(what, 'valueOf' as Field)).toBeUndefined()
     expect(store.valueNow(what, '__proto__' as Field)).toBeUndefined()
   }
+  expect(store.valueNow({ issue: 'TST-1' }, 'cycle')).toBeNull()
   expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
   expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
 })
@@ -7121,9 +7308,17 @@ test('rowWith, basicsWith, and viewWith ignore names inherited from Object.proto
   }
   const renamed = basicsWith(fewBasics, { what: { team: 'TST' }, changes: [{ field: 'name', from: 'Test', to: 'Renamed' }] })
   expect(renamed.teams[0]?.name).toBe('Renamed')
+  const cycles = { weeks: 1, weekday: 1, ahead: 1, carry: true }
+  expect(basicsWith(fewBasics, { what: { team: 'TST' }, changes: [{ field: 'cycles', from: null, to: cycles }] }).teams[0]?.cycles).toEqual(cycles)
 
   const beforeView = { id: 'TST-1', team: 'TST', title: 'The issue TST-1', comments: [] } as unknown as IssueView
   const nextView = viewWith(beforeView, { edit: [{ what: { issue: 'TST-1' }, changes: inherited }] }, fewBasics, 0)
   expect(nextView).toEqual(beforeView)
   expect(viewWith(beforeView, { edit: edit('TST-1', 'title', beforeView.title, 'Updated') }, fewBasics, 0).title).toBe('Updated')
+  // A milestone is one of its project, on the page of the issue as in the list.
+  const inOne: IssueView = { ...beforeView, project: 1, milestone: { id: 5, name: 'First' } }
+  expect(viewWith(inOne, { edit: edit('TST-1', 'project', 1, 2) }, fewBasics, 0)).not.toHaveProperty('milestone')
+  const known = { ...fewBasics, projects: [{ id: 1, milestones: [{ id: 5, name: 'First' }, { id: 6, name: 'Second' }] }] as unknown as typeof fewBasics.projects }
+  expect(viewWith(inOne, { edit: edit('TST-1', 'milestone', 5, 6) }, known, 0).milestone).toEqual({ id: 6, name: 'Second' })
+  expect(viewWith(inOne, { edit: edit('TST-1', 'milestone', 5, null) }, known, 0)).not.toHaveProperty('milestone')
 })

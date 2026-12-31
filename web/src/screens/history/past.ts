@@ -112,13 +112,13 @@ export function whoDid(by: string): string {
 
 /** Fields that are called what they are, after "changed the". */
 const plain = [
-  'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
+  'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'cycle', 'project', 'milestone', 'owners', 'labels', 'name',
   'goal', 'color', 'lead', 'health', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
   'teams',
 ]
 /** Those that are called something else. */
 const others: Record<string, string> = {
-  due_on: 'due date', parent: 'parent issue', proof_level: 'proof it needs', touches: 'affected files',
+  due_on: 'due date', parent: 'parent issue', waits_for: 'dependencies', proof_level: 'proof it needs', touches: 'affected files',
   done_means: 'requirements under “Done means”', order: 'place in the column', position: 'place', starts_on: 'start date',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
   body: 'words', agreement: 'text “How to work here”',
@@ -126,7 +126,7 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  automation: 'an automation', house_rule: 'a rule for agents', template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  initiative: 'an initiative', automation: 'an automation', house_rule: 'a rule for agents', template: 'a template', milestone: 'a milestone', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat', message: 'a room message', page: 'a page', canvas: 'a canvas', note: 'a note', look: 'a saved look',
   // eslint-disable-next-line no-restricted-syntax -- a thing that is called so
@@ -143,12 +143,19 @@ export function aboutWhat(what: string): { field: string | undefined; thing: str
 
 const deeds: Record<string, string> = {
   'issue.snooze': 'changed when the issue comes back',
+  'initiative.save': 'saved an initiative',
+  'cycle.end': 'ended a cycle',
+  'cycle.dates': 'changed cycle dates',
+  'team.cycles': 'changed cycle settings',
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
+  'milestone.save': 'saved a milestone',
+  'update.draft': 'drafted a project update',
+  'update.publish': 'published a project update',
   'automation.run': 'ran an automation',
   'automation.stop': 'turned off an automation',
   'automation.tell': 'sent an Inbox notification',
-  'automation.undo': 'undid an automation',
+  'automation.undo': 'undid automation changes',
   'template.save': 'saved an issue template',
   'house_rule.save': 'saved a rule for agents',
   'house_rule.told': 'told an agent your rules',

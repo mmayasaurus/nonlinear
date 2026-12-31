@@ -1,27 +1,27 @@
 import { useRef, useState, type RefObject } from 'react'
-import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
-import { Empty } from '../../parts/empty.tsx'
-import { useNextLine } from '../../parts/lines.ts'
+import type { Drafting } from '../../parts/drafts.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
-import { Title } from '../../parts/title.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
-import { Goes } from '../goes.tsx'
+import { Problem } from '../panes/sending.tsx'
+import type { Writing } from '../panes/store.ts'
 import { Course, TableButton, WhenFinished } from '../planning/course.tsx'
 import { SayAfter } from '../planning/say-after.tsx'
-import type { Flow, Milestone, NoPace, Pace, PlannedProject, ProjectUpdate } from '../planning/made-of.ts'
+import type { Facts, Flow, NoPace, Pace, PlannedProject, ProjectUpdate, UpdateDraft } from '../planning/made-of.ts'
 import { Counting, Progress, SMALL, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
-import { isFinished, stepWords } from '../planning/words.ts'
 import { MoreOptions } from '../team/step.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { About } from './about.tsx'
-import { Update, UpdateInShort } from './latest.tsx'
+import { Goal } from './goal.tsx'
+import { DraftWaits, Update, UpdateInShort } from './latest.tsx'
+import { Milestones, type MilestonesProps } from './milestones.tsx'
 import { OnTheTimeline, WaitsNote } from './waits.tsx'
 import { overlap, waitsFor } from './overlap.ts'
+import type { WrittenUpdate } from './updates.tsx'
 import { PlanWays, type PlanWay } from './ways.tsx'
 import './overview.css'
 
@@ -29,27 +29,41 @@ export type ProjectDays = Pick<PlannedProject['project'], 'starts_on' | 'due_on'
 
 export interface OverviewProps {
   planned: PlannedProject
-  /** The other projects of its team. */
+  /** The other projects of its team, and those of another team that it waits for or that wait for it. */
   others: readonly PlannedProject[]
   crew: readonly CrewView[]
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
-  /** Nothing while the numbers come. `needs` is the choice of weeks that `pace` was worked out for: as
-      long as that isn't `sayAfter`, no day is named. */
-  course: { flow: Flow; pace: Pace | NoPace; needs: number | null } | null
+  /** `null` while the numbers come. `needs` is the choice of weeks that `pace` was worked out for: as
+      long as that isn't `sayAfter`, no day is named. Without it nobody counts from day to day, and only how it
+      stands now shows. */
+  course?: { flow: Flow; pace: Pace | NoPace; needs: number | null } | null | undefined
+  /** Why the numbers of the weeks couldn't be loaded just now. Those that are there are the last ones. */
+  noCourse?: string | undefined
   /** So many whole weeks it takes before a day is named. `null`: never. */
   sayAfter: number | null
   onSayAfter: (weeks: number | null) => void
   /** The last one that is out. */
   update: ProjectUpdate | null
+  /** An update that waits to be published, with what was counted since the last one. */
+  waiting?: { draft: UpdateDraft; since: Facts } | null | undefined
+  onPublish: (update: WrittenUpdate) => Promise<unknown>
+  /** An update was sent before somebody looked at something else and came back. */
+  isUpdateOnItsWay?: boolean
+  /** What it is for, as it is written here. */
+  goal: Writing
+  isGoalSaving: boolean
+  /** The drafts of this project: a milestone, and the next update. */
+  writing: Drafting
   /** The views of `Plan` that are there. The overview always is. */
   ways: readonly PlanWay[]
   onWay: (way: PlanWay) => void
   projectHref: (id: number) => string
   onShow: OnShow
   onShowIssues: OnShowIssues
-  /** Opens what a new step is written in. */
-  onAddStep: () => void
+  onSaveMilestone: MilestonesProps['onSave']
+  onMoveMilestone: MilestonesProps['onMove']
+  onTrashMilestone: MilestonesProps['onTrash']
   /** Opens what the next update is written in. */
   onWriteUpdate: () => void
   /** Each of these gives back what ends when the server has answered, with a yes or a no. `from`
@@ -64,23 +78,20 @@ export interface OverviewProps {
   onShift: (days: number) => Promise<unknown>
   /** The timeline of all projects. Without it there is no link to it. */
   timelineHref?: string | undefined
+  roomHref?: string | undefined
   off?: string | undefined
 }
 
-/** The first view of a project's `Plan`: its steps, how the work goes, and the latest update. */
+/** The first view of a project's `Plan`: what it is for, its milestones, how the work goes, and the latest update. */
 export function Overview(props: OverviewProps) {
   // Another project begins anew.
   return <Inside key={props.planned.project.id} {...props} />
 }
 
 function Inside(props: OverviewProps) {
-  const { planned, others, today, update, ways, onWay, onShow, onShowIssues, onAddStep, onWriteUpdate, onShift, onWaitsFor, timelineHref, off } = props
+  const { planned, others, today, update, ways, onWay, onShow, onShowIssues, onWriteUpdate, onShift, onWaitsFor, timelineHref, off } = props
   const { project, steps } = planned
-  /** Nothing has begun yet: no step is the present one, there is no graph, and nobody asks for an update. */
   const isPlanned = project.state === 'planned'
-  /** The present step is the first one that isn't finished. */
-  const here = isPlanned ? undefined : steps.find((step) => !isFinished(step))?.id
-  const lines = useNextLine()
   const [isNarrow, watch] = useNarrow(SMALL)
   const whole = useRef<HTMLElement>(null)
   const list = useRef<HTMLElement>(null)
@@ -92,32 +103,25 @@ function Inside(props: OverviewProps) {
       <div ref={watch} className="overview" data-alone={ways.every((way) => way === 'overview') || undefined}>
         <div className="overview-main">
           {early && <WaitsNote key={early.other.project.id} {...{ planned, today, onShift, onWaitsFor, off }} overlap={early} returnTo={() => list.current} />}
-          {project.goal !== '' && <p className="overview-goal"><Words>{project.goal}</Words></p>}
+          <Goal goal={project.goal} outside={planned.outside === true} writing={props.goal} isSaving={props.isGoalSaving} off={off} />
           {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} returnTo={() => list.current} />}
-          {isNarrow && update && <UpdateInShort update={update} whole={whole} />}
-          <section ref={list} tabIndex={-1} aria-label="Steps">
-            <div className="course-head">
-              <h2>Steps</h2>
-              {steps.length > 0 && <span className="plan-quiet">{number(steps.filter(isFinished).length)} of {number(steps.length)} finished</span>}
-              {steps.length > 0 && <Goes to={list} className="step-add"><Button look="quiet" size="small" icon="plus" off={off} onPress={onAddStep}>Add a step</Button></Goes>}
-            </div>
-            {steps.length === 0
-              ? (
-                <Empty title="No steps yet" icon="list" actions={<Goes to={list}><Button off={off} onPress={onAddStep}>Add a step</Button></Goes>}>
-                  You complete project steps in order. Agents work on the current step first.
-                </Empty>
-              )
-              : <ol className="plan-steps" ref={lines}>{steps.map((step) => <Step key={step.id} step={step} today={today} isHere={step.id === here} onShow={onShow} off={off} />)}</ol>}
-            {isPlanned && waits.length > 0 && (
+          {isNarrow && (props.waiting ?? update) && <UpdateInShort update={update} draft={props.waiting?.draft} whole={whole} />}
+          <section ref={list} tabIndex={-1} aria-label="Milestones">
+            <Milestones ref={list} milestones={steps} onSave={props.onSaveMilestone} onMove={props.onMoveMilestone} onTrash={props.onTrashMilestone} {...{ today, onShow, off }} writing={props.writing} />
+            {(isPlanned || project.state === 'started') && waits.length > 0 && (
               <p className="overview-agents plan-quiet">
-                Until <Words>{listed(waits)}</Words> {waits.length === 1 ? 'is' : 'are'} finished, your agents get these issues last, and each of them says: “Waits for the {waits.length === 1 ? 'project' : 'projects'} <Words>{listed(waits)}</Words>.” Whoever wants to can begin on one all the same.
+                This project depends on <Words>{listed(waits)}</Words>. Agents see its issues last in each group, urgent and non-urgent. They can still claim them.
               </p>
             )}
           </section>
-          {!isPlanned && <WeekByWeek {...props} isNarrow={isNarrow} steps={list} />}
+          {props.course === undefined
+            ? <><InAll planned={planned} onShow={onShow} off={off} /><Problem>{props.noCourse && `Couldn’t load weekly progress. ${props.noCourse}`}</Problem></>
+            : !isPlanned && <WeekByWeek {...props} course={props.course} isNarrow={isNarrow} steps={list} />}
         </div>
         <aside aria-label="About the project" className="overview-side">
-          <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />
+          {props.waiting
+            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={['update', 'update health'].some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} isOnItsWay={props.isUpdateOnItsWay === true} onWrite={onWriteUpdate} roomHref={props.roomHref} />
+            : <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />}
           <About {...props} />
         </aside>
       </div>
@@ -125,8 +129,27 @@ function Inside(props: OverviewProps) {
   )
 }
 
+/** How far all of it is, by its issues: also those that are in no milestone. */
+function InAll({ planned: { project: { id, name }, all, begun, done }, onShow, off }: Pick<OverviewProps, 'planned' | 'onShow' | 'off'>) {
+  const of = { project: id }
+  return (
+    <section aria-label="Issue totals">
+      <div className="course-head"><h2>Issues</h2></div>
+      {all === 0 ? <p className="plan-quiet">Add an issue to start tracking progress.</p> : (
+        <div className="in-all">
+          <Progress done={done} all={all} />
+          <p>
+            <span className="plan-whole"><Opens label={`${number(done)} of ${number(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{number(done)} of {number(all)}</strong> done</Opens>{begun > 0 && ','}</span>
+            {begun > 0 && <> <Opens label={`${number(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{number(begun)} begun</Opens></>}
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** The graph, when it is finished if it goes on like this, and what can be set or opened there. */
-function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
+function WeekByWeek({ planned: { project }, today, course, noCourse, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { course: NonNullable<OverviewProps['course']> | null; isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
   const week = useRef<HTMLElement>(null)
   const back = () => week.current ?? steps.current
   const [asTable, setAsTable] = useState(false)
@@ -145,6 +168,7 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
         <h2>Issues, week by week</h2>
         {hasIssues && <TableButton asTable={asTable} onChange={setAsTable} />}
       </div>
+      <Problem>{noCourse && `Couldn’t update these numbers. ${noCourse}`}</Problem>
       {!course ? <Counting off={off} /> : !hasIssues ? (
         <p className="plan-quiet">Add an issue to see weekly progress here.</p>
       ) : (
@@ -152,38 +176,14 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
           {sayAfter !== null && (isOld ? <Counting off={off} /> : <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />)}
           <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
           {added.length > 0 && (
-            <WhileHere className="course-more" returnTo={back}><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></WhileHere>
+            <WhileHere className="course-more" returnTo={back}><Button onPress={() => { onShowIssues(added, 'Issues added during this period') }}>{added.length === 1 ? 'Show added issue' : `Show ${number(added.length)} added issues`}</Button></WhileHere>
           )}
           {/* Opening “More options” here didn't take it away. */}
           <WhileHere className="course-more" returnTo={back} isOwn={() => false}>{(returnTo) => (
-            <MoreOptions count={1} about="You don’t need this."><SayAfter returnTo={returnTo} value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions>
+            <MoreOptions count={1} about="Set when to show a finish date estimate."><SayAfter returnTo={returnTo} value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions>
           )}</WhileHere>
         </>
       )}
     </section>
-  )
-}
-
-function Step({ step, today, isHere, onShow, off }: { step: Milestone; today: string; isHere: boolean; onShow: OnShow; off: string | undefined }) {
-  const { id, name, all, done, begun } = step
-  const isDone = isFinished(step)
-  const of = { milestone: id }
-  return (
-    <li className="step" data-key={id}>
-      <StatusMark kind={isDone ? 'done' : isHere ? 'progress' : 'todo'} name={isDone ? 'Finished' : isHere ? 'Current step' : 'Not finished'} />
-      <div className="step-words">
-        <div className="step-name"><Title>{name}</Title>{isHere && <span className="step-now">Now</span>}</div>
-        <div className="plan-quiet">{stepWords(step, today)}</div>
-      </div>
-      <Progress done={done} all={all} />
-      <div className="step-count">
-        {all === 0 ? <span className="plan-quiet">{isDone ? 'No issues left' : 'No issues yet'}</span> : (
-          <>
-            <span className="plan-whole"><Opens label={`${number(done)} of ${number(all)} done in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'all', null) }}><strong>{number(done)} of {number(all)}</strong> done</Opens>{begun > 0 && ','}</span>
-            {begun > 0 && <> <Opens label={`${number(begun)} begun in ${name}: show the issues`} off={off} onPress={() => { onShow(of, 'begun', null) }}>{number(begun)} begun</Opens></>}
-          </>
-        )}
-      </div>
-    </li>
   )
 }

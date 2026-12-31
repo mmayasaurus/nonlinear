@@ -14,16 +14,16 @@ const base: ProjectUpdate = {
   late_steps: [{ id: 2, name: 'The import', due_on: '2026-12-13', due_by: 'day', all: 16, done: 12 }],
 }
 
-test('a published "On track" update keeps the late steps that stood beside it', () => {
+test('a published "On track" update keeps the late milestones that stood beside it', () => {
   const html = renderToStaticMarkup(
     <Update today="2026-12-23" isPlanned={false} update={base} crew={[]} onShowIssues={() => undefined} onWrite={() => undefined} off={undefined} />,
   )
   expect(html).toContain('On track')
-  expect(html).toContain('The step <strong>The import</strong> was due on December 13, and 4 of its 16 issues are still open.')
-  expect(html).not.toContain('Both will stand in the update.')
+  expect(html).toContain('The milestone <strong>The import</strong> was due on December 13. 4 of 16 issues still open.')
+  expect(html).not.toContain('The update will show both the missed due date and your “On track” rating.')
 })
 
-test('late steps don’t stand beside "At risk" or "Off track"', () => {
+test('late milestones don’t stand beside "At risk" or "Off track"', () => {
   for (const health of ['at_risk', 'off_track'] as const) {
     const html = renderToStaticMarkup(
       <Update today="2026-12-23" isPlanned={false} update={{ ...base, health }} crew={[]} onShowIssues={() => undefined} onWrite={() => undefined} off={undefined} />,

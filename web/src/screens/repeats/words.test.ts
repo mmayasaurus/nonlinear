@@ -13,7 +13,7 @@ test.each<[string, Every, number?, string?]>([
   ['Every Monday, Wednesday and Friday at 8:00 AM', { week: [1, 3, 5] }],
   ['Monday and Thursday of every second week at 8:00 AM', { week: [1, 4] }, 2],
   ['Every weekday at 8:00 AM', { week: [1, 2, 3, 4, 5] }],
-  ['The weekdays of every second week at 8:00 AM', { week: [1, 2, 3, 4, 5] }, 2],
+  ['Weekdays of every second week at 8:00 AM', { week: [1, 2, 3, 4, 5] }, 2],
   ['Every Sunday, Monday, Tuesday, Wednesday and Thursday at 8:00 AM', { week: [0, 1, 2, 3, 4] }],
   ['Every day at 8:00 AM', { week: [0, 1, 2, 3, 4, 5, 6] }],
   ['The first Monday of each month', { month_weekday: { nth: 1, weekday: 1 } }, 1, '00:00'],
@@ -61,10 +61,10 @@ test('another first day only changes what comes once a year', () => {
 
 test('who gets it', () => {
   expect(turnWords([])).toBe('Any available agent can claim it.')
-  expect(turnWords(['agent-a'])).toBe('agent-a gets each of them.')
-  expect(turnWords(['owner'])).toBe('You get each of them.')
-  expect(turnWords(['agent-a', 'agent-b'])).toBe('agent-a gets the first one, agent-b the second.')
-  expect(turnWords(['owner', 'agent-a', 'agent-b', 'agent-c'])).toBe('You get the first one, agent-a the second, agent-b the third, and so on.')
-  expect(turnWords(['owner', 'agent-a', 'agent-b'])).toBe('You get the first one, agent-a the second, agent-b the third.')
-  expect(turnWords(['agent-a', 'owner'])).toBe('agent-a gets the first one, you the second.')
+  expect(turnWords(['agent-a'])).toBe('agent-a gets every issue.')
+  expect(turnWords(['owner'])).toBe('You get every issue.')
+  expect(turnWords(['agent-a', 'agent-b'])).toBe('agent-a gets the first issue, agent-b the second.')
+  expect(turnWords(['owner', 'agent-a', 'agent-b', 'agent-c'])).toBe('You get the first issue, agent-a the second, agent-b the third, and so on.')
+  expect(turnWords(['owner', 'agent-a', 'agent-b'])).toBe('You get the first issue, agent-a the second, agent-b the third.')
+  expect(turnWords(['agent-a', 'owner'])).toBe('agent-a gets the first issue, you the second.')
 })

@@ -83,7 +83,7 @@ function useVisit(newest: number | undefined, isOff: boolean): { since: number |
 
 export function WhatHappened() {
   const store = useStore()
-  const { crew, teams } = useBasics()
+  const { crew, teams, projects } = useBasics()
   const off = useNotNow()
   const unreadCount = useHowManyUnread()
   const { answer: members } = useAnswer(CREW, byWork)
@@ -123,7 +123,7 @@ export function WhatHappened() {
   if (!isThere) return <Screen title="Inbox"><Problem>{problem}</Problem></Screen>
   return (
     <Inbox
-      {...{ lines, since, began, crew, teams, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      {...{ lines, since, began, crew, teams, projects, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
       crewNow={(team) => crewNowOf(crew, members, team)}
       write={store.write}
       messageHref={roomHref}

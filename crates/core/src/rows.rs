@@ -107,7 +107,7 @@ impl Store {
         self.read(|conn| {
             let (prefs, unread) = all_prefs(conn)?;
             Ok(Basics {
-                teams: teams(conn)?,
+                teams: teams(conn, now)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn, awake_until(conn, now, self.limits())?)?,
@@ -188,6 +188,7 @@ pub(crate) fn numbered_where(
     let open_child = open_condition("cs.kind");
     let who_checks = who_checks_each();
     let first_work = crate::views::FIRST_WORK;
+    let milestone = crate::milestones::SHOWN;
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, t.prefix, i.number, i.title, i.status_id, s.kind, i.priority, i.type, i.area,
              i.project_id, pt.prefix || '-' || p.number, i.due_on, i.board_order, i.outside,
@@ -201,7 +202,8 @@ pub(crate) fn numbered_where(
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
-             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}
+             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}, {milestone},
+             i.cycle_id
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -273,6 +275,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         kind,
         area: r.get(8)?,
         project: r.get(9)?,
+        milestone: r.get(35)?,
         parent: r.get(10)?,
         labels: Vec::new(),
         owners: Vec::new(),
@@ -297,6 +300,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         status_since: r.get(32)?,
         starts_on: r.get(33)?,
         began_at: r.get(34)?,
+        cycle: r.get(36)?,
         blocked_by: Vec::new(),
     };
     Ok(Made {
@@ -434,7 +438,7 @@ fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, Claim
 
 // ---- Basics ----
 
-fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
+fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
     let mut statement =
         conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses ORDER BY position, id")?;
     let mut rows = statement.query([])?;
@@ -448,7 +452,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, repos, related_by_name FROM teams
+        "SELECT id, prefix, name, proof_rules, repos, related_by_name, cycles FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
     let mut who_checks = who_checks_lines(conn)?;
@@ -465,6 +469,25 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
             who_checks: who_checks.remove(&id).unwrap_or_default(),
             repos: serde_json::from_str(&r.get::<_, String>(4)?)?,
             related_by_name: r.get(5)?,
+            cycle_choices: if r.get::<_, Option<String>>(6)?.is_some() {
+                let last = crate::cycles::last_planned(conn, id)?;
+                Some(
+                    conn.prepare_cached(
+                        "SELECT id,number,end_event IS NOT NULL OR ends_on<?3 FROM cycles
+                     WHERE team_id=?1 AND (number<=?2 OR end_event IS NOT NULL) ORDER BY number",
+                    )?
+                    .query_map((id, last, crate::cycles::today(now)?.to_string()), |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                    })?
+                    .collect::<Result<_, _>>()?,
+                )
+            } else {
+                None
+            },
+            cycles: r
+                .get::<_, Option<String>>(6)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?,
         });
     }
     Ok(teams)
@@ -488,6 +511,20 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
          WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY teams.prefix",
         [],
     )?;
+    let mut milestones: Hangs<nonlinear_wire::MilestoneName> = HashMap::new();
+    let mut query = conn.prepare(
+        "SELECT project_id, id, name FROM milestones WHERE trashed_at IS NULL ORDER BY project_id, position, id",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        milestones
+            .entry(r.get(0)?)
+            .or_default()
+            .push(nonlinear_wire::MilestoneName {
+                id: r.get(1)?,
+                name: r.get(2)?,
+            });
+    }
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
              health, agreement, boss.name, shown_name, state, priority, look
@@ -504,6 +541,7 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
             Ok(ProjectView {
                 id,
                 partner_teams: partners.remove(&id),
+                milestones: milestones.remove(&id),
                 team: r.get(1)?,
                 name: r.get(2)?,
                 goal: r.get(3)?,

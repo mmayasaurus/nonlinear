@@ -704,7 +704,9 @@ fn the_trash_and_an_undo_look_like_this() {
             "label",
             "template",
             "automation",
+            "initiative",
             "house_rule",
+            "milestone",
             "fact",
             "crew",
             "team",
@@ -721,6 +723,7 @@ fn the_trash_and_an_undo_look_like_this() {
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
         "versions": 6, "comments": 7, "facts": 8, "messages": 9, "canvases": 10, "notes": 11, "pages": 12,
+        "milestones": 13, "updates": 14,
         "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([

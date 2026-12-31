@@ -22,6 +22,7 @@ import './cycles.css'
 
 /** Where the pages of the cycles are. */
 export interface CycleHrefs {
+  carry?: boolean | undefined
   nowHref: string
   /** Each of the two is a tab as soon as there is such a page. */
   nextHref?: string | undefined
@@ -42,6 +43,7 @@ export interface CycleNowProps extends CycleHrefs {
   /** The list, as it stands everywhere else, with the issues of this cycle. */
   issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today' | 'empty'>
   /** Opens the issues that could be put into it. */
+  chooseButton?: React.RefObject<HTMLButtonElement | null>
   onChoose: () => void
   /** Like "2026-12-26": the day that it is for the whole workspace, and not that of the Mac. */
   today: string
@@ -97,7 +99,7 @@ export function OneCycle({ children }: { children: ReactNode }) {
   return <div ref={all} className="cycle-one">{children}</div>
 }
 
-function Inside(props: CycleNowProps) {
+function Inside({ chooseButton, ...props }: CycleNowProps) {
   const { cycle, next, issues, today, onChoose, off } = props
   const [isNarrow, watch] = useNarrow(SMALL)
   return (
@@ -106,8 +108,8 @@ function Inside(props: CycleNowProps) {
         <Issues
           {...issues}
           empty={
-            <Empty title="No issues in this cycle yet" icon="cycle" actions={<WhileHere><Button off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
-              Choose what you want to see done by {dayInWords(cycle.ends_on, today, 'plain')}.
+            <Empty title="No issues in this cycle yet" icon="cycle" actions={<WhileHere><Button ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
+              Choose what to finish by {dayInWords(cycle.ends_on, today, 'plain')}.
             </Empty>
           }
           today={today}
@@ -173,11 +175,11 @@ function Now({ cycle, flow, came, today, onShow, onShowIssues, off }: CycleNowPr
 
 /** The two are lists of their own, so no issue is in both. */
 function WhenTheyCame({ came: { at_start, later }, onShowIssues }: { came: Came; onShowIssues: OnShowIssues }) {
-  const were = `${number(at_start.length)} ${at_start.length === 1 ? 'was' : 'were'} in it`
+  const were = `${number(at_start.length)} ${at_start.length === 1 ? 'issue' : 'issues'}`
   return (
     <p className="cycle-says plan-quiet">
-      {at_start.length === 0 ? 'No issues in this cycle' : <Opens label={`${were} at the start: show the issues`} onPress={() => { onShowIssues(at_start, 'Issues at the start of the cycle') }}>{were}</Opens>} at the start
-      {later.length === 0 ? '.' : <>, and <span className="plan-whole"><Opens label={`${number(later.length)} came later: show the issues`} onPress={() => { onShowIssues(later, 'Added after the cycle started') }}>{number(later.length)} came later</Opens>.</span></>}
+      {at_start.length === 0 ? 'No issues' : <Opens label={`${were} at the start: show the issues`} onPress={() => { onShowIssues(at_start, 'Issues at the start of the cycle') }}>{were}</Opens>} at the start
+      {later.length === 0 ? '.' : <>, <span className="plan-whole"><Opens label={`${number(later.length)} added later: show the issues`} onPress={() => { onShowIssues(later, 'Added after the cycle started') }}>{number(later.length)} added later</Opens>.</span></>}
     </p>
   )
 }
@@ -201,7 +203,7 @@ function NowInShort({ cycle, flow, today, onShow, off }: CycleNowProps) {
   )
 }
 
-function Next({ cycle, next: { cycle: next, planned }, isShort, today, usual, nextHref, onShow, off }: Pick<CycleNowProps, 'cycle' | 'today' | 'usual' | 'nextHref' | 'onShow' | 'off'> & { next: NonNullable<CycleNowProps['next']>; isShort: boolean }) {
+function Next({ carry, cycle, next: { cycle: next, planned }, isShort, today, usual, nextHref, onShow, off }: Pick<CycleNowProps, 'carry' | 'cycle' | 'today' | 'usual' | 'nextHref' | 'onShow' | 'off'> & { next: NonNullable<CycleNowProps['next']>; isShort: boolean }) {
   const it = useGoesToItsLine<HTMLElement>()
   const { before, strong, more } = howUsual(planned, usual)
   const words = <strong>{strong}{(isShort || more === '') && '.'}</strong>
@@ -227,7 +229,7 @@ function Next({ cycle, next: { cycle: next, planned }, isShort, today, usual, ne
         {more !== '' && <strong> {more}.</strong>}
       </p>
       {usual !== null && <Usual planned={planned} usual={usual} />}
-      <p className="cycle-says plan-quiet">Unfinished work {whenItEnds(cycle, today)} moves there automatically.</p>
+      <p className="cycle-says plan-quiet">{carry === false ? 'You decide which unfinished issues move to the next cycle.' : <>When this cycle ends {whenItEnds(cycle, today)}, unfinished issues carry over automatically, except those in Backlog or Triage.</>}</p>
       {nextHref !== undefined && <Button href={nextHref}>View cycle {next.number}</Button>}
     </section>
   )
@@ -248,7 +250,7 @@ export function Usual({ planned, usual }: { planned: number; usual: readonly [nu
   /** Its words never go over the edge. */
   const inside = (n: number) => `clamp(46px, ${at(n)}, calc(100% - 46px))`
   return (
-    <div className="usual" role="img" aria-label={`${number(planned)} planned. Usually ${between(usual)} are finished.`}>
+    <div className="usual" role="img" aria-label={`${number(planned)} planned. You usually finish ${between(usual)}.`}>
       <span className="usual-planned" style={{ left: inside(planned) }}>{number(planned)} planned</span>
       <span className="usual-track" />
       <span className="usual-range" style={{ left: at(low), width: `max(8px, ${at(high - low)})` }} />

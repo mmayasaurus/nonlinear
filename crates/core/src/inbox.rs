@@ -127,7 +127,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
@@ -304,15 +304,15 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
     }
     let mut statement = tx.conn.prepare(
         // Undo leaves a stopped automation off. Its alert still matters.
-        "SELECT id, events FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))
+        "SELECT id, events, kind='automation' FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))
          AND NOT (kind='automation' AND (SELECT kind FROM events WHERE id=event_id)='automation.stop')",
     )?;
-    let lines: Vec<(i64, String)> = statement
+    let lines: Vec<(i64, String, bool)> = statement
         .query_map([serde_json::to_string(&issues)?], |r| {
-            Ok((r.get(0)?, r.get(1)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?
         .collect::<Result<_, _>>()?;
-    for (line, about) in lines {
+    for (line, about, automation) in lines {
         let about: Vec<i64> = serde_json::from_str(&about)?;
         if !about.iter().any(|event| events.contains(event)) {
             continue;
@@ -324,9 +324,10 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
                 // Nobody asked for it, so nobody can take it back.
                 None => false,
             };
-            if !taken_back {
-                holds.push(event);
+            if taken_back || (automation && crate::undo_rules::run_taken_back(tx.conn, event)?) {
+                continue;
             }
+            holds.push(event);
         }
         let count = i64::try_from(holds.len()).unwrap_or(i64::MAX);
         match holds.last() {
@@ -384,7 +385,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
                 continue;
             };
             let came_back = checks_before.binary_search(&issue).is_err()
-                && can_undo_ending(tx.conn, done_step)?;
+                && can_undo_ending(tx.conn, done_step, issue)?;
             if is_taken_back(tx.conn, done_step)? || came_back {
                 tx.conn.execute(
                     "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE id = ?1",
@@ -410,12 +411,14 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
 
 /// Whether the step that ended a check's wait was one the owner can take back (not a verdict,
 /// an import, or a merged pull request).
-fn can_undo_ending(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+fn can_undo_ending(conn: &Connection, step: i64, issue: i64) -> Result<bool, CoreError> {
     Ok(conn
         .query_row(
             "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo', 'undo_since')
+                    OR EXISTS (SELECT 1 FROM events WHERE issue_id=?2 AND step=?1
+                               AND op='automation_run' AND kind IN ('issue.status','issue.team'))
              FROM events WHERE id = ?1",
-            [step],
+            [step, issue],
             |r| r.get(0),
         )
         .optional()?
@@ -466,7 +469,13 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE c.trashed_at IS NOT NULL
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN automations a ON a.id=e.after ->> 'automation' JOIN teams t ON t.id=a.team_id
-        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
+        WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        JOIN teams t ON t.id=e.after ->> 'team'
+        WHERE e.kind='cycle.end' AND t.trashed_at IS NOT NULL
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        JOIN projects p ON p.id=e.after ->> 'project' JOIN teams t ON t.id=p.team_id
+        WHERE l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
@@ -483,7 +492,9 @@ const LINES: &str = "
         i.title, coalesce(i.outside, 0),
         iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
         l.kind = 'finished' AND e.op IS 'check',
-        room.id, room.project_id, room.crew_a, room.crew_b
+        room.id, room.project_id, room.crew_a, room.crew_b,
+        iif(l.kind = 'update_drafted' AND json_valid(e.after), e.after ->> 'project', NULL),
+        iif(l.kind = 'update_drafted' AND json_valid(e.after), substr(e.after ->> 'text', 1, ?1), NULL)
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -526,6 +537,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
+        InboxKind::UpdateDrafted => (r.get(25)?, false),
         InboxKind::Reaction => (r.get(10)?, false),
         InboxKind::Woke => (r.get(10)?, false),
         InboxKind::NamedYou
@@ -546,6 +558,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     };
     let line = InboxLine {
         room,
+        project: r.get(24)?,
         id: r.get(0)?,
         at: r.get(1)?,
         kind,
@@ -763,6 +776,16 @@ impl Store {
                           OR p.team_id IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')
                           OR r.crew_a IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back')
                           OR r.crew_b IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back'))
+                   -- These have no issue, and weren't on the page while what they are about lay in the trash.
+                   AND event_id NOT IN (
+                       SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+                       LEFT JOIN automations a ON l.kind='automation' AND a.id=e.after ->> 'automation'
+                       LEFT JOIN projects p ON l.kind='update_drafted' AND p.id=e.after ->> 'project'
+                       WHERE l.read_at IS NULL AND (a.id IS NOT NULL OR p.id IS NOT NULL OR e.kind='cycle.end')
+                         AND (a.id IN (SELECT after ->> 'automation' FROM events WHERE id>?2 AND kind='automation.put_back')
+                           OR p.id IN (SELECT after ->> 'project' FROM events WHERE id>?2 AND kind='project.put_back')
+                           OR coalesce(a.team_id, p.team_id, e.after ->> 'team') IN
+                               (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')))
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id
@@ -881,7 +904,13 @@ impl Store {
                 statement.query(params![1, after, limit, serde_json::to_string(&checks)?])?;
             let mut notices = Vec::new();
             while let Some(row) = rows.next()? {
-                let (line, title, outside) = line(conn, row)?;
+                let (line, mut title, mut outside) = line(conn, row)?;
+                // An update is of a project and of no issue, so the project says what it is about.
+                if let (InboxKind::UpdateDrafted, Some(project)) = (line.kind, line.project) {
+                    let sql = "SELECT name FROM projects WHERE id = ?1";
+                    title = Some(conn.query_row(sql, [project], |r| r.get(0))?);
+                    outside |= crate::imported::from_outside(conn, "project", project)?;
+                }
                 notices.push(WorthNotice {
                     line: line.id,
                     at: line.at,

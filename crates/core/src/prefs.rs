@@ -343,7 +343,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(Unknown);
     };
     // No item in the trash can own these, whatever the stored value looks like.
-    if ["welcome", "add-team"].contains(&about)
+    if about == "initiative-0"
+        || ["welcome", "add-team"].contains(&about)
         || (about == "owner" && matches!(without_copy_number(field), "name" | "waits_for_me"))
     {
         return Ok(Absent);
@@ -356,6 +357,11 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((kind, name)) = about.split_once('-') else {
         return Ok(Unknown);
     };
+    if kind == "initiative" {
+        return Ok(name
+            .parse()
+            .map_or(Unknown, |id| Item(TrashKind::Initiative, id)));
+    }
     if kind == "team" {
         let id = conn
             .query_row("SELECT id FROM teams WHERE prefix = ?1", [name], |r| {
@@ -455,6 +461,17 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Ok(id) = name.parse::<i64>() else {
         return Ok(Unknown);
     };
+    if kind == "project"
+        && let Some(milestone) = field.strip_prefix("milestone ")
+        && let Some((Ok(milestone), _)) = milestone.split_once(' ').map(|(n, at)| (n.parse(), at))
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM milestones WHERE id = ?1 AND project_id = ?2)",
+            [milestone, id],
+            |r| r.get(0),
+        )?
+    {
+        return Ok(Item(TrashKind::Milestone, milestone));
+    }
     let kind = match kind {
         "crew" => {
             let Some(on) = field.strip_prefix("comment on ") else {
@@ -612,6 +629,16 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.project-2.new rule",
                 "draft.project-2.new decision",
                 "draft.project-2.new learned",
+                "draft.project-2.update",
+                "draft.project-2.update health",
+                "draft.project-2.new milestone name",
+                "draft.project-2.new milestone note",
+                "draft.project-2.new milestone due_on",
+                "draft.project-2.new milestone due_by",
+                "draft.project-2.milestone 3 name",
+                "draft.project-2.milestone 3 note",
+                "draft.project-2.milestone 3 due_on",
+                "draft.project-2.milestone 3 due_by",
                 "draft.room-project-2.comment",
                 "draft.room-project-2.code quotes",
                 "draft.room-project-2.comment names",
@@ -643,7 +670,19 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
         (Item(Note, 99), &["draft.note-99.answer"]),
-        (Item(HouseRule, 7), &["draft.rule-7.words"]),
+        (
+            Item(HouseRule, 7),
+            &["draft.rule-7.words", "draft.rule-7.whom"],
+        ),
+        (
+            Item(Initiative, 3),
+            &[
+                "draft.initiative-3.name",
+                "draft.initiative-3.goal",
+                "draft.initiative-3.parent",
+                "draft.initiative-3.projects",
+            ],
+        ),
         (
             Absent,
             &[
@@ -662,6 +701,11 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.template-99-new.Title",
                 "draft.rules-99.new",
                 "draft.rule-new.words",
+                "draft.rule-new.whom",
+                "draft.initiative-0.name",
+                "draft.initiative-0.goal",
+                "draft.initiative-0.parent",
+                "draft.initiative-0.projects",
                 "draft.room-everyone.comment",
                 "draft.room-everyone.code quotes",
                 "draft.room-everyone.comment names",
@@ -910,6 +954,7 @@ fn about_draft(conn: &Connection, subject: Subject, field: &str) -> Result<Strin
             format!("write about a new project for {}", item.name)
         }
         TrashKind::Fact => "change something in the shared brain".into(),
+        TrashKind::Milestone => format!("change {}", item.name),
         TrashKind::View => format!("edit {}", item.name),
         TrashKind::OwnField => format!("edit {}", item.name),
         TrashKind::Chat => format!("write a message in {}", item.name),
