@@ -79,7 +79,11 @@ fn recipient(
     Ok(None)
 }
 
-fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<canvas::Canvas, CoreError> {
+pub(crate) fn place_of(
+    conn: &Connection,
+    actor: Actor,
+    note: i64,
+) -> Result<canvas::Canvas, CoreError> {
     let canvas = conn
         .query_row(
             "SELECT pin_ref FROM notes WHERE id=?1 AND trashed_at IS NULL AND pin_kind='canvas'",

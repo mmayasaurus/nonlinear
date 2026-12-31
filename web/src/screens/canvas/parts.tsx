@@ -1,15 +1,18 @@
 import { useRef, useState } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Swatches } from '../../parts/choices.tsx'
+import type { Draft } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { Problem } from '../panes/sending.tsx'
 import { lower, titledPart } from './called.ts'
 import { EXAMPLE, usual } from './palette.ts'
@@ -35,7 +38,7 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
   part: ScreenPart
   does: PartDoes
   /** Its new text, which is a draft until the server has it. */
-  writing: { text: string; onChange: (text: string) => void; onSaved: (text: string) => void }
+  writing: { draft: Draft | undefined; shown: string; onChange: (text: string) => void; onSaved: (text: string) => void; onDiscard: () => void }
   look: ProjectLook | null
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
@@ -49,14 +52,19 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
   // Beside the part and not over it: whoever changes its color wants to see it.
   const button = useRef<HTMLSpanElement>(null)
   const hangs = { anchor: button, side: 'right top' } as const
-  const { text } = writing
+  const { draft, shown } = writing
+  const text = draft?.text ?? shown
+  const hasConflict = draft !== undefined && draft.from !== shown && text !== shown
+  const { begins, isStill } = useRestsForNewWords(small === 'text' && hasConflict ? JSON.stringify([shown, text]) : '')
   const no = readOnly ?? off ?? (isSending ? 'Saving…' : undefined)
   const title = lower(titledPart(part))
   const save = () => {
-    does.onTo({ text }, () => {
+    const saved = () => {
       writing.onSaved(text)
       setSmall(null)
-    })
+    }
+    if (text === shown) saved()
+    else does.onTo({ text }, saved)
   }
   const back = returnTo ? { returnTo } : {}
   return (
@@ -87,13 +95,19 @@ export function PartMenu({ part, does, writing, look, isOpen, onOpenChange, retu
                   value={text}
                   onChange={writing.onChange}
                   off={no}
+                  {...(hasConflict && { hint: <>This text changed while you were writing. {shown === '' ? 'It’s now blank.' : <>It now says “<Words>{shown}</Words>”.</>}</> })}
                   onKeyDown={(event) => {
                     // Esc goes on to the window around it, which closes.
                     if (event.key !== 'Enter') event.continuePropagation()
-                    else if (text.trim() !== '' && no === undefined) save()
+                    else if (!hasConflict && text.trim() !== '' && no === undefined) save()
                   }}
                 />
-                <Button look="primary" isPending={isSending} isDisabled={text.trim() === ''} off={no} onPress={save}>Save</Button>
+                {hasConflict ? (
+                  <div className="canvas-small-row">
+                    <Button isDisabled={isSending} onPressStart={begins} onPress={() => { if (isStill()) { writing.onDiscard(); setSmall(null) } }}>Keep current</Button>
+                    <Button look="primary" isPending={isSending} isDisabled={text.trim() === ''} off={no} onPressStart={begins} onPress={() => { if (isStill()) save() }}>Use mine</Button>
+                  </div>
+                ) : <Button look="primary" isPending={isSending} isDisabled={text.trim() === ''} off={no} onPress={save}>Save</Button>}
               </>
             )}
             {small === 'color' && <Colors look={look} onTo={does.onTo} off={no} />}

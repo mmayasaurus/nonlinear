@@ -1,16 +1,18 @@
 //! The name of a canvas, the design that was picked on it, and where it is linked. All are edits like
 //! any other, so the history, undo and "changed since" are those of an edit.
-use nonlinear_wire::{CanvasPick, Field};
+use std::collections::BTreeMap;
+
+use nonlinear_wire::{CanvasLink, CanvasPick, CanvasRow, Field, LinkedTo};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use super::{links, thing};
-use crate::edit_forms::object;
+use crate::edit_forms::{Diff, object};
 use crate::edit_rules::Rule;
 use crate::issues::clean_title;
 use crate::sizes::{LINE, NAME, at_most};
 use crate::things::Thing;
-use crate::{Change, CoreError, Tx, edit::nobody_knows};
+use crate::{Actor, Change, CoreError, Tx, edit::nobody_knows};
 
 pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreError> {
     if field == Field::Title {
@@ -104,4 +106,70 @@ pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Resu
         .said()
         .field(*field, before, to.clone())
         .save(tx, rule.event)
+}
+
+/// Picks and links have events of their own between drawing changes. Stop
+/// at the drawing's event, but still only show destinations visible today.
+pub(super) fn as_of(
+    conn: &Connection,
+    actor: Actor,
+    row: &mut CanvasRow,
+    end: i64,
+) -> Result<(), CoreError> {
+    row.picked = None;
+    let mut links = BTreeMap::new();
+    let mut filed = BTreeMap::new();
+    let mut query = conn.prepare(
+        "SELECT kind,after,issue_id FROM events WHERE id<=?1
+         AND kind IN ('canvas.pick','canvas.issue','canvas.link') AND after ->> 'canvas'=?2 ORDER BY id",
+    )?;
+    let mut events = query.query((end, row.id))?;
+    while let Some(event) = events.next()? {
+        let after: Value = serde_json::from_str(&event.get::<_, String>(1)?)?;
+        match event.get::<_, String>(0)?.as_str() {
+            "canvas.pick" => {
+                row.picked = serde_json::from_value(after["fields"]["picked"].clone())?
+            }
+            "canvas.issue" => {
+                filed.insert(
+                    serde_json::from_value::<u32>(after["thing"].clone())?,
+                    event.get::<_, Option<i64>>(2)?,
+                );
+            }
+            "canvas.link" if actor == Actor::Owner => {
+                let diff: Diff = serde_json::from_value(after["fields"]["links"].clone())?;
+                for (add, values) in [(false, diff.remove), (true, diff.add)] {
+                    for value in values {
+                        let mut link: CanvasLink = serde_json::from_value(value)?;
+                        let target = match &link.to {
+                            LinkedTo::Issue(id) => crate::issues::find_issue(conn, id)
+                                .map(|issue| LinkedTo::Issue(issue.name)),
+                            LinkedTo::Chat(id) => {
+                                crate::chats::there(conn, *id).map(|_| LinkedTo::Chat(*id))
+                            }
+                        };
+                        link.to = match target {
+                            Err(CoreError::NotFound(_)) => continue,
+                            other => other?,
+                        };
+                        let key = json!(link).to_string();
+                        if add {
+                            links.insert(key, link);
+                        } else {
+                            links.remove(&key);
+                        }
+                    }
+                }
+            }
+            _ => (),
+        }
+    }
+    row.links = links.into_values().collect();
+    let made = row
+        .picked
+        .as_ref()
+        .and_then(|pick| filed.remove(&pick.thing))
+        .flatten();
+    row.picked_issue = crate::access::visible_issue_id(conn, actor, made)?;
+    Ok(())
 }

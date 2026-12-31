@@ -174,8 +174,8 @@ export function madeUp(): MadeUp {
     return useMemo(
       () => ({
         drafts: of,
-        write: (name, text) => {
-          keep(about, name, (now) => ({ from: now?.from ?? '', text }))
+        write: (name, text, from = '') => {
+          keep(about, name, (now) => ({ from: now?.from ?? from, text }))
         },
         putAway: (name, was) => {
           keep(about, name, (now) => leftOf(name, now, was))

@@ -195,7 +195,17 @@ impl Store {
         self.read(|conn| {
             let (issue, project) = match of {
                 CanvasOf::All => (None, None),
-                CanvasOf::Issue(id) => (Some(find_issue(conn, &id)?.id), None),
+                CanvasOf::Issue(id) => {
+                    let (issue, live) = crate::issues::known_issue(conn, &id)?;
+                    if !crate::access::can_see_team(conn, actor, issue.team)? {
+                        let id = crate::issues::shown_id(&id).unwrap_or(id);
+                        return Err(CoreError::NotFound(format!("There is no issue {id}.")));
+                    }
+                    if !live {
+                        return Err(CoreError::NotFound(crate::issues::why_hidden(conn, issue.id, &issue.name)?));
+                    }
+                    (Some(issue.id), None)
+                }
                 CanvasOf::Project(id) => (None, Some(id)),
             };
             let sql = format!(
@@ -218,11 +228,11 @@ impl Store {
     }
 
     pub fn canvas(&self, actor: Actor, id: i64, at: Option<i64>) -> Result<CanvasView, CoreError> {
-        self.read(|conn| view(conn, get(conn, actor, id)?.row, at, None))
+        self.read(|conn| view(conn, actor, id, at, None))
     }
 
     pub fn canvas_since(&self, id: i64, since: i64) -> Result<CanvasView, CoreError> {
-        self.read(|conn| view(conn, get(conn, Actor::Owner, id)?.row, None, Some(since)))
+        self.read(|conn| view(conn, Actor::Owner, id, None, Some(since)))
     }
 
     /// The names of those among the crew who may see this canvas.
@@ -287,13 +297,14 @@ pub(crate) fn thing(
     Ok(value.map(|v| serde_json::from_str(&v)).transpose()?)
 }
 
-pub(crate) fn view(
+fn view(
     conn: &Connection,
-    mut canvas: CanvasRow,
+    actor: Actor,
+    id: i64,
     at: Option<i64>,
     since: Option<i64>,
 ) -> Result<CanvasView, CoreError> {
-    let id = canvas.id;
+    let mut canvas = get(conn, actor, id)?.row;
     let end = at.unwrap_or(canvas.change);
     let start = since.unwrap_or(0);
     if start < 0 || end < start || end > canvas.change {
@@ -327,6 +338,14 @@ pub(crate) fn view(
                 .get::<_, Option<String>>(8)?
                 .is_some_and(|op| !crate::undo_rules::goes_back(&op)),
         });
+    }
+    if end < canvas.change {
+        pick::as_of(
+            conn,
+            actor,
+            &mut canvas,
+            changes.last().map_or(0, |last| last.event),
+        )?;
     }
     canvas.change = end;
     Ok(CanvasView {

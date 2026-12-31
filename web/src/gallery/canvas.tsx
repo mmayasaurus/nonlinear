@@ -62,6 +62,12 @@ const designed = new CanvasServer('Screens', () => undefined)
 fillScreens(designed)
 designed.save('owner', designed.row.change, 'Drew', [{ add: { type: 'rectangle', id: 'idea', x: 940, y: 60, width: 390, height: 700, roundness: { type: 3 }, label: 'my idea' } }])
 designed.askScreens({ who: ['agent-a'], size: [390, 700] }).catch(() => undefined) // Nothing holds it.
+let preview = designed.view()
+function thingsOf(id: number) {
+  if (id !== 9) return inIt
+  if (preview.canvas.change !== designed.row.change) preview = designed.view()
+  return preview.things
+}
 const rows: readonly CanvasRow[] = [
   { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null, project: 1, links: [] },
   { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null, picked_issue: null, project: 1, links: [] },
@@ -71,7 +77,7 @@ const rows: readonly CanvasRow[] = [
 function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
   const all = has === 'none' ? [] : rows
-  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: (id: number) => (id === 9 ? designed.view().things : inIt), getPicture: () => Promise.reject(new Error('There is no picture.')), getScreen: (_: number, thing: number) => designed.screen(thing), look: beginning }
+  const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: thingsOf, getPicture: () => Promise.reject(new Error('There is no picture.')), getScreen: (_: number, thing: number) => designed.screen(thing), look: beginning }
   if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue issue="TST-14" {...common} canvases={all} /></div>
   return <AllCanvases {...common} {...{ shows, onShows }} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
 }

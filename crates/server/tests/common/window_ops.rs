@@ -398,6 +398,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             chat: 1,
             words: word.into(),
             files: Vec::new(),
+            drawings: None,
         }),
         WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
         WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),

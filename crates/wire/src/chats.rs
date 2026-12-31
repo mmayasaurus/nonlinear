@@ -259,6 +259,9 @@ pub enum ChatOp {
         chat: i64,
         words: String,
         files: Vec<NewChatFile>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        drawings: Option<Vec<crate::ChatDrawing>>,
     },
     /// Like AskAgain, gives the oldest waiting message first. Otherwise
     /// gives the new answer's number, or null if none began.

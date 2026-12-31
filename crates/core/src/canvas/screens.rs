@@ -455,15 +455,13 @@ impl Store {
                     )));
                 }
                 check_reservation(tx, item)?;
-                if let Some((id, _)) = html_of(item) {
+                if let Some((id, _)) = html_of(item)
+                    && new.seen.is_none_or(|seen| seen < item.change)
+                {
                     let there = kept(tx.conn, id)?;
-                    // A copy is the owner's, whoever designed it.
-                    let by: String = tx.conn.query_row(
-                        "SELECT e.actor FROM canvas_changes c JOIN events e ON e.id=c.event WHERE c.canvas_id=?1 AND c.n=?2",
-                        params![new.canvas, there.change],
-                        |r| r.get(0),
-                    )?;
-                    has_seen(tx, &canvas, item, (&by, there.change), new.seen)?;
+                    let (by, change) =
+                        super::undo::shown_since(tx.conn, new.canvas, item, there.change)?;
+                    has_seen(tx, &canvas, item, (&by, change), new.seen)?;
                 }
             }
             let page;
@@ -639,6 +637,9 @@ impl Store {
                     item.body["fileId"] = json!(new.sha);
                     if let Some(body) = item.body.as_object_mut() {
                         body.remove("crop");
+                        if let Some(data) = body.get_mut("customData").and_then(Value::as_object_mut) {
+                            data.remove("touched");
+                        }
                     }
                     item
                 }
