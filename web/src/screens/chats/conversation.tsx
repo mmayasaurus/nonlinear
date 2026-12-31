@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { isKeyFor } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
@@ -14,6 +15,9 @@ import type { ChatProps } from './props.ts'
 import { DayLine, Transcript } from './transcript.tsx'
 import { isBusy } from './words.ts'
 import './conversation.css'
+
+// Put-away chats keep their layout so that they can come back where they were.
+const visible = (one: Element) => isShown(one) && getComputedStyle(one).visibility === 'visible'
 
 /** Shared by the page, a separate window and the project panel. */
 export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProps, 'page' | 'does' | 'off' | 'saving' | 'sendOff'>,
@@ -46,14 +50,14 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
   useLayoutEffect(() => { if (hitId !== undefined) jump() }, [hitId, query])
   const find = () => {
     if (typed === null) {
-      back.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      back.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
       type('')
     }
     requestAnimationFrame(() => box.current?.parentElement?.querySelector<HTMLInputElement>('.chat-find input')?.select())
   }
   const close = () => {
     type(null)
-    requestAnimationFrame(() => (back.current?.isConnected ? back.current : field())?.focus())
+    requestAnimationFrame(() => (back.current?.isConnected && visible(back.current) ? back.current : field())?.focus())
   }
   const busy = isBusy(chat)
   const stopped = useRef<EventTarget | null>(null)
@@ -64,10 +68,11 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
     if (event.defaultPrevented || isComposing(event) || !(event.target instanceof Element)) return
     if (document.querySelector('.veil, .pop, .picture-editor') || event.target.closest('[role=dialog], [role=menu], [role=alertdialog]')) return
     const area = box.current?.parentElement
-    if (!area || !isShown(area)) return
+    if (!area || !visible(area)) return
     if (!area.contains(event.target)) {
       if (area.matches('.lead-talk') || event.target.closest('.chat, .lead-talk') || !event.target.matches('main, body, .chats-head *')) return
-      const active = document.querySelector('.chat[data-now]') ?? Array.from(document.querySelectorAll('.chat')).find(isShown)
+      const current = document.querySelector('.chat[data-now]')
+      const active = current && visible(current) ? current : Array.from(document.querySelectorAll('.chat')).find(visible)
       if (!active?.contains(area)) return
     }
     if (isKeyFor('chat-find', event)) find()
@@ -83,13 +88,19 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
         // A second Esc just after the answer stops mustn't close the project panel too.
         stopped.current = null
       } else return
-    } else if (isKeyFor('chat-end', event) && !event.target.closest(WRITING)) toEnd()
-    else if (!off && !sendOff && isKeyFor('chat-model', event)) open('goes_on')
+    } else if (isKeyFor('chat-end', event)) {
+      if (!area.contains(event.target) && !event.target.matches('main, body')) return
+      if (event.target.closest(`${WRITING}, [role=tab], [role=slider], input[type=range]`)) return
+      toEnd()
+    } else if (!off && !sendOff && isKeyFor('chat-model', event)) open('goes_on')
     else if (!off && !sendOff && isKeyFor('chat-effort', event)) {
-      open('tune')
-      // The model supplies the settings. Some have no effort control.
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('.tune :is(input, button)[aria-label*="effort" i]')?.focus())
-    } else if (!area.closest('.chats') && does.onChatsKey && (isKeyFor('new-chat', event) || isKeyFor('next-chat', event))) {
+      // Esc goes to the popup only once focus is inside it, even while it opens.
+      flushSync(() => { open('tune') })
+      const sheet = document.querySelector('.tune')
+      const effort = sheet?.querySelector<HTMLElement>(':is(input, button)[aria-label*="effort" i], [aria-label*="effort" i] button[aria-checked=true]')
+      const target = effort ?? sheet?.querySelector<HTMLElement>('[aria-label*="effort" i] button') ?? sheet?.querySelector<HTMLElement>('.tune-top button')
+      target?.focus()
+    } else if (!area.closest('.chats') && does.onChatsKey && ((!off && isKeyFor('new-chat', event)) || isKeyFor('next-chat', event))) {
       does.onChatsKey(isKeyFor('new-chat', event) ? 'new' : 'next')
     } else return
     event.preventDefault()
@@ -123,7 +134,7 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
         <div className="chat-end"><Button again size="small" onPress={toEnd}>To the end{newer > 0 && ` · ${String(newer)} new`}</Button></div>
       </Goes>
     ),
-    day: (i: number, at: number) => <DayLine key={`day ${String(i)}`} at={at} before={said[i - 1]?.at} />,
+    day: (i: number, at: number) => <DayLine key={`day ${String(said[i]?.id ?? i)}`} at={at} before={said[i - 1]?.at} />,
     message: (id: number) => ({
       found: hit?.id === id,
       ended: id === last?.id && last.by === 'model' && last.state !== 'coming' ? chat.used_at : undefined,

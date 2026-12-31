@@ -196,7 +196,7 @@ export const sampleKeyPrices: KeyModelPrices = new Map([
 ])
 
 export const sampleKeyChat: ChatPage = {
-  chat: { id: 501, name: 'Release checklist', place: { key: { id: 1 } }, model: 'model-a', used_at: ago(1), state: 'quiet', found: null },
+  chat: { id: 501, name: 'Release checklist', place: { key: { id: 1 } }, model: 'model-a', used_at: ago(1), state: 'quiet', found: null, has_open_ask: false },
   tuning: {},
   instructions: '',
   more: false,

@@ -1,19 +1,21 @@
-import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
+import { use, useRef, useState, type ClipboardEvent, type KeyboardEvent, type RefObject } from 'react'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
-import { AllOff } from '../../parts/off.tsx'
+import { AllOff, StillWrites } from '../../parts/off.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { WORDS, type ChatWriting } from './props.ts'
 
-// The draft always holds the whole message. Losing the folds just opens the text.
-const FOLDS = 'pasted'
+const FIRST = 3
 interface Fold { at: number; length: number }
 
+// The draft always holds the whole message. Losing the folds just opens the text.
 function foldsOf(writing: ChatWriting, text: string): Fold[] {
-  const saved = textOf(writing, FOLDS)
+  const saved = writing.drafts[WORDS]?.from
   if (!saved) return []
   try {
     const value: unknown = JSON.parse(saved)
@@ -35,8 +37,12 @@ function foldsOf(writing: ChatWriting, text: string): Fold[] {
 
 export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaElement | null>, said: readonly ChatSaid[]) {
   const text = textOf(writing, WORDS)
-  const folds = foldsOf(writing, text)
+  const folds = offToWrite(use(AllOff)) ? [] : foldsOf(writing, text)
   const [show, setShow] = useState<number | null>(null)
+  if (show !== null && show >= folds.length) setShow(null)
+  const [limit, setLimit] = useState(FIRST)
+  const list = useRef<HTMLUListElement>(null)
+  if (limit > FIRST && folds.length <= FIRST) setLimit(FIRST)
   const history = useRef<{ entries: string[]; index: number }>(null)
   let end = 0
   let visible = ''
@@ -48,23 +54,31 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
 
   const keep = (words: string, pieces: Fold[]) => {
     if (words === '') writing.throwAway(WORDS)
-    else writing.write(WORDS, words)
-    if (pieces.length) writing.write(FOLDS, JSON.stringify([words.length, ...pieces.map(({ at, length }) => [at, length])]), '', 'choice')
-    else if (writing.drafts[FOLDS]) writing.throwAway(FOLDS)
+    else if (pieces.length || writing.drafts[WORDS]?.from) {
+      const positions = pieces.length ? JSON.stringify([words.length, ...pieces.map(({ at, length }) => [at, length])]) : ''
+      writing.write(WORDS, words, positions, 'message')
+    } else writing.write(WORDS, words)
   }
   const recall = (event: KeyboardEvent) => {
-    if (event.target !== field.current || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || isComposing(event)) return
+    const line = field.current
+    if (!line || line.readOnly || line.disabled || event.target !== line) return
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || isComposing(event)) return
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
     let past = history.current
     if (past && text !== past.entries[past.index]) past = history.current = null
-    if (!past) {
+    if (past) {
+      const { selectionStart, selectionEnd } = line
+      if (selectionStart !== selectionEnd) return
+      if (event.key === 'ArrowUp' && (past.index === 0 || text.slice(0, selectionStart).includes('\n'))) return
+      if (event.key === 'ArrowDown' && text.slice(selectionEnd).includes('\n')) return
+    } else {
       if (text || event.key !== 'ArrowUp') return
       const entries = said.filter((one) => one.by === 'owner' && one.state !== 'waits' && one.words !== '').map((one) => one.words)
       if (!entries.length) return
       past = history.current = { entries, index: entries.length }
     }
     event.preventDefault()
-    past.index = Math.max(0, past.index + (event.key === 'ArrowUp' ? -1 : 1))
+    past.index += event.key === 'ArrowUp' ? -1 : 1
     keep(past.entries[past.index] ?? '', [])
     if (past.index === past.entries.length) history.current = null
   }
@@ -106,7 +120,7 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
   }
   const paste = (event: ClipboardEvent) => {
     const line = field.current
-    if (!line || event.target !== line) return
+    if (!line || line.readOnly || line.disabled || event.target !== line) return
     const words = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
     if (words.length < 5000 && words.split('\n').length < 60) return
     event.preventDefault()
@@ -114,40 +128,52 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
     edit(visible.slice(0, start) + visible.slice(finish), start, finish, words)
     requestAnimationFrame(() => { if (document.activeElement === line) line.setSelectionRange(start, start) })
   }
+  const more = Math.min(100, folds.length - limit)
+  const resize = (next: number) => {
+    setLimit(next)
+    const index = next > limit ? limit : 0
+    requestAnimationFrame(() => { list.current?.children[index]?.querySelector('button')?.focus() })
+  }
   const pieces = folds.length > 0 && (
-    <AllOff value={undefined}>
-      <div className="chat-pastes">
-        {folds.map(({ at, length }, i) => {
-          const value = text.slice(at, at + length)
-          const lines = value.split('\n').length
-          return (
-            <div key={i}>
-              {lines === 1 ? '1 line' : `${String(lines)} lines`} pasted
-              <Button look="text" size="small" onPress={() => { setShow(i) }}>Show</Button>
-              <Button look="text" size="small" onPress={() => {
-                keep(text, folds.filter((_, index) => index !== i))
-                const start = at - folds.slice(0, i).reduce((n, piece) => n + piece.length, 0)
-                field.current?.focus()
-                requestAnimationFrame(() => field.current?.setSelectionRange(start, start + length))
-              }}>Put it into the text</Button>
-              {show === i && (
-                <Dialog title="Pasted text" isOpen onClose={() => { if (!length) keep(text, folds.filter((_, index) => index !== i)); setShow(null) }} returnTo={() => field.current} close="Close and keep changes">
-                  <Field label="Pasted text" hideLabel lines={10} autoFocus value={value} onChange={(next) => {
-                    const delta = next.length - length
-                    keep(text.slice(0, at) + next + text.slice(at + length), folds.map((piece, index) =>
-                      index < i ? piece : index === i ? { at, length: next.length } : { ...piece, at: piece.at + delta },
-                    ))
-                  }} />
-                </Dialog>
-              )}
-            </div>
-          )
-        })}
-      </div>
-    </AllOff>
+    <StillWrites>
+      <Scroller className="chat-pastes" label="Pasted text">
+        <ul ref={list}>
+          {folds.slice(0, limit).map(({ at, length }, i) => {
+            const value = text.slice(at, at + length)
+            const lines = value.split('\n').length
+            return (
+              <li key={i}>
+                {lines === 1 ? '1 line' : `${String(lines)} lines`} pasted
+                <Button look="text" size="small" onPress={() => { setShow(i) }}>Show</Button>
+                <Button look="text" size="small" onPress={() => {
+                  keep(text, folds.filter((_, index) => index !== i))
+                  const start = at - folds.slice(0, i).reduce((n, piece) => n + piece.length, 0)
+                  field.current?.focus()
+                  requestAnimationFrame(() => field.current?.setSelectionRange(start, start + length))
+                }}>Put it into the text</Button>
+                {show === i && (
+                  <Dialog title="Pasted text" isOpen onClose={() => { if (!length) keep(text, folds.filter((_, index) => index !== i)); setShow(null) }} returnTo={() => field.current} close="Close and keep changes">
+                    <Field label="Pasted text" hideLabel lines={10} autoFocus value={value} onChange={(next) => {
+                      const delta = next.length - length
+                      keep(text.slice(0, at) + next + text.slice(at + length), folds.map((piece, index) =>
+                        index < i ? piece : index === i ? { at, length: next.length } : { ...piece, at: piece.at + delta },
+                      ))
+                    }} />
+                  </Dialog>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </Scroller>
+      {folds.length > FIRST && (
+        <div className="chat-pastes-foot">
+          {String(Math.min(limit, folds.length))} of {String(folds.length)}
+          {more > 0 && <Button size="small" onPress={() => { resize(limit + more) }}>Show {String(more)} more</Button>}
+          {limit > FIRST && <Button size="small" onPress={() => { resize(FIRST) }}>Show fewer</Button>}
+        </div>
+      )}
+    </StillWrites>
   )
-  return { visible, onChange, paste, recall, pieces, sent: () => {
-    writing.takeOut(WORDS, text)
-    if (writing.drafts[FOLDS]) writing.putAway(FOLDS, writing.drafts[FOLDS].text)
-  } }
+  return { visible, onChange, paste, recall, pieces }
 }

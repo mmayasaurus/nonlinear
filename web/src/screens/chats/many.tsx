@@ -45,8 +45,6 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
   /** Opens a window at `/chat/<number>`: `WindowOp::NewWindow`. `then` once it is there. */
   onOwnWindow: (chat: number, then: () => void) => void
   opening: Sending
-  /** Those that ask somebody something, such as whether they may run a command. */
-  asks?: ((chat: number) => boolean) | undefined
   /** Draws a chat, with what it gets from the page. */
   children: (chat: number, standing: Standing) => ReactNode
   ref?: Ref<ManyChatsRef>
@@ -54,7 +52,7 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
 
 /** The page of the chats, with as many of them as somebody likes: beside each other, floating,
     in the tabs, or in windows of their own. */
-export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, ref, ...chats }: ManyChatsProps) {
+export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ...chats }: ManyChatsProps) {
   const { list, more = {}, models, off } = chats
   const saved = useKeptPage(kept)
   // Opening a chat in a backup or while offline mustn't queue a layout change for later.
@@ -160,7 +158,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     const row = rows.get(chat)
     if (!row) return []
     const runs = more[models.find(({ name }) => name === row.model)?.id ?? -1]?.runs
-    return [{ chat: row, runs, says: saysOf(row.state, asks?.(chat) ?? false, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
+    return [{ chat: row, runs, says: saysOf(row.state, row.has_open_ask, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
   }
   const next = () => {
     const tabs = view.page.tabs.flatMap(tabHere)

@@ -79,7 +79,7 @@ export function Write({ said = [], to, writing, files, saving, isBusy, notNow, n
     guard.run(() => {
       const sentText = composeWithQuotes(quotes, text)
       const started = does.onSay(sentText, () => {
-        message.sent()
+        writing.takeOut(WORDS, text)
         removeSentQuotesFromDraft(writing, quotes)
       })
       // The button turns itself off when the field is empty again.

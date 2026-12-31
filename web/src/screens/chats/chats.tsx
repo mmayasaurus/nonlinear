@@ -67,7 +67,7 @@ export interface ChatsProps {
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
   const { list, models, accounts, companyKeys, keyPrices, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, onAddKey, onBrowseKeyModels, onManageKeys, trash, accountsHref, isLoading, modelProblem, off, tabs, arrange, isOwn, children } = props
-  const [shows, setShows] = useState<'new' | 'find' | null>(props.startNew ? 'new' : null)
+  const [shows, setShows] = useState<'new' | 'find' | null>(props.startNew && !off ? 'new' : null)
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
   const onKey = useEffectEvent((event: KeyboardEvent) => {

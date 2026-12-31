@@ -601,7 +601,8 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
     () => ({
       ...rawDrafts,
       takeOut: (name, sent) => {
-        store.write(draftAbout, name, restAfter(store.drafts(draftAbout).drafts[name], sent)?.text ?? null)
+        const rest = restAfter(store.drafts(draftAbout).drafts[name], sent)
+        store.write(draftAbout, name, rest?.text ?? null, rest?.from, 'message')
       },
     }),
     [rawDrafts, store, draftAbout],
@@ -882,7 +883,7 @@ function ChatBody({ children, ...props }: ChatProps & Pick<LiveChatProps, 'child
 function ChatDraft({ chat }: { chat: number }) {
   const writing = useDrafts(`chat-${String(chat)}`)
   return <YouWereWriting {...writing} gone={(name) => {
-    if (name === PICKS || name === CODE_QUOTES_DRAFT || name === ABOUT) return null
+    if (name === PICKS || name === CODE_QUOTES_DRAFT || name === ABOUT || name === 'pasted') return null
     if (askOfDraft(name) !== null) return 'as an answer to a question in a chat that’s no longer available'
     return name === WORDS ? `in chat ${String(chat)}, which is no longer available` : 'in the settings of a chat that’s no longer available'
   }} />
@@ -990,7 +991,6 @@ export function ChatsScreen() {
       key={data}
       ref={many}
       startNew={linked === 'new'}
-      asks={(id) => (store.said(openChat(id)).answer as ChatPage | undefined)?.said.some(({ ask }) => ask?.answer === null) ?? false}
       list={list}
       models={models}
       accounts={accounts}
@@ -1023,6 +1023,7 @@ export function ChatsScreen() {
             used_at: Date.now(),
             state: 'quiet',
             found: null,
+            has_open_ask: false,
           }
           setUnlisted((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
           store.askAgain(LIST_OP).catch(() => undefined)

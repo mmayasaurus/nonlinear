@@ -493,10 +493,11 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
 /// its instructions are isn't among that, so a list never reads them. Whoever opens a chat
 /// gets them with it.
 const SHOWN: &str =
-    "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew";
-/// What a query has to give for `Kept::read`: the same, and the rest behind it.
-const COLUMNS: &str = "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew, tuning, \
-                       instructions, their_id, trashed_at, emptied_at";
+    "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew,
+    CASE WHEN lead_project IS NOT NULL THEN EXISTS (
+        SELECT 1 FROM chat_said s WHERE s.chat_id = chats.id
+        AND s.plan_question IS NOT NULL AND s.plan_reply IS NULL
+    ) ELSE 0 END AS has_open_ask";
 
 /// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.
 /// An index has them in this order.
@@ -538,6 +539,7 @@ fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
         found: None,
         lead_project: r.get(7)?,
         lead_crew: r.get(8)?,
+        has_open_ask: r.get(9)?,
     })
 }
 
@@ -556,18 +558,20 @@ impl Kept {
     fn read(r: &Row) -> rusqlite::Result<Kept> {
         Ok(Kept {
             row: row_of(r)?,
-            tuning: r.get(9)?,
-            instructions: r.get(10)?,
-            their_id: r.get(11)?,
-            trashed: r.get(12)?,
-            emptied: r.get(13)?,
+            tuning: r.get(10)?,
+            instructions: r.get(11)?,
+            their_id: r.get(12)?,
+            trashed: r.get(13)?,
+            emptied: r.get(14)?,
         })
     }
 }
 
 /// A chat by its number, wherever it is, but for one that was removed for good.
 pub(crate) fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
-    let sql = format!("SELECT {COLUMNS} FROM chats WHERE id = ?1");
+    let sql = format!(
+        "SELECT {SHOWN}, tuning, instructions, their_id, trashed_at, emptied_at FROM chats WHERE id = ?1"
+    );
     let found = conn.query_row(&sql, [id], Kept::read).optional()?;
     let chat =
         found.ok_or_else(|| CoreError::NotFound(format!("There is no chat number {id}.")))?;

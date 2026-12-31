@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { draftAfter, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
+import { draftAfter, draftFrom, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
 import type { ChatWriting } from '../screens/chats/props.ts'
 
 // The made-up server behind the pages of an orchestrator.
@@ -66,7 +66,7 @@ export function useMadeUpDrafts(first: Readonly<Record<string, string>> = {}): C
   }
   return {
     drafts,
-    write: (name, text) => { set(name, (now) => ({ from: now?.from ?? '', text })) },
+    write: (name, text, from, kind) => { set(name, (now) => ({ from: draftFrom(now, from, kind), text })) },
     // For a field of something that is there: what stood there when the writing began.
     begin: (name, text, from) => { set(name, (now) => ({ from: now?.from ?? from, text })) },
     putAway: (name, sent) => { set(name, (now) => draftAfter(now, sent)) },

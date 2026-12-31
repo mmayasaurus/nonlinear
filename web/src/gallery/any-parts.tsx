@@ -19,7 +19,6 @@ import { Numbers, Opens } from '../parts/numbers.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
 import { Question, type QuestionProps } from '../parts/question.tsx'
-import { CopyError } from '../parts/copy-button.tsx'
 import { Refused } from '../parts/refused.tsx'
 import { Segments } from '../parts/segments.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
@@ -311,7 +310,6 @@ export const places: Record<string, Words> = {
   'Question, about': (text) => question({}, { about: text }),
   'Question, why it was not sent': (text) => question({}, { sending: { isSaving: false, refused: text } }),
   'Question, own words on their way': (text) => question({}, { onItsWay: { answer: text } }),
-  'Copy an error': (text) => <CopyError message={() => text} />,
   'Refused': (text) => <Refused>{text}</Refused>,
   'Settings, what it is for': (text) => settings(<SettingsLine name="One" />, { intro: text }),
   'Settings, foot': (text) => settings(<SettingsLine name="One" />, { foot: text }),

@@ -19,12 +19,21 @@ async function open(page: Page, hash: string, more = '') {
 }
 
 test('Esc closes settings, then stops once and keeps the answer and the draft', async ({ page }) => {
-  await open(page, 'window/writes')
+  await open(page, 'many/writes')
+  await button(page, 'Put away, it stays in the tabs').click()
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+  await button(page, 'New chat').press('Escape')
+  expect(await did(page)).not.toContain('stop')
+
+  await page.goto(new URL('#window/writes', page.url()).href)
+  await page.reload()
+  await expect(field(page)).toBeVisible()
   await expect(page.getByText(/^Working for /)).toBeVisible()
   await field(page).fill('Next question')
   await field(page).press('Meta+Shift+e')
   const settings = page.getByRole('dialog', { name: 'Model and how it is set' })
   await expect(settings).toBeVisible()
+  await expect(settings.getByRole('radio', { name: 'A little' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(settings).toHaveCount(0)
   await field(page).focus()

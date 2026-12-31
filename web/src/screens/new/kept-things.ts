@@ -69,6 +69,8 @@ export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | u
 export function keptThings(all: readonly Kept[]): KeptThing[] {
   const things = new Map<string, Kept[]>()
   for (const one of all) {
+    // Older windows saved fold positions separately. The words are in the message.
+    if (one.name === 'pasted' && /^chat-\d+$/.test(one.about)) continue
     const id = idOfNew(one.about) ?? `${one.about} ${formOf(one) ?? one.name}`
     things.set(id, [...(things.get(id) ?? []), one])
   }

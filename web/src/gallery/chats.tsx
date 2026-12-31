@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { MenuItem } from '../parts/menu.tsx'
 import { IconButton } from '../parts/button.tsx'
-import { leftOf, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
+import { draftFrom, leftOf, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { useLocalSidebarState } from '../parts/side-tabs/state.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -269,7 +269,13 @@ function All({ place }: { place: string }) {
         sends(id, 'older', () => {
           change(id, (it) => ({
             ...it,
-            page: { ...it.page, more: false, said: [...Array.from({ length: 6 }, (_, i) => ({ ...one(i % 2 ? 'model' : 'owner', `Older words ${String(i + 1)}`, 'whole'), id: i - 100 })), ...it.page.said] },
+            page: {
+              ...it.page, more: false,
+              said: [...Array.from({ length: 6 }, (_, i) => ({
+                ...one(i % 2 ? 'model' : 'owner', `Older words ${String(i + 1)}`, 'whole'),
+                id: i - 100, at: it.page.said[0]?.at ?? Date.now(),
+              })), ...it.page.said],
+            },
           }))
         })
       },
@@ -371,7 +377,11 @@ function All({ place }: { place: string }) {
       </main>
     )
   }
-  const rows: ChatRow[] = Object.values(chats).filter(({ page }) => !trash.includes(page.chat.id)).map(({ page }) => page.chat).sort((a, b) => b.used_at - a.used_at)
+  const asks = new Set((asked.get('asks') ?? '').split(',').flatMap((name) => samples[name]?.page.chat.id ?? []))
+  const rows: ChatRow[] = Object.values(chats)
+    .filter(({ page }) => !trash.includes(page.chat.id))
+    .map(({ page }) => asks.has(page.chat.id) ? { ...page.chat, has_open_ask: true } : page.chat)
+    .sort((a, b) => b.used_at - a.used_at)
   const list = { chats: rows, in_trash: trash.length }
   if (screen === 'many' || screen === 'two' || screen === 'window') {
     const inPage = {
@@ -388,7 +398,7 @@ function All({ place }: { place: string }) {
       begin: (model: ModelView, tuning: Tuning | null, then: (id: number) => void) => {
         const id = ++next.current
         const page: ChatPage = {
-          chat: { id, name: '', place: model.place, model: model.name, used_at: Date.now(), state: 'quiet', found: null },
+          chat: { id, name: '', place: model.place, model: model.name, used_at: Date.now(), state: 'quiet', found: null, has_open_ask: false },
           tuning: tuning ?? model.usual, instructions: '', said: [], more: false, limit: null,
         }
         setChats((now) => ({ ...now, [id]: keep({ page }) }))
@@ -425,7 +435,7 @@ function All({ place }: { place: string }) {
                 then()
                 const id = ++next.current
                 const page: ChatPage = {
-                  chat: { id, name: '', place: model.place, model: model.name, used_at: Date.now(), state: 'quiet', found: null },
+                  chat: { id, name: '', place: model.place, model: model.name, used_at: Date.now(), state: 'quiet', found: null, has_open_ask: false },
                   tuning: changed(model.usual, tuning ?? {}), instructions: '', said: [], more: false, limit: null,
                 }
                 setChats((now) => ({ ...now, [id]: keep({ page }) }))
@@ -496,7 +506,7 @@ function draftsOf(drafts: Record<string, Draft>, change: (to: (now: Record<strin
   }
   return {
     drafts,
-    write: (name, text) => { set(name, (now) => ({ from: now?.from ?? '', text })) },
+    write: (name, text, from, kind) => { set(name, (now) => ({ from: draftFrom(now, from, kind), text })) },
     putAway: (name, sent) => { set(name, (now) => leftOf(name, now, sent)) },
     takeOut: (name, sent) => { set(name, (now) => restAfter(now, sent)) },
     throwAway: (name) => { set(name, () => null) },
@@ -572,7 +582,6 @@ function Many({ first, isTwice, draw, begin, ...page }: InPage & { first: JsonVa
   const opening = useOneSend()
   const many = useRef<ManyChatsRef>(null)
   const [groups, setGroups] = useState<readonly CommandGroup[] | null>(null)
-  const asks = new Set((asked.get('asks') ?? '').split(',').flatMap((name) => samples[name]?.page.chat.id ?? []))
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'k' || !event.metaKey) return
@@ -590,7 +599,6 @@ function Many({ first, isTwice, draw, begin, ...page }: InPage & { first: JsonVa
           {...page}
           ref={window === 1 ? many : null}
           kept={kept(window)}
-          asks={(id) => asks.has(id)}
           starting={starting.saving}
           onNew={(model, tuning, then) => {
             did('new', { model: model.id, tuning })
