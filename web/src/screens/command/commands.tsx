@@ -317,6 +317,7 @@ export function stillTrue(opened: readonly CommandGroup[], now: readonly Command
 export interface GuideHit {
   article: { id: string; title: string }
   why: string
+  otherName?: true
   summary?: string | undefined
 }
 
@@ -325,12 +326,12 @@ const MOST_GUIDE = 4
 
 /** Articles from the guide, as lines for the last group of the command menu. */
 export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => void): Command[] {
-  return hits.slice(0, MOST_GUIDE).map(({ article, why, summary }) => ({
+  return hits.slice(0, MOST_GUIDE).map(({ article, why, otherName, summary }) => ({
     id: `guide ${article.id}`,
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,
     // Without a summary, or with an empty one, the line says why it is here.
-    note: summary && !why.startsWith('Called ') ? summary : why,
+    note: summary && !otherName ? summary : why,
     onDo: () => {
       open(article.id)
     },

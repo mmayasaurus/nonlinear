@@ -361,7 +361,8 @@ pub(crate) enum Command {
         /// One line
         #[arg(value_name = "TITLE", required_unless_present = "from")]
         title: Vec<String>,
-        /// One issue per line. Indent bullets for parts. Ticked lines are skipped.
+        /// One issue per line. Indent bullets for parts. Checked lines are skipped.
+        /// Dates apply to every issue.
         ///
         /// Use - to read standard input
         #[arg(long, value_name = "TEXT", conflicts_with_all = ["title", "desc", "description_file", "blocked_by"])]
@@ -387,6 +388,12 @@ pub(crate) enum Command {
         /// 1 is urgent, 2 high, 3 medium and 4 low
         #[arg(long, value_name = "1-4", value_parser = priority)]
         priority: Option<u8>,
+        /// Start date (YYYY-MM-DD)
+        #[arg(long, value_name = "DAY")]
+        start: Option<String>,
+        /// Due date (YYYY-MM-DD)
+        #[arg(long, value_name = "DAY")]
+        due: Option<String>,
         /// A label. Repeat it for each
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
@@ -465,10 +472,10 @@ pub(crate) struct Edits {
     /// A label to take off. Repeat it for each
     #[arg(long = "no-label", value_name = "LABEL")]
     pub no_labels: Vec<String>,
-    /// The day it starts, such as 2027-01-10
+    /// Start date (YYYY-MM-DD)
     #[arg(long, value_name = "DAY")]
     pub start: Option<String>,
-    /// The day it is due, such as 2027-01-15
+    /// Due date (YYYY-MM-DD)
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
     /// How big it is, from 0 up

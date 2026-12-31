@@ -1173,6 +1173,17 @@ fn a_refused_restart_names_the_folder_from_before() {
         "{words}"
     );
     holds(&problem);
+    let unrelated = CoreError::Internal("Can’t read the file “just restored a backup”.".into());
+    let problem = after_a_refusal(
+        &unrelated,
+        &at(&folder, &what_remains(&folder)),
+        true,
+        false,
+    );
+    assert!(problem.all_words().contains(name));
+    let reported = CoreError::InternalAfterRestore(format!("Your previous data is in {name}."));
+    let problem = after_a_refusal(&reported, &at(&folder, &what_remains(&folder)), true, false);
+    assert_eq!(problem.all_words().matches(name).count(), 1);
     fs::rename(&went.kept_as, folder.with_file_name("moved")).unwrap();
     fs::create_dir(&went.kept_as).unwrap();
     let problem = after_a_refusal(&error, &at(&folder, &what_remains(&folder)), true, false);

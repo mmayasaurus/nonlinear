@@ -251,7 +251,7 @@ function All({ place }: { place: string }) {
         })
       },
       onStop: () => { did('stop'); sends(id, 'stop', () => { change(id, (it) => ended(it, 'stopped')) }) },
-      onGoOn: () => { did('go on'); sends(id, 'go_on', () => { change(id, answers) }) },
+      onGoOn: () => { did('continue'); sends(id, 'go_on', () => { change(id, answers) }) },
       onAskAgain: () => { did('ask again'); sends(id, 'ask_again', () => { change(id, answers) }) },
       onOlder: () => {
         did('older')

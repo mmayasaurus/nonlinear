@@ -191,7 +191,7 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
   )
   if (last.state === 'stopped') {
     return (
-      <Halt key="stopped" returnTo={returnTo} no={<>{noAgain}{noAsk}</>} icon="pause" title="Stopped here" actions={<>{again('Go on')}{ask}</>}>
+      <Halt key="stopped" returnTo={returnTo} no={<>{noAgain}{noAsk}</>} icon="pause" title="Stopped here" actions={<>{again('Continue')}{ask}</>}>
         The answer ended before it was whole. What had come is kept.
       </Halt>
     )

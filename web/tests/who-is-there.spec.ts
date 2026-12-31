@@ -294,22 +294,22 @@ test.describe('pausing', () => {
     await expect(sent(page)).toHaveCount(2)
   })
 
-  test('“Resume new work” takes its line away, and the next line has the focus', async ({ page }) => {
+  test('“Continue” takes its line away, and the next line has the focus', async ({ page }) => {
     await open(page, 'who', { paused: '1' })
     const paused = page.getByRole('region', { name: 'Paused' })
-    await enter(page, 'Resume new work for Claims and status')
+    await enter(page, 'Continue for Claims and status')
     await expect(paused.getByRole('listitem')).toHaveCount(1)
     await expect(paused.getByRole('listitem')).toBeFocused()
     await expect(paused).toContainText(/Paused, 1.*agent-h.*You paused it yesterday.*Until you resume new work/)
-    await enter(page, 'Resume new work for agent-h')
+    await enter(page, 'Continue for agent-h')
     await expect(paused).toHaveCount(0)
     await expect(page.locator('main')).toBeFocused()
     await expect(line(page, 8)).toContainText('Nothing to do')
   })
 
-  test('a no to “Resume new work” stands at its own line', async ({ page }) => {
+  test('a no to “Continue” stands at its own line', async ({ page }) => {
     await open(page, 'who', { paused: '1', fails: '1' })
-    await enter(page, 'Resume new work for agent-h')
+    await enter(page, 'Continue for agent-h')
     const its = page.getByRole('region', { name: 'Paused' }).getByRole('listitem')
     await expect(its.nth(1).getByRole('alert')).toBeVisible()
     await expect(its.nth(0).getByRole('alert')).toHaveCount(0)
@@ -392,7 +392,7 @@ test.describe('pausing', () => {
     await enter(page, 'Pause until 3:55 PM')
     await expect(bar).toContainText('Paused until 3:55 PM.')
     await expect(button(page, 'Another time…')).toBeFocused()
-    await enter(page, 'Resume new work')
+    await enter(page, 'Continue')
     await expect(bar).toBeEmpty()
     await expect(page.locator('main')).toBeFocused()
   })
@@ -821,7 +821,7 @@ test.describe('talk between agents', () => {
 test('while Nonlinear doesn’t answer, nothing is sent, and every button says why', async ({ page }) => {
   const AWAY = 'Unavailable while Nonlinear isn’t responding'
   await open(page, 'who', { away: '1', paused: '1', nearly: '1' })
-  for (const name of ['Pause new work…', 'Stop everything', 'Resume new work for agent-h', 'Leave it with agent-c', 'Choose another agent…']) {
+  for (const name of ['Pause new work…', 'Stop everything', 'Continue for agent-h', 'Leave it with agent-c', 'Choose another agent…']) {
     await button(page, name).focus()
     await expect(button(page, name)).toHaveAccessibleDescription(AWAY)
     await page.keyboard.press('Enter')

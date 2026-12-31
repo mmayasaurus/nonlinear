@@ -159,7 +159,7 @@ test('what only the person can say is never green, and goes on after the press',
   await press(page, 'Back')
   await expect(head(page, 'Sign in there')).toBeFocused()
   await expect(page.getByText(/^You confirmed this step\. An account/)).toBeVisible()
-  await expect(button(page, 'Go on to step 2: Make a key')).toBeVisible()
+  await expect(button(page, 'Continue to step 2: Make a key')).toBeVisible()
 })
 
 test('one thing on each page, and it goes on by itself once it has worked', async ({ page }) => {
@@ -243,7 +243,7 @@ test('the pointer on the button of one step doesn’t press the one of the next'
 test('a step that worked says what was found, and nobody is sent on while the chat is open', async ({ page }) => {
   await open(page, 'works')
   await expect(page.locator('.walk-found')).toHaveText(/^Checked by NonlinearThe key opens your account\. It is called my-board/)
-  await press(page, 'Go on to step 4: Put it up')
+  await press(page, 'Continue to step 4: Put it up')
   await expect(head(page, 'Put it up')).toBeFocused()
 
   await open(page, 'ask')
@@ -395,7 +395,7 @@ test('a look that can’t tell is neither green nor red, and says why', async ({
   await expect(page.locator('.walk-found')).toHaveText('Nonlinear can’t tell whether this workedExample Cloud doesn’t answer. Maybe there is no internet.')
   await expect(rung(page, 'Paste the key')).toContainText('Unknown')
   expect(await color(page, 'Paste the key')).toBe('mut')
-  await expect(button(page, /^Go on/)).toHaveCount(0)
+  await expect(button(page, /^Continue/)).toHaveCount(0)
   // The foot is there all the time, so VoiceOver reads what comes into it.
   await expect(page.locator('.walk-foot').getByRole('status')).toHaveText('Nonlinear couldn’t verify this step. See the reason above.')
   await press(page, 'Check again')
@@ -658,7 +658,7 @@ test('nobody is taken away from a field that they are in', async ({ page }) => {
   await says(page, 'choose', 'works')
   await expect(page.locator('.walk-found')).toContainText('Nonlinear can save there')
   await expect(name).toBeFocused()
-  await press(page, 'Go on')
+  await press(page, 'Continue')
   await expect(head(page, 'Connect a folder: done')).toBeFocused()
   expect(await did(page)).toEqual([['look', 'choose'], ['page', 'done']])
 
@@ -667,7 +667,7 @@ test('nobody is taken away from a field that they are in', async ({ page }) => {
   await name.focus()
   await says(page, 'choose', 'works')
   await expect(name).toBeFocused()
-  await press(page, 'Go on')
+  await press(page, 'Continue')
   await expect(head(page, 'Connect a folder: done')).toBeFocused()
 })
 
@@ -1017,7 +1017,7 @@ test('whoever writes keeps the focus when the page changes, in the chat and outs
   await open(page, 'ask')
   for (const step of ['paste-key', 'put-up', 'from-outside']) {
     await says(page, step, 'works')
-    await press(page, /^Go on/)
+    await press(page, /^Continue/)
   }
   await expect(head(page, 'Example Cloud is connected')).toBeFocused()
   const question = page.getByRole('textbox', { name: 'Your question' })
