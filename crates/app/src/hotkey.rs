@@ -123,6 +123,13 @@ pub fn answer(what: Quick) -> Result<QuickReply, String> {
                 attempt,
             } => {
                 all.trying = None;
+                if all
+                    .current
+                    .as_ref()
+                    .is_some_and(|keys| keys.code == code && keys.caps == caps)
+                {
+                    return Ok(QuickReply::Works(caps));
+                }
                 let Some(keys) = all.register(code, caps)? else {
                     return Ok(QuickReply::Taken);
                 };
@@ -133,7 +140,8 @@ pub fn answer(what: Quick) -> Result<QuickReply, String> {
                 });
                 // A closed page or a broken connection mustn't hold these keys indefinitely.
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    // Leave time for the page to hear a press at the end of its 15 seconds.
+                    tokio::time::sleep(Duration::from_secs(17)).await;
                     mac::later(move || SHORTCUTS.with_borrow_mut(|all| all.cancel(attempt)));
                 });
                 QuickReply::Waiting
@@ -218,10 +226,10 @@ fn combination(code: &str, caps: &[String]) -> Option<(u32, u32)> {
         "Minus" => 0x1B,
         "Digit8" => 0x1C,
         "Digit0" => 0x1D,
-        "RightBracket" => 0x1E,
+        "BracketRight" => 0x1E,
         "KeyO" => 0x1F,
         "KeyU" => 0x20,
-        "LeftBracket" => 0x21,
+        "BracketLeft" => 0x21,
         "KeyI" => 0x22,
         "KeyP" => 0x23,
         "KeyL" => 0x25,
@@ -239,7 +247,7 @@ fn combination(code: &str, caps: &[String]) -> Option<(u32, u32)> {
         "NumpadDecimal" => 0x41,
         "NumpadMultiply" => 0x43,
         "NumpadAdd" => 0x45,
-        "NumpadClear" => 0x47,
+        "NumLock" => 0x47,
         "NumpadDivide" => 0x4B,
         "NumpadEnter" => 0x4C,
         "NumpadSubtract" => 0x4E,
@@ -307,6 +315,7 @@ mod tests {
             )
         };
         assert_eq!(keys("KeyN", &["⇧", "⌥", "⌘", "N"]), Some((0x2d, 0xb00)));
+        assert_eq!(keys("BracketLeft", &["⇧", "⌃", "["]), Some((0x21, 0x1200)));
         assert_eq!(keys("KeyN", &["⌥", "N"]), None);
         assert_eq!(keys("KeyN", &["⌘"]), None);
         assert_eq!(keys("MediaPlayPause", &["⌘", "⏯"]), None);

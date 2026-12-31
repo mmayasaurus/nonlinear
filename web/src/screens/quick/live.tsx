@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
-import { useBasics, useDrafts, useNotNow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
+import { useBasics, useDrafts, useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
-import { findIn } from '../command/live.tsx'
+import { isEmpty } from '../new/draft.ts'
 import { newIssuesOf } from '../new/filing.ts'
 import { aboutNew, draftIn, textsIn } from '../new/kept.ts'
 import { useAlike } from '../new/live.tsx'
@@ -22,12 +22,9 @@ export function LiveQuick() {
   const id = now.open
   const { drafts } = useDrafts(aboutNew(id))
   const draft = draftIn(id, textsIn(drafts), now.begins)
-  const rows = useRows({ team: draft.team })
-  const { found, isFor } = useAlike(draft.team, draft.title.trim(), null)
-  const matches = useMemo(() => {
-    const likely = isFor ? found : []
-    return [...likely, ...findIn(rows, draft.title).filter((row) => !likely.some((one) => one.id === row.id))]
-  }, [draft.title, rows, found, isFor])
+  const hasTeam = basics.teams.length > 0
+  const team = basics.teams.some(({ prefix }) => prefix === draft.team) ? draft.team : ''
+  const { found, isFor } = useAlike(team, draft.title.trim(), null)
   const [added, setAdded] = useState<QuickAddProps['added']>()
   const [keys, setKeys] = useState<readonly string[] | null>(null)
   const [turn, setTurn] = useState(0)
@@ -35,27 +32,25 @@ export function LiveQuick() {
   const box = useRef<HTMLElement>(null)
 
   const leave = useCallback((issue?: string) => {
-    store.call({ window: { quick: issue ? { open: { issue } } : 'hide' } }).then(
-      () => { setAdded(null) },
-      (why: unknown) => {
-        setAdded(null)
-        toast({ text: issue ? `Open ${issue} in Nonlinear.` : 'Quick Add couldn’t close.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
-      },
-    )
+    // The Mac can hide this window even if its server has stopped.
+    if (!issue && !window.dispatchEvent(new Event('nonlinear:hide-quick', { cancelable: true }))) return
+    store.call({ window: { quick: issue ? { open: { issue } } : 'hide' } }).catch((why: unknown) => {
+      setAdded(null)
+      toast({ text: issue ? `Open ${issue} in Nonlinear.` : 'Quick Add couldn’t close.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
+    })
   }, [store])
 
-  const hasTeam = basics.teams.length > 0
   useLayoutEffect(() => {
     if (hasTeam) {
-      its.opens()
-      return
+      const { open, creating, unsure } = its.now()
+      if (!creating && !(open in unsure) && isEmpty(its.draft(open))) its.begin()
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) leave()
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.veil, .pop')) leave()
     }
     window.addEventListener('keydown', escape)
     return () => { window.removeEventListener('keydown', escape) }
-  }, [hasTeam, its, leave])
+  }, [hasTeam, its, leave, turn])
 
   useLayoutEffect(() => {
     document.title = 'Quick Add'
@@ -64,15 +59,19 @@ export function LiveQuick() {
       if (opens.current) leave(one.id)
       else setAdded(one)
     })
-    const show = store.showsItself((change) => its.isShownHere(change) && !prefOf(change.op))
+    const show = store.showsItself((change) => its.isBeside(change) || (its.isShownHere(change) && !prefOf(change.op)))
+    const stayed = () => {
+      toast({ text: 'Your changes are still in this window.', note: 'Press Esc again to hide Quick Add and keep your changes here.', wrong: true })
+    }
     const again = () => {
       setAdded(null)
       setTurn((before) => before + 1)
-      if (Object.keys(store.drafts(aboutNew(its.now().open)).drafts).length === 0 && !its.now().creating) its.begin()
     }
     window.addEventListener('nonlinear:quick', again)
+    window.addEventListener('nonlinear:quick-stayed', stayed)
     return () => {
       window.removeEventListener('nonlinear:quick', again)
+      window.removeEventListener('nonlinear:quick-stayed', stayed)
       saved()
       show()
     }
@@ -90,16 +89,35 @@ export function LiveQuick() {
 
   useLayoutEffect(() => {
     const main = box.current
-    if (!main || standing.is !== 'here') return
+    if (!main) return
+    let pending: number | undefined
+    let fitting = false
+    const fit = () => {
+      if (fitting || pending === undefined) return
+      const height = pending
+      pending = undefined
+      if (store.standing().is !== 'here') {
+        window.dispatchEvent(new CustomEvent('nonlinear:quick-height', { detail: height }))
+        return
+      }
+      fitting = true
+      const next = () => {
+        fitting = false
+        fit()
+      }
+      // After either answer only the latest size matters.
+      store.call({ window: { quick: { fit: { height } } } }).then(next, next)
+    }
     const size = new ResizeObserver(() => {
-      const height = Math.ceil(main.getBoundingClientRect().height)
-      store.call({ window: { quick: { fit: { height } } } }).catch(() => {
-        // The window can still scroll at its previous size.
-      })
+      pending = Math.ceil(main.getBoundingClientRect().height)
+      fit()
     })
     size.observe(main)
-    return () => { size.disconnect() }
-  }, [store, standing.is, turn])
+    return () => {
+      pending = undefined
+      size.disconnect()
+    }
+  }, [store])
 
   return (
     <>
@@ -118,7 +136,7 @@ export function LiveQuick() {
             draft={draft}
             keys={keys}
             onChange={(next) => { its.change(next, draft) }}
-            found={matches}
+            found={isFor ? found : []}
             onOpenIssue={leave}
             onCreate={(_, show) => {
               if (off !== undefined) {
@@ -129,8 +147,9 @@ export function LiveQuick() {
               its.create(isFor && found.length > 0)
             }}
             added={added}
-            isCreating={now.creating === id}
-            refused={now.refused[id] ?? now.unclear[id] ?? now.unsure[id]}
+            isCreating={now.creating === id || id in now.unsure}
+            waiting={now.unsure[id]}
+            refused={now.refused[id] ?? now.unclear[id]}
             onClose={() => { leave() }}
           />
         )}

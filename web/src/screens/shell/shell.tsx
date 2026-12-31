@@ -58,11 +58,12 @@ export interface ShellProps {
 const isInGuide = () => !!document.activeElement?.closest('.guide')
 
 export function Shell(props: ShellProps) {
+  const [quick] = useState(() => isAt('/quick'))
   return (
     <ChosenLook>
       <Broke as="window" name="Nonlinear">
         <Router>
-          {isAt('/quick') ? <LiveQuick /> : (
+          {quick ? <LiveQuick /> : (
             <UndoingProvider>
               <Window {...props} />
             </UndoingProvider>
@@ -102,7 +103,7 @@ function whereTo(built: readonly Built[], known: Known, path: string, home: stri
     return { to: 'nowhere', why: 'no team' }
   }
   const found = find(built, path)
-  return found ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
+  return found && found.screen.address !== '/quick' ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
 }
 
 function Window({ lines, copy: madeUp }: ShellProps) {

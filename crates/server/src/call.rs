@@ -400,7 +400,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
 pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
     match (caller, needs) {
         (Caller::Window, _)
-        | (Caller::Quick, Needs::Looks | Needs::Shows)
+        | (Caller::Quick, Needs::Looks | Needs::Shows | Needs::Owner | Needs::Stores)
         | (Caller::Owner, Needs::Looks | Needs::Works | Needs::Shift | Needs::Owner)
         | (Caller::Crew(_), Needs::Looks | Needs::Works | Needs::Shift)
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
@@ -515,28 +515,33 @@ pub(crate) async fn answer(
     spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
     // Check the actual operation before a stored answer or a Mac request can be reached.
-    let caller = if caller == Caller::Quick {
-        use nonlinear_wire::Quick;
+    if caller == Caller::Quick {
+        use nonlinear_wire::{Quick, Rows};
         let can = match &call.op {
-            Ok(
-                Op::Window(
-                    WindowOp::Basics
-                    | WindowOp::Rows(_)
-                    | WindowOp::Looks
-                    | WindowOp::Drafts
-                    | WindowOp::DraftsNamed { .. }
-                    | WindowOp::HasEvent(_)
-                    | WindowOp::ChangesSince { .. }
-                    | WindowOp::Alike { .. }
-                    | WindowOp::MadeBy { .. }
-                    | WindowOp::Quick(
-                        Quick::Hide | Quick::Fit { .. } | Quick::Open { .. } | Quick::Shortcut,
-                    ),
-                )
-                | Op::Owner(OwnerOp::FileIssue { .. }),
-            ) => true,
-            Ok(Op::Window(WindowOp::SetPref { key, .. })) => {
-                matches!(key.as_str(), "quick.open" | "new.last")
+            Ok(Op::Window(
+                WindowOp::Basics
+                | WindowOp::Rows(Rows::Current { team: None })
+                | WindowOp::Looks
+                | WindowOp::Drafts
+                | WindowOp::DraftsNamed { .. }
+                | WindowOp::HasEvent(_)
+                | WindowOp::ChangesSince { .. }
+                | WindowOp::Alike { parent: None, .. }
+                | WindowOp::Quick(
+                    Quick::Hide | Quick::Fit { .. } | Quick::Open { .. } | Quick::Shortcut,
+                ),
+            )) => true,
+            Ok(Op::Window(WindowOp::MadeBy { requests })) => requests.len() == 1,
+            Ok(Op::Owner(OwnerOp::FileIssue {
+                issue,
+                template: None,
+                blocked_by,
+                ..
+            })) => issue.files.is_empty() && issue.parent.is_none() && blocked_by.is_empty(),
+            Ok(Op::Window(WindowOp::SetPref { key, value })) => {
+                key == "new.last"
+                    || (key == "quick.open"
+                        && value.as_str().is_some_and(|id| id.starts_with("quick-")))
             }
             Ok(Op::Window(WindowOp::SetDraft { key, .. })) => key.starts_with("draft.new-"),
             _ => false,
@@ -546,10 +551,7 @@ pub(crate) async fn answer(
                 "Open the main Nonlinear window to do that.",
             ));
         }
-        Caller::Window
-    } else {
-        caller
-    };
+    }
     if app.is_practice()
         && matches!(
             &call.op,
@@ -631,7 +633,7 @@ pub(crate) async fn answer(
             return Ok((answer, false, None, None));
         }
         (
-            Caller::Window,
+            Caller::Window | Caller::Quick,
             Some(window),
             Arrived {
                 op: Ok(Op::Window(op)),
@@ -645,7 +647,16 @@ pub(crate) async fn answer(
                 request_id: Some(request_id),
             };
             let mut newest = None;
-            let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
+            let answer = window::answer(
+                app,
+                window,
+                op,
+                ctx,
+                link,
+                &mut newest,
+                caller == Caller::Quick,
+            )
+            .await?;
             return Ok((answer, false, newest, None));
         }
         (_, _, call) => call,

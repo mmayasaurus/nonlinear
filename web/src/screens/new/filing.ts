@@ -150,11 +150,15 @@ export class NewIssues {
     const kept = store.pref(this.#openPref)
     const isKept = typeof kept === 'string' && !isNothing(this.#textsOf(kept))
     this.#now = {
-      open: isKept ? kept : crypto.randomUUID(), begins: this.#last(), another: false, unsure: {}, refused: {}, added: {},
+      open: isKept ? kept : this.#newId(), begins: this.#last(), another: false, unsure: {}, refused: {}, added: {},
       unclear: isKept && notes.isOff ? { [kept]: KEEPS_NOTHING } : {},
     }
     store.subscribe(this.#look)
     this.#look()
+  }
+
+  #newId() {
+    return (this.#openPref === 'quick.open' ? 'quick-' : '') + crypto.randomUUID()
   }
 
   readonly now = () => this.#now
@@ -326,7 +330,7 @@ export class NewIssues {
   /** The next one is open: an empty one, or one with this title and optional description.
       `after`: another of its kind. */
   readonly begin = (title = '', after?: Begins, description = '') => {
-    const id = crypto.randomUUID()
+    const id = this.#newId()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
       this.change({ ...this.draft(id), ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
@@ -713,7 +717,8 @@ export class NewIssues {
       else {
         // The words are in the draft. So nothing is lost.
         one.drop()
-        this.#isNo(sent, likely ? (sent.isMany === true ? MANY_LOOKS_FILED : LOOKS_FILED) : one.says)
+        const duplicate = this.#openPref === 'quick.open' ? 'This issue may already exist. Choose “Try again” to create it anyway.' : LOOKS_FILED
+        this.#isNo(sent, likely ? (sent.isMany === true ? MANY_LOOKS_FILED : duplicate) : one.says)
       }
     } else if (!one) this.#mayBeFiled.set(id, sent)
     this.#look()
@@ -764,7 +769,8 @@ export class NewIssues {
   }
 
   #isUnclear(id: string, why: string, isMany?: true) {
-    this.#set({ unclear: { ...this.#now.unclear, [id]: `${why} ${isMany === true ? MANY_AGAIN : AGAIN}` } })
+    const again = this.#openPref === 'quick.open' ? 'Choose “Try again” to check. This won’t create a duplicate.' : AGAIN
+    this.#set({ unclear: { ...this.#now.unclear, [id]: `${why} ${isMany === true ? MANY_AGAIN : again}` } })
   }
 
   /** Looks at the drafts for what is said about them. One with a no can be gone: thrown away in
@@ -811,10 +817,17 @@ export class NewIssues {
     // It can be filed long after, from the list of what isn't saved.
     if (!this.#sent.includes(sent)) this.#sent = [sent, ...this.#sent]
     this.#look()
-    const known = this.#store.call({ window: { rows: { these: [filed.id] } } }).then(
-      ({ gone }) => {
+    // Quick Add can check its own filing without asking for a row by issue ID.
+    const there = this.#openPref === 'quick.open'
+      ? this.#madeBy([sent.request]).then(([made]) => {
+          if (!made) throw new Error(UNCLEAR)
+          return isThere(made)
+        })
+      : this.#store.call({ window: { rows: { these: [filed.id] } } }).then(({ gone }) => !gone.includes(filed.id))
+    const known = there.then(
+      (found) => {
         sent.isLookedUp = false
-        if (!gone.includes(filed.id)) this.#ends(sent, filed)
+        if (found) this.#ends(sent, filed)
         else if (sent.isAgain === true) this.#goesAnew(sent)
         else {
           this.#isGone(sent, filed.id)

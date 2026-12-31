@@ -3914,6 +3914,30 @@ fn quick_add_keeps_its_draft_and_has_its_own_key() {
         (app.js(&quick, "document.activeElement.value") == "Save this draft").then_some(())
     });
     assert_eq!(app.windows()[&page]["visible"], false);
+
+    // The stopped server can't help with Esc. The only copy must stay in the same window.
+    answers(&app, &quick, "needs_you");
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.notices(&page);
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    fs::rename(&away, mac.data()).unwrap();
+    app.menu("File", "Quick Add");
+    until("the warning before hiding unsaved words", || {
+        app.text(&quick).contains("Press Esc again").then_some(())
+    });
+    app.keys(&quick, &["Escape"]);
+    until("Esc to hide Quick Add without a server", || {
+        (app.windows()[&quick]["visible"] == false).then_some(())
+    });
+    app.click(&problem, "Try again");
+    app.window("page-2");
+    app.menu("File", "Quick Add");
+    assert_eq!(app.window("quick-"), quick);
+    until("the draft after the restart", || {
+        (app.js(&quick, "document.activeElement.value") == "Save this draft").then_some(())
+    });
 }
 
 /// Nobody can answer anything while Nonlinear isn't running, and what the last server counted may be

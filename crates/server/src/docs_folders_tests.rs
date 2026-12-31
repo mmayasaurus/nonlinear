@@ -34,8 +34,9 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     settings.watching.user = Some(temp.path().to_owned());
     let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
     app.store.start_worked().unwrap();
-    let ask =
-        |op| async { crate::window::answer(&app, &window, op, owner_ctx(), None, &mut None).await };
+    let ask = |op| async {
+        crate::window::answer(&app, &window, op, owner_ctx(), None, &mut None, false).await
+    };
     desk.prepare(Answers {
         folder: Some(notes),
         ..Default::default()
@@ -51,7 +52,16 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
         hidden: false,
     };
     let add_again = || async {
-        crate::window::answer(&app, &window, add.clone(), request.clone(), None, &mut None).await
+        crate::window::answer(
+            &app,
+            &window,
+            add.clone(),
+            request.clone(),
+            None,
+            &mut None,
+            false,
+        )
+        .await
     };
     let id = add_again().await.unwrap().as_i64().unwrap();
     assert_eq!(add_again().await.unwrap(), id);
@@ -80,7 +90,16 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     });
     let yes = owner_ctx();
     let share = || async {
-        crate::window::answer(&app, &window, change(true), yes.clone(), None, &mut None).await
+        crate::window::answer(
+            &app,
+            &window,
+            change(true),
+            yes.clone(),
+            None,
+            &mut None,
+            false,
+        )
+        .await
     };
     share().await.unwrap();
     desk.prepare(Answers::default());

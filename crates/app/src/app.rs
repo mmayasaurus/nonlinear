@@ -340,8 +340,14 @@ impl Nonlinear {
         if cfg!(feature = "everyday") && me.is_everyday() {
             let weak = Arc::downgrade(&me);
             if let Err(why) = crate::hotkey::start(move || {
-                if let Some(me) = weak.upgrade() {
-                    mac::later(move || me.toggle_quick());
+                if let Some(me) = weak.upgrade()
+                    && mac::may_open_quick()
+                {
+                    mac::later(move || {
+                        if mac::may_open_quick() {
+                            me.toggle_quick();
+                        }
+                    });
                 }
             }) {
                 me.quick_problem(why);
@@ -549,6 +555,17 @@ impl Nonlinear {
         let problem = self.named(problem);
         if self.life().ended(number, problem) {
             self.nothing_waits_once_it_has_stopped();
+            let label = format!("{QUICK}{number}");
+            if let Some(window) = self.app.get_webview_window(&label) {
+                let me = Nonlinear::of(&self.app);
+                tauri::async_runtime::spawn(async move {
+                    if !matches!(me.ask_the_page(&label, true).await, Left::Done)
+                        || window.destroy().is_err()
+                    {
+                        let _ = window.eval(leaving::script(How::Stayed, true));
+                    }
+                });
+            }
             self.show();
         }
     }
@@ -810,7 +827,9 @@ impl Nonlinear {
     /// page is still asked whether it may go, too: its answer comes too late.
     fn bring_into_sight(&self, window: &WebviewWindow) -> tauri::Result<()> {
         self.about_to_hide().remove(window.label());
-        lock(&self.asked).remove(window.label());
+        if lock(&self.asked).remove(window.label()) && window.label().starts_with(QUICK) {
+            let _ = window.eval(leaving::script(How::Stayed, true));
+        }
         windows::mend_its_size(window)?;
         window.show()?;
         window.unminimize()?;
@@ -870,7 +889,7 @@ impl Nonlinear {
     /// Our page at this address, if it is one of ours.
     fn page(&self, running: &Running, address: &str) -> Option<Shows> {
         let url = running.ours.page(address)?;
-        let key = if url.path() == "/quick" {
+        let key = if windows::is_quick(&url) {
             &running.quick_key
         } else {
             &running.key
@@ -898,30 +917,29 @@ impl Nonlinear {
         thread::spawn(move || me.say("Quick Add", why));
     }
 
+    fn quick_window(&self) -> Option<WebviewWindow> {
+        self.app
+            .webview_windows()
+            .into_iter()
+            .find(|(label, _)| label.starts_with(QUICK))
+            .map(|(_, window)| window)
+    }
+
     fn toggle_quick(self: &Arc<Self>) {
-        let label = format!("{QUICK}{}", self.life().number);
         let open = self
-            .app
-            .get_webview_window(&label)
+            .quick_window()
             .is_some_and(|window| window.is_visible().unwrap_or(false));
         if let Err(why) = self.quick(if open { Quick::Hide } else { Quick::Show }) {
             self.quick_problem(why);
         }
     }
 
-    /// A single window for this start. Hiding it goes through the same check for unsaved
-    /// words as the red button. A late answer from an earlier start can't hide this one.
+    /// A stopped server can leave words that are only in this window. Keep using it
+    /// until the owner has dealt with them.
     fn quick(self: &Arc<Self>, what: Quick) -> Result<QuickReply, String> {
-        let label = {
-            let life = self.life();
-            if !matches!(life.now, Now::Running(_)) {
-                return Err("Nonlinear isn’t running yet. Try Quick Add again in a moment.".into());
-            }
-            format!("{QUICK}{}", life.number)
-        };
         let failed =
             |error| format!("Your Mac couldn’t show Quick Add. Try again. Details: {error}");
-        let there = self.app.get_webview_window(&label);
+        let there = self.quick_window();
         match what {
             Quick::Show => {
                 self.outside.remember_front();
@@ -931,18 +949,29 @@ impl Nonlinear {
                         .map_err(failed)?;
                     window
                 } else {
-                    let shows = match &self.life().now {
-                        Now::Running(running) => self.page(running, "/quick"),
-                        _ => None,
-                    }
-                    .ok_or("Quick Add couldn’t open. Try again in a moment.")?;
+                    let (label, shows) = {
+                        let life = self.life();
+                        let Now::Running(running) = &life.now else {
+                            return Err(
+                                "Nonlinear isn’t running yet. Try Quick Add again in a moment."
+                                    .into(),
+                            );
+                        };
+                        (
+                            format!("{QUICK}{}", life.number),
+                            self.page(running, "/quick"),
+                        )
+                    };
+                    let shows = shows.ok_or("Quick Add couldn’t open. Try again in a moment.")?;
                     windows::build(&self.app, &label, shows, &self.log).map_err(failed)?
                 };
                 mac::place_quick(&window, None).map_err(failed)?;
                 self.bring_into_sight(&window).map_err(failed)?;
             }
             Quick::Fit { height } => {
-                if let Some(window) = there {
+                if let Some(window) = there
+                    && window.label() == format!("{QUICK}{}", self.life().number)
+                {
                     mac::place_quick(&window, Some(height)).map_err(failed)?;
                 }
             }
@@ -973,7 +1002,7 @@ impl Nonlinear {
             _ => None,
         };
         let shows = shows.ok_or("That page isn’t part of Nonlinear. No window opened.")?;
-        if matches!(&shows, Shows::Page { url, .. } if url.path() == "/quick") {
+        if matches!(&shows, Shows::Page { url, .. } if windows::is_quick(url)) {
             return self.quick(Quick::Show).map(|_| ());
         }
         let there = self.app.webview_windows();
@@ -1245,7 +1274,9 @@ impl Nonlinear {
         } else if lock(&self.asked).insert(label.to_owned()) {
             let (me, label) = (Arc::clone(self), label.to_owned());
             tauri::async_runtime::spawn(async move {
-                let left = me.ask_the_page(&label, false).await;
+                let left = me
+                    .ask_the_page(&label, !hides && label.starts_with(QUICK))
+                    .await;
                 Nonlinear::of(&me.app).on_main(move |me| me.has_answered(&label, &left, hides));
             });
         }
@@ -1318,6 +1349,17 @@ impl Nonlinear {
                 self.let_go(window, false);
             } else {
                 let _ = self.bring_into_sight(&window);
+            }
+            return;
+        }
+        if label.starts_with(QUICK) && !matches!(left, Left::Done) {
+            let _ = window.eval(leaving::script(How::Stayed, true));
+            if leaving::silent_twice(&mut lock(&self.silent), label, true, Instant::now()) {
+                // Hiding keeps the page and its unsaved words, even across a restart.
+                self.let_go(window, true);
+            } else {
+                let _ = self.bring_into_sight(&window);
+                let _ = window.eval("window.dispatchEvent(new Event('nonlinear:quick-stayed'))");
             }
             return;
         }
@@ -1642,7 +1684,12 @@ impl Front for Windows {
         let number = self.number;
         Nonlinear::of(&self.app).on_main(move |me| {
             let current = me.life().number == number;
-            let _ = say.send(if current {
+            let targets_old = matches!(what, Quick::Hide)
+                && me
+                    .app
+                    .get_webview_window(&format!("{QUICK}{number}"))
+                    .is_some();
+            let _ = say.send(if current || targets_old {
                 me.quick(what)
             } else {
                 Err("Nonlinear restarted. Open Quick Add again.".into())

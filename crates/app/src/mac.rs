@@ -613,10 +613,10 @@ pub fn place_quick(window: &WebviewWindow, height: Option<u16>) -> tauri::Result
             .iter()
             .find(|screen| {
                 let frame = screen.frame();
-                (frame.min().x..frame.max().x).contains(&point.x)
-                    && (frame.min().y..frame.max().y).contains(&point.y)
+                (frame.min().x..=frame.max().x).contains(&point.x)
+                    && (frame.min().y..=frame.max().y).contains(&point.y)
             })
-            .or_else(|| native.screen())
+            .or_else(|| NSScreen::mainScreen(main))
     } else {
         native.screen()
     };
@@ -659,6 +659,7 @@ const OURS: u32 = u32::from_be_bytes(*b"NLQA");
 
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> u8;
     fn GetApplicationEventTarget() -> *mut c_void;
     fn InstallEventHandler(
         target: *mut c_void,
@@ -715,6 +716,24 @@ extern "C" fn shortcut_event(_: *mut c_void, event: *mut c_void, _: *mut c_void)
     let down = unsafe { GetEventKind(event) } == 5;
     let _ = catch_unwind(AssertUnwindSafe(|| crate::hotkey::pressed(key.id, down)));
     0
+}
+
+pub fn may_open_quick() -> bool {
+    let Some(main) = MainThreadMarker::new() else {
+        return false;
+    };
+    let app = NSApplication::sharedApplication(main);
+    if ASKING.get()
+        || app.modalWindow().is_some()
+        || app
+            .windows()
+            .iter()
+            .any(|window| window.attachedSheet().is_some())
+    {
+        return false;
+    }
+    // SAFETY: on the main thread. Secure input can belong to another app.
+    !app.isActive() || unsafe { IsSecureEventInputEnabled() == 0 }
 }
 
 pub fn listen_for_shortcuts() -> bool {

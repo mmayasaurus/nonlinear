@@ -161,5 +161,5 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     owner who wants the list once more. */
 export function listRequest(id: string, round: number): string {
   const last = (parseInt(id.slice(-12), 16) + round) % 2 ** 48
-  return id.slice(0, -12) + last.toString(16).padStart(12, '0')
+  return id.replace(/^quick-/, '').slice(0, -12) + last.toString(16).padStart(12, '0')
 }

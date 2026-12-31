@@ -20,7 +20,7 @@ export function LiveShortcut() {
     pending.current = null
     if (attempt) {
       store.call({ window: { quick: { cancel: { attempt } } } }).catch(() => {
-        // The Mac lets go after 15 seconds even if the page can't reach it.
+        // The Mac lets go even if the page can't reach it.
       })
     }
   }, [store])

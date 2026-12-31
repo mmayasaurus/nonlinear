@@ -5,7 +5,9 @@ use nonlinear_server::Log;
 use serde_json::json;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::webview::{NewWindowResponse, PermissionResponse};
-use tauri::{AppHandle, LogicalSize, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, LogicalSize, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 
 use crate::address::Ours;
 use crate::mac;
@@ -46,9 +48,14 @@ pub fn is_same_chat(ours: Ours, one: &Url, other: &Url) -> bool {
         && chat_of(one).is_some_and(|chat| chat_of(other) == Some(chat))
 }
 
+/// The same paths as isAt('/quick') in the page.
+pub fn is_quick(url: &Url) -> bool {
+    url.path() == "/quick" || url.path().starts_with("/quick/")
+}
+
 /// How big a window is at first that shows this address, and how small it can be.
 fn sizes_at(url: Option<&Url>) -> (LogicalSize<f64>, LogicalSize<f64>) {
-    if url.is_some_and(|url| url.path() == "/quick") {
+    if url.is_some_and(is_quick) {
         (LogicalSize::new(640., 156.), LogicalSize::new(320., 80.))
     } else if url.and_then(chat_of).is_some() {
         (CHAT, CHAT)
@@ -98,9 +105,15 @@ impl Shows {
     fn script(&self) -> String {
         let own = match self {
             Shows::Page {
-                ours, key, region, ..
+                ours,
+                key,
+                region,
+                url,
             } => {
-                let own = key_script(*ours, key, region.as_ref());
+                let mut own = key_script(*ours, key, region.as_ref());
+                if is_quick(url) {
+                    own.push_str(QUICK_ACTIONS);
+                }
                 #[cfg(feature = "trial")]
                 let own = format!("{own}\n{}", crate::trial::WHAT_THE_PAGE_TAKES);
                 own
@@ -117,7 +130,7 @@ impl Shows {
         match self {
             Shows::Page {
                 ours, url: start, ..
-            } => ours.holds(url) && (start.path() == "/quick") == (url.path() == "/quick"),
+            } => ours.holds(url) && is_quick(start) == is_quick(url),
             Shows::Problem { pressed, .. } => {
                 if let Some(way) = WayOut::of(url) {
                     pressed(way);
@@ -206,7 +219,8 @@ pub fn build(
         .disable_drag_drop_handler()
         // In the main frame only.
         .initialization_script(shows.script());
-    if label.starts_with(crate::pages::QUICK) {
+    let quick = label.starts_with(crate::pages::QUICK);
+    if quick {
         window = window
             .title("Quick Add")
             .decorations(false)
@@ -216,17 +230,51 @@ pub fn build(
     if mac::stands("script") {
         window = window.initialization_script_for_all_frames(NO_CALLS_ELSEWHERE);
     }
+    let app = app.clone();
+    let label = label.to_owned();
     let window = window
         // `Allow` would end the whole app.
         .on_new_window(|_, _| NewWindowResponse::Deny)
         // Without an answer of ours, the camera and the microphone are allowed.
         .on_permission_request(|_, _| PermissionResponse::Deny)
         .on_download(|_, _| false)
-        .on_navigation(move |url| shows.may_go(url))
+        .on_navigation(move |url| {
+            if !shows.may_go(url) {
+                return false;
+            }
+            if quick && matches!(url.path(), "/quick/hide" | "/quick/fit") {
+                if let Some(window) = app.get_webview_window(&label) {
+                    if url.path() == "/quick/hide" {
+                        let _ = window.close();
+                    } else if let Some(height) = url.query().and_then(|n| n.parse().ok()) {
+                        let _ = mac::place_quick(&window, Some(height));
+                    }
+                }
+                return false;
+            }
+            true
+        })
         .build()?;
     mac::close_off(&window, log.clone())?;
     Ok(window)
 }
+
+// Like buttons on the problem page, these work without the server. Neither address loads.
+const QUICK_ACTIONS: &str = r"
+addEventListener('keydown', event => {
+  // Esc also works while the page waits for its first answer.
+  if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.quick-window')) {
+    location.assign('/quick/hide')
+  }
+})
+addEventListener('nonlinear:hide-quick', event => {
+  event.preventDefault()
+  location.assign('/quick/hide')
+})
+addEventListener('nonlinear:quick-height', event => {
+  if (Number.isInteger(event.detail)) location.assign('/quick/fit?' + event.detail)
+})
+";
 
 /// Gives a window the usual size if it is smaller than one can be. The owner can't make it so, but
 /// the file that remembers its size may say anything, and without a size it would be in sight

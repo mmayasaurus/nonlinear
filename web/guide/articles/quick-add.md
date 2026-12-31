@@ -17,4 +17,4 @@ Use Quick Add to create an issue without leaving the app you’re working in. Ch
 - To open Quick Add with a shortcut, go to **Preferences** → **General** → **Quick Add shortcut** and choose **Change…**. Press the keys together, then press them again to test them. The shortcut starts off.
 - Check the team and project before you file. You can also choose a priority, an owner, and labels.
 - If you see the issue you meant, use the down arrow to select it and press Enter to open it. To create and open a new issue, press `key:send`.
-- Press `key:back` to close Quick Add and keep your draft. Open Quick Add again to continue.
+- Press `key:back` to close Quick Add and keep your draft. If your changes can’t be saved, press `key:back` again to hide the window. Reopen Quick Add to continue. Keep Nonlinear open until your changes are saved.

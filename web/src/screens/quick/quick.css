@@ -13,6 +13,10 @@
     min-height: 370px;
   }
 
+  body:has(.veil) .quick-window {
+    min-height: 560px;
+  }
+
   .quick-window .quick {
     border: 0;
     box-shadow: none;

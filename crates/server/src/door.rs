@@ -499,11 +499,6 @@ impl App {
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
-                let caller = if caller == Caller::Quick {
-                    Caller::Window
-                } else {
-                    caller
-                };
                 blobs::fetch(self, caller, headers, sha, request.uri.query()).await
             }
             (Address::Folder(n), Some(_)) => {
@@ -514,8 +509,9 @@ impl App {
             (Address::Words, Some(_)) => {
                 crate::words::follow(self, request.uri.query(), link).map(Good::Whole)
             }
-            (Address::Changes, Some(_)) => {
-                live::follow(self, request.uri.query(), link).map(Good::Whole)
+            (Address::Changes, Some(caller)) => {
+                live::follow(self, request.uri.query(), link, caller == Caller::Quick)
+                    .map(Good::Whole)
             }
             // `judge` has refused all of these.
             (Address::NoCall | Address::NoPage, _) | (_, None) => {

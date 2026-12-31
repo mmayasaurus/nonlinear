@@ -1028,28 +1028,77 @@ fn a_link_that_isnt_http_is_not_opened() {
 
 #[test]
 fn a_new_window_shows_only_our_own_page() {
+    use nonlinear_core::testing::owner_ctx;
     let mut quick = String::new();
     let s = Open::with(|settings| quick = settings.window.as_ref().unwrap().quick_key.clone());
     assert!(quick != s.key);
-    s.call(&quick, &json!({"window":"basics"})).ok();
+    let font = include_bytes!("../../../web/fonts/lexend/Lexend.ttf");
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &font[..]).unwrap();
+    let auth = format!("Bearer {quick}");
+    let fetch = |query: &str| {
+        s.send(
+            &format!("GET /v1/blobs/{sha}{query}"),
+            &[("Authorization", &auth)],
+            b"",
+        )
+    };
+    fetch("").refused(403);
+    s.store.add_font(&owner_ctx(), &sha, "Lexend.ttf").unwrap();
+    assert_eq!(fetch("").status, 200);
+    fetch("?as_it_is=1").refused(403);
+    s.asks(&json!({"set_pref":{"key":"list", "value":"private"}}))
+        .ok();
+    let basics = s.call(&quick, &json!({"window":"basics"})).ok();
+    assert!(basics["prefs"].get("list").is_none());
+    for key in ["draft.TST-1.comment", "draft.new-other.title"] {
+        s.asks(
+            &json!({"set_draft":{"key":key, "there":null, "value":{"from":"", "text":"Private"}}}),
+        )
+        .ok();
+    }
     s.call(
         &quick,
         &json!({"window":{"set_draft":{
-            "key":"draft.new-1.title", "there":null, "value":{"from":"", "text":"Keep this"}
+            "key":"draft.new-quick-1.title", "there":null, "value":{"from":"", "text":"Keep this"}
         }}}),
     )
     .ok();
+    let drafts = s.call(&quick, &json!({"window":"drafts"})).ok();
+    assert_eq!(drafts.as_array().unwrap().len(), 1);
+    assert_eq!(drafts[0]["value"]["text"], "Keep this");
+    let body = s.call_as_json(&json!({"owner":{"file_issue":{
+        "issue":{"title":"Keep this", "priority":2}
+    }}}));
+    let request = &serde_json::from_slice::<Value>(&body).unwrap()["request_id"];
     let filed = s
-        .call(
-            &quick,
-            &json!({"owner":{"file_issue":{
-                "issue":{"title":"Keep this", "priority":2}
-            }}}),
-        )
+        .send("POST /v1/call", &[("Authorization", &auth)], &body)
         .ok();
     assert_eq!(filed["id"], "TST-1");
+    let made = s
+        .call(
+            &quick,
+            &json!({"window":{"made_by":{"requests":[request]}}}),
+        )
+        .ok();
+    assert_eq!(made[0]["now"], "there");
+    let rows = s
+        .call(
+            &quick,
+            &json!({"window":{"rows":{"current":{"team":null}}}}),
+        )
+        .ok();
+    assert_eq!(rows["rows"], json!([]));
+    let changes = s
+        .call(&quick, &json!({"window":{"changes_since":{"at":0}}}))
+        .ok();
+    assert_eq!(changes["drafts"], json!([]));
+    assert_eq!(changes["issues"], json!([]));
     for op in [
         json!("mac_shows"),
+        json!({"drafts_named":{"keys":["draft.TST-1.comment"]}}),
+        json!({"set_draft":{"key":"draft.new-other.title", "there":null, "value":null}}),
+        json!({"set_pref":{"key":"quick.open", "value":"other"}}),
+        json!({"rows":{"these":["TST-1"]}}),
         json!({"quick":"off"}),
         json!({"set_pref":{"key":"new.open", "value":"1"}}),
         json!({"new_window":{"address":"/"}}),

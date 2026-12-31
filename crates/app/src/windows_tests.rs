@@ -164,7 +164,9 @@ fn a_window_knows_its_size_before_it_is_made() {
     let quick = begins("/quick");
     assert!(quick.may_go(&url("http://127.0.0.1:47400/quick")));
     assert!(!quick.may_go(&url("http://127.0.0.1:47400/preferences")));
-    assert!(!page().may_go(&url("http://127.0.0.1:47400/quick")));
+    for path in ["/quick", "/quick/", "/quick/extra"] {
+        assert!(!page().may_go(&url(&format!("http://127.0.0.1:47400{path}"))));
+    }
     assert_eq!(Shows::Licenses.sizes(), (USUAL, LEAST));
     assert_eq!(problem().0.sizes(), (USUAL, LEAST));
 }
