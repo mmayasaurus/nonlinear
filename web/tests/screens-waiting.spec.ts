@@ -1181,13 +1181,13 @@ test('the name that is used only in a project is its own setting, and is there o
 
 test('the end of a project can be chosen before the server has its beginning', async ({ page }) => {
   await open(page, 'ProjectSettings', { slow: '' })
-  await button(page, /From, to/).click()
+  await button(page, /Dates/).click()
   await page.getByRole('textbox', { name: 'From', exact: true }).fill('2026-12-03')
   await page.keyboard.press('Enter')
   await expect(page.locator('.project-set-days')).toHaveText('December 3, no end yet')
   await page.getByRole('textbox', { name: 'To', exact: true }).fill('2026-12-30')
   await page.keyboard.press('Enter')
-  await expect(button(page, /From, to/)).toContainText('December 3 to December 30')
+  await expect(button(page, /Dates/)).toContainText('December 3 to December 30')
   await expect(sent(page)).toHaveText([edit({ project: 3 }, 'starts_on', '2026-12-01', '2026-12-03'), edit({ project: 3 }, 'due_on', null, '2026-12-30')])
 })
 

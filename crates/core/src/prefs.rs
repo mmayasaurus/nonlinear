@@ -365,6 +365,17 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(id.map_or(Absent, |id| Item(TrashKind::Team, id)));
     }
     if kind == "room" {
+        if let Some(id) = without_copy_number(field)
+            .strip_prefix("become m")
+            .and_then(|n| n.parse::<i64>().ok())
+            && conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE id=?1)",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(Item(TrashKind::Message, id));
+        }
         // `room-project-2` goes with its project. The room of everyone, `room-one-4` and
         // `room-pair-4-5` go with nothing that the trash can hold. The room of an issue has the
         // issue's own ID. Any other kind is one that nobody knows here yet.
@@ -426,8 +437,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             };
             return issue_draft(conn, without_copy_number(on), "comment");
         }
-        // A page can't be put in the trash yet. The piece that lets it gives it a kind here.
-        "page" => return Ok(Absent),
+        "page" => TrashKind::Page,
         "chat" => TrashKind::Chat,
         "canvas" => TrashKind::Canvas,
         "note" => TrashKind::Note,
@@ -514,6 +524,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.new line 2",
                 "draft.TST-1.tick 3",
                 "draft.TST-1.comment",
+                "draft.TST-1.room file",
+                "draft.TST-1.code quotes",
                 "draft.TST-1.comment-2",
                 "draft.TST-1.answer 3",
                 "draft.TST-1.check 30",
@@ -574,6 +586,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.project-2.new decision",
                 "draft.project-2.new learned",
                 "draft.room-project-2.comment",
+                "draft.room-project-2.code quotes",
                 "draft.room-project-2.comment names",
                 "draft.room-project-2.become m41",
             ],
@@ -588,6 +601,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.chat.5-2",
                 "draft.chat-5.words",
                 "draft.chat-5.picks",
+                "draft.chat-5.code quotes",
                 "draft.chat-5.name",
                 "draft.chat-5.instructions",
                 "draft.chat-5.line stop",
@@ -620,18 +634,27 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.template-99-new.Title",
                 "draft.rules-99.new",
                 "draft.room-everyone.comment",
+                "draft.room-everyone.code quotes",
                 "draft.room-everyone.comment names",
                 "draft.room-everyone.become m41",
                 "draft.room-one-4.comment",
+                "draft.room-one-4.code quotes",
                 "draft.room-one-4.comment names",
                 "draft.room-one-4.become m41",
                 "draft.room-pair-4-5.comment",
+                "draft.room-pair-4-5.code quotes",
                 "draft.add-team.like",
                 "draft.add-team.name",
                 "draft.add-team.name-2",
                 "draft.add-team.prefix",
+            ],
+        ),
+        (
+            Item(Page, 100),
+            &[
                 "draft.page-100.name",
                 "draft.page-100.text",
+                "draft.page-100.text-7",
                 "draft.page-100.how",
                 "draft.page-100.wrong",
             ],

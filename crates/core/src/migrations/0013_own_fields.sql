@@ -19,4 +19,4 @@ CREATE INDEX fields_by_number ON issue_fields(value,field_id,issue_id) WHERE jso
 DROP INDEX trashings;
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash',
   'chat.trash', 'comment.trash', 'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash',
-  'note.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash');
+  'message.trash', 'note.trash', 'project.trash', 'team.trash', 'template.trash', 'view.trash', 'own_field.trash');

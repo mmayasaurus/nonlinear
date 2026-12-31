@@ -29,6 +29,9 @@ use crate::output::{Printed, To, What, as_text, print};
 use crate::place;
 use crate::words::{asked_for_a_handoff, failed, hint, not_there_yet, started, there_at_last};
 
+#[path = "hook_tasks.rs"]
+mod hook_tasks;
+
 /// What the programs call it by.
 pub(crate) const NAME: &str = nonlinear_wire::HOOK;
 
@@ -124,6 +127,11 @@ struct Event {
     effort: Value,
     /// Only if it is about a helper that the agent started in its own program.
     agent_id: Value,
+    agent_type: Value,
+    last_assistant_message: Value,
+    tool_name: Value,
+    tool_input: Value,
+    tool_response: Value,
     /// What Grok Build calls the event. Beside it stands the same event, and most of the
     /// rest, as Claude Code writes them. Claude Code and Codex have no such field.
     #[serde(rename = "hookEventName")]
@@ -268,7 +276,10 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // Before anything is asked, so that a server that doesn't answer is waited for as
     // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
     // often than this whose they are.
-    if report == Report::Working && !once(heard).is_due(EVERY) {
+    let tasks = event.tasks(program);
+    let due = report != Report::Working || once(heard).is_due(EVERY);
+    // A sign of life can wait. A new helper, its end or a whole list cannot.
+    if !due && tasks.is_none() {
         return None;
     }
     if report == Report::Ended {
@@ -281,6 +292,9 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // the run is nobody's.
     client.sign_in(None, Duration::ZERO).ok()?;
     let names = by_its_run(&mut client, &place)?;
+    if !due && names.is_empty() {
+        return None;
+    }
     let mut report = report;
     // The words for a run that has waited for a yes, and what notes that it does.
     let mut at_last = None;
@@ -324,6 +338,16 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     let mut others = names.iter().filter(|other| *other != first);
     while client.sign_in(Some(name), Duration::ZERO).ok()? != SignedIn::Crew {
         name = others.next()?;
+    }
+    // Send even sixty tasks in one call. An older server can still take the
+    // ordinary report, and the deadline above covers both.
+    if let Some(tasks) = tasks
+        && !names.is_empty()
+    {
+        let _ = client.call_with_notice(&place, Op::Runs(tasks), Duration::ZERO, false);
+    }
+    if !due {
+        return None;
     }
     // After a clear the start has a new name. If only commands named the agents
     // here, that start cannot find them. Leave their shifts for the next command,

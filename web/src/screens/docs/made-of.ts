@@ -1,40 +1,26 @@
+import type { Checked } from '../../wire/Checked.ts'
+import type { PageLine } from '../../wire/PageLine.ts'
+import type { PageCompare } from '../../wire/PageCompare.ts'
+import type { PageStretch } from '../../wire/PageStretch.ts'
+import type { ProjectFile } from '../../wire/ProjectFile.ts'
+import type { StretchPlace } from '../../wire/StretchPlace.ts'
 import type { ChangedPlace } from '../../parts/changed.ts'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { Writing } from '../panes/store.ts'
 
-// What the pages called "Docs" are made of. The core has none of this yet: these are the forms
-// that the plan of stage 7 names (Tasks 3 to 5), as `crates/wire` writes such things down. Whoever
-// connects the pages takes the types from `web/src/wire/` here, and changes nothing else.
+// The gallery and the live screen share the same view of a page.
+export type { Checked, PageCompare, PageLine, PageStretch, ProjectFile, StretchPlace }
 
-/** Whether somebody has looked at a page and found it right. A day is like "2027-01-23". */
-export type Checked =
-  | 'no'
-  /** `null`: for good. */
-  | { until: string | null }
-  /** The day until which it counted is over. */
-  | { due: string }
-  /** Somebody else changed it since. */
-  | { changed_since: { by: string } }
+/** What the owner's agents can do with a page. */
+export type Access = 'none' | 'read' | 'write'
 
-/** A page, as a list has it. */
-export interface PageLine {
-  id: number
-  name: string
-  /** The page that it lies in. */
-  parent: number | null
-  /** `null`: it is for all projects. Task 5 doesn't name this one, and the list of all
-      projects together can't do without it. */
-  project: number | null
-  /** Who looks after it: `owner`, the name of an agent, or nobody. */
-  owner: string | null
-  checked: Checked
-  /** Who changed it last, and when. */
-  writer: string
-  at: number
-  /** "Only me": nobody else sees it, and no agent does. For an agent it isn't there at all. */
-  private: boolean
-  /** Agents can only read it. */
-  only_owner_writes: boolean
+/** What a table of pages and files shows. */
+export interface DocsView {
+  which: 'all' | 'pages' | 'files' | 'yours' | 'check'
+  /** The numbers of projects, and 0 for what belongs to none. Nothing ticked: all of them. */
+  projects: readonly number[]
+  owners: readonly string[]
+  checks: readonly ('good' | 'due' | 'no')[]
 }
 
 /** What somebody has just changed in a page, and nobody has looked at yet. */
@@ -136,33 +122,6 @@ export interface PageVersion {
   checked_by: string | null
 }
 
-/** An older version beside the page as it is now. The core puts the two side by side, because the
-    window joins nothing: pieces that belong together are one stretch. Those that are the same in
-    both and stand together are one, too, so there are about as many stretches as changes. */
-export interface PageCompare {
-  version: number
-  stretches: readonly Stretch[]
-}
-
-/** Whole lines of both texts, always between two pieces: a table is never cut. */
-export interface Stretch {
-  /** `null`: the older one has nothing here. */
-  was: string | null
-  /** `null`: there is nothing here now. */
-  now: string | null
-  places: readonly StretchPlace[]
-}
-
-/** A piece that differs. The lines are counted from 0 in the text of the stretch. */
-export interface StretchPlace {
-  was: string | null
-  was_line: number
-  now: string | null
-  now_line: number
-  /** Who wrote what stands there now, or took it out. */
-  by: string
-}
-
 /** What stands behind "About this page". */
 export interface AboutPage {
   links: readonly PageLink[]
@@ -172,12 +131,25 @@ export interface AboutPage {
 
 /** The page that is open, with what somebody is writing in it. */
 export interface OpenPage {
+  /** A title can point to a page that has since been renamed. */
+  linked?: ((name: string) => string | undefined) | undefined
   /** `undefined`: it isn't here yet. `null`: there is no such page any more. */
   page: PageView | null | undefined
   /** As `useField` of the store gives them. What somebody else writes meanwhile never takes the
       place of what is being written here. */
   name: Writing
-  text: Writing
+  text: Writing & {
+    /** The plain field has the focus: until it is left it shows what it shows now. */
+    enter?: () => void
+    /** What the page editor shows, if that isn't the value: something waits at the cursor. What is
+        written next goes on from it. */
+    startFrom?: (shown: string | undefined) => void
+    /** Opens a page of the window. With both, the text is written where it is read. */
+    onGo?: (href: string) => void
+    /** What a link in the text can lead to. */
+    pageNames?: readonly string[] | undefined
+    issues?: readonly { id: string; title: string }[] | undefined
+  }
   /** Something of this page is on its way to the server. */
   isSaving: boolean
   /** `undefined` while it is looked for. It is only needed while it is open. */
@@ -197,12 +169,13 @@ export interface OldVersions {
 /** What can be changed about a page, one function for each. Each ends in the sentence of the
     server if that says no. */
 export interface PageChanges {
+  onExport?: (page: number | null) => void
   /** Takes back what somebody changed in this version, and leaves whatever came later. */
   onTakeBack: (page: number, version: number) => Promise<TakenBack>
   /** Puts what this version took out back where it was. */
   onPutPiecesBack: (page: number, version: number) => Promise<void>
   /** Leaves it out, and asks no more. It stays in the versions. */
-  onLeaveOut: (page: number, version: number) => Promise<void>
+  onLeaveOut?: (page: number, version: number) => Promise<void>
   /** What becomes of the other text for a piece that both changed. */
   onSettle: (page: number, beside: number, how: Settle) => Promise<void>
   /** Says that the page is right until this day, or for good. `how`: how they know. */
@@ -212,9 +185,8 @@ export interface PageChanges {
   /** Opens "New issue" with these words. It ends once that is closed: `true` if there is an issue. */
   onIssue: (page: number, words: string) => Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
-  onOnlyOwnerWrites: (page: number, isOn: boolean) => Promise<void>
-  /** Lets the agents of the project see a page that only the owner saw. */
-  onShowToAgents: (page: number) => Promise<void>
+  /** What the agents of the project can do with the page from now on. */
+  onAccess: (page: number, access: Access) => Promise<void>
   /** Makes a new version that is like this old one. */
   onPutBack: (page: number, version: number) => Promise<void>
   /** With all pages inside it. */

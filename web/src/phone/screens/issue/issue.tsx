@@ -175,7 +175,7 @@ function OneChange({ one, around }: { one: Waits; around: Around }) {
       {(one.again ?? one.letGo) && (
         <span className="bubble-acts">
           {one.again && <Goes><Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say></Goes>}
-          {one.letGo && <Goes><Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say></Goes>}
+          {one.letGo && <Goes><Say label={`Discard: ${one.says}`} onPress={one.letGo}>Discard</Say></Goes>}
         </span>
       )}
     </li>
@@ -252,7 +252,7 @@ function Talk({ around, issue, history, isMore = false, crew, proof, onFetch, on
               <span className="bubble-acts">
                 {one.takeBack && <Goes><Say isStrong label={`Take back: ${one.says}`} onPress={one.takeBack}>Take back</Say></Goes>}
                 {one.again && <Goes><Say isStrong label={`Try again: ${one.says}`} onPress={one.again}>Try again</Say></Goes>}
-                {one.letGo && <Goes><Say label={`Let it go: ${one.says}`} onPress={one.letGo}>Let it go</Say></Goes>}
+                {one.letGo && <Goes><Say label={`Discard: ${one.says}`} onPress={one.letGo}>Discard</Say></Goes>}
               </span>
             )}
           </li>

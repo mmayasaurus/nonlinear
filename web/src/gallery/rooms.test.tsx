@@ -7,6 +7,7 @@ import type { RoomProps } from '../screens/rooms/rooms.tsx'
 const listeners = new Map<string, Set<(event: Event) => void>>()
 let hash = '#room-everyone'
 const fakeWindow = {
+  matchMedia: () => ({ matches: false }),
   location: {
     search: '',
     get hash() { return hash },

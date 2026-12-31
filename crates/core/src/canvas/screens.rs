@@ -411,12 +411,7 @@ fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
 impl Store {
     /// A new screen beside the others, or a new version of the one with that name.
     pub fn put_screen(&self, ctx: &Ctx, new: PutScreen) -> Result<ScreenSaved, CoreError> {
-        at_most(
-            WHOLE,
-            &new.html,
-            "A screen",
-            "Make the pictures in it smaller.",
-        )?;
+        at_most(WHOLE, &new.html, "A screen", "Use smaller images.")?;
         let whole = if new.part.is_none() {
             Some(html::read(&new.html)?)
         } else {
@@ -502,7 +497,7 @@ impl Store {
             let (item, there) = screen(tx.conn, change.canvas, &format!("#{}", change.thing))?;
             if html_of(&item).is_none_or(|(_, version)| version != change.version) {
                 return Err(invalid(
-                    "This screen has a newer version now. Look at it, then change the part again.",
+                    "This screen has changed. Review the new version and try again.",
                 ));
             }
             let part = html::meant(&there.parts, &change.part)?;
@@ -606,7 +601,7 @@ impl Store {
             check_note(tx.conn, new.canvas, new.note)?;
             let Some((w, h)) = size.filter(|(w, h)| *w > 0 && *h > 0) else {
                 return Err(invalid(
-                    "Send a PNG, JPEG or GIF file. For another kind of picture, say how big it is with --size 800x600.",
+                    "Send a PNG, JPEG, or GIF. For other formats, include the dimensions with --size, such as --size 800x600.",
                 ));
             };
             let old = thing(tx.conn, new.canvas, &new.name)?.filter(|item| !item.gone);

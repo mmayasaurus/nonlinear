@@ -57,7 +57,10 @@ test.describe('the list and the board', () => {
     await sizeHeading(page).click()
     const width = field(page, 'Column width in pixels')
     await width.fill('180')
+    // Display just closed. Wait for the new popup to take keys.
+    await seen(page)
     await width.press('Enter')
+    await expect(width).toBeHidden()
     await sizeHeading(page).click()
     await button(page, 'Sort low to high').click()
     await button(page, /^Save view$/).click()
@@ -73,6 +76,57 @@ test.describe('the list and the board', () => {
     await expect(row(other, id).locator('[data-column="in_status"]')).toBeVisible()
     await expect(sizeHeading(other)).toHaveAttribute('aria-sort', 'ascending')
     await expect.poll(async () => Math.round((await sizeHeading(other).boundingBox())?.width ?? 0)).toBe(180)
+  })
+
+  test('search moves focus to the issue in Calendar, Timeline and Map without opening it', async ({ nonlinear, openWindow }) => {
+    const day = dayAt(Date.now())
+    const first = await file(nonlinear.call, 'Card the fleece', { due_on: day })
+    const wanted = await file(nonlinear.call, 'Spin the yarn', { due_on: later(day, { months: 2 }) })
+    await file(nonlinear.call, 'Weave the cloth')
+    await nonlinear.call({ relate: { from: first, kind: 'blocks', to: wanted } })
+    for (const [view, issue] of [['calendar', '.calendar-issue'], ['timeline', '.timeline-line'], ['map', '.map-box']] as const) {
+      const page = await openWindow({ path: `/team/TST/issues?view=${view}` })
+      await expect(page.locator(`${issue}[data-issue="${first}"]`)).toBeVisible()
+      const address = page.url()
+      await page.keyboard.press('Meta+f')
+      await page.getByRole('searchbox', { name: 'Search in this view' }).fill('yarn')
+      await seen(page)
+      await page.keyboard.press('ArrowDown')
+      await expect(page.locator(`${issue}[data-issue="${wanted}"]`)).toBeFocused()
+      if (view === 'timeline') {
+        // This one has no dates, so it has no bar of its own.
+        await page.getByRole('searchbox', { name: 'Search in this view' }).fill('cloth')
+        await seen(page)
+        await page.keyboard.press('ArrowDown')
+        await expect(page.getByRole('row', { name: '1 issue without dates' })).toBeFocused()
+      }
+      expect(page.url()).toBe(address)
+    }
+  })
+
+  test('a title that is open in the table and on its page is one draft', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Card the fleece')
+    const table = await openWindow({ path: '/team/TST/issues?view=table' })
+    const cell = row(table, id).locator('[data-column="title"]')
+    await expect(cell).toContainText('Card the fleece')
+    await seen(table)
+    await cell.focus()
+    await table.keyboard.press('Enter')
+    const typed = table.getByRole('textbox', { name: `Issue of ${id}` })
+    await typed.pressSequentially(' twice')
+    const page = await openWindow({ path: `/issue/${id}` })
+    await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+    const title = field(page, 'Title')
+    await expect(title).toHaveValue('Card the fleece twice')
+    await title.press('End')
+    await title.pressSequentially(', then wash it')
+    // The next letter in the table would write over what was written here.
+    await expect(typed).toHaveValue('Card the fleece twice, then wash it')
+    await typed.press('End')
+    await typed.pressSequentially('!')
+    await expect(title).toHaveValue('Card the fleece twice, then wash it!')
+    await typed.press('Enter')
+    await has(nonlinear, id).toBe({ title: 'Card the fleece twice, then wash it!' })
   })
 
   test('table edits, calendar dates, timeline moves and map links reach the same issues', async ({ nonlinear, openWindow }) => {

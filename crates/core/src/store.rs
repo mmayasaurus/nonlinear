@@ -64,8 +64,13 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0011_snooze.sql")),
     TableFile::new(include_str!("migrations/0012_reactions.sql")),
     TableFile::new(include_str!("migrations/0013_own_fields.sql")),
-    TableFile::new(include_str!("migrations/0014_canvas_pick.sql")),
-    TableFile::new(include_str!("migrations/0015_screens.sql")),
+    TableFile::new(include_str!("migrations/0014_pages.sql")),
+    TableFile::with_step(
+        include_str!("migrations/0015_issue_page_links.sql"),
+        crate::pages::index_issue_pages,
+    ),
+    TableFile::new(include_str!("migrations/0016_canvas_pick.sql")),
+    TableFile::new(include_str!("migrations/0017_screens.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.

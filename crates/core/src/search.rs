@@ -270,6 +270,56 @@ pub(crate) fn all_typed(typed: &str) -> Vec<String> {
 }
 
 impl Store {
+    /// A page can be private even in a project the caller can see. Use the same
+    /// filtered list as Docs, without recording a read on the caller's shift.
+    pub fn search_for(
+        &self,
+        ctx: &crate::Ctx,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, CoreError> {
+        let mut hits = self.search(words, limit)?;
+        if !words.trim().is_empty() {
+            let mut pages = self.pages(ctx, None, words)?;
+            // Keep an exact issue ID first. Give page titles a place before body matches.
+            let title = name_key(words);
+            pages.sort_by_cached_key(|p| (name_key(&p.name) != title, std::cmp::Reverse(p.at)));
+            let mut others = hits.into_iter().peekable();
+            hits = Vec::new();
+            if others
+                .peek()
+                .is_some_and(|h| h.id.eq_ignore_ascii_case(words.trim()))
+            {
+                hits.extend(others.next());
+            }
+            for p in pages {
+                hits.push(Hit {
+                    kind: "page".into(),
+                    place: "page".into(),
+                    id: p.id.to_string(),
+                    title: p.name,
+                    at: p.at,
+                    project: p.project,
+                    snippet: String::new(),
+                    by_person: false,
+                    outside: false,
+                    authors: vec![p.writer.clone()],
+                    by: p.writer,
+                    reported: false,
+                    comment: None,
+                    file: None,
+                    versions: None,
+                });
+                hits.extend(others.next());
+            }
+            hits.extend(others);
+            if limit != 0 {
+                hits.truncate(limit);
+            }
+        }
+        Ok(hits)
+    }
+
     /// Looks through issues, comments, the names of files and the shared brain, the best
     /// match first and then the newest. An issue's ID finds that issue first. 0 means
     /// no limit.
@@ -289,7 +339,7 @@ impl Store {
             let mut statement = conn.prepare(&format!(
                 "SELECT search.kind, search.ref, search.rowid,
                      t.prefix || '-' || i.number, i.title,
-                     ifnull(i.outside, 0) OR ifnull(c.outside, 0) OR ifnull(f.outside, 0),
+                     ifnull(i.outside, 0) OR ifnull(c.outside, 0) OR ifnull(f.outside, 0) OR ifnull(b.outside, 0),
                      b.text, coalesce(c.author, fv.author, b.author, i.created_by),
                      ifnull(b.kind = 'decision' AND b.author <> 'owner', 0),
                      {SHOWN_AT}, c.kind,

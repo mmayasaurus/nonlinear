@@ -32,6 +32,16 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
             .unwrap()
             .is_empty()
     );
+    let screen = json!({"canvas":id,"name":"Screen","html":"<p>Screen</p>"});
+    assert!(
+        s.put_screen(&away.ctx(), serde_json::from_value(screen).unwrap())
+            .is_err()
+    );
+    let note = json!({"pin":{"canvas":{"canvas":id,"spot":{"change":0,"mark":{"point":{"x":5,"y":5}},"on":[]}}},"body":"Keep this."});
+    assert!(
+        s.add_note(&away.ctx(), serde_json::from_value(note).unwrap())
+            .is_err()
+    );
     let ask = json!({"canvas":id,"text":"Draw it.","who":["agent-b"],"size":[390,844]});
     assert!(
         s.ask_screens(&owner_ctx(), serde_json::from_value(ask).unwrap())
@@ -64,6 +74,7 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
         .is_err()
     );
     let moved = |x| json!([{"change":{"thing":"Box","to":{"x":x}}}]);
+    assert!(s.draw(&away.ctx(), drawing(id, 1, moved(10))).is_err());
     s.draw(&a.ctx(), drawing(id, 1, moved(10))).unwrap();
     let second = view(None);
     assert!(
@@ -531,8 +542,17 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     assert!(last.stays);
     assert!(s.canvas_undo(&owner_ctx(), id, Some(last.n), None).is_err());
     // Opinions are asked of all or of none.
+    let page = s
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Overview".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let asks = |who: [&str; 2]| {
-        let asks = who.map(|who| json!({"who":who,"text":"What do you think?"}));
+        let asks = who.map(|who| json!({"who":who,"text":"Does this fit [[Overview]]?"}));
         let spot = json!({"change":last.n,"mark":{"box":{"x":0,"y":0,"w":390,"h":844}},"on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1}}]});
         serde_json::from_value(json!({"canvas":id,"spot":spot,"asks":asks})).unwrap()
     };
@@ -543,8 +563,17 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
             .is_err()
     );
     assert_eq!(count(), before);
-    let notes = s.ask_opinions(&owner_ctx(), asks(["agent-a", "agent-b"]));
-    assert_eq!((notes.unwrap().len(), count()), (2, before + 2));
+    let notes = s
+        .ask_opinions(&owner_ctx(), asks(["agent-a", "agent-b"]))
+        .unwrap();
+    assert_eq!((notes.len(), count()), (2, before + 2));
+    for note in notes {
+        assert_eq!(
+            s.text_page_links(&owner_ctx(), nonlinear_wire::PageSource::Note(note))
+                .unwrap(),
+            [("Overview".into(), page)]
+        );
+    }
     assert!(put(&other.ctx(), "#4", "<p>Mine</p>", None).is_err());
     let filled = put(&a.ctx(), "#4", "<p>Mine</p>", None).unwrap();
     assert_eq!((filled.thing, fills(1)), (4, vec![6]));

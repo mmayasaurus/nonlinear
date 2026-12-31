@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { PageLinks } from '../../screens/docs/page-links.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import type { NoteView } from '../../wire/NoteView.ts'
@@ -128,7 +129,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
             <Face who={one.author} people={people} />
             <div>
               <p className="note-by"><strong><Words>{whoIs(one.author)}</Words></strong> <span><Ago at={one.at} /></span></p>
-              <Markdown text={one.body} />
+              <PageLinks source={one.id === 0 ? { note: note.id } : { reply: one.id }} text={one.body}><Markdown text={one.body} /></PageLinks>
               {one.change_ref !== null && changed?.(one.change_ref)}
             </div>
           </li>

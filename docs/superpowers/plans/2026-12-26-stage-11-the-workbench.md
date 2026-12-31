@@ -304,13 +304,14 @@ nobody_looks_nobody_watches()                        // after the last window cl
 
 *(Added on 2026-12-30, asked for by the owner: follow along in the changes and talk to the AIs at the same time, "similar to claude code, where you can have a sidebar with tabs on it, and each tab can be a different diff, or it can show background tasks, or files".)*
 
-**Waits for:** 6, 5/5. What is in the background comes from `watching/7`. **Files:** Create: `web/src/parts/side-tabs/`, `web/src/screens/chats/beside.tsx`. Modify: `web/src/screens/rooms/rooms.tsx`, `web/src/screens/chats/chats.tsx`, `keys.ts`. Test: `web/tests/chat-sidebar.spec.ts`
+**Waits for:** 6, 5/5. What is in the background comes from `watching/7`. **Files:** Create: `web/src/parts/side-tabs/*`, `web/src/gallery/side-tabs-samples.tsx`. Modify: `web/src/screens/{code,rooms,chats,crew,project}/`, `web/src/icons/icons.ts`, `web/src/keys.ts`, `web/src/gallery/{rooms,chats}.tsx`, `web/guide/articles/`. Test: `web/src/parts/side-tabs/side-tabs.test.ts`, `web/tests/chat-sidebar.spec.ts`.
 
 This is the one panel beside a chat: the parts that "Watching agents" and stage 12 draw there (issues and pull requests, helpers, commands, the browser) are tabs of it.
 - [ ] **Step 1: The sidebar.** One button and one key open and close it. Its edge is dragged, by keyboard too. Tabs can be opened with "+", put in another order, closed, and opened again; more than fit go into a list. Which tabs, their order, the one in front and the width are kept for each chat. In the smallest window it takes the place of the talk, and what is typed stays.
 - [ ] **Step 2: What a tab can be:** all changes of an issue; one changed file; a file that is attached to an issue; who is here, with an agent's issues and pull requests; background tasks. Later the browser, a canvas, a page, the terminal: a new kind is one entry in one list.
 - [ ] **Step 3: Which changes:** in an issue's room that issue; with an agent the issue it works on now, and the tab goes along when it takes the next one, unless it was pinned; in a chat with an account or a model the owner picks. Several tabs can show several issues or files.
 - [ ] **Step 4: Talk about it:** marked lines or a whole file go into the text box as a quote, with the file's name and line numbers. A file that may hold passwords is never quoted without a question. Neither side takes the other's place, selection or focus when something new comes.
+- [ ] Check the gallery in both themes and at 960×640, including restoring tabs and keeping drafts.
 - [ ] **Step 5: Commit.** `git commit -m "web: a sidebar with tabs beside each chat"`
 
 ### Task 7: Prove 11a

@@ -94,7 +94,7 @@ function OneWaits({ one, mac }: { one: Waits; mac: MacNow }) {
         {(one.again ?? one.letGo) && (
           <div className="all-waits-acts">
             {one.again && <Goes><Say isStrong label={`Try again: ${name}`} onPress={one.again}>Try again</Say></Goes>}
-            {one.letGo && <Goes><Say label={`Let it go: ${name}`} onPress={one.letGo}>Let it go</Say></Goes>}
+            {one.letGo && <Goes><Say label={`Discard: ${name}`} onPress={one.letGo}>Discard</Say></Goes>}
           </div>
         )}
       </div>

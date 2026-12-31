@@ -302,9 +302,9 @@ pub(super) fn pending(
         t.prefix || '-' || i.number,r.project_id,r.crew_a,r.crew_b,n.told_at
         FROM room_names n LEFT JOIN comments c ON c.id=n.comment_id LEFT JOIN messages m ON m.id=n.message_id
         LEFT JOIN issues i ON i.id=n.issue_id LEFT JOIN teams t ON t.id=i.team_id LEFT JOIN rooms r ON r.id=n.room_id
-        WHERE {FOR_ME} AND n.by_crew IS NOT ?1 AND c.trashed_at IS NULL AND m.trashed_at IS NULL
+        WHERE {FOR_ME} AND n.who<>'comment' AND n.by_crew IS NOT ?1 AND c.trashed_at IS NULL AND m.trashed_at IS NULL
         AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND (?2 OR
-          (n.no_more IS NULL AND n.who<>'comment' AND (n.told_at IS NULL OR
+          (n.no_more IS NULL AND (n.told_at IS NULL OR
            (n.by_crew IS NULL AND n.again_at IS NULL AND n.told_at<=?3)))) ORDER BY (NOT ?2 AND n.by_crew IS NOT NULL), n.id"
     ))?;
     let mut rows = q.query((crew, reading, now - 600_000))?;
@@ -407,11 +407,27 @@ pub(super) fn mark_read(tx: &Tx, place: &Place, n: i64, through: bool) -> Result
     let op = if through { "<=" } else { "=" };
     let (table, col, key) = place.posts();
     let post = place.post_column();
-    Ok(tx.conn.execute(
+    let named = tx.conn.execute(
         &format!(
             "UPDATE room_names AS n SET read_at=?2, crew_id=?1 WHERE {who}
         AND n.{post} IN (SELECT id FROM {table} WHERE {col}=?3 AND id{op}?4 AND trashed_at IS NULL)"
         ),
         params![crew, tx.now, key, n],
-    )? > 0)
+    )?;
+    let Some(crew) = crew else {
+        return Ok(named > 0);
+    };
+    // A context line in “read new” doesn't count. Only the messages actually
+    // requested reach here, and a second read keeps the first time.
+    let others = tx.conn.execute(
+        &format!(
+            "INSERT INTO room_reads({post},crew_id,read_at)
+             SELECT id,?1,?2 FROM {table} p WHERE {col}=?3 AND id{op}?4
+             AND author='owner' AND outside=0 AND trashed_at IS NULL
+             AND NOT EXISTS(SELECT 1 FROM room_names WHERE {post}=p.id AND crew_id=?1 AND read_at IS NOT NULL)
+             ON CONFLICT DO NOTHING"
+        ),
+        params![crew, tx.now, key, n],
+    )?;
+    Ok(named + others > 0)
 }

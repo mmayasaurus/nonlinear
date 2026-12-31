@@ -66,6 +66,10 @@
     margin: 5px 0 10px;
     color: var(--mut);
     font-size: 13px;
+
+    .button-text {
+      min-width: 24px;
+    }
   }
 
   .brain-lines > li {

@@ -14,7 +14,7 @@ import { toast } from '../../parts/toast.tsx'
 import { PaneList } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import type { OldVersions, Stretch } from './made-of.ts'
+import type { OldVersions, PageStretch } from './made-of.ts'
 import { versionInWords, whoIs } from './words.ts'
 
 export interface VersionsProps {
@@ -160,7 +160,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   )
 }
 
-interface SideBySideProps extends Stretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {}
+interface SideBySideProps extends PageStretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {}
 
 /** One stretch of both, so that they begin at the same height. */
 function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySideProps) {
@@ -180,7 +180,8 @@ function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySidePr
         {now !== null && (
           <MarkedText text={now} places={newer.map((one) => ({ line: one.now_line, was: one.was, now: one.now, shows: 'new' }))} pages={pages}>
             {(place) => {
-              const by = newer[Number(place) - 1]?.by ?? 'owner'
+              const by = newer[Number(place) - 1]?.by
+              if (!by) return null
               const words = by === 'owner' ? 'You wrote this' : `${whoIs(by)} wrote this`
               return (
                 <span className="docs-stretch-by" title={words}>

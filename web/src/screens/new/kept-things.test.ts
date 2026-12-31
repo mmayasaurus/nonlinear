@@ -34,6 +34,14 @@ test('each says what it belongs to, and where it is written on', () => {
     { title: 'The goal of Wool', words: 'Soft', at: { screen: '/project/:project/settings', parts: { project: 7 } } },
     { title: 'Something new for the shared brain of Wool', words: 'Wash first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
   ])
+  expect(said(
+    draft('page-2', 'text-7', 'Page'), draft('canvas-8', 'note place', 'Position'), draft('canvas-8', 'note', 'Note'),
+    draft('note-3', 'answer', 'Reply'), draft('room-project-7', 'comment names', 'Names'), draft('room-project-7', 'comment', 'Message'),
+    draft('template-all-new', 'Title', 'Title'), draft('rules-1', 'new', 'Rule'),
+  )).toMatchObject([
+    { words: 'Page' }, { words: 'Note', at: { parts: { canvas: '8' } } }, { words: 'Reply' },
+    { words: 'Message', at: { choices: { room: 'room-project-7' } } }, { words: 'Title' }, { words: 'Rule' },
+  ])
   // Of what was picked there the name says enough.
   expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
 })
@@ -152,14 +160,19 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
   const sha = 'a'.repeat(64)
   const picks = formatChatFiles([{ sha, name: 'spec.md', size: 120 }]) ?? ''
   expect(parseChatFiles(picks)).toEqual([{ sha, name: 'spec.md', size: 120 }])
+  const quote = JSON.stringify([{ key: '1', path: 'src/a.rs', from: 1, to: 2, code: 'let x = 0;' }])
+  expect(said(draft('TST-1', 'code quotes', quote))[0]).toMatchObject({
+    words: 'a.rs, lines 1 to 2', at: { screen: '/rooms', choices: { room: 'TST-1' } },
+  })
   expect(said(
     draft('chat-4', 'words', 'Look at this'),
     draft('chat-4', 'picks', picks),
+    draft('chat-4', 'code quotes', quote),
     draft('chat-4', 'name', 'Release notes'),
     draft('chat-4', 'instructions', 'Be brief'),
     draft('chat-4', 'line stop', 'End'),
   )).toEqual([
-    { title: 'A message in a chat', words: 'Look at this\nspec.md', at: { screen: '/chats' } },
+    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chats' } },
     { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats' } },
     { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats' } },
     { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats' } },

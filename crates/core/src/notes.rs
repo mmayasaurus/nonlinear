@@ -141,6 +141,7 @@ pub(crate) fn add_for(
         ],
     )?;
     let id = tx.conn.last_insert_rowid();
+    crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Note(id), body)?;
     tx.event(
         "note.add",
         place.issue,
@@ -349,6 +350,7 @@ impl Store {
             )?;
             let id = tx.conn.last_insert_rowid();
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
+            crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
             tx.event("note.answer", place.issue, Value::Null, json!({"note":note,"reply":id,"canvas":place.row.id}))?;
             Ok(id)
         })

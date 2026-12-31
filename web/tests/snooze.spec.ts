@@ -86,7 +86,7 @@ test('before the claim of an agent ends, it is asked', async ({ page }) => {
   await line(page, /^Monday/).click()
   await ask.getByRole('button', { name: 'End claim and snooze' }).click()
   await expectSent(page, ['snooze', { until: at('21'), end_claim: { crew: 'agent-a', since: expect.any(Number) } }])
-  await expect(page.getByText('Unclaimed', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Unclaimed', exact: true })).toBeVisible()
 })
 
 test('the question goes if somebody else has the issue by now', async ({ page }) => {

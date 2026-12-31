@@ -97,7 +97,24 @@ impl Store {
             let since = newest_event(tx.conn)?;
             let find = |one: &TrashId| Binned::find(tx.conn, one.kind, &one.id);
             let mut found = each_once(these.iter().map(find).collect::<Result<_, _>>()?);
-            found.sort_by_key(|one| holds(one.kind));
+            let mut depths = std::collections::HashMap::new();
+            for one in found.iter().filter(|one| one.kind == TrashKind::Page) {
+                let depth: u32 = tx
+                    .conn
+                    .prepare_cached(
+                        "WITH RECURSIVE ancestors(id) AS (SELECT parent_id FROM pages WHERE id=?1
+                     UNION SELECT parent_id FROM pages JOIN ancestors ON pages.id=ancestors.id)
+                     SELECT count(id) FROM ancestors",
+                    )?
+                    .query_row([one.id], |r| r.get(0))?;
+                depths.insert(one.id, depth);
+            }
+            found.sort_by_key(|one| {
+                (
+                    holds(one.kind),
+                    (one.kind == TrashKind::Page).then(|| depths[&one.id]),
+                )
+            });
             let projects: Vec<i64> = found
                 .iter()
                 .filter(|one| one.kind == TrashKind::Project)
@@ -195,6 +212,8 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Team => ["team", "teams", "team"],
         TrashKind::View => ["view", "saved_views", "view"],
         TrashKind::OwnField => ["own_field", "own_fields", "field"],
+        TrashKind::Message => ["message", "messages", "message"],
+        TrashKind::Page => ["page", "pages", "page"],
         TrashKind::Canvas => ["canvas", "canvases", "canvas"],
         TrashKind::Note => ["note", "notes", "note"],
         TrashKind::Chat => ["chat", "chats", "chat"],
@@ -266,6 +285,10 @@ impl Binned {
                 "name, NULL, project_id, iif(project_id IS NULL, team_id, NULL), NULL, emptied_at"
             }
             TrashKind::OwnField => "name, NULL, NULL, team_id, NULL, emptied_at",
+            TrashKind::Message => {
+                "'', NULL, (SELECT project_id FROM rooms WHERE rooms.id=messages.room_id), NULL, NULL, emptied_at"
+            }
+            TrashKind::Page => "name, NULL, project_id, NULL, NULL, emptied_at",
             TrashKind::Canvas => "'', issue_id, project_id, NULL, NULL, emptied_at",
             TrashKind::Note => "'', issue_id, project_id, team_id, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
@@ -299,6 +322,8 @@ impl Binned {
                     TrashKind::Team => format!("the team {name}"),
                     TrashKind::View => format!("the view “{name}”"),
                     TrashKind::OwnField => format!("the field “{name}”"),
+                    TrashKind::Message => format!("message m{id}"),
+                    TrashKind::Page => format!("page number {id}"),
                     TrashKind::Note => format!("note {id}"),
                     TrashKind::Canvas => format!("canvas {id}"),
                     TrashKind::Chat => format!("chat number {id}"),
@@ -349,6 +374,22 @@ impl Binned {
 
     /// What it is on or in, however far up, if that is in the trash.
     fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        if self.kind == TrashKind::Page {
+            let above = conn
+                .query_row(
+                    "WITH RECURSIVE ancestors(id) AS (
+                        SELECT parent_id FROM pages WHERE id=?1
+                        UNION SELECT parent_id FROM pages JOIN ancestors ON pages.id=ancestors.id)
+                     SELECT pages.id FROM pages JOIN ancestors USING(id)
+                     WHERE trashed_at IS NOT NULL LIMIT 1",
+                    [self.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(id) = above {
+                return Binned::numbered(conn, TrashKind::Page, id).map(Some);
+            }
+        }
         let canvas = if self.kind == TrashKind::Note {
             conn.query_row(
                 "SELECT pin_ref FROM notes WHERE id=?1 AND pin_kind='canvas'",
@@ -625,6 +666,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Label
         | TrashKind::View
         | TrashKind::OwnField
+        | TrashKind::Message
+        | TrashKind::Page
         | TrashKind::Canvas
         | TrashKind::Note
         | TrashKind::Template
@@ -648,6 +691,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
+        TrashKind::Message => "message.trash",
+        TrashKind::Page => "page.trash",
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
         TrashKind::Chat => "chat.trash",
@@ -732,6 +777,8 @@ pub(crate) fn take_out(
         }
         TrashKind::View => "view.put_back",
         TrashKind::OwnField => "own_field.put_back",
+        TrashKind::Message => "message.put_back",
+        TrashKind::Page => "page.put_back",
         TrashKind::Canvas => "canvas.put_back",
         TrashKind::Note => "note.put_back",
         TrashKind::Chat => "chat.put_back",

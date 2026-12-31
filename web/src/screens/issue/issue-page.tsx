@@ -391,7 +391,7 @@ function LastWords({ issue }: { issue: IssueView }) {
       <p className="issue-note">
         What {called(last.author)} said when it finished, <When at={last.at} form="on" />
       </p>
-      <Markdown text={last.outside ? last.body : quotedText(last.body)} outside={last.outside} />
+      <Markdown text={last.outside ? last.body : quotedText(last.body)} outside={last.outside} comment={last.id} />
     </section>
   )
 }

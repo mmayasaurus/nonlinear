@@ -1224,6 +1224,10 @@ fn a_new_issue_gets_what_was_said_of_it() {
     let said = a.does(&[
         "create",
         "A part",
+        "--start",
+        "2027-01-10",
+        "--due",
+        "2027-01-15",
         "--label",
         "big",
         "--label",
@@ -1256,6 +1260,8 @@ fn a_new_issue_gets_what_was_said_of_it() {
     labels.sort_unstable();
     assert_eq!(labels, ["Platform › iPhone", "Size › L", "big"]);
     assert_eq!(issue["parent"], "TST-1");
+    assert_eq!(issue["starts_on"], "2027-01-10");
+    assert_eq!(issue["due_on"], "2027-01-15");
     assert_eq!(issue["done_means"][1]["text"], "It is quick");
     assert_eq!(issue["touches"], json!(["src/a.rs", "src/b.rs"]));
     assert_eq!(issue["created_by"], "agent-a");

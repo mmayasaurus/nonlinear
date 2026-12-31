@@ -16,6 +16,7 @@ mod inbox;
 mod looks;
 mod notes;
 mod own_models;
+mod pages;
 mod paid;
 pub mod pasted;
 mod path;
@@ -28,6 +29,7 @@ mod quote;
 mod reads;
 mod rooms;
 mod rows;
+mod running;
 mod seen;
 mod server_file;
 mod shell;
@@ -90,10 +92,11 @@ pub use own_models::{
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
+pub use pages::*;
 pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
 pub use path::{plain, repository_at};
 pub use practice::*;
-pub use process::Process;
+pub use process::{ChildProcess, Process};
 pub use programs::{AiProgram, ChatEngine, Facts, HookFormat};
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
@@ -107,6 +110,7 @@ pub use rows::{
     MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView,
     UndoReason, WhoChecks, WhoChecksLine,
 };
+pub use running::*;
 pub use seen::number_of;
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
@@ -144,8 +148,8 @@ pub use walk::{
 };
 pub use window::{
     BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE, KeptCopies,
-    Leftover, LinearKey, MacShows, NonLink, PlaceKind, PlaceState, Point, SecondPlace, SignInTo,
-    Since, ToldInPage, WaitingOnYou, WindowOp,
+    Leftover, LinearKey, MacShows, NonLink, PageSource, PlaceKind, PlaceState, Point, SecondPlace,
+    SignInTo, Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

@@ -63,13 +63,15 @@ export function IntoTrash(props: IntoTrashProps) {
 
 /** Each thing that goes along: its icon, how many, and what they are. */
 function goesAlong({ kind, holds }: BeforeTrash): [IconName, number, string][] {
-  const { open_issues: open, finished_issues: finished, projects, files, facts, labels } = holds
+  const { open_issues: open, finished_issues: finished, projects, pages, files, facts, labels } = holds
   const issues = open + finished
   const some = (count: number, one: string, several = `${one}s`) => (count === 1 ? one : several)
   const howFar = open === 0 ? 'finished' : finished === 0 ? 'open' : `${String(open)} open, ${String(finished)} finished`
   const all: [IconName, number, string][] = [
+    ['text', pages, some(pages, kind === 'page' ? 'subpage' : 'page')],
     ['folder', projects, some(projects, 'project')],
     ['mine', issues, `${some(issues, 'issue')}: ${howFar}`],
+    ['comment', holds.messages, some(holds.messages, 'room message')],
     ['file', files, `${some(files, 'file')} on them`],
     ['tag', labels, some(labels, 'label')],
     ['brain', facts, facts === 1 ? 'decision, rule or thing that an agent learned' : 'decisions, rules and things that agents learned'],
@@ -95,7 +97,9 @@ function Along({ before }: { before: BeforeTrash }) {
       )}
       <p>
         {kind === 'label'
-          ? `${along.length === 0 ? 'Nothing has it. ' : ''}You can put it back at any time, until you empty the trash. Then ${along.length === 0 ? 'it is there again' : 'they all have it again'}.`
+          ? along.length === 0
+            ? 'No issues or projects use this label. You can restore it until you empty Trash.'
+            : 'You can restore this label until you empty Trash. Restoring it puts it back on the issues and projects listed above.'
           : 'No one is working on it now. You can restore everything until you empty Trash.'}
       </p>
       {decisions.length > 0 && (

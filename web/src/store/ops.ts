@@ -234,6 +234,12 @@ export function choiceOf(op: Op): string | undefined {
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
   if (choice !== undefined) return [choice]
+  if (typeof op === 'object') {
+    if ('write_page' in op) return [`page ${String(op.write_page.page)}`]
+    if ('check_page' in op) return [`page ${String(op.check_page.page)}`]
+    if ('page_wrong' in op) return [`page ${String(op.page_wrong.page)}`]
+    if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return [`page ${String(op.owner.change_page.page)}`]
+  }
   // A model has its own settings. Neither change may pass the other, even after the chat closes.
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
     const { chats } = op.window
@@ -264,9 +270,11 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | 'chats' | 'canvases' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'pages' | 'usage' | 'chats' | 'canvases' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
+  if ('new_page' in op || 'write_page' in op || 'check_page' in op || 'page_wrong' in op) return 'pages'
+  if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return 'pages'
   if ('window' in op && typeof op.window === 'object') {
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
     if ('change_hooks' in op.window) return 'crew'
@@ -414,7 +422,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
-  'id', 'ids', 'issue', 'room', 'names', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'start', 'id', 'ids', 'issue', 'room', 'names', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
   'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', 'file_name', ...ties,
 ])
 
@@ -422,6 +430,14 @@ const picked: ReadonlySet<string> = new Set([
 export function writtenIn(op: Op): Written[] {
   const pref = prefOf(op)
   if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
+  // The editor already kept the whole draft, including anything typed after this send.
+  if (typeof op === 'object') {
+    if ('write_page' in op) return []
+    if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) {
+      // A name is already kept in the page draft. Everything else is a choice.
+      return []
+    }
+  }
   const changes = changesOf(op)
   if (changes.length > 0) {
     return changes.flatMap(({ change: { field, to } }) =>

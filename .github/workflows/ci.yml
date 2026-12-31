@@ -4,10 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
-  # GitHub gives five Macs at a time, and one full round takes all of them. So main gets one every
-  # four hours, if anything has changed, and not at each push. By hand: any branch, at once.
+  # Each pull request already had these tests on Linux. So main gets a full round on Macs
+  # every eight hours, if anything has changed, and not at each push. By hand: any branch, at once.
   schedule:
-    - cron: "17 2,6,10,14,18,22 * * *"
+    - cron: "17 6,14,22 * * *"
   workflow_dispatch:
 
 permissions:
@@ -470,7 +470,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 5
 
-  # The whole Rust test suite and the whole browser suite on Macs: main every four hours, or by hand.
+  # The whole Rust test suite and the whole browser suite on Macs: main every eight hours, or by hand.
   checks:
     needs: guards
     if: needs.guards.outputs.all_macs == 'true'
@@ -491,28 +491,22 @@ jobs:
       - if: ${{ !cancelled() }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
 
+  # Two of these at a time, after `mac` and beside `checks`: three Macs at most of the five that
+  # GitHub gives, so that pull requests don't wait for this round. A part has to stay well below
+  # Playwright's own end of 30 minutes. If it doesn't any more, cut it into more parts.
   e2e:
-    name: e2e (1)
-    # GitHub gives five Macs at a time. So that pull requests don't wait for this round, it takes
-    # three at most: this one follows `mac`, and the other half follows `checks`, however they end.
+    name: e2e (${{ matrix.shard }})
     needs: [guards, mac]
     if: ${{ !cancelled() && needs.guards.result == 'success' && needs.guards.outputs.all_macs == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: macos-latest
     timeout-minutes: 45
     env:
-      SHARD: "1"
-      SHARDS: "2"
-    defaults: *web_directory
-    steps: *browser_steps
-
-  e2e_other:
-    name: e2e (2)
-    needs: [guards, checks]
-    if: ${{ !cancelled() && needs.guards.result == 'success' && needs.guards.outputs.all_macs == 'true' }}
-    runs-on: macos-latest
-    timeout-minutes: 45
-    env:
-      SHARD: "2"
-      SHARDS: "2"
+      SHARD: "${{ matrix.shard }}"
+      SHARDS: "4"
     defaults: *web_directory
     steps: *browser_steps

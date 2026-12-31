@@ -44,7 +44,7 @@ async function changedBy(nonlinear: Asks & { asAgent: (name: string) => Promise<
   await endClaim(nonlinear)
 }
 
-test('Change it anyway joins labels after the preview changed', async ({ nonlinear, openWindow }) => {
+test('Change anyway joins labels after the preview changed', async ({ nonlinear, openWindow }) => {
   const label = (name: string, group: string | null) =>
     nonlinear.call({ owner: { add_label_to_team: { team: 'TST', name, group, color: null } } })
   const from = await label('Old size', null)
@@ -59,7 +59,7 @@ test('Change it anyway joins labels after the preview changed', async ({ nonline
     store.call({ owner: { join_labels: join } }).catch(() => undefined)
   }, { from, into, seen: preview.mark })
   const question = page.getByRole('alertdialog')
-  await expect(question).toContainText('1 issue has several labels')
+  await expect(question).toContainText('1 issue has multiple labels in this group.')
   await question.getByRole('button', { name: 'Change anyway' }).click()
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).labels.some(({ id }) => id === from)).toBe(false)
   await expect(question).toHaveCount(0)
@@ -96,13 +96,13 @@ test('something short that is refused is said once, with the server’s own sent
   await page.clock.install()
   await edit(page, change('priority', priority, 9))
   const said = page.locator('.toast')
-  await expect(said).toContainText('The priority of TST-3 isn’t saved.')
+  await expect(said).toContainText('Not saved: The priority of TST-3.')
   await expect(said.locator('.toast-note')).not.toHaveText('')
   await expect(bar(page)).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())).toBe(false)
   // Whoever looked elsewhere for a while still finds it: nothing else in the window says it.
   await page.clock.fastForward('05:00')
-  await expect(said).toContainText('The priority of TST-3 isn’t saved.')
+  await expect(said).toContainText('Not saved: The priority of TST-3.')
   await said.getByRole('button', { name: 'Close' }).click()
   await expect(said).toHaveCount(0)
 })

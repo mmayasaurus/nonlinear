@@ -100,8 +100,8 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
           <Refused what={`Couldn’t restore ${what}.`}>{says}</Refused>
           {onDrop && (
             <Goes>
-              <Button look="text" onPress={onDrop}>
-                Let it go
+              <Button look="text" label={`Discard change for ${what}`} onPress={onDrop}>
+                Discard change
               </Button>
             </Goes>
           )}
@@ -184,7 +184,7 @@ function Thrown({ at }: { at: number }) {
 const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
   view: 'list',
   own_field: 'list',
-  template: 'mine', canvas: 'file', note: 'comment', comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment', look: 'brush',
+  page: 'docs', template: 'mine', canvas: 'file', note: 'comment', comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment', message: 'comment', look: 'brush',
   // eslint-disable-next-line no-restricted-syntax -- a kind of thing in the trash, with its icon
   font: 'text',
 }

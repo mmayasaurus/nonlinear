@@ -1,3 +1,4 @@
+import { PageLinks } from '../docs/page-links.tsx'
 import { memo, useDeferredValue, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -13,8 +14,11 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { Ask, Popup } from '../../parts/popup.tsx'
 import { askOfDraft } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { parseCodeQuotes } from '../../parts/side-tabs/code-quote.ts'
+import { MessageQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Asked, askTitle, Left, OneFile } from '../issue/activity.tsx'
 import { called } from '../issue/happened.ts'
@@ -28,7 +32,7 @@ import { newsOf } from './news.ts'
 import type { TalkProps } from './props.ts'
 import { useSentOnce } from './taken.ts'
 import { useNow } from './use-now.ts'
-import { agentsReach, atTime, beginning, circleSaid, circleWhy, isOwn, isSettled, nameSaid, reachOf, roomKey, saidKey, settledSaid, talksOf, writerOf, type Entry, type Reach } from './words.ts'
+import { agentsReach, atTime, beginning, circleSaid, circleWhy, howMany, isOwn, isSettled, nameSaid, reachOf, roomKey, saidKey, settledSaid, talksOf, writerOf, type Entry, type Reach } from './words.ts'
 import { Write } from './write.tsx'
 import './rooms.css'
 
@@ -53,7 +57,14 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   return (
     <section className={small ? 'room-talk room-talk-small' : 'room-talk'} aria-label="What was said" aria-busy={page === null || undefined}>
       <AllThatWasSaid {...later} toField={toField} />
-      {answers && <Note icon="comment" right={<Button look="text" onPress={() => { writing.throwAway('room reply'); field.current?.focus() }}>Cancel reply</Button>}><Words>{parent && 'said' in parent ? `Replying to ${isOwn(parent.said) ? 'your message' : parent.said.by} · ${beginning(parent.said.text)}` : `Replying to ${reply ?? ''}`}</Words></Note>}
+      {answers && <div className="room-reply">
+        <Icon name="undo" size={16} color="acc" />
+        <span role="status">{parent && 'said' in parent ? <>
+          <strong><Words>{isOwn(parent.said) ? 'Replying to yourself' : `Replying to ${parent.said.by}`}</Words></strong>{' '}
+          {parent.said.outside && <FromOutside />} <When at={parent.said.at} form="time" /> <Words>{beginning(parent.said.text)}</Words>
+        </> : <Words>{`Replying to ${reply ?? ''}`}</Words>}</span>
+        <IconButton icon="close" label="Cancel reply" onPress={() => { writing.throwAway('room reply'); field.current?.focus() }} />
+      </div>}
       <Write
         here={here}
         can={can}
@@ -65,6 +76,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
         small={small}
         onAddFiles={props.onAddFiles}
         onLeaveOut={props.onLeaveOut}
+        onOpenQuote={props.onOpenQuote}
         onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
@@ -80,9 +92,17 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
 
 const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField: () => HTMLElement | null }) {
   const { here, page, circle, off, hidesSettled = false, isLoading = false, toField } = props
-  const { lines, newest, wrote, hasEarlier, hasLater, earlier, later, follow } = useInSight(page?.lines)
+  const { lines, newest, wrote, hasEarlier, hasLater, earlier, later, follow, goTo } = useInSight(page?.lines)
   const entries = useMemo(() => talksOf(lines), [lines])
   const shown = useMemo(() => (hidesSettled ? entries.filter((one) => !isSettled(one)) : entries), [entries, hidesSettled])
+  const unread = page?.unread
+  const first = unread && saidKey(unread[0])
+  // Keep the separator in place while the messages below it are being read.
+  const [divider, setDivider] = useState(first)
+  if (first && !divider) setDivider(first)
+  if (!first && props.markedAll && divider) setDivider(null)
+  const [jump, setJump] = useState<{ key: string }>()
+  const [outOfSight, setOutOfSight] = useState(false)
   const reported = useRef<{ key: string; at: number } | null>(null)
   const { box, isAtEnd, lookUp, lookDown, leave, toggled } = useAtEnd({
     hasNewest: !hasLater,
@@ -90,16 +110,49 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     watch: shown,
     wrote,
     onVisible: (at) => {
-      if (off !== undefined) return
-      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded))
+      setOutOfSight(!!first && !isShownIn(at, first))
+      if (off !== undefined || (!first && (hasLater || page?.unread === null))) return
+      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded), first ?? undefined)
       if (!seen) return
       reported.current = { key: saidKey(seen.id), at: seen.at }
       props.onSeen(seen.id)
     },
     onMoved: follow,
   })
+  const target = jump ?? props.jump
+  const reached = useRef<typeof target>(undefined)
+  // Both search and the unread button can point beyond the current page or
+  // the slice of it that is drawn. Load only as far back as the target.
+  useLayoutEffect(() => {
+    if (!target || reached.current === target || !page || isLoading) return
+    const frame = requestAnimationFrame(() => {
+      const line = messageIn(box.current, target.key)
+      if (line) {
+        reached.current = target
+        line.scrollIntoView({ block: 'center' })
+        if (jump) {
+          box.current?.focus({ preventScroll: true })
+          setJump(undefined)
+        }
+        return
+      }
+      const index = page.lines.findIndex((one) => 'said' in one && saidKey(one.said.id) === target.key)
+      const post = page.lines[index]
+      if (post && !lines.includes(post)) {
+        leave()
+        goTo(Math.max(0, index - 20))
+      } else if (index < 0 && page.more) props.onEarlier()
+      else {
+        reached.current = target
+        if (jump) setJump(undefined)
+      }
+    })
+    return () => { cancelAnimationFrame(frame) }
+  })
   const [toBox] = useState(() => () => box.current)
   const list = useNextLine()
+  const [removing, remove] = useState<{ said: SaidView; anchor: React.RefObject<HTMLButtonElement | null> }>()
+  const cancel = () => { remove(undefined) }
   const keys = new Set(lines.flatMap((line) => ('said' in line ? [saidKey(line.said.id)] : [])))
   const isWhole = !hasEarlier && page?.more === false
   const unsaved = props.useUnsaved()
@@ -127,13 +180,31 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
           <ol ref={list} className="room-lines">
             {page?.lines.length === 0 && circle === null && <NothingYet name={here.name} isEveryone={here.room === 'everyone'} />}
             {withDays(shown).map(({ day, at, entry }, i) => (
-              <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && isWhole && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} toBox={toBox} onToggled={toggled} />
+              <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && isWhole && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} divider={divider} remove={remove} toBox={toBox} onToggled={toggled} />
             ))}
             {circle && props.onLeaveCircle && !hasLater && <Circle key={`${roomKey(circle.room)} ${String(circle.at)}`} circle={circle} toField={toField} off={off} leaving={props.leaving} onLeave={props.onLeaveCircle} />}
           </ol>
           {hasLater && <Further isPending={false} returnTo={toBox} onPress={later}>Show later messages</Further>}
         </div>
       </div>
+      {first && outOfSight && <div className="room-jump">
+        <Button size="small" isPending={!!jump && isLoading} onPress={() => { setJump({ key: first }) }}>
+          {`${howMany(unread[1], 'unread message')} · Jump to first unread`}
+        </Button>
+      </div>}
+      {removing && <Ask
+        title="Move this message to Trash?"
+        about={isOwn(removing.said) ? 'Your message' : removing.said.by}
+        note={<When at={removing.said.at} form="near" />}
+        anchor={removing.anchor} returnTo={toBox} isOpen onClose={cancel}
+        answers={<>
+          <Button look="primary" off={off} onPress={() => { cancel(); props.onTrash?.(removing.said.id) }}>Move to Trash</Button>
+          <Button onPress={cancel}>Cancel</Button>
+        </>}
+      >
+        <p className="room-trash-quote">{removing.said.outside && <FromOutside />} <Words>{beginning(removing.said.text) || removing.said.files[0]?.name || ''}</Words></p>
+        Replies and anything you created from this message will stay. You can restore the message from Trash.
+      </Ask>}
       <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} lookDown={lookDown} of={shown} />
       <div className="room-lost">
         <LostAmongAll useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
@@ -143,8 +214,12 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
 })
 
 /** Whether `key` (or its folded settled summary row) is currently displayed inside `box`. */
+function messageIn(box: HTMLElement | null, key: string) {
+  return box?.querySelector<HTMLElement>(`[data-post="${key}"]`)
+}
+
 function isShownIn(box: HTMLElement, key: string, foldedParent?: string): boolean {
-  const one = box.querySelector<HTMLElement>(`[data-key="${key}"]`) ?? (foldedParent === undefined ? null : box.querySelector<HTMLElement>(`[data-key="${foldedParent}"]`))
+  const one = messageIn(box, key) ?? box.querySelector<HTMLElement>(`[data-key="${foldedParent ?? key}"]`)
   if (!one) return false
   const frame = box.getBoundingClientRect()
   const rect = one.getBoundingClientRect()
@@ -211,6 +286,9 @@ function NothingYet({ name, isEveryone }: { name: string; isEveryone: boolean })
 type OneProps = Omit<TalkProps, 'page' | 'circle' | 'saying' | 'files'> & {
   /** This room's own scroll box, for returning focus from a menu. */
   toBox: () => HTMLElement | null
+  toField: () => HTMLElement | null
+  divider: string | null | undefined
+  remove: (one: { said: SaidView; anchor: React.RefObject<HTMLButtonElement | null> }) => void
   /** A talk has just opened or folded by a press. */
   onToggled: () => void
 }
@@ -399,11 +477,14 @@ function Note({ icon, mark, color = 'mut', right, children }: { icon?: IconName;
 function Messages({ said, answers, settle, returnTo, ...props }: TalkOfProps & { settle?: SettleAction; returnTo?: () => HTMLElement | null }) {
   return (
     <>
+      {props.divider === saidKey(said.id) && <div className="room-day room-unread"><span>Unread</span></div>}
+      {said.answers && <Note icon="undo">{`Reply to ${saidKey(said.answers)}`}</Note>}
       <Message said={said} settle={settle} returnTo={returnTo} {...props} />
       {answers.length > 0 && (
         <ol className={isOwn(said) ? 'room-answers room-answers-own' : 'room-answers'}>
           {answers.map((one) => (
             <li key={saidKey(one.id)} data-key={saidKey(one.id)}>
+              {props.divider === saidKey(one.id) && <div className="room-day room-unread"><span>Unread</span></div>}
               <Message said={one} isAnswer returnTo={returnTo} {...props} />
             </li>
           ))}
@@ -437,34 +518,52 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   const nameOf = (one: NamedView) => all.find(({ id }) => id === one.to)?.name
   // What the core says about who is named. The words in the text can be anything.
   const names = said.names.map((one) => ('object' === typeof one.who ? nameOf(one) : nameSaid(one.who, undefined, issueOf({ here })))).filter((name) => name !== undefined)
-  const hasWords = text !== '' || files.length === 0
-  const words = hasWords ? <Markdown text={text} outside={outside} names={names} /> : null
+  const own = isOwn(said)
+  const parsed = own ? parseCodeQuotes(text) : { quotes: [], rest: text }
+  const bodyText = parsed.rest
+  const hasWords = bodyText !== '' || (parsed.quotes.length === 0 && files.length === 0)
+  const words = hasWords ? <PageLinks source={said.id} text={bodyText}><Markdown text={bodyText} outside={outside} names={names} /></PageLinks> : null
   const attached = files.length > 0 && (
     <div className="room-files">
       {files.map((file) => <OneFile key={`${String(file.id)} ${String(file.version)}`} file={file} note="Open it here" href={fileHref(file)} />)}
     </div>
   )
-  const made = madeHref && became.map((one) => <Made key={JSON.stringify(one)} made={one} isOwn={isOwn(said)} issue={issue} href={madeHref(one)} />)
+  const made = became.map((one) => madeHref
+    ? <Made key={JSON.stringify(one)} made={one} isOwn={own} issue={issue} href={madeHref(one)} />
+    : 'decision' in one && <Note key={one.decision} icon="seal">Saved as a decision in the shared brain.</Note>)
+  const marks = 'comment' in said.id && props.underComment?.(said.id.comment)
   const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
-  if (isOwn(said)) {
+  if (own) {
+    const hasBubble = words !== null || parsed.quotes.length > 0
     return (
-      <div className="room-own" data-message>
+      <div className="room-own" data-message data-post={saidKey(said.id)} data-match={props.jump?.key === saidKey(said.id) || undefined}>
         <p className="room-own-when">You, <When at={at} form="time" /></p>
-        <div className="room-own-line">{more}{words ? <div className="room-own-ground">{words}</div> : attached}</div>
-        {words && attached}
+        <div className="room-own-line">
+          {more}
+          {hasBubble ? (
+            <div className="room-own-ground">
+              <MessageQuoteTags quotes={parsed.quotes} onOpen={props.onOpenQuote} />
+              {words}
+            </div>
+          ) : attached}
+        </div>
+        {hasBubble && attached}
+        {marks}
         {made}
+        {said.readBy && here.agents.length > 0 && <Readers agents={here.agents} read={said.readBy} />}
         <HowFar names={said.names} crew={all} issue={issueOf({ here })} onCopyLine={props.onCopyLine} />
       </div>
     )
   }
   const agent = writerOf(said, all)
   return (
-    <div className="room-said" data-message>
+    <div className="room-said" data-message data-post={saidKey(said.id)} data-match={props.jump?.key === saidKey(said.id) || undefined}>
       <Portrait name={by} face={agent?.portrait} size={isAnswer ? 28 : 36} silent />
       <div className="room-said-all">
         <SaidHead name={by} family={agent?.family} at={at} outside={outside} />
         {words}
         {attached}
+        {marks}
         {made}
       </div>
       {more}
@@ -472,15 +571,42 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   )
 }
 
+function Readers({ agents, read }: { agents: readonly AgentNow[]; read: Map<number, number> }) {
+  const count = agents.filter(({ id }) => read.has(id)).length
+  const label = `Read by ${String(count)} of ${String(agents.length)}`
+  return (
+    <Popup label={label} button={<Button look="quiet" size="small" icon="check" again>{label}</Button>}>
+      <strong>{label}</strong>
+      <ul className="room-readers">
+        {agents.map(({ id, name, portrait }) => {
+          const at = read.get(id)
+          return <li key={id}>
+            <Portrait name={name} face={portrait} size={24} silent />
+            <strong><Words>{name}</Words></strong>
+            {at === undefined ? 'Unread' : <When at={at} form="near" />}
+          </li>
+        })}
+      </ul>
+    </Popup>
+  )
+}
+
 /** What there is to do with a message. */
-function More({ said, settle, returnTo, toBox, off, writing, onMake, onCopyLink, onSettle }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
+function More({ said, settle, returnTo, toBox, toField, off, writing, remove, onTrash, onMake, onDecide, onCopyLink, onSettle }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
+  const anchor = useRef<HTMLButtonElement>(null)
   const isWritten = writing.drafts[becomeDraft(said)] !== undefined
   const whose = isOwn(said) ? 'your message' : `the message of ${said.by}`
   const back = () => returnTo?.() ?? toBox()
+  const reply = () => {
+    writing.write('room reply', saidKey(said.id))
+    toField()?.focus()
+  }
   return (
     <span className="room-more">
-      <Menu label="This message" width={316} returnTo={back} button={<IconButton icon="more" label={`More about ${whose}`} size={28} />}>
-        <MenuItem icon="comment" onAction={() => { writing.write('room reply', saidKey(said.id)) }}>Reply</MenuItem>
+      <IconButton icon="undo" label={`Reply to ${whose}`} size={28} onPress={reply} />
+      <Menu label="This message" width={316} returnTo={back} button={<IconButton ref={anchor} icon="more" label={`More about ${whose}`} size={28} />}>
+        <MenuItem icon="undo" onAction={reply}>Reply</MenuItem>
+        {onDecide && <MenuItem icon="seal" off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
         {onMake && <MenuSection title="Make something of it">
           <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>An issue…</MenuItem>
           <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Go on with what you wrote' : 'Counts for everybody from now on'} off={off} onAction={() => { onMake('decision', said) }}>A decision…</MenuItem>
@@ -489,6 +615,8 @@ function More({ said, settle, returnTo, toBox, off, writing, onMake, onCopyLink,
         {onMake && <MenuRule />}
         {settle && onSettle && <MenuItem icon="check" off={off} isDisabled={settle.isBusy} onAction={() => { if (!settle.isBusy) settle.onSettle() }}>Settle it</MenuItem>}
         {onCopyLink && <MenuItem icon="link" onAction={() => { onCopyLink(said.id) }}>Copy a link to it</MenuItem>}
+        {onTrash && <MenuRule />}
+        {onTrash && <MenuItem icon="trash" off={off} onAction={() => { remove({ said, anchor }) }}>Move to Trash…</MenuItem>}
       </Menu>
     </span>
   )

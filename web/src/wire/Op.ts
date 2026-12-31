@@ -10,6 +10,7 @@ import type { NewCanvas } from "./NewCanvas.ts";
 import type { NewHandoff } from "./NewHandoff.ts";
 import type { NewIssue } from "./NewIssue.ts";
 import type { NewNote } from "./NewNote.ts";
+import type { NewPage } from "./NewPage.ts";
 import type { NotesOf } from "./NotesOf.ts";
 import type { Notice } from "./Notice.ts";
 import type { OwnerOp } from "./OwnerOp.ts";
@@ -20,11 +21,13 @@ import type { PutScreen } from "./PutScreen.ts";
 import type { React } from "./React.ts";
 import type { Report } from "./Report.ts";
 import type { RoomId } from "./RoomId.ts";
+import type { RunsSaid } from "./RunsSaid.ts";
 import type { SaidId } from "./SaidId.ts";
 import type { Say } from "./Say.ts";
 import type { Sign } from "./Sign.ts";
 import type { TriageAnswer } from "./TriageAnswer.ts";
 import type { WindowOp } from "./WindowOp.ts";
+import type { WritePage } from "./WritePage.ts";
 
 /**
  * What is asked for. The fields are those of the `Store` method of the same
@@ -50,4 +53,4 @@ blocked_by: Array<string>,
 /**
  * The IDs of issues that don't block it any more.
  */
-not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp };
+not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "runs": RunsSaid } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp } | { "pages": { project: number | null, words: string, } } | { "page": { page: number, version: number | null, section: string | null, } } | { "page_versions": { page: number, } } | { "new_page": NewPage } | { "write_page": WritePage } | { "check_page": { page: number, until: string | null, how: string, } } | { "page_wrong": { page: number, words: string, } };

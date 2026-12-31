@@ -18,8 +18,8 @@ export function useNewIssueIn(project?: ProjectView) {
   }
 }
 
-/** `action`: what this page adds, at the head, in the place of "New issue". */
-export function ProjectPlace({ project, page, action, children }: { project: ProjectView; page: 'issues' | 'room' | 'brain' | 'canvases'; action?: ReactNode; children: ReactNode }) {
+/** A page of a project below its head, which is the same on all of them. */
+export function ProjectPlace({ project, page, action, extra, children }: { project: ProjectView; page: 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; children: ReactNode }) {
   const isBuilt = useIsBuilt()
   const onNew = useNewIssueIn(project)
   const off = useNotNow()
@@ -36,6 +36,7 @@ export function ProjectPlace({ project, page, action, children }: { project: Pro
       project={project}
       tab={page}
       issuesHref={addressOf(of, { project: project.id })}
+      pagesHref={addressOf(of, { project: project.id, page: 'pages' })}
       roomHref={addressOf(of, { project: project.id, page: 'room' })}
       brainHref={addressOf(of, { project: project.id, page: 'brain' })}
       canvasesHref={addressOf(of, { project: project.id, page: 'canvases' })}
@@ -47,6 +48,7 @@ export function ProjectPlace({ project, page, action, children }: { project: Pro
       action={action}
       onNew={isBuilt('/new') ? onNew : undefined}
       off={off}
+      extra={extra}
     >
       {children}
       {isAsking && <TrashingProject project={project} onClose={() => { setAsking(false) }} />}

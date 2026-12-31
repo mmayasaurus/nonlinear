@@ -4,6 +4,7 @@ import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
+import { CODE_QUOTES_DRAFT, quoteLabel, quotesIn } from '../../parts/side-tabs/code-quote.ts'
 import { parseChatFiles } from '../chats/live.tsx'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
@@ -26,6 +27,8 @@ export interface KeptThing {
 
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
+  if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
+  if ((about.startsWith('room-') || isIssue(about)) && ['comment', 'comment names', 'room reply', 'room file'].includes(name)) return 'comment'
   if (isIssue(about)) return undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
@@ -33,7 +36,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
   if (about === 'crew' && name.startsWith('account ')) return 'account'
-  if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks')) return 'message'
+  if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT)) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
   return agent && `agent ${agent.id === undefined ? 'new' : String(agent.id)}`
 }
@@ -171,12 +174,13 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (/^chat-\d+$/.test(about)) {
     const at = { screen: '/chats' } as const
-    if (name === 'words' || name === 'picks') {
+    if (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT) {
       const written = textOf('words')
+      const quotes = quotesIn(textOf(CODE_QUOTES_DRAFT)).map(quoteLabel)
       const files = parseChatFiles(textOf('picks')).map(({ name: fileName }) => fileName)
       return {
         title: written === '' && files.length > 0 ? 'Files waiting to send in a chat' : 'A message in a chat',
-        words: [written, files.join(', ')].filter((part) => part !== '').join('\n'),
+        words: [written, files.join(', '), ...quotes].filter((part) => part !== '').join('\n'),
         at,
       }
     }
@@ -184,6 +188,33 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     if (name === 'instructions') return { title: 'Instructions for a chat', words, at }
     if (name.startsWith('line ')) return { title: `A setting in a chat (${name.slice(5)})`, words, at }
     return { title: 'Something in a chat', words, at }
+  }
+  if (name === CODE_QUOTES_DRAFT && (isIssue(about) || about.startsWith('room-'))) {
+    return {
+      title: isIssue(about) ? `Quoted code for ${about}` : 'Quoted code in a room',
+      words: quotesIn(words).map(quoteLabel).join('\n'),
+      at: { screen: '/rooms', choices: { room: about } },
+    }
+  }
+  if (/^page-\d+$/.test(about)) {
+    const place = name === 'name' ? 'Page name' : name === 'how' || name === 'wrong' ? 'Page review' : 'Page text'
+    return { title: `${place} for page ${about.slice(5)}`, words: first?.text ?? '' }
+  }
+  if (/^canvas-\d+$/.test(about)) {
+    const canvas = about.slice(7)
+    return { title: 'Note on canvas ' + canvas, words: textOf('note'), at: { screen: '/canvas/:canvas', parts: { canvas } } }
+  }
+  if (/^note-\d+$/.test(about)) return { title: 'Reply to note ' + about.slice(5), words }
+  if (/^template-(all|\d+)-(new|\d+)$/.test(about)) return { title: 'Issue template · ' + name, words }
+  if (/^rules-\d+$/.test(about)) return { title: 'Triage rule', words }
+  if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => ['comment names', 'room reply', 'room file'].includes(one.name))))) {
+    const project = about.startsWith('room-project-') ? Number(about.slice(13)) : undefined
+    return {
+      title: name.startsWith('become ') ? 'Draft from a message' : 'Room message',
+      words: textOf('comment') || words,
+      at: { screen: '/rooms', choices: { room: about } },
+      ...(project !== undefined && !known.projects.some(({ id }) => id === project) && { isGone: true }),
+    }
   }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }

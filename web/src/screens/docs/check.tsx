@@ -27,7 +27,7 @@ export function untilOf(goodFor: GoodFor, today: string, day: string | null): st
 interface CheckProps extends Pick<PageChanges, 'onCheck' | 'onKeepWords' | 'onIssue'> {
   page: number
   /** The day that is over. */
-  due: string
+  due: string | null
   writing: Drafting
   onNotNow: () => void
   returnTo: ReturnTo
@@ -107,7 +107,7 @@ export function Check({ page, due, writing, onCheck, onKeepWords, onIssue, onNot
 
 interface StepProps {
   today: string
-  due: string
+  due: string | null
   writing: Drafting
   typed: () => void
   problem: string | undefined
@@ -131,7 +131,7 @@ function StillRight({ today, due, writing, typed, isSending, problem, onYes, onN
   return (
     <div className="docs-panel-inside">
       <h3>Is this page still accurate?</h3>
-      <p>It was good until {dayInWords(due, today, 'plain')}. Nobody has checked it since.</p>
+      {due !== null && <p>Review was due {dayInWords(due, today, 'plain')}. No one has reviewed it since.</p>}
       <div className="docs-check-line">
         <span className="docs-check-label" aria-hidden="true">Valid for</span>
         <span ref={around} className="docs-check-for">

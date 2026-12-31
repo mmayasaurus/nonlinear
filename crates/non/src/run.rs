@@ -62,7 +62,7 @@ pub(crate) fn help() -> String {
          missing or refused. If the data folder changes, it asks again. A second change\n\
          stops the run.\n\n\
          The program uses the account the owner chose for you. If the account has its\n\
-         own settings folder, Nonlinear removes shell tokens that would override the\n\
+         own settings folder, non run removes shell tokens that would override the\n\
          sign-in there.\n\n\
          Start the agent before claiming work. A manual claim can look like another\n\
          agent’s work in this folder and prevent the program from starting.\n\n\

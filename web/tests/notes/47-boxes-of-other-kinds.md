@@ -1,0 +1,8 @@
+- [/] half
+- [-] called off
+- [>] sent on
+- [?] a question
+- [!] important
+- [ ] open
+- [x] done ✅ 2026-12-28
+- [ ] with a day 📅 2027-01-15 🔁 every week

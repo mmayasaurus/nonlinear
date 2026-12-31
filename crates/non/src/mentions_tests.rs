@@ -74,7 +74,11 @@ fn words(after: &str) -> Option<Vec<String>> {
         }
         let bare = word.trim_end_matches(['.', ',', ':', ';', ')', '?']);
         let is_first = words.is_empty();
-        let is_value = words.last().is_some_and(|last| last.starts_with("--"));
+        let is_value = words.last().is_some_and(|last| last.starts_with("--"))
+            || matches!(
+                (words.first().map(String::as_str), words.len()),
+                (Some("react"), 2) | (Some("set"), 2 | 3)
+            );
         let is_sub = words == ["ask"] && matches!(bare, "list" | "answered");
         let is_ours = bare.starts_with("--")
             || bare.starts_with('{')
@@ -101,9 +105,9 @@ fn filled(words: &[String]) -> Vec<OsString> {
         matches!(
             before.map(String::as_str),
             Some(
-                "canvas"
+                "save"
+                    | "canvas"
                     | "--canvas"
-                    | "save"
                     | "--file"
                     | "--limit"
                     | "--line"

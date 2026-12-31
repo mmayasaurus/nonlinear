@@ -444,7 +444,7 @@ export class OnTheirWay {
     // Nobody is on a page that shows it, so it is said at once.
     this.#say({
       text: `“${plainName(one.bytes.name)}” wasn’t attached.`, note: why, wrong: true, stays: true,
-      action: isGone ? { name: 'Let it go', onPress: () => { this.takeAway(key) } } : { name: againName(inTrash), onPress: () => { this.again(key) } },
+      action: isGone ? { name: 'Dismiss', onPress: () => { this.takeAway(key) } } : { name: againName(inTrash), onPress: () => { this.again(key) } },
     }, [now])
   }
 
@@ -548,8 +548,8 @@ export class OnTheirWay {
     }
     if (asked.how === 'stayed' && going.length > 0) {
       say({
-        text: `This window stays, because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still on ${going.length === 1 ? 'its' : 'their'} way.`,
-        note: 'Close it once they are there.',
+        text: `This window stays open because ${count(going.length)} ${going.length === 1 ? 'is' : 'are'} still uploading.`,
+        note: 'Close it when the upload finishes.',
         icon: 'clip',
         action: { name: going.length === 1 ? 'Stop it' : 'Stop all', onPress: () => { this.#stop(() => true) } },
       })
@@ -557,12 +557,12 @@ export class OnTheirWay {
       // Whenever that turns out: while another file was still going, nobody could say it yet.
       this.#hasSaid = true
       const names = refused.slice(0, 3).map(({ bytes }) => plainName(bytes.name)).join(', ')
-      const them = refused.length === 1 ? 'it' : 'them'
+      const discard = refused.length === 1 ? 'Discard change' : 'Discard changes'
       say({
-        text: `This window stays, because ${count(refused.length)} ${refused.length === 1 ? 'wasn’t' : 'weren’t'} attached.`,
-        note: `${names}${refused.length > 3 ? ' and more' : ''}. ${refused.every(({ isGone }) => isGone) ? `Let ${them} go` : `Try again, or let ${them} go`}.`,
+        text: `This window stays open because ${count(refused.length)} ${refused.length === 1 ? 'wasn’t' : 'weren’t'} attached.`,
+        note: `${names}${refused.length > 3 ? ' and more' : ''}. ${refused.every(({ isGone }) => isGone) ? 'Discard before closing this window.' : 'Retry or discard before closing this window.'}`,
         wrong: true,
-        action: { name: refused.length === 1 ? 'Let it go' : 'Let them go', onPress: () => { this.#letGo(({ state }) => state === 'refused') } },
+        action: { name: discard, onPress: () => { this.#letGo(({ state }) => state === 'refused') } },
       }, refused)
     }
   }

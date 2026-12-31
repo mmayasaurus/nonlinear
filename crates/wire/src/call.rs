@@ -466,12 +466,37 @@ pub enum Op {
     /// What a hook or `non run` says about the run in the call's place. Answers
     /// `Reported`. It counts as a sign of life for that very run, and for no other.
     Run(Report),
+    /// What a hook sees in this exact run. Answers whether it belongs to the caller.
+    Runs(crate::RunsSaid),
     /// The agent has got to see this notice.
     Told {
         notice: Notice,
     },
     Owner(OwnerOp),
     Window(WindowOp),
+    Pages {
+        project: Option<i64>,
+        words: String,
+    },
+    Page {
+        page: i64,
+        version: Option<u32>,
+        section: Option<String>,
+    },
+    PageVersions {
+        page: i64,
+    },
+    NewPage(crate::NewPage),
+    WritePage(crate::WritePage),
+    CheckPage {
+        page: i64,
+        until: Option<String>,
+        how: String,
+    },
+    PageWrong {
+        page: i64,
+        words: String,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -734,6 +759,10 @@ pub enum OwnerOp {
     NotRelated {
         from: String,
         to: String,
+    },
+    ChangePage {
+        page: i64,
+        change: crate::PageAction,
     },
     /// How every window looks from now on. Answers the numbers of the events that can be taken
     /// back, none if it was so already. `Basics` has it, as the preference `look`.

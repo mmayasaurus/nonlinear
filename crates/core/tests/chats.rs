@@ -3075,10 +3075,14 @@ fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
         "label",
         "link",
         "look",
+        "message",
         "note",
+        "page",
         "project",
         "team",
         "template",
+        "view",
+        "own_field",
     ];
     let all: Vec<String> = events.iter().map(|of| format!("'{of}.trash'")).collect();
     assert_eq!(kinds_of(&index), all);

@@ -41,8 +41,7 @@ impl Store {
     ) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "set_field", &(id, field, value), |tx| {
             let issue = crate::access::find_to_change(tx, id)?;
-            crate::access::in_the_team(tx, &issue)?;
-            crate::claims::free_or_mine(tx, issue.id)?;
+            crate::access::may_change(tx, &issue)?;
             let fields = definitions(tx.conn, Some(issue.team))?;
             let field = named(&fields, field)?;
             let to = value

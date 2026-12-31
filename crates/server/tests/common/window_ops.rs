@@ -68,9 +68,23 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     ops.extend([
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
-        WindowOp::SavedViews,
         WindowOp::Favorites,
+        WindowOp::SavedViews,
         WindowOp::Snoozed,
+        WindowOp::Running(nonlinear_wire::RunningFor::Agent(1)),
+        WindowOp::RunningCounts,
+        WindowOp::RunningText { id: word.into() },
+        WindowOp::StopRunning { id: word.into() },
+        WindowOp::DecideFrom {
+            room: nonlinear_wire::RoomId::Everyone,
+            from: nonlinear_wire::SaidId::Message(1),
+            text: "A choice".into(),
+            project: None,
+        },
+        WindowOp::FindInRooms {
+            room: None,
+            text: "word".into(),
+        },
         WindowOp::CanvasSince {
             canvas: 0,
             since: 0,
@@ -91,6 +105,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             upto: nonlinear_wire::SaidId::Message(1),
         },
         WindowOp::ListRoom {
+            hide: false,
             issue: "TST-1".into(),
         },
         WindowOp::AskLinearKey,
@@ -129,6 +144,17 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             key: format!("key {word}"),
             value: json!({ word: word }),
         },
+        WindowOp::ExportPages { page: None },
+        WindowOp::PageCompare {
+            page: 1,
+            version: 1,
+        },
+        WindowOp::PageNamedIn { page: 1 },
+        WindowOp::TextPageLinks {
+            source: nonlinear_wire::PageSource::Message(1),
+        },
+        WindowOp::IssuePageLinks { id: "TST-1".into() },
+        WindowOp::ProjectFiles { project: None },
         WindowOp::PickFolder { why: word.into() },
         WindowOp::SaveAs {
             id: 1,

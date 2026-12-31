@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 46] = [
+const TOOLS: [&str; 49] = [
     "areas",
     "ask",
     "ask_answered",
@@ -64,6 +64,8 @@ const TOOLS: [&str; 46] = [
     "note",
     "note_new",
     "notes",
+    "page",
+    "pages",
     "projects",
     "prove",
     "react",
@@ -81,6 +83,7 @@ const TOOLS: [&str; 46] = [
     "view",
     "wait",
     "whoami",
+    "write_page",
 ];
 
 #[test]
@@ -122,6 +125,8 @@ fn it_offers_exactly_these_tools() {
         "list",
         "areas",
         "projects",
+        "pages",
+        "page",
         "mine",
         "view",
         "comments",
@@ -327,6 +332,21 @@ fn the_tools_keep_the_origin_of_text() {
     assert_eq!(view["outside"], false);
     mcp.does("edit", json!({"folder":folder,"id":id,"desc":"Someone else's words","outside":true,"seen":view["seen"]}));
     assert_eq!(a.ok(&["view", &id])["outside"], true);
+
+    team.owner(json!({"new_page":{"name":"Notes","text":"First line.\nSecond line."}}));
+    let read = json!({"folder":folder, "page":"Notes"});
+    let shown = mcp.does("page", read);
+    assert!(shown.contains("> First line.\n> Second line."), "{shown}");
+    mcp.does(
+        "write_page",
+        json!({"folder":folder, "page":"Notes", "text":"First line.\nSecond line.\n\nLast line."}),
+    );
+    let old = mcp.does("page", json!({"folder":folder,"page":"Notes","version":1}));
+    assert!(old.contains("\nSaved by the owner."), "{old}");
+    assert_eq!(
+        a.does(&["page", "Notes", "--raw"]),
+        "First line.\nSecond line.\n\nLast line."
+    );
 }
 
 #[test]
@@ -465,7 +485,9 @@ fn a_retired_agent_that_uses_a_tool_is_told_once_to_stand_down() {
 fn claiming_a_taken_issue_says_to_stand_down() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
-    let (id, free) = (team.issue("One"), team.issue("Two"));
+    let issue =
+        |title: &str| team.issue_with(json!({ "title": title, "touches": ["STAND DOWN.txt"] }));
+    let (id, free) = (issue("One"), issue("Two"));
     b.does(&["claim", &id]);
     let mut mcp = Mcp::start(&a);
     let said = mcp.fails("claim", json!({ "ids": [id], "folder": here(&a) }));
@@ -476,6 +498,7 @@ fn claiming_a_taken_issue_says_to_stand_down() {
     let said = mcp.fails("claim", json!({ "ids": [id, free], "folder": here(&a) }));
     assert!(said.starts_with("STAND DOWN\n"), "{said}");
     assert!(said.contains("TST-2 is yours"), "{said}");
+    assert!(said.contains("STAND DOWN.txt"), "{said}");
     assert_eq!(who_has(&team, &free), "agent-a");
 }
 
@@ -1678,11 +1701,21 @@ fn create_from_text_uses_the_same_list_and_warning() {
     let a = team.agent("agent-a");
     let mut mcp = Mcp::start(&a);
     let mut args = json!({"folder":here(&a),"from":"- One\n  - Two\n☑ Skip","outside":true});
+    args["start"] = json!("2027-01-10");
+    args["due"] = json!("2027-01-09");
+    assert!(
+        mcp.fails("create", args.clone())
+            .contains("before the start date")
+    );
+    args["due"] = json!("2027-01-15");
     let made = mcp.does("create", args.clone());
     assert!(
         made.contains("TST-1") && made.contains("\n  TST-2\n>   Two") && !made.contains("Skip"),
         "{made}"
     );
+    let part = a.ok(&["view", "TST-2"]);
+    assert_eq!(part["starts_on"], args["start"]);
+    assert_eq!(part["due_on"], args["due"]);
     let why = mcp.fails("create", args.clone());
     assert!(why.contains("TST-1") && why.contains("anyway"), "{why}");
     args["anyway"] = json!(true);

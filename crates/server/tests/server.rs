@@ -506,6 +506,19 @@ async fn a_borrowed_name_is_refused() {
 /// How the door refuses the key that may only look.
 const LOOKS: &str = "This key is read-only.";
 
+fn number_field(name: &str) -> nonlinear_wire::OwnField {
+    nonlinear_wire::OwnField {
+        id: 0,
+        revision: 0,
+        team: None,
+        name: name.into(),
+        kind: nonlinear_wire::FieldKind::Number,
+        choices: vec![],
+        agents_may_set: true,
+        position: 1,
+    }
+}
+
 fn owner_ops() -> Vec<OwnerOp> {
     let crew = NewCrew {
         name: "agent-x".into(),
@@ -580,6 +593,31 @@ fn owner_ops() -> Vec<OwnerOp> {
             name: "Another".into(),
         },
         OwnerOp::AddCrew(crew),
+        OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::SaveView(nonlinear_wire::SavedView {
+            id: 0,
+            revision: 0,
+            name: "By size".into(),
+            icon: "list".into(),
+            team: None,
+            project: None,
+            view: json!({"v":2,"filter":[]}),
+            table: json!({}),
+        }),
+        OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            from: vec![],
+            to: vec![],
+        }),
+        OwnerOp::Snooze(nonlinear_wire::Snooze {
+            id: "TST-2".into(),
+            until: None,
+            wake: false,
+            end_claim: None,
+        }),
+        OwnerOp::ChangePage {
+            page: 1,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
         OwnerOp::RenameCrew {
             id: 1,
             name: "agent-y".into(),
@@ -651,42 +689,6 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
-        OwnerOp::SaveView(nonlinear_wire::SavedView {
-            id: 0,
-            revision: 0,
-            name: "By day".into(),
-            icon: "list".into(),
-            team: None,
-            project: None,
-            view: json!({"v":2,"filter":[]}),
-            table: json!({}),
-        }),
-        OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
-            from: vec![],
-            to: vec![nonlinear_wire::FavoriteItem {
-                id: 1,
-                name: String::new(),
-                href: Some("/view/1".into()),
-                folder: None,
-                position: 1,
-            }],
-        }),
-        OwnerOp::Snooze(nonlinear_wire::Snooze {
-            id: id(),
-            until: None,
-            wake: false,
-            end_claim: None,
-        }),
-        OwnerOp::SaveField(nonlinear_wire::OwnField {
-            id: 0,
-            revision: 0,
-            team: None,
-            name: "Size".into(),
-            kind: nonlinear_wire::FieldKind::Text,
-            choices: vec![],
-            agents_may_set: true,
-            position: 1,
-        }),
         OwnerOp::SaveTemplate {
             from: None,
             to: nonlinear_wire::IssueTemplate {
@@ -856,24 +858,6 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
-        (Op::Fields { team: None }, true),
-        (
-            Op::SetField {
-                id: id(),
-                field: "Size".into(),
-                value: Some("Small".into()),
-            },
-            false,
-        ),
-        (
-            Op::React(nonlinear_wire::React {
-                id: id(),
-                comment: None,
-                emoji: "👍".into(),
-                add: Some(true),
-            }),
-            false,
-        ),
         (Op::Templates { team: None }, true),
         (Op::Triage { team: None }, true),
         (
@@ -926,6 +910,24 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Told { notice }, false),
+        (Op::Fields { team: None }, true),
+        (
+            Op::SetField {
+                id: id(),
+                field: "Size".into(),
+                value: Some("4".into()),
+            },
+            false,
+        ),
+        (
+            Op::React(nonlinear_wire::React {
+                id: id(),
+                comment: None,
+                emoji: "👍".into(),
+                add: None,
+            }),
+            false,
+        ),
         (
             Op::CanvasNew(nonlinear_wire::NewCanvas {
                 of: nonlinear_wire::CanvasOf::Issue(id()),
@@ -1131,6 +1133,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (Op::Runs(nonlinear_wire::RunsSaid::All(vec![])), false),
         (Op::WhoseRun, true),
         (
             Op::Retired {
@@ -1155,6 +1158,51 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Projects, true),
+        (
+            Op::Pages {
+                project: None,
+                words: String::new(),
+            },
+            true,
+        ),
+        (
+            Op::Page {
+                page: 1,
+                version: None,
+                section: None,
+            },
+            true,
+        ),
+        (Op::PageVersions { page: 1 }, true),
+        (
+            Op::NewPage(nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::WritePage(nonlinear_wire::WritePage {
+                page: 1,
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::CheckPage {
+                page: 2,
+                until: None,
+                how: text(),
+            },
+            false,
+        ),
+        (
+            Op::PageWrong {
+                page: 2,
+                words: text(),
+            },
+            false,
+        ),
         (
             Op::LeftOut {
                 name: "agent-z".into(),
@@ -1204,6 +1252,18 @@ fn agent_ops() -> Vec<(Op, bool)> {
 
 /// Makes the issue that these calls are about, with a file on it.
 async fn with_a_file(s: &Server) {
+    s.store
+        .save_field(&owner_ctx(), number_field("Size"))
+        .unwrap();
+    s.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let id = s.issue("one").await;
     let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
@@ -1325,8 +1385,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
     for (op, _) in agent_ops() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
-            // No custom fields yet, and nothing to offer before the agent is on shift.
-            Op::Next { .. } | Op::Judge { .. } | Op::SetField { .. } => 400,
+            // Nothing to offer before the agent is on shift.
+            Op::Next { .. } | Op::Judge { .. } => 400,
             // No such picture was sent.
             Op::CanvasPicture(_) => 400,
             // Nothing is kept under that hash, its own work is no work to check,
@@ -1360,6 +1420,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::RunsAs { .. }
             | Op::Heard { .. }
             | Op::Run(_)
+            | Op::Runs(_)
             | Op::Told { .. }
             | Op::Claim { .. }
             | Op::Unclaim { .. }
@@ -1369,8 +1430,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Next { .. }
             | Op::Check { .. }
             | Op::Judge { .. }
-            | Op::CanvasPicture(_)
-            | Op::SetField { .. } => 400,
+            | Op::CanvasPicture(_) => 400,
             Op::Attach { .. } => 404,
             _ => 200,
         };
@@ -2528,12 +2588,16 @@ async fn what_is_said_about_a_run_is_for_that_run_alone() {
     let session = s.call(&around, on).await.ok();
     let says = async |program: &str, op: Value| {
         let mut place = around.place();
+        place["program"] = json!("claude");
         place["program_run"] = json!(program);
         let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
         s.post(&a.key, serde_json::to_vec(&call).unwrap()).await
     };
     let start = || json!({ "run": { "started": "new" } });
     let started = says("run-1", start()).await;
+    let helper = json!({"runs": {"began": {"id": "one", "what": "Read"}}});
+    assert_eq!(says("run-1", helper.clone()).await.ok(), true);
+    assert_eq!(says("run-2", helper).await.ok(), false);
     assert_eq!(started.body["ok"], json!({ "known": true, "issues": [] }));
     s.clock.advance(MINUTE);
     let heard = "SELECT last_heard FROM sessions WHERE ended_at IS NULL";
@@ -3572,7 +3636,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
         // Not for want of a key: there is no such backup and no such folder from before, and
         // this is no window of a backup.
         let expected = match op {
-            WindowOp::LookInside { .. }
+            WindowOp::RunningText { .. }
+            | WindowOp::StopRunning { .. }
+            | WindowOp::LookInside { .. }
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
@@ -3656,7 +3722,8 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. } => true,
         },
-        WindowOp::FinishShapes { .. }
+        WindowOp::StopRunning { .. }
+        | WindowOp::FinishShapes { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
@@ -3690,10 +3757,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. }
+        | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
+        | WindowOp::FindInRooms { .. }
         | WindowOp::RoomPage { .. }
         | WindowOp::Rows(_)
         | WindowOp::Waiting
@@ -3706,6 +3775,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Snoozed
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
+        | WindowOp::PageCompare { .. }
+        | WindowOp::PageNamedIn { .. }
+        | WindowOp::IssuePageLinks { .. }
+        | WindowOp::TextPageLinks { .. }
+        | WindowOp::ProjectFiles { .. }
         | WindowOp::History { .. }
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
@@ -3726,12 +3800,16 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CompanyKeys
         | WindowOp::KeyModels { refresh: false, .. }
         | WindowOp::LinearKey
+        | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }
         | WindowOp::OpenFile { .. }
         | WindowOp::ShowInFinder { .. }
         | WindowOp::NewWindow { .. }
+        | WindowOp::Running(_)
+        | WindowOp::RunningCounts
+        | WindowOp::RunningText { .. }
         | WindowOp::Crew
         | WindowOp::WorkOf { .. }
         | WindowOp::Accounts
@@ -3993,6 +4071,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink | WindowOp::KeyModels { .. } => 400,
+            WindowOp::RunningText { .. } => 404,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::BeforeJoin { .. }

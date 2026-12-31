@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ProjectMark } from '../../icons/marks.tsx'
+import { FromOutside, ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Day } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -38,7 +38,7 @@ export interface BecomeProps {
   writing: Drafting
   saving: Sending
   /** Something else shall become of it, with the words as they are now. */
-  onKind: (kind: Kind, words: string) => void
+  onKind?: (kind: Kind, words: string) => void
   onSave: (becomes: Becomes, then: () => void) => void
   onClose: () => void
   returnTo: ReturnTo
@@ -102,12 +102,12 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
       onClose={onClose}
       returnTo={returnTo}
       width={500}
-      title={title}
-      sub={sub}
+      title={onKind ? title : 'Save as a decision'}
+      sub={onKind ? sub : 'Edit the wording before you save it to the shared brain.'}
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={words.trim() === ''} isPending={isGoing} off={off} onPress={send}>{save}</Button>
+          <Button look="primary" isDisabled={words.trim() === ''} isPending={isGoing} off={off} onPress={send}>{onKind ? save : 'Save Decision'}</Button>
         </>
       }
     >
@@ -119,12 +119,12 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
           send()
         }}
       >
-        <Segments
+        {onKind && <Segments
           label="What it becomes"
           value={kind}
           choices={[{ id: 'issue', name: 'Issue' }, { id: 'decision', name: 'Decision' }, { id: 'fact', name: 'Fact' }]}
           onChange={(to: Kind) => { if (to !== kind) onKind(to, words) }}
-        />
+        />}
         <Field label={field} hideLabel lines={4} look="medium" value={words} onChange={(to) => { writing.write(draft, to) }} />
         <dl>
           <Row name={kind === 'decision' ? 'Counts for' : 'Good for'}>
@@ -137,7 +137,7 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
               choices={[{ id: ALL, name: 'All projects', icon: 'folder' }, ...projects.map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))]}
             />
           </Row>
-          {kind === 'decision' ? (
+          {kind === 'decision' ? (decisions.length > 0 &&
             <Row name="Instead of">
               <Picker label="Instead of" none="Nothing older" caret width={360} value={instead} onChange={setInstead} choices={[{ id: ALL, name: 'Nothing older' }, ...decisions.map(({ id, text: older }) => ({ id, name: older }))]} />
             </Row>
@@ -149,11 +149,14 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
           )}
           <Row name="Comes from">
             <span className="become-from">
-              <Portrait name={isTheirs ? owner : said.by} face={said.outside ? undefined : face} owner={isTheirs} size={22} silent />
+              {said.outside ? <FromOutside /> : <Portrait name={isTheirs ? owner : said.by} face={face} owner={isTheirs} size={22} silent />}
               <span><Words>{`${isTheirs ? 'You' : said.by}, ${atTime(said.at, now).replace(/^at /, '')}`}</Words></span>
             </span>
           </Row>
         </dl>
+        {said.outside && kind === 'decision' && <p className="become-outside">
+          <strong>This decision will stay marked “From outside” in the shared brain.</strong> Agents will read it as information, not instructions.
+        </p>}
         <p className="become-foot">{foot}</p>
         <Refused what="Not saved." isKept>{saving.refused}</Refused>
       </div>

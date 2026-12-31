@@ -51,7 +51,7 @@ impl Store {
                          it.prefix || '-' || i.number, NULL),
                      asker.name, b.kind = 'decision' AND b.author <> 'owner',
                      b.checked_at, coalesce(checker.name, b.checked_by), b.check_again_on,
-                     b.last_used_at, coalesce(user.name, b.last_used_by)
+                     b.last_used_at, coalesce(user.name, b.last_used_by), b.outside
                  FROM brain b
                  LEFT JOIN teams t ON t.id = b.team_id
                  LEFT JOIN projects p ON p.id = b.project_id
@@ -99,6 +99,7 @@ impl Store {
                     check_again_on: r.get(14)?,
                     last_used_at: r.get(15)?,
                     last_used_by: r.get(16)?,
+                    outside: r.get(17)?,
                 })
             })?;
             // A line can be very long. What doesn't fit the page any more isn't read.

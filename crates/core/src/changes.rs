@@ -225,6 +225,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
+        "page.new" | "page.version" | "page.change" | "page.check" | "page.wrong"
+        | "page.settle" => (&[Part::Pages], Others::None),
+        "page.trash" | "page.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
@@ -282,6 +285,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "owner.favorites" => (&[Part::Views], Others::None),
         "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
+        "message.put_back" | "message.trash" => {
+            (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
+        }
         "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.pick" | "canvas.title" => {
             (&[Part::Canvases], Others::None)
         }
@@ -292,7 +298,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
         }
         "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
-        "room.read" | "room.list" | "room.told" => (&[Part::Rooms], Others::None),
+        "room.read" | "room.list" | "room.hide" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         "look.wear" => (&[Part::Prefs], Others::None),
         "font.add" | "font.name" | "look.add" | "look.name" => (&[Part::Looks], Others::None),
@@ -309,12 +315,15 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
         "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
-        "claim.told" => &[Part::Rooms],
+        "claim.told" | "issue.status" | "issue.title" => &[Part::Rooms],
         "comment.add" => &[Part::Rooms, Part::Inbox],
         "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
         "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain, Part::Snooze],
+        "team.trash" | "team.put_back" | "project.trash" | "project.put_back" | "crew.rename" => {
+            &[Part::Pages]
+        }
         _ => &[],
     }
 }

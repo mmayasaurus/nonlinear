@@ -20,7 +20,7 @@ CREATE INDEX fonts_by_sha ON font_files(sha);                 -- whether a file 
 DROP INDEX trashings;
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'canvas.trash',
   'chat.trash', 'comment.trash', 'font.trash', 'issue.trash', 'label.trash', 'link.trash', 'look.trash',
-  'note.trash', 'project.trash', 'team.trash');
+  'message.trash', 'note.trash', 'project.trash', 'team.trash');
 -- Until now each part of the look was a preference of its own. They become one, and stay as they
 -- were beside it. What isn't readable there, or no name that a look may have, was shown as the usual
 -- one, so that is what it becomes.

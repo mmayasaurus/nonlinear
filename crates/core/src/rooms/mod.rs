@@ -186,12 +186,20 @@ impl Place {
             .unwrap_or_default())
     }
 
-    fn seen(&self, tx: &Tx, upto: i64, listed: bool) -> Result<bool, CoreError> {
+    // A read (0) leaves an explicit show (1) or hide (-1) alone.
+    fn seen(&self, tx: &Tx, upto: i64, listed: i64) -> Result<bool, CoreError> {
         Ok(tx.conn.execute(
             "INSERT INTO room_seen(who,room_id,issue_id,upto,listed) VALUES(?1,?2,?3,?4,?5)
-            ON CONFLICT DO UPDATE SET upto=max(upto,excluded.upto),listed=max(listed,excluded.listed)
-            WHERE upto<excluded.upto OR listed<excluded.listed",
-            params![tx.ctx.actor.author()?, self.room(), self.issue(), upto, listed],
+            ON CONFLICT DO UPDATE SET upto=max(upto,excluded.upto),listed=CASE
+                WHEN excluded.listed=0 THEN listed ELSE excluded.listed END
+            WHERE upto<excluded.upto OR (excluded.listed<>0 AND listed<>excluded.listed)",
+            params![
+                tx.ctx.actor.author()?,
+                self.room(),
+                self.issue(),
+                upto,
+                listed
+            ],
         )? > 0)
     }
 
@@ -311,6 +319,7 @@ impl Store {
                         params![room, ctx.actor.author()?, tx.now, say.text, answers],
                     )?;
                     let id = tx.conn.last_insert_rowid();
+                    crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Message(id), &say.text)?;
                     tx.event("room.say", None, Value::Null, json!({"room":room,"message":id}))?;
                     SaidId::Message(id)
                 }
@@ -321,6 +330,40 @@ impl Store {
                 id,
                 names: told::names(tx.conn, &place, &[n], tx.now)?.remove(&n).unwrap_or_default(),
             })
+        })
+    }
+
+    pub fn decide_from(
+        &self,
+        ctx: &Ctx,
+        room: &RoomId,
+        from: SaidId,
+        text: &str,
+        project: Option<i64>,
+    ) -> Result<i64, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can make a decision. Ask the owner with non ask.".into(),
+            ));
+        }
+        self.write(ctx, "decide_from", &(room, from, text, project), |tx| {
+            let place = Place::find(tx.conn, ctx.actor, room, false)?;
+            let id = place.check(tx.conn, from)?;
+            let (table, _, _) = place.posts();
+            // Only the original can say where these words came from.
+            let outside = tx.conn.query_row(
+                &format!("SELECT outside FROM {table} WHERE id=?1"),
+                [id],
+                |r| r.get(0),
+            )?;
+            crate::brain::keep(
+                tx,
+                "decision",
+                text,
+                Some(&format!("Room message {from}")),
+                project,
+                Some((from, outside)),
+            )
         })
     }
 
@@ -374,7 +417,90 @@ impl Store {
                     RoomLine::Handoff(h) => h.at,
                 });
             }
-            Ok(RoomPage { lines, more })
+            let unread = if before == i64::MAX {
+                let who = ctx.actor.author()?;
+                let upto = place.upto(conn, &who)?;
+                let query = format!("SELECT min(id),count(*) {}", place.unread());
+                conn.query_row(&query, (place.posts().2, upto, who, actor_crew(ctx.actor)?), |r| {
+                    let count = r.get(1)?;
+                    Ok(r.get::<_, Option<i64>>(0)?.map(|id| (place.said(id), count)))
+                })?
+            } else {
+                None
+            };
+            let mut read_by = Vec::new();
+            let mut participants = Vec::new();
+            let mut decisions = Vec::new();
+            if ctx.actor == Actor::Owner {
+                let post = place.post_column();
+                let mut reads = conn.prepare_cached(&format!(
+                    "SELECT {post},crew_id,read_at FROM room_reads
+                     WHERE {post} IN (SELECT value FROM json_each(?1)) ORDER BY {post},crew_id"
+                ))?;
+                for row in reads.query_map([serde_json::to_string(&ids)?], |r| {
+                    Ok((place.said(r.get(0)?), r.get(1)?, r.get(2)?))
+                })? {
+                    read_by.push(row?);
+                }
+                let source = if place.issue().is_some() { "from_comment" } else { "from_message" };
+                let mut made = conn.prepare_cached(&format!(
+                    "SELECT b.{source},b.id FROM brain b LEFT JOIN projects p ON p.id=b.project_id
+                     LEFT JOIN teams t ON t.id=b.team_id
+                     WHERE b.{source} IN (SELECT value FROM json_each(?1)) AND b.trashed_at IS NULL
+                     AND p.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY b.id"
+                ))?;
+                for row in made.query_map([serde_json::to_string(&ids)?], |r| Ok((place.said(r.get(0)?), r.get(1)?)))? {
+                    decisions.push(row?);
+                }
+                if before == i64::MAX && let Some(issue) = place.issue() {
+                    let mut people = conn.prepare_cached(
+                        "WITH posts AS (SELECT id, author FROM comments WHERE issue_id=?1 AND trashed_at IS NULL AND outside=0)
+                         SELECT id FROM crew WHERE 'crew:' || id IN (SELECT author FROM posts)
+                         UNION SELECT crew_id FROM room_names WHERE comment_id IN (SELECT id FROM posts) AND crew_id IS NOT NULL
+                         UNION SELECT crew_id FROM room_reads WHERE comment_id IN (SELECT id FROM posts)"
+                    )?;
+                    participants = people.query_map([issue], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                }
+            }
+            Ok(RoomPage { lines, more, unread, read_by, participants, decisions })
+        })
+    }
+
+    // Only return positions. The window gets the words, with their source
+    // and any outside warning, through the same page as for reading.
+    pub fn find_in_rooms(
+        &self,
+        ctx: &Ctx,
+        room: Option<&RoomId>,
+        text: &str,
+    ) -> Result<Vec<(RoomId, SaidId)>, CoreError> {
+        let needle = nonlinear_wire::name_key(text);
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rooms = match room {
+            Some(room) => vec![room.clone()],
+            None => self.rooms(ctx)?.into_iter().map(|line| line.room).collect(),
+        };
+        self.read(|conn| {
+            let mut found = Vec::new();
+            for room in rooms {
+                let place = Place::find(conn, ctx.actor, &room, false)?;
+                let (table, col, key) = place.posts();
+                let mut query = conn.prepare_cached(&format!(
+                    "SELECT id,body FROM {table} WHERE {col}=?1 AND trashed_at IS NULL ORDER BY id DESC"
+                ))?;
+                let mut rows = query.query([key])?;
+                while let Some(row) = rows.next()? {
+                    if nonlinear_wire::name_key(&row.get::<_, String>(1)?).contains(&needle) {
+                        found.push((room.clone(), place.said(row.get(0)?)));
+                        if found.len() == 500 {
+                            return Ok(found);
+                        }
+                    }
+                }
+            }
+            Ok(found)
         })
     }
 
@@ -382,7 +508,7 @@ impl Store {
         self.write(ctx, "seen_room", &(room, upto), |tx| {
             let place = Place::find(tx.conn, ctx.actor, room, false)?;
             let n = place.check(tx.conn, upto)?;
-            let seen = place.seen(tx, n, false)?;
+            let seen = place.seen(tx, n, 0)?;
             let read = told::mark_read(tx, &place, n, true)?;
             if seen || read {
                 tx.event(
@@ -396,11 +522,16 @@ impl Store {
         })
     }
 
-    pub fn list_room(&self, ctx: &Ctx, id: &str) -> Result<(), CoreError> {
-        self.write(ctx, "list_room", &id, |tx| {
+    pub fn list_room(&self, ctx: &Ctx, id: &str, hide: bool) -> Result<(), CoreError> {
+        self.write(ctx, "list_room", &(id, hide), |tx| {
             let place = Place::find(tx.conn, ctx.actor, &RoomId::Issue(id.into()), false)?;
-            if place.seen(tx, 0, true)? {
-                tx.event("room.list", place.issue(), Value::Null, json!({"issue":id}))?;
+            if place.seen(tx, 0, if hide { -1 } else { 1 })? {
+                tx.event(
+                    if hide { "room.hide" } else { "room.list" },
+                    place.issue(),
+                    Value::Null,
+                    json!({"issue":id}),
+                )?;
             }
             Ok(())
         })
@@ -429,7 +560,8 @@ impl Store {
                 let open_names = conn
                     .prepare_cached(
                         "SELECT count(*) FROM room_names n LEFT JOIN comments c ON c.id=n.comment_id
-                    WHERE n.room_id IS ?1 AND n.issue_id IS ?2 AND n.read_at IS NULL AND c.trashed_at IS NULL",
+                    LEFT JOIN messages m ON m.id=n.message_id
+                    WHERE n.who<>'comment' AND m.trashed_at IS NULL AND n.room_id IS ?1 AND n.issue_id IS ?2 AND n.read_at IS NULL AND c.trashed_at IS NULL",
                     )?
                     .query_row((place.room(), place.issue()), |r| r.get(0))?;
                 rooms.push(RoomView {
@@ -450,10 +582,12 @@ impl Store {
             let mut issues = conn.prepare(
                 "SELECT t.prefix || '-' || i.number, i.title FROM issues i JOIN teams t ON t.id=i.team_id
                 WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND (EXISTS(
-                    SELECT 1 FROM room_seen WHERE who=?1 AND issue_id=i.id AND listed)
-                    OR (i.finished_at IS NULL AND (EXISTS(SELECT 1 FROM comments WHERE issue_id=i.id AND trashed_at IS NULL AND at>=?2)
+                    SELECT 1 FROM room_seen WHERE who=?1 AND issue_id=i.id AND listed=1)
+                    OR (i.finished_at IS NULL AND NOT EXISTS(
+                        SELECT 1 FROM room_seen WHERE who=?1 AND issue_id=i.id AND listed=-1)
+                        AND (EXISTS(SELECT 1 FROM comments WHERE issue_id=i.id AND trashed_at IS NULL AND at>=?2)
                     OR EXISTS(SELECT 1 FROM room_names n JOIN comments c ON c.id=n.comment_id
-                        WHERE n.room_id IS NULL AND n.issue_id=i.id AND n.read_at IS NULL AND c.trashed_at IS NULL))))
+                        WHERE n.who<>'comment' AND n.room_id IS NULL AND n.issue_id=i.id AND n.read_at IS NULL AND c.trashed_at IS NULL))))
                 ORDER BY i.updated_at DESC,i.id DESC",
             )?;
             for item in issues.query_map((&who, self.now() - 7 * 86_400_000), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {

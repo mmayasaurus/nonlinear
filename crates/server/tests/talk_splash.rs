@@ -391,7 +391,7 @@ fn a_stop_ends_the_answer_and_never_the_model() {
     assert!(since.elapsed() < Duration::from_secs(2));
     assert_eq!(b.last(chat), ("Here is ".into(), SaidState::Stopped));
     b.played.unset("hold");
-    // "Go on" tells it what it had said.
+    // "Continue" tells it what it had said.
     b.ask(json!({ "go_on": { "chat": chat } }));
     b.answered(chat, 2);
     assert_eq!(

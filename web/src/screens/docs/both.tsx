@@ -11,7 +11,7 @@ import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import type { PageBeside, Settle } from './made-of.ts'
 import { Answers, Panel } from './panel.tsx'
-import { pieceInWords } from './words.ts'
+import { pieceInWords, whoIs } from './words.ts'
 
 interface BothProps {
   beside: PageBeside
@@ -33,10 +33,11 @@ export function Both({ beside: { id, was, now, text, author, at }, face, ownerNa
   const { sent, taken, isOwn } = useSentIt(isSending)
   const box = useGoesAway<HTMLElement>(returnTo, isOwn)
   const title = `You both changed this ${titles[pieceInWords(now ?? text ?? was ?? '')]}`
+  const other = author === 'owner' ? 'your other version' : `${whoIs(author)}’s version`
   const after: Record<Settle, { text: string; note: string }> = {
-    take: { text: `The words of ${author} are on the page`, note: 'Yours are still in the versions.' },
-    both: { text: 'Both are on the page', note: `The words of ${author} stand below yours.` },
-    leave: { text: 'Yours stays', note: `The words of ${author} are still in the versions.` },
+    take: { text: 'Replaced this passage', note: 'Your earlier words are still in the versions.' },
+    both: { text: 'Kept both versions', note: 'You can review them on the page.' },
+    leave: { text: 'Kept your version', note: 'The other words are still in the versions.' },
   }
   const give = (how: Settle) => {
     setGives(how)
@@ -51,10 +52,10 @@ export function Both({ beside: { id, was, now, text, author, at }, face, ownerNa
       <h3 className="docs-both-title"><Words>{title}</Words></h3>
       <div className="docs-both" data-beside={id}>
         <Side name="You" about="This is on the page" text={now} was={was} face={<Portrait name={ownerName} owner size={26} silent />} />
-        <Side name={author} about={<>Wrote this meanwhile, <Ago at={at} short /></>} text={text} was={was} face={<Portrait name={author} face={face} size={26} silent />} />
+        <Side name={author === 'owner' ? 'You in another window' : whoIs(author)} about={<>Saved <Ago at={at} short /></>} text={text} was={was} face={<Portrait name={author === 'owner' ? ownerName : author} owner={author === 'owner'} face={face} size={26} silent />} />
       </div>
       <div className="docs-both-foot">
-        <span><Words>{`What about ${author}’s?`}</Words></span>
+        <span><Words>{`Use ${other}?`}</Words></span>
         <Answers<Settle>
           sending={isSending ? gives : undefined}
           answers={[

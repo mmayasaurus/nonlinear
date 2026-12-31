@@ -4,20 +4,23 @@ import { Empty } from '../../parts/empty.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useIssue, useNotNow, usePref, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
-import type { CodeChange } from '../../wire/CodeChange.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useKept } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
-import { CodeTab, NoFolder, OpenFile, type Details } from './code.tsx'
+import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
 
 // The Code tab of an issue, with what the store has.
 
+export function useCodeFolders(id: string) {
+  return useAnswer({ window: { code_folders: { id } } }, { issues: [id], parts: ['crew'] })
+}
+
 export default function Code({ id }: { id: string }) {
   const data = useWhichData()
-  const { answer, problem } = useAnswer({ window: { code_folders: { id } } }, { issues: [id], parts: ['crew'] })
+  const { answer, problem } = useCodeFolders(id)
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
@@ -60,12 +63,12 @@ function Work({ id, folder, against, ...rest }: WorkProps) {
       onFollow={follow}
       openIn={<OpenIn id={id} folder={folder.n} />}
       open={(change, details) => look && (
-        <ReadFile key={JSON.stringify([folder.n, against, change.path, change.was])} folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} />
+        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} />
       )} />
   )
 }
 
-function OpenIn({ id, folder }: { id: string; folder: string }) {
+export function OpenIn({ id, folder }: { id: string; folder: string }) {
   const off = useNotNow()
   const { send, isSaving, refused } = useSend()
   return (
@@ -87,7 +90,7 @@ const terminal = (why: unknown) => why instanceof Refused && [401, 403, 404].inc
 const REST = 3
 
 /** What changed in a folder, looked at again whenever something in it changes. */
-function useLooks(id: string, n: string, against: Against) {
+export function useLooks(id: string, n: string, against: Against) {
   const store = useStore()
   const over = useStanding().is === 'over'
   const [found, show] = useState<{ n: string; against: Against; look?: CodeLook; problem?: string }>({ n, against })
@@ -181,20 +184,17 @@ function useLooks(id: string, n: string, against: Against) {
   return found
 }
 
-interface ReadProps extends Details {
+interface ReadProps extends Omit<OpenFileProps, 'file' | 'problem' | 'isShowing'> {
   id: string
   folder: string
   against: Against
-  change: CodeChange
   look: CodeLook
-  side: Side
-  onSide: (side: Side) => void
 }
 
 const isAsBefore = (was: CodeFile, now: CodeFile) => was.now === now.now && was.before === now.before && was.kind === now.kind && was.cut === now.cut
 
 /** It lives for exactly one file and comparison. */
-function ReadFile({ id, folder, against, change, look, side, onSide, tries, ...details }: ReadProps) {
+export function ReadFile({ id, folder, against, change, look, side, onSide, tries, ...details }: ReadProps) {
   const { path, was } = change
   const store = useStore()
   const [{ file, error }, set] = useState<{ file?: CodeFile; error?: { tries: number; message: string } }>({})

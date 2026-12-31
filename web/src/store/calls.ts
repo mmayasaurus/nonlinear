@@ -79,14 +79,26 @@ import type { PracticeLook } from '../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../wire/PracticeProgress.ts'
 import type { PracticeReport } from '../wire/PracticeReport.ts'
 import type { PracticeTeam } from '../wire/PracticeTeam.ts'
+import type { PageLine } from '../wire/PageLine.ts'
+import type { PageView } from '../wire/PageView.ts'
+import type { PageVersion } from '../wire/PageVersion.ts'
+import type { PageCompare } from '../wire/PageCompare.ts'
+import type { PageNamedIn } from '../wire/PageNamedIn.ts'
+import type { ProjectFile } from '../wire/ProjectFile.ts'
+import type { Wrote } from '../wire/Wrote.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
+import type { RoomId } from '../wire/RoomId.ts'
+import type { SaidId } from '../wire/SaidId.ts'
 import type { RoomPage } from '../wire/RoomPage.ts'
 import type { RoomReading } from '../wire/RoomReading.ts'
 import type { RoomView } from '../wire/RoomView.ts'
 import type { Said } from '../wire/Said.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
+import type { RunningCount } from '../wire/RunningCount.ts'
+import type { RunningNow } from '../wire/RunningNow.ts'
+import type { RunningText } from '../wire/RunningText.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
 import type { SessionFolder } from '../wire/SessionFolder.ts'
@@ -131,6 +143,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   sign_on: string
   /** Only the companion of `non run` says this: whether it is noted. */
   runs_as: boolean
+  runs: boolean
   sign_off: null
   next: NextItem[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
@@ -141,6 +154,13 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  pages: PageLine[]
+  page: PageView
+  page_versions: PageVersion[]
+  new_page: number
+  write_page: Wrote
+  check_page: null
+  page_wrong: null
   mine: IssueView[]
   view: IssueView
   rooms: RoomView[]
@@ -189,6 +209,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   ask_opinions: number[]
   add_team: number
   add_team_like: MadeLike
+  change_page: null
   add_project: number
   add_status: number
   save_view: [number, number[]]
@@ -262,6 +283,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   key_models: KeyModels
   pick_key_model: ModelView
   chats: ChatAnswers
+  decide_from: number
+  find_in_rooms: [RoomId, SaidId][]
   canvas_since: CanvasView
   finish_shapes: null
   who_waits: string[]
@@ -303,6 +326,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   drafts_named: DraftView[]
   crew: CrewMember[]
   work_of: CrewMember
+  running: RunningNow
+  running_counts: RunningCount[]
+  running_text: RunningText
+  stop_running: null
   accounts: Accounts
   add_account: number | null
   rename_account: number[]
@@ -314,6 +341,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
+  export_pages: string | null
+  page_compare: PageCompare
+  page_named_in: PageNamedIn[]
+  text_page_links: [string, number][]
+  issue_page_links: [number | null, string, number][]
+  project_files: ProjectFile[]
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -413,6 +446,7 @@ const kinds = {
   runs_on: 'looks',
   sign_on: 'changes',
   runs_as: 'once',
+  runs: 'once',
   sign_off: 'changes',
   next: 'looks',
   templates: 'looks',
@@ -422,6 +456,13 @@ const kinds = {
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
+  pages: 'looks',
+  page: 'looks',
+  page_versions: 'looks',
+  new_page: 'changes',
+  write_page: 'changes',
+  check_page: 'changes',
+  page_wrong: 'changes',
   mine: 'looks',
   view: 'looks',
   rooms: 'looks',
@@ -469,6 +510,7 @@ const ownerKinds = {
   ask_opinions: 'changes',
   add_team: 'changes',
   add_team_like: 'changes',
+  change_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   save_view: 'changes',
@@ -542,6 +584,8 @@ const windowKinds = {
     mac_before: 'looks',
     mac_key: 'looks',
   },
+  decide_from: 'changes',
+  find_in_rooms: 'looks',
   canvas_since: 'looks',
   finish_shapes: 'once',
   who_waits: 'looks',
@@ -583,6 +627,10 @@ const windowKinds = {
   drafts_named: 'looks',
   crew: 'looks',
   work_of: 'looks',
+  running: 'looks',
+  running_counts: 'looks',
+  running_text: 'looks',
+  stop_running: 'once',
   accounts: 'looks',
   add_account: 'changes',
   rename_account: 'changes',
@@ -595,6 +643,12 @@ const windowKinds = {
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.
   change_hooks: 'changes',
+  export_pages: 'once',
+  page_compare: 'looks',
+  page_named_in: 'looks',
+  text_page_links: 'looks',
+  issue_page_links: 'looks',
+  project_files: 'looks',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',
@@ -667,7 +721,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_company_key', 'ask_linear_key', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -683,6 +737,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'code_look', 'code_file', 'code_tree', 'open_tool',
+  'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

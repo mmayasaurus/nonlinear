@@ -87,18 +87,18 @@ fn thread(note: &NoteView) -> String {
         let who = note.for_who.as_deref().unwrap_or("an agent");
         let all: Vec<_> = note.to_fill.iter().map(|n| format!("#{n}")).collect();
         text.push_str(&format!(
-            "\nEmpty screens that wait for {who}: {}. {who} fills each with non canvas screen {canvas} '{}' FILE.html",
+            "\nScreens reserved for {who}: {}. To fill the first one, run non canvas screen {canvas} '{}' FILE.html",
             all.join(", "),
             all[0]
         ));
     }
     if note.picture.is_some() {
         text.push_str(&format!(
-            "\nIt has a picture of the spot: non note picture {} spot.png",
+            "\nSave the picture with non note picture {} spot.png",
             note.id
         ));
         if note.plain.is_some() {
-            text.push_str(". With --plain it is without what was drawn over it.");
+            text.push_str(". Add --plain to leave out the annotations.");
         }
     }
     text.push_str(&format!(
@@ -216,12 +216,12 @@ fn size(text: Option<&str>) -> Result<Option<(u32, u32)>, Failed> {
     let sides = text.split_once(['x', 'X', '×']);
     let both = sides.and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?)));
     both.map(Some)
-        .ok_or_else(|| Failed::new("Give a size as width and height, like 390x844."))
+        .ok_or_else(|| Failed::new("Enter the width and height, such as 390x844."))
 }
 
 fn screen_saved(canvas: i64, done: &ScreenSaved) -> String {
     let mut text = format!(
-        "Saved version {} of screen #{}, at change {}. It has {}.",
+        "Saved version {} of screen #{} at change {} ({}).",
         done.version,
         done.thing,
         done.change,
@@ -229,28 +229,28 @@ fn screen_saved(canvas: i64, done: &ScreenSaved) -> String {
     );
     if !done.left_out.is_empty() {
         text.push_str(&format!(
-            "\nLeft out, because a screen only shows what is in its own file: {}.",
+            "\nRemoved {}. Include all styles and images in the HTML file.",
             done.left_out.join(", ")
         ));
     }
     for (note, found) in &done.notes {
         let says = match found {
-            Found::Sure => "found its part again",
-            Found::Guess => "is on a part that may be another one. Look at it again",
-            Found::Lost => "didn't find its part. Say in a reply where it went",
+            Found::Sure => "is still on the same part",
+            Found::Guess => "may point to a different part. Check its position",
+            Found::Lost => "lost its place. Reply with the new location",
         };
         text.push_str(&format!("\nNote {note} {says}."));
     }
     if !done.twice.is_empty() {
         text.push_str(&format!(
-            "\nSeveral parts have the same data-name. Give each its own\n{}",
+            "\nGive each part a unique data-name. These names appear more than once.\n{}",
             quoted("", &done.twice.join(", "))
         ));
     }
     if done.parts == 0 {
         text.push_str(&format!(
-            "\nNothing on it can be pointed at. A screen that needs a script to show something stays \
-             empty. Look at what was kept: non canvas html {canvas} '#{}'",
+            "\nThis screen has no parts to select. Scripts can’t run here. \
+             Review the saved HTML with non canvas html {canvas} '#{}'",
             done.thing
         ));
     }
@@ -277,7 +277,9 @@ fn look(look: Option<&ProjectLook>) -> String {
     let Some(look) = look else {
         return "This project has no screen styles yet. Choose your own colors and fonts.".into();
     };
-    let mut text = "Use these by name, and a later change reaches your screen too.".to_owned();
+    let mut text =
+        "Use these CSS variables to keep your screen up to date with the project’s styles."
+            .to_owned();
     for color in &look.colors {
         text.push_str(&format!(
             "\nvar(--{}): {}, in dark {}",
@@ -373,7 +375,7 @@ impl Ready {
                 note,
             }) => {
                 let html = html.clone().filter(|_| file.is_none()).ok_or_else(|| {
-                    Failed::new("Give the screen's HTML with --html, or the path of its file.")
+                    Failed::new("Enter the path to the HTML file or pass the HTML with --html.")
                 })?;
                 let new = PutScreen {
                     canvas: *canvas,
@@ -448,7 +450,7 @@ impl Ready {
             }) => {
                 let sides = size(sides.as_deref())?;
                 let (works, _) = self.works_in()?;
-                let again = || "Copy it into the folder where you work first.".to_owned();
+                let again = || "Copy the file to your working folder first.".to_owned();
                 let file =
                     crate::from_where::look(path, &works, &crate::client::home()?, false, again)?;
                 let sent = self

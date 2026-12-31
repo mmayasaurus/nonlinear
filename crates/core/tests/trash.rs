@@ -305,6 +305,29 @@ fn putting_back_restores_every_link() {
     let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
     let (canvas, note) = common::bin::annotated(&b, &id);
     b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
+    let message = common::bin::room_message(&b, "Hello?");
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                parent: Some(page),
+                name: "Details".into(),
+                text: "See [[Overview]]".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
     let font = common::own_font(&b);
@@ -337,7 +360,9 @@ fn putting_back_restores_every_link() {
         (TrashKind::Project, project.to_string()),
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
+        (TrashKind::Page, page.to_string()),
         (TrashKind::Chat, chat.to_string()),
+        (TrashKind::Message, message),
         (TrashKind::Canvas, canvas.to_string()),
         (TrashKind::Note, note.to_string()),
         (TrashKind::Look, look.to_string()),
@@ -2097,6 +2122,15 @@ fn every_column_with_a_text_is_thought_of() {
         ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
+        // The identities of writers and readers, access settings and version keys.
+        (
+            "pages",
+            "owner access checked_by changed_by wrong_by created_by",
+        ),
+        ("page_reads", "session_id"),
+        ("page_versions", "sha writers author session_id how"),
+        ("page_texts", "sha"),
+        ("page_beside", "author"),
         ("chats", "program"),
         // What the owner set up for all chats: the models of this Mac, and how new chats begin.
         ("mac_engines", "address kind listens name"),
@@ -2165,11 +2199,41 @@ fn every_column_with_a_text_is_thought_of() {
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
     b.store
+        .comment(&owner_ctx(), &id, "See [[Overview]]")
+        .unwrap();
+    // The team also owns a page with a link, several versions and a disputed paragraph.
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                project: Some(project),
+                name: "Overview".into(),
+                text: "First".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for text in ["Second", "See [[Details]]"] {
+        b.store
+            .write_page(
+                &owner_ctx(),
+                &nonlinear_wire::WritePage {
+                    page,
+                    start: Some("First".into()),
+                    text: text.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let message = b
+        .store
         .say(
             &owner_ctx(),
             &nonlinear_core::Say {
                 room: nonlinear_core::RoomId::Project(project),
-                text: WORD.into(),
+                text: format!("{WORD} [[Overview]]"),
                 names: vec![],
                 answers: None,
                 files: vec![],
@@ -2181,9 +2245,39 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
         .unwrap();
-    b.store
-        .answer_note(&owner_ctx(), note, WORD, false, None)
+    let single = common::bin::room_message(&b, "See [[Overview]]");
+    let reply = b
+        .store
+        .answer_note(
+            &owner_ctx(),
+            note,
+            &format!("{WORD} [[Overview]]"),
+            false,
+            None,
+        )
         .unwrap();
+    let nonlinear_wire::SaidId::Message(message) = message.id else {
+        unreachable!()
+    };
+    b.store
+        .change_page(
+            &owner_ctx(),
+            page,
+            &nonlinear_wire::PageAction::Rename {
+                from: "Overview".into(),
+                name: "Plan".into(),
+            },
+        )
+        .unwrap();
+    for source in [
+        nonlinear_wire::PageSource::Message(message),
+        nonlinear_wire::PageSource::Reply(reply),
+    ] {
+        assert_eq!(
+            b.store.text_page_links(&owner_ctx(), source).unwrap(),
+            [("Overview".into(), page)]
+        );
+    }
     let picture = b.store.save_blob(&owner_ctx(), &b"picture"[..]).unwrap().0;
     let drawing = json!({"canvas":canvas,"seen":0,"say":WORD,
         "steps":[{"whole":{"id":"pic","type":"image","fileId":picture}}]});
@@ -2229,8 +2323,8 @@ fn every_column_with_a_text_is_thought_of() {
         .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
+            ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
             ("issues", "title") => format!("'{WORD}'"),
-            ("issue_fields", "value") => format!("'{}'", json!(WORD)),
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("teams", "repos")
             | ("asks", "choices")
@@ -2251,6 +2345,8 @@ fn every_column_with_a_text_is_thought_of() {
             })
             .unwrap();
     }
+    trash(&b, TrashKind::Message, &single);
+    empty(&b, &[(TrashKind::Message, &single)]);
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     trash(&b, TrashKind::Chat, chat);

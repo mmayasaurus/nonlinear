@@ -75,6 +75,7 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
         ..Places::under(dir.path())
     };
     let hooks = Hooks {
+        stop: &std::sync::atomic::AtomicBool::new(false),
         places: &places,
         data: None,
     };
@@ -86,7 +87,7 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
         file: dir.path().join("settings.json"),
         of_an_account: false,
     };
-    let groups = hook_groups(place.program, non.to_str().unwrap(), None);
+    let groups = hooks.groups(place.program).unwrap();
     let all = splice::add(Some("{}"), place.program, &groups)
         .unwrap()
         .text;

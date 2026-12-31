@@ -5568,6 +5568,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Marked lines go into the text box as a quote, with the file and the line numbers.
 - Done: What is typed, the place in the talk and the place in the file all stay when something new comes.
 - Done: In a small window the sidebar takes the place of the talk, and one press goes back.
+- Done: Direct messages show the agent’s tasks and issue rooms follow the current claim, including after a handoff.
+- Done: `web/tests/chat-sidebar.spec.ts` passes in WebKit across light, dark, and small windows.
 
 ### 11/7
 
@@ -7639,6 +7641,30 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Agents of three AI programs filled in a form, found an answer in a long page and tried an app, ten times each, and how often it worked is written down.
 - Done: Ten tabs were open for a long day with a sleep and a locked screen, and the memory is written down.
 - Done: The owner has read one page about what was tried and what stays open, and has said whether websites may be opened.
+
+### watching/7
+
+- For: You can see an agent’s helpers and background commands from Crew and beside a chat.
+- Done: Crew shows the individual tasks behind each agent’s counts, including when agents share a run.
+- Done: Background tasks shows when the program last reported a task and whether it reports helpers or commands.
+- Done: Opening a task shows its available text, and closing it stops requests for the text.
+- Done: The page offers Stop only for a command the server can stop and lets you ask the agent about other tasks.
+
+### watching/8
+
+- For: You can follow work that continues after an agent moves on and stop a command without interrupting other work.
+- Done: On a Mac, stopping a command left by a run stops only that command, even when a process number has been reused.
+- Done: Project chats show each helper and command once, including work reported by more than one source.
+- Done: Each project chat can stop a task when its program supports that action and says when it cannot.
+- Done: A chat with a running task stays active, and stopping a server in use by another tab asks first.
+
+### watching/9
+
+- For: You can follow an agent’s background work beside the conversation without interrupting it.
+- Done: A project chat follows the right agent or issue once the chat identifies it.
+- Done: The sidebar button counts only active tasks, closing the tab ends its watch, and only the open entry requests output.
+- Done: Stop sends once and waits for a status update or shows the refusal.
+- Done: Asking the agent to stop a task keeps any text in the message box and sends nothing until you press Send.
 
 ### watching/10
 

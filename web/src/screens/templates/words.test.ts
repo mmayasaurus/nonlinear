@@ -7,7 +7,7 @@ test('what stands in square brackets is to fill in, and a link or a box to tick 
     { text: 'Where: ', isHole: false }, { text: 'the screen or the file', isHole: true }, { text: ', and how', isHole: false },
   ])
   expect(piecesOf('[a][b]').map(({ isHole }) => isHole)).toEqual([true, true])
-  for (const text of ['See [the page](https://example.com)', '- [ ] one', '- [x] two', '[]', '[not\nclosed]', '']) {
+  for (const text of ['See [[Delivery notes]]', 'See [the page](https://example.com)', '- [ ] one', '- [x] two', '[]', '[not\nclosed]', '']) {
     expect(piecesOf(text).filter(({ isHole }) => isHole), text).toEqual([])
     expect(piecesOf(text).map((piece) => piece.text).join('')).toBe(text)
   }

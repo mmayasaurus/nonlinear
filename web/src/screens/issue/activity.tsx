@@ -134,11 +134,12 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
   if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
   if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{!reactions?.onIssue && under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
+  const author = comment.outside ? by : called(by)
   return said(
-    title ?? (comment.outside ? by : called(by)),
+    title ?? author,
     <>
       <Comment comment={comment} to={to} writing={writing} onEditComment={onEditComment} onTrashComment={onTrashComment} />
-      {under(`the comment by ${called(by)}`, { comment: comment.id })}
+      {under(!comment.outside && by === 'owner' ? 'your comment' : `the comment by ${author}`, { comment: comment.id })}
       {underComment?.(comment)}
     </>,
     comment.outside,
@@ -254,7 +255,7 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
           onEditComment(id, from, now, then)
         }}
         comment={{
-          isMine,
+          id, isMine,
           whose: isMine ? 'your' : `${whose}’s`,
           onTrash: () => {
             onTrashComment(id)

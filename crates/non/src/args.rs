@@ -32,6 +32,8 @@ pub(crate) struct Cli {
     pub command: Command,
 }
 
+// A run parses one command. Keeping create's options together costs a few hundred bytes.
+#[expect(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Start or resume your shift in this folder
@@ -135,12 +137,12 @@ pub(crate) enum Command {
         #[arg(long)]
         change: Option<i64>,
     },
-    /// Wait for a note, reply or drawing change
+    /// Wait for notes, replies or edits
     #[command(after_help = "Example:\n  non wait 7 --for 100s")]
     Wait {
         /// Canvas number
         canvas: Option<i64>,
-        /// Time limit in seconds or minutes, like 30s or 5m
+        /// Time limit like 30s or 5m
         #[arg(long = "for", value_name = "TIME")]
         duration: Option<String>,
     },
@@ -173,7 +175,7 @@ pub(crate) enum Command {
     /// List open issues, urgent first, then by priority, oldest first
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
-        /// A custom field, such as Size=Large. Repeat for more fields.
+        /// Custom field like Size=Large
         #[arg(long, value_name = "NAME=VALUE")]
         field: Vec<String>,
         /// Open issues that match a saved view
@@ -202,6 +204,37 @@ pub(crate) enum Command {
     /// Your teams' projects, numbers and open issue counts
     #[command(after_help = "Example:\n  non projects")]
     Projects,
+    /// Find pages by title or text
+    #[command(after_help = "Example:\n  non pages deadline")]
+    Pages {
+        /// Words to look for
+        words: Vec<String>,
+        /// Project number from non projects
+        #[arg(long, value_parser = project)]
+        project: Option<i64>,
+    },
+    /// Read a page by name or number
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non page 12"
+    )]
+    Page {
+        #[command(subcommand)]
+        what: Option<PageCommand>,
+        /// Page title or number
+        #[arg(required = true)]
+        page: Option<String>,
+        /// Read under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Version number, if not the latest
+        #[arg(long)]
+        version: Option<u32>,
+        /// Print just the Markdown
+        #[arg(long)]
+        raw: bool,
+    },
     /// Show issues you own or have claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
     Mine,
@@ -298,15 +331,15 @@ Example:
         #[arg(value_name = "REASON")]
         reason: Vec<String>,
     },
-    /// List custom fields and their choices
+    /// List custom fields and choices
     #[command(after_help = "Example:\n  non fields --team ABC")]
     Fields {
         /// The team prefix
         #[arg(long)]
         team: Option<String>,
     },
-    /// Set a custom field or clear its value
-    #[command(after_help = "Example:\n  non set ABC-12 \"Size\" \"Small\"")]
+    /// Set or clear a custom field
+    #[command(after_help = "Example:\n  non set ABC-12 Size Small")]
     Set {
         /// The issue
         id: String,
@@ -319,8 +352,8 @@ Example:
         #[arg(long)]
         clear: bool,
     },
-    /// Add an emoji to an issue or comment. Repeat to remove it.
-    #[command(after_help = "Example:\n  non react ABC-12 \"👍\"")]
+    /// Add or remove an emoji on an issue or comment
+    #[command(after_help = "Example:\n  non react ABC-12 👍")]
     React {
         /// The issue
         id: String,
@@ -334,7 +367,7 @@ Example:
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
-        /// Mark the text as coming from outside the crew
+        /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
         /// The issue
@@ -510,10 +543,10 @@ Example:
                             --type bug --priority 2"
     )]
     Create {
-        /// A custom field, such as Size=Large. Repeat for more fields.
+        /// Custom field like Size=Large
         #[arg(long, value_name = "NAME=VALUE")]
         field: Vec<String>,
-        /// Mark the text as coming from outside the crew
+        /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
         /// Issue template name
@@ -522,7 +555,8 @@ Example:
         /// One line
         #[arg(value_name = "TITLE", required_unless_present_any = ["from", "template"])]
         title: Vec<String>,
-        /// One issue per line. Indent bullets for parts. Ticked lines are skipped.
+        /// One issue per line. Indent bullets for parts. Checked lines are skipped.
+        /// Dates apply to every issue.
         ///
         /// Use - to read standard input
         #[arg(long, value_name = "TEXT", conflicts_with_all = ["title", "desc", "description_file", "blocked_by"])]
@@ -548,6 +582,12 @@ Example:
         /// 1 is urgent, 2 high, 3 medium and 4 low
         #[arg(long, value_name = "1-4", value_parser = priority)]
         priority: Option<u8>,
+        /// YYYY-MM-DD
+        #[arg(long, value_name = "DAY")]
+        start: Option<String>,
+        /// YYYY-MM-DD
+        #[arg(long, value_name = "DAY")]
+        due: Option<String>,
         /// A label
         ///
         /// Repeat this option for each value.
@@ -610,7 +650,7 @@ Example:
 /// What an issue is to be from now on. Whatever isn't said stays.
 #[derive(Debug, Args)]
 pub(crate) struct Edits {
-    /// Mark the text as coming from outside the crew. Marks the whole issue
+    /// Flag text from outside the crew on the whole issue
     #[arg(long)]
     pub outside: bool,
     /// One-line title. Requires --seen
@@ -638,10 +678,10 @@ pub(crate) struct Edits {
     /// Repeat this option for each value.
     #[arg(long = "no-label", value_name = "LABEL")]
     pub no_labels: Vec<String>,
-    /// The day it starts, such as 2027-01-10
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub start: Option<String>,
-    /// The day it is due, such as 2027-01-15
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
     /// How big it is, from 0 up
@@ -819,6 +859,71 @@ pub(crate) enum Hooks {
     },
 }
 
+#[derive(Debug, Args)]
+pub(crate) struct PageText {
+    /// Page title or number
+    pub page: String,
+    /// Read Markdown from this file instead of standard input
+    #[arg(long, conflicts_with = "text")]
+    pub file: Option<PathBuf>,
+    /// The Markdown to save
+    #[arg(long)]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PageCommand {
+    /// Write a page you have read on this shift
+    Write {
+        #[command(flatten)]
+        words: PageText,
+        /// Replace text under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Allow removing the owner's words or much of the page
+        #[arg(long)]
+        take_out: bool,
+        /// Save conflicts for the owner to review
+        #[arg(long)]
+        beside: bool,
+    },
+    /// Append Markdown to a page you have read
+    Add {
+        #[command(flatten)]
+        words: PageText,
+        /// Add the text at the end of this section
+        #[arg(long)]
+        under: Option<String>,
+    },
+    /// Create a page
+    New {
+        #[command(flatten)]
+        words: PageText,
+        /// Parent page title or number
+        #[arg(long = "in")]
+        parent: Option<String>,
+        /// Project number from non projects
+        #[arg(long, value_parser = project)]
+        project: Option<i64>,
+    },
+    /// Record how you checked the page
+    Check {
+        /// Page title or number
+        page: String,
+        /// Date to check again, as YYYY-MM-DD
+        #[arg(long)]
+        until: Option<String>,
+        /// How you checked the page
+        #[arg(long)]
+        how: String,
+    },
+    /// List earlier versions of the page
+    Versions {
+        /// Page title or number
+        page: String,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum CanvasCommand {
     /// List canvases
@@ -833,7 +938,7 @@ pub(crate) enum CanvasCommand {
         /// Canvas title
         title: String,
     },
-    /// Draw shapes or edit them by ID, name or #number
+    /// Draw or edit by ID, name or #number
     #[command(
         after_help = r##"Use - to read a JSON array from standard input. Send one step per shape.
 Example:
@@ -866,10 +971,10 @@ Example:
         canvas: i64,
         /// Screen name or number, such as '#3'
         name: String,
-        /// The HTML file, in the folder where you work
+        /// HTML file in your working folder
         #[arg(required_unless_present = "html", conflicts_with = "html")]
         file: Option<PathBuf>,
-        /// The HTML itself
+        /// HTML text
         #[arg(long, value_name = "TEXT")]
         html: Option<String>,
         /// Replace only this part
@@ -910,9 +1015,9 @@ Example:
     Picture {
         /// Canvas number
         canvas: i64,
-        /// The picture's name, or its number like '#3'
+        /// Picture name or number, such as '#3'
         name: String,
-        /// The file, in the folder where you work
+        /// Picture file in your working folder
         file: PathBuf,
         /// Width and height, such as 800x600, if missing from the file
         #[arg(long, value_name = "SIZE")]
@@ -950,13 +1055,13 @@ pub(crate) enum NoteCommand {
         /// Shape number
         #[arg(long)]
         thing: Option<u32>,
-        /// The part of that screen: its name or its text
+        /// Name or text of the screen part
         #[arg(long, requires = "thing")]
         part: Option<String>,
         /// Note text
         text: String,
     },
-    /// Save the picture of the spot that a note is on
+    /// Save the picture attached to a note
     #[command(after_help = "Example:\n  non note picture 4 spot.png")]
     Picture {
         /// Note number

@@ -36,6 +36,26 @@ pub fn issue(id: &str) -> What {
     What::Issue(id.into())
 }
 
+pub fn room_message(b: &Bench, text: &str) -> String {
+    let sent = b
+        .store
+        .say(
+            &owner_ctx(),
+            &nonlinear_core::Say {
+                room: nonlinear_core::RoomId::Everyone,
+                text: text.into(),
+                names: vec![],
+                files: vec![],
+                answers: None,
+            },
+        )
+        .unwrap();
+    let nonlinear_core::SaidId::Message(id) = sent.id else {
+        unreachable!()
+    };
+    id.to_string()
+}
+
 pub fn trash(b: &Bench, kind: TrashKind, id: impl ToString) {
     let id = id.to_string();
     if matches!(kind, TrashKind::Crew | TrashKind::Issue) {

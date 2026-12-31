@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
+import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
@@ -123,4 +124,6 @@ export interface ChatProps {
   moves?: ReactNode
   /** It is the one in which the keyboard writes, among several. */
   isNow?: boolean | undefined
+  /** Optional tabbed sidebar beside this chat (Overview, Changes, Changed files, Files, Tasks). */
+  sidebar?: TalkSidebar | undefined
 }

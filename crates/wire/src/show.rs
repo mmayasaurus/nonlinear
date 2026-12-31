@@ -125,7 +125,7 @@ impl Show {
     }
 
     /// Whoever did something, inside a sentence.
-    fn who(&self, name: &str) -> String {
+    pub fn who(&self, name: &str) -> String {
         if self.is_me(name) {
             "you".into()
         } else if name == "owner" {
@@ -138,7 +138,7 @@ impl Show {
     }
 
     /// An author, if that is another agent than the one that reads.
-    fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
+    pub fn another<'n>(&self, name: &'n str) -> Option<&'n str> {
         let is_agent = name != "owner" && name != "system";
         (is_agent && !self.is_me(name)).then_some(name)
     }
@@ -739,6 +739,7 @@ impl Show {
             },
         );
         let label = match hit.kind.as_str() {
+            "page" => format!("Page {id}, last edited by {by}"),
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
             "file" => {

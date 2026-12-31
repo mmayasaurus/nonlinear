@@ -59,12 +59,60 @@
       color: var(--ink);
     }
   }
+  /* The room of the sign that folds, also before a page that has none below it, so that all names
+     stand in line. */
+  .docs-line-fold {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: -4px -11px -4px -1px;
+    border-radius: 5px;
+
+    /* It reaches over the icon behind it, and all of it can be pressed. */
+    &:is(button) {
+      position: relative;
+      z-index: 1;
+    }
+
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    [data-expanded] > * > & svg {
+      transform: rotate(90deg);
+    }
+  }
+  /* Its sign stands in line with those of the pages, and it has nothing to fold. */
+  .docs-line-home {
+    padding-left: 24px;
+  }
   .docs-tree-title {
-    padding: 18px 10px 6px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 13px 10px 5px;
+    border-radius: 7px;
     outline: none;
     color: var(--mut);
     font-size: 13px;
     font-weight: 500;
+    line-height: 1.5;
+    cursor: pointer;
+
+    .docs-line-fold {
+      margin: -4px 0;
+    }
+    /* What is unfolded shows that by its lines. */
+    &[data-expanded]:not([data-hovered], [data-focus-visible], :has([data-hovered])) .docs-line-fold svg {
+      opacity: 0;
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
   }
   .docs-list-foot {
     display: flex;
@@ -139,6 +187,15 @@
     gap: 7px 18px;
     min-height: 30px;
     margin: 9px -7px 20px 0;
+  }
+  .docs-long {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px 12px;
+    margin-bottom: 14px;
+    color: var(--mut);
+    font-size: 13px;
   }
   .docs-fact {
     display: inline-flex;
@@ -331,8 +388,51 @@
       --ko: var(--sel);
     }
   }
-  .docs-only-me-ask {
+  .docs-only-me-share {
+    padding: 14px 18px;
     border-top: 1px solid var(--line);
+  }
+  .docs-agents {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 14px;
+    line-height: 1.45;
+
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .docs-agents-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+
+    h3 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+  }
+  .docs-agents-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 13px 15px 14px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    h4 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .docs-answers {
+      margin-top: 6px;
+    }
   }
 
   .docs-both-title {
@@ -521,16 +621,6 @@
     }
     .picker-words {
       color: var(--ink);
-    }
-  }
-  .docs-about-switch {
-    padding-top: 6px;
-
-    .switch-field {
-      margin-left: -6px;
-    }
-    small {
-      margin-top: 1px;
     }
   }
   .docs-about-who {
@@ -813,23 +903,31 @@
   .docs-wiki {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 10px;
     box-sizing: border-box;
-    height: 100%;
+    min-width: 0;
     padding: 16px 17px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--card);
     --ko: var(--card);
+  }
+  .docs-wiki-name,
+  .docs-wiki-page {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 24px;
+    border-radius: 4px;
     cursor: pointer;
 
     &[data-hovered] {
-      border-color: var(--mut);
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
   }
   .docs-wiki-name {
-    display: flex;
-    align-items: center;
     gap: 9px;
     font-family: var(--font-head);
     font-size: 16px;
@@ -839,14 +937,48 @@
     color: var(--mut);
   }
   .docs-wiki-page {
-    display: flex;
-    align-items: center;
     gap: 8px;
     font-weight: 500;
 
     + .docs-wiki-page {
-      margin-top: -4px;
+      margin-top: -8px;
     }
+  }
+
+  /* The wiki home of one project: the same table in the place of a page. */
+  .docs-home-title {
+    font-family: var(--font-head);
+    font-size: 27px;
+    line-height: 1.2;
+  }
+  .docs-home-list {
+    display: none;
+  }
+  @container screen (max-width: 860px) {
+    .docs-home header {
+      position: relative;
+      padding-left: 36px;
+    }
+    .docs-home-list {
+      position: absolute;
+      left: -4px;
+      top: 1px;
+      display: block;
+    }
+  }
+
+  .docs-table-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .docs-table-filter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    color: var(--mut);
   }
 
   .docs-table {
@@ -857,6 +989,10 @@
       width: 100%;
       min-width: 760px;
       table-layout: fixed;
+
+      [data-one-project] > & {
+        min-width: 600px;
+      }
       border-collapse: collapse;
       text-align: start;
     }

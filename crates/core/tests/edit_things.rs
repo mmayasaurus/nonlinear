@@ -309,7 +309,10 @@ fn no_field_is_forgotten() {
         for thing in &things {
             let edit = [edit(thing.clone(), *field, json!(null), json!(null))];
             let refused = b.store.edit(&owner_ctx(), &edit).err();
-            let unknown = refused.is_some_and(|why| why.to_string().contains(" has no field "));
+            let unknown = refused.is_some_and(|why| {
+                why.to_string()
+                    .ends_with(&format!(" has no field {}.", json!(field)))
+            });
             let pair = (kind(thing), *field);
             assert_eq!(unknown, !known.contains(&pair), "{pair:?}");
         }

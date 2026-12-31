@@ -30,7 +30,7 @@ const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; 
 pub(crate) const FRAME: &str = "/frame";
 
 /// What a screen may do there: look like something, with what is in it. The frame itself has a
-/// `sandbox` without scripts, and what an agent wrote was cleaned twice before it comes here.
+/// `sandbox` without scripts, and the core cleans the HTML and CSS before saving them.
 const FRAME_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; \
                             font-src data:; base-uri 'none'; form-action 'none'; \
                             frame-ancestors 'self'";
