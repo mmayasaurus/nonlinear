@@ -106,7 +106,8 @@ struct Here {
     larger_copies: bool,
     mode: Option<WorkChoice>,
     commands: BTreeSet<String>,
-    session: Option<String>,
+    session: Option<(nonlinear_core::ChatContext, String)>,
+    memories: BTreeMap<i64, String>,
     question: Option<Arc<Question>>,
 }
 
@@ -248,6 +249,9 @@ impl Work {
 
     pub(super) fn view(&self, rights: &Rights) -> ChatWork {
         ChatWork {
+            path: visible(&self.path().to_string_lossy()),
+            own_copy: true,
+            branch: None,
             project: self.folder.project,
             folder: visible(
                 self.root
@@ -285,8 +289,139 @@ impl Work {
         self.root.path()
     }
 
-    pub(crate) fn session(&self) -> Option<String> {
-        lock(&self.here).session.clone()
+    // A sandbox can create a new file (or remove an old one). Check every
+    // existing component through the held directory, including move targets.
+    pub(crate) fn contains(&self, path: &Value, directory: bool) -> bool {
+        let Some(name) = path.as_str().filter(|s| !s.trim().is_empty()) else {
+            return false;
+        };
+        let path = Path::new(name);
+        let relative = if path.is_absolute() {
+            let Ok(relative) = path.strip_prefix(self.path()) else {
+                return false;
+            };
+            relative
+        } else if directory {
+            return false;
+        } else {
+            path
+        };
+        let Some(name) = relative.to_str() else {
+            return false;
+        };
+        if directory {
+            self.root.directory(name).is_ok()
+        } else {
+            match self.root.file(name) {
+                Ok(_) => true,
+                Err(e) => e.kind() == io::ErrorKind::NotFound && self.root.check().is_ok(),
+            }
+        }
+    }
+
+    // The CLI shares the main repo's default auto-memory directory between
+    // worktrees. A custom directory or hashed long name is never guessed.
+    pub(crate) fn memory_folder(
+        &self,
+        places: &crate::Places,
+        account: &nonlinear_core::Account,
+    ) -> Option<PathBuf> {
+        if account.program != AiProgram::Claude || !self.folder.repository.ends_with(".git") {
+            return None;
+        }
+        let repo = self.folder.repository.parent()?.to_str()?;
+        let key: String = repo
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        if key.len() > 200 {
+            return None;
+        }
+        let home = places
+            .folder_of(account)
+            .or_else(|| places.usual_folder(account.program).map(Path::to_owned))
+            .or_else(|| {
+                Some(
+                    places
+                        .home
+                        .canonicalize()
+                        .ok()?
+                        .join(account.program.facts().home),
+                )
+            })?;
+        Some(home.join("projects").join(key).join("memory"))
+    }
+
+    pub(crate) fn memory_write(
+        &self,
+        to: &ReplyTo,
+        dir: &Path,
+        tool: &str,
+        input: &Value,
+    ) -> Option<String> {
+        let fields = input.as_object()?;
+        let text = match tool {
+            "Write" if fields.len() == 2 => input["content"].as_str()?,
+            "Edit"
+                if input["old_string"].is_string()
+                    && fields.keys().all(|k| {
+                        matches!(
+                            k.as_str(),
+                            "file_path" | "old_string" | "new_string" | "replace_all"
+                        )
+                    })
+                    && input.get("replace_all").is_none_or(Value::is_boolean) =>
+            {
+                input["new_string"].as_str()?
+            }
+            _ => return None,
+        };
+        let path = Path::new(input["file_path"].as_str()?);
+        let relative = path.strip_prefix(dir).ok()?.to_str()?;
+        if !path.is_absolute()
+            || !relative.ends_with(".md")
+            || !nonlinear_core::code::inside(relative)
+        {
+            return None;
+        }
+        // Hold the account folder and walk from it without following links.
+        // A missing suffix is normal on the first write to a new project.
+        let home = dir.parent()?.parent()?.parent()?;
+        if !Fenced::memory_target(home, path.strip_prefix(home).ok()?.to_str()?) {
+            return None;
+        }
+        let app = to.app.upgrade()?;
+        self.check(&app).ok()?;
+        if !self.live(&app.talks.book(), to.said) {
+            return None;
+        }
+        Some(text.to_owned())
+    }
+
+    pub(super) fn preview(&self, note: i64, text: String) {
+        lock(&self.here).memories.insert(note, text);
+    }
+
+    pub(super) fn project(&self) -> i64 {
+        self.folder.project
+    }
+
+    pub(super) fn fill(&self, page: &mut nonlinear_wire::ChatPage) {
+        if let Some(view) = page.chat.work.as_mut() {
+            view.branch = nonlinear_wire::branch_at(self.path()).map(|name| visible(&name));
+        }
+        let here = lock(&self.here);
+        for said in &mut page.said {
+            said.memory = here.memories.get(&said.id).cloned();
+        }
+    }
+
+    pub(crate) fn session(&self, context: nonlinear_core::ChatContext) -> Option<String> {
+        lock(&self.here)
+            .session
+            .as_ref()
+            .filter(|(was, _)| *was == context)
+            .map(|(_, id)| id.clone())
     }
 
     pub(super) fn end_question(&self) {
@@ -297,8 +432,8 @@ impl Work {
         lock(&self.here).session = None;
     }
 
-    pub(super) fn remember(&self, session: String) {
-        lock(&self.here).session = Some(session);
+    pub(super) fn remember(&self, context: nonlinear_core::ChatContext, session: String) {
+        lock(&self.here).session = Some((context, session));
     }
 
     pub(super) fn check(&self, app: &App) -> Result<(), TalkError> {
@@ -525,10 +660,25 @@ pub(super) fn show(
         } else {
             "Claude Code can read and change files and run commands. Commands can reach outside this folder and send data out. Nonlinear asks the program to turn off project settings, hooks and MCP servers."
         };
+        let context = app.store.chat_to_run_in(chat, Some(project))?.context;
+        let memory = if !context.memory {
+            "Off"
+        } else if context.read_only {
+            "Read only"
+        } else if work.codex() {
+            "As in its own app"
+        } else {
+            "As in its own app. It can save notes in this repository’s memory folder without asking."
+        };
+        let rules = if context.rules {
+            "As in its own app"
+        } else {
+            "Off"
+        };
         let pane = WorkPane {
             title: "Work in this folder?",
             text: format!(
-                "{}\n\nWithout asking · {}\nNonlinear can only check steps the program reports.\n{policy}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
+                "{}\n\nWithout asking · {}\nNonlinear can only check steps the program reports.\n{policy}\nIts own memory · {memory}\nIts rule files · {rules}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
                 work.description(),
                 mode.label(),
                 if settings.is_empty() {
@@ -555,7 +705,10 @@ pub(super) fn show(
                 ));
             }
             drop(book);
-            if app.store.chat_to_run(chat)? != run || app.asked.is_over() {
+            if app.store.chat_to_run(chat)? != run
+                || app.asked.is_over()
+                || app.store.chat_to_run_in(chat, Some(project))?.context != context
+            {
                 return Err(Refusal::invalid(MOVED));
             }
             super::changed(app, chat);

@@ -8,7 +8,8 @@ import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
 import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
-import { useAnswer, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { ChatContext } from './context.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
 import type { ChatList } from '../../wire/ChatList.ts'
 import type { ChatNews } from '../../wire/ChatNews.ts'
@@ -347,6 +348,15 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
   })
   if (older.chat !== chat || older.data !== data) {
     setOlder({ chat, data, said: [], more: undefined })
+  } else if (serverPage && !serverPage.chat.work && older.said.some((one) => one.memory !== undefined)) {
+    // Older pages outlive an open folder. Drop their previews when access ends.
+    const said = older.said.map((one) => {
+      if (one.memory === undefined) return one
+      const copy = { ...one }
+      delete copy.memory
+      return copy
+    })
+    setOlder({ ...older, said })
   }
 
   const [overlay, setOverlay] = useState<StreamOverlay>({ chat, data })
@@ -382,6 +392,13 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
   const askOpen = useCallback(() => {
     store.askAgain(openOp).catch(() => undefined)
   }, [store, openOp])
+
+  const working = !!serverPage?.chat.work
+  useEffect(() => {
+    if (!working) return
+    window.addEventListener('focus', askOpen)
+    return () => { window.removeEventListener('focus', askOpen) }
+  }, [askOpen, working])
 
   const onNews = useEffectEvent((news: ChatNews) => {
     if (news.chat !== chat) return
@@ -516,6 +533,7 @@ function LiveChat({ chat, takeProject, isLoading, fallback, models, accounts, co
   const undoing = useUndoing()
   const newIssues = useNewIssues()
   const sidebar = useLiveChatSidebar(chat, standing?.isActiveSurface ?? true)
+  const { projects } = useBasics()
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
 
   const draftAbout = `chat-${String(chat)}`
@@ -785,6 +803,8 @@ function LiveChat({ chat, takeProject, isLoading, fallback, models, accounts, co
       textOnly={'account' in page.chat.place}
       sidebar={sidebar}
       page={page}
+      contextSettings={<ChatContext row={page.chat} />}
+      projectName={projects.find(({ id }) => id === page.chat.work?.project)?.name}
       models={models}
       accounts={accounts}
       companyKeys={companyKeys}

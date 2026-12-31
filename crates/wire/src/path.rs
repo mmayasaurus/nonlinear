@@ -35,18 +35,34 @@ const LOOKED_AT: u64 = 8 * 1024;
 /// to say the same. Somebody else's files can say that they belong to any repository, but that
 /// one doesn't say it of them.
 pub fn repository_at(top: &Path) -> Option<PathBuf> {
+    git_dirs(top).map(|(common, _)| common)
+}
+
+/// Read the HEAD belonging to this checkout after checking the gitdir backlink.
+pub fn branch_at(top: &Path) -> Option<String> {
+    let (_, git) = git_dirs(top)?;
+    let head = line_in(&git.join("HEAD"))?;
+    if let Some(name) = head.strip_prefix("ref: refs/heads/") {
+        return (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned());
+    }
+    (matches!(head.len(), 40 | 64) && head.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| head[..8].to_owned())
+}
+
+fn git_dirs(top: &Path) -> Option<(PathBuf, PathBuf)> {
     let git = top.join(".git");
     // A link could lead to any repository.
     if git.symlink_metadata().ok()?.is_dir() {
         line_in(&git.join("HEAD"))?;
-        return git.canonicalize().ok();
+        let path = git.canonicalize().ok()?;
+        return Some((path.clone(), path));
     }
     let its = top.join(line_in(&git)?.strip_prefix("gitdir: ")?);
     let its = its.canonicalize().ok()?;
     let says = |name: &str| its.join(line_in(&its.join(name))?).canonicalize().ok();
     let repo = says("commondir")?;
     let is_one_of_its = its.parent()? == repo.join("worktrees");
-    (is_one_of_its && says("gitdir")? == git.canonicalize().ok()?).then_some(repo)
+    (is_one_of_its && says("gitdir")? == git.canonicalize().ok()?).then_some((repo, its))
 }
 
 /// What stands in a file of one line. Nothing if it isn't an ordinary file.

@@ -66,6 +66,21 @@ impl<T> Steps<T> {
         Some(())
     }
 
+    // Only a proposal covered by the owner's sandbox choice can start
+    // without a question. Asking once permanently closes this route.
+    pub fn sandboxed(&mut self, id: &str, covers: impl FnOnce(&T) -> bool) -> bool {
+        let Some((data, phase)) = self.0.get_mut(id) else {
+            return false;
+        };
+        if *phase == Phase::Proposed {
+            if !covers(data) {
+                return false;
+            }
+            *phase = Phase::Begun;
+        }
+        true
+    }
+
     pub fn progress(&mut self, id: &str, at: Instant) -> Option<&T> {
         let (data, phase) = self.0.get_mut(id)?;
         match phase {

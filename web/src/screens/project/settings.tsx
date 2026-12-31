@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { colorName, LabelDot, pickedColors, priorities, PriorityMark, priorityName } from '../../icons/marks.tsx'
 import { Day } from '../../parts/ago.tsx'
@@ -20,6 +21,7 @@ import type { FromStore } from '../panes/store.ts'
 import { LeadPick, MarkPick } from './pieces.tsx'
 
 export interface ProjectSettingsProps extends Pick<FromStore, 'useField' | 'edit' | 'useUnsaved'> {
+  contextSettings?: ReactNode
   project: ProjectView
   crew: readonly CrewView[]
   /** Those of its team, and those of every team. */
@@ -56,7 +58,7 @@ export function ProjectSettings(props: ProjectSettingsProps) {
   return <Inside key={props.project.id} {...props} />
 }
 
-function Inside({ project, crew, labels, today, onTrash, off, useField, edit, useUnsaved }: ProjectSettingsProps) {
+function Inside({ project, contextSettings, crew, labels, today, onTrash, off, useField, edit, useUnsaved }: ProjectSettingsProps) {
   const what = { project: project.id }
   const unsaved = useUnsaved(what)
   // If the project goes while somebody writes here, the page has the focus, and the keys rest.
@@ -191,6 +193,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
             </div>
             {hasName && <p className="opened-note">Give the agent a name for this project only. Leave it blank to keep the original name.</p>}
           </SettingsLine>
+          {contextSettings && <SettingsLine name="Memory and rules">{contextSettings}</SettingsLine>}
           <SettingsLine name="Trash">
             <div className="project-set-row">
               <Button icon="trash" off={off} onPress={onTrash}>Move project to Trash…</Button>

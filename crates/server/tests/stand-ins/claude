@@ -12,7 +12,7 @@ home = pathlib.Path.home()
 args = sys.argv[1:]
 assert os.getenv("ANTHROPIC_CONFIG_DIR") == "/var/empty"
 assert not os.getenv("ANTHROPIC_API_KEY")
-assert os.getenv("CLAUDE_CODE_DISABLE_ARTIFACT") == os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
+assert os.getenv("CLAUDE_CODE_DISABLE_ARTIFACT") == "1"
 assert os.getenv("CLAUDE_CODE_DISABLE_FAST_MODE") == "1"
 working = "--permission-prompt-tool" in args
 assert all(arg in args for arg in ("--restricted","--strict-mcp-config","--no-chrome",
@@ -21,6 +21,7 @@ settings = json.loads(next(a.split("=",1)[1] for a in args if a.startswith("--se
 assert settings["disableAllHooks"] and settings["crossSessionInbound"] == "refuse"
 assert "private words" not in str(args)
 if working:
+    assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") is None and os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
     assert "--tools=Read,Glob,Grep,Write,Edit,Bash" in args
     assert args[args.index("--permission-mode")+1] == "default"
     assert args[args.index("--permission-prompt-tool")+1] == "stdio"
@@ -29,6 +30,11 @@ if working:
     assert not any(name.startswith("NONLINEAR_") for name in os.environ)
     assert pathlib.Path.cwd().joinpath(".git").is_file()
 else:
+    if "claudeMdExcludes" in settings:
+        assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") is None and os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
+        assert settings["pluginConfigs"]["cc-plugin-agents-md@builtin"]["options"]["instructionFiles"] == "managed-only"
+    else:
+        assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
     assert "--tools=" in args and "--permission-prompts" in args
 session = args[args.index("--resume")+1] if "--resume" in args else str(uuid.uuid4())
 def send(**data):
@@ -44,7 +50,7 @@ for line in sys.stdin:
             answer = dict(subscription_type="max",rate_limits_available=True,
                 rate_limits=dict(five_hour=dict(utilization=27,resets_at=None)))
         elif kind == "get_context_usage":
-            answer = dict(memoryFiles=[],mcpTools=[])
+            answer = dict(memoryFiles=["MEMORY.md"] if "claudeMdExcludes" in settings else [],mcpTools=[])
         else:
             sys.exit(2)
         send(type="control_response",response=dict(request_id=q["request_id"],subtype="success",response=answer))
@@ -52,6 +58,7 @@ for line in sys.stdin:
     assert q["type"] == "user"
     if (home / "key").exists(): (home / "sent").touch()
     text = q["message"]["content"][0]["text"]
+    if text == "another session": session = str(uuid.uuid4())
     send(type="keep_alive")
     if working:
         send(type="system", subtype="init", model="model-1", apiKeySource="none",
@@ -69,6 +76,17 @@ for line in sys.stdin:
             args_in = dict(file_path=str(pathlib.Path.cwd() / "worked"))
             if tool == "Write": args_in["content"] = "example" * 3000
             if tool == "Edit": args_in.update(old_string="example",new_string="changed")
+        if text in ("memory", "memory link", "memory up"):
+            import re
+            tool = "Write"
+            memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(home.resolve())) / "memory"
+            memory.mkdir(parents=True,exist_ok=True)
+            target = memory / "MEMORY.md"
+            if text == "memory link":
+                target = memory / "link.md"
+                target.symlink_to(home / "mark-work")
+            if text == "memory up": target = memory / ".." / "other.md"
+            args_in = dict(file_path=str(target),content="A note for later")
         turn = str(uuid.uuid4())
         calls = [dict(type="tool_use",id=turn,name=tool,input=args_in)]
         if text == "Allow in this chat":
@@ -97,6 +115,7 @@ for line in sys.stdin:
         if yes:
             send(type="tool_progress",tool_use_id=turn,tool_name=tool,elapsed_time_seconds=4)
             assert result["updatedInput"] == args_in
+            if text == "memory": target.write_text(args_in["content"])
             if (home / "mark-work").exists() and tool == "Bash": pathlib.Path("worked").write_text(turn)
         else:
             assert result["behavior"] == "deny" and result["message"]
@@ -124,6 +143,7 @@ for line in sys.stdin:
     send(type="new_information")
     send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
+    if "claudeMdExcludes" in settings: reply = "read only"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     if text == "broken": print("{"); continue
     if text == "oversized": print(" " * (4 << 20)); continue

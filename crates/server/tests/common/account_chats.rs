@@ -68,8 +68,16 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
     assert_eq!(good["said"][1]["words"], "reply", "{good}");
     assert_eq!(good["limit"]["used"], 36.0);
     let failed = begin(&s, &page).await;
+    s.store
+        .set_pref(
+            &owner_ctx(),
+            &format!("chat-context.talk.memory.chat.codex.{failed}"),
+            json!("read"),
+        )
+        .unwrap();
     s.call(&page, say(failed, "failure")).await.ok();
     ended(&s, failed).await;
+    assert!(home.path().join("read-only").exists());
     let partial = page_of(&s, &page, failed).await;
     assert_eq!(partial["said"][1]["words"], "reply", "{partial}");
     assert!(
@@ -179,6 +187,26 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     accounts().await.ok();
     assert_eq!(models().await.ok().as_array().unwrap().len(), 1);
     assert!(!home.path().join("sent").exists());
+
+    // This session stays out of the database. Its second greeting is still bound to the first.
+    let plain = begin(&s, &page).await;
+    s.store
+        .set_pref(
+            &owner_ctx(),
+            &format!("chat-context.talk.memory.chat.claude.{plain}"),
+            json!("read"),
+        )
+        .unwrap();
+    s.call(&page, say(plain, "hello")).await.ok();
+    ended(&s, plain).await;
+    assert_eq!(
+        page_of(&s, &page, plain).await["said"][1]["words"],
+        "read only"
+    );
+    s.call(&page, say(plain, "another session")).await.ok();
+    ended(&s, plain).await;
+    let bad = page_of(&s, &page, plain).await;
+    assert!(bad["said"][3]["state"]["failed"].is_string(), "{bad}");
 }
 
 fn project_folder(
@@ -356,6 +384,34 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     next.lock().unwrap().push_back(WorkChoice::Deny);
     s.call(&page, pane(None)).await.ok();
     ended(&s, chat).await;
+    fs::write(
+        home.path().join(".git/worktrees/one/HEAD"),
+        "ref: refs/heads/test-branch\n",
+    )
+    .unwrap();
+    s.call(&page, say(chat, "memory")).await.ok();
+    ended(&s, chat).await;
+    let opened = page_of(&s, &page, chat).await;
+    assert_eq!(opened["chat"]["work"]["branch"], "test-branch");
+    assert!(
+        opened["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["words"] == "Saved a memory" && row["memory"] == "A note for later")
+    );
+    assert!(
+        !serde_json::to_string(&s.store.chat(chat, None).unwrap())
+            .unwrap()
+            .contains("A note for later")
+    );
+    for message in ["memory link", "memory up"] {
+        s.call(&page, say(chat, message)).await.ok();
+        may_i(&s, &page, chat).await;
+        next.lock().unwrap().push_back(WorkChoice::Deny);
+        s.call(&page, pane(None)).await.ok();
+        ended(&s, chat).await;
+    }
     let previous = fs::read_to_string(tree.join("worked")).unwrap();
     s.call(&page, say(chat, "same")).await.ok();
     ended(&s, chat).await;
@@ -611,9 +667,10 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         ("command", "decline"),
         ("change", "accept"),
         ("network", "decline"),
+        ("sandbox", "inside"),
     ] {
         s.call(&page, say(chat, message)).await.ok();
-        if message != "network" {
+        if !matches!(message, "network" | "sandbox") {
             may_i(&s, &page, chat).await;
             s.call(&page, pane(None)).await.ok();
         }
@@ -631,6 +688,7 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     for message in [
         "other turn",
         "missing file",
+        "outside move",
         "child",
         "hook",
         "bad pipe",
@@ -659,6 +717,14 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         assert!(last["state"]["failed"].is_string(), "{message}: {last}");
         if matches!(message, "child" | "hook" | "bad pipe" | "old item") {
             assert_eq!(last["words"], "kept");
+        }
+        if message == "outside move" {
+            assert!(
+                last["state"]["failed"]
+                    .as_str()
+                    .unwrap()
+                    .contains("chosen folder")
+            );
         }
         if message == "declined then completed" {
             let states = s.store.state_numbers(tree.to_str().unwrap()).unwrap();

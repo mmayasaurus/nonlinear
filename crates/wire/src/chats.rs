@@ -141,6 +141,10 @@ pub struct ChatSaid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub bill: Option<crate::ChatBill>,
+    // Only on a successful memory note while this folder is still open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub memory: Option<String>,
 }
 
 /// Who said something.
@@ -220,6 +224,9 @@ pub struct ChatPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ChatWork {
+    pub path: String,
+    pub branch: Option<String>,
+    pub own_copy: bool,
     pub project: i64,
     pub folder: String,
     pub asking: bool,

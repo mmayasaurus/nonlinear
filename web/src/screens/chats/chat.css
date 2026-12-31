@@ -200,6 +200,20 @@
     text-align: center;
     overflow-wrap: anywhere;
   }
+  .said-note details {
+    max-width: 100%;
+
+    summary {
+      cursor: pointer;
+    }
+
+    pre {
+      white-space: pre-wrap;
+      text-align: left;
+      color: var(--ink);
+    }
+  }
+
   .said-state {
     margin-top: 3px;
   }
@@ -343,6 +357,28 @@
     height: 11px;
     border-radius: 2px;
     background: var(--ink);
+  }
+
+  .work-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+
+    > span {
+      overflow-wrap: anywhere;
+
+      &::after {
+        margin-left: 6px;
+        content: '·';
+      }
+    }
+  }
+
+  @container chat (width < 480px) {
+    .work-folder {
+      order: -1;
+    }
   }
 
   .chat-foot {

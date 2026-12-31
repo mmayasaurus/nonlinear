@@ -140,6 +140,21 @@ pub(crate) fn volume(_: &Path) -> Option<String> {
 }
 
 impl Fenced {
+    /// A program's memory is outside git. Walk the profile and the target
+    /// with the same checks as a document, without reading any contents.
+    pub fn memory_target(profile: &Path, relative: &str) -> bool {
+        let Ok(info) = profile.symlink_metadata() else {
+            return false;
+        };
+        let Ok(root) = Self::docs(profile, crate::home::number(&info), None) else {
+            return false;
+        };
+        match root.file(relative) {
+            Ok(_) => true,
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
     pub(crate) fn docs(
         path: &Path,
         identity: (u64, u64),

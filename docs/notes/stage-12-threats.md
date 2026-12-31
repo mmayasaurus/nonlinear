@@ -31,10 +31,40 @@ The two lists in `talk/claude.rs` and `talk/codex.rs` admit only known
 events in a working chat. A different session, thread or turn stops it.
 A plain chat can ignore a new informational event, but never a tool call.
 Both lists have a table in `talk/guard_tests.rs`. Only a matched request
-can move a proposed step to an answer. Progress requires approval. A
-refusal can be acknowledged, never reported as work done. A tool with
+can move a proposed step to an answer. Codex can also start a proposed
+step under the original workspace grant. Check its reported working directory
+or **all** changed paths and move destinations through the held folder.
+This cannot establish what a command actually did. Once asked, only the
+answer counts. A refusal can be acknowledged, never reported as work done. A tool with
 no progress reports can finish directly after approval. A guard failure
 keeps the words already received and marks the reply failed.
+
+## Memory and rule files
+
+The nearest explicit chat, agent, project or overall preference applies to
+each setting separately. An agent supplies preferences only. Switching
+settings does not switch accounts or grant a folder. Turning memory off
+cannot remove words already in the conversation. Talk-only chats start
+with both settings off and can only read memory, never contribute.
+
+[Claude Code](https://code.claude.com/docs/en/memory) loads the memory
+index at startup. Its [environment switches](https://code.claude.com/docs/en/env-vars)
+include a rule-file switch that also disables that index. To keep memory
+on with rules off, use managed-only instructions and rule exclusions.
+Managed policies can still apply. Check this combination in restricted mode.
+For a working chat, only Write and Edit for Markdown under the default
+repository memory directory get the exception. The directory uses the
+[SDK’s path encoding](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py).
+For a long name needing a hash or a custom location, use ordinary permissions.
+Check links and parent traversal. A successful note opens the submitted text
+or replacement while the grant lasts. The database keeps only the label.
+
+[Codex memories](https://developers.openai.com/codex/memories.md) are
+profile-wide and off by default. Neither profile directory gets the project
+exception. [Read only](https://developers.openai.com/codex/config-reference)
+disables generation for the thread without enabling the account feature.
+Try both programs with rules and memory independently on and off. Check
+the next turn, the next chat of each kind, and a restart with each combination.
 
 ## What only a real trial can settle
 
@@ -51,7 +81,8 @@ These event sequences have not been verified with real working programs here.
 - For Codex, check the ordering of `item/started`, `requestApproval`,
   `outputDelta`, `item/completed` and the final turn summary. Check the
   IDs and status after refusal. A sandboxed step may run without requesting
-  approval. Reporting its output or completion then fails the turn.
+  approval. Try an in-folder command and a move, then a missing path and
+  an outside destination. Only the first two should be accepted.
   Check for raw `function_call` and `function_call_output`, including clock
   and progress calls, `collabToolCall`, `parentThreadId`, `mcpToolCall`,
   `mcpServer/startupStatus/updated`, `hook/started`, `hook/completed`,
@@ -69,8 +100,8 @@ These event sequences have not been verified with real working programs here.
   that batch can explain an unasked cancellation. Confirm neither ran without
   permission and the next message still works.
 - Start Codex without experimental features in a worktree with an AGENTS.md.
-  Verify that project instructions stay out and the program reports its
-  instruction sources. A missing list stops the start. Try git status with
+  Verify that project instructions follow the rule file choice and the
+  program reports its instruction sources. A missing list stops the start. Try git status with
   the shared Git directory outside the tree. A failure must not quietly
   extend read access to the main checkout.
 - Confirm the default service tier at startup and for each turn. Try a paid

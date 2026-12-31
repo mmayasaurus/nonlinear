@@ -56,7 +56,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, contextSettings, projectName, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -310,7 +310,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           onOpenQuote={handleOpenQuote}
           tune={
             <Tune
-              {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
+              {...{ page, contextSettings, tuner, model, accounts, companyKeys, writing, saving, does }}
               more={about}
               isOpen={opens === 'tune'}
               onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
@@ -322,7 +322,13 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             <>
               {chat.work ? (
                 <Goes returnTo={field}>
-                  <div>Works in <Words>{chat.work.folder}</Words> · <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button></div>
+                  <div className="work-foot">
+                    <span className="work-project"><Words>{projectName ?? String(chat.work.project)}</Words></span>
+                    <span className="work-folder" title={chat.work.path}><Words>{chat.work.folder}</Words></span>
+                    {chat.work.branch && <span><Words>{chat.work.branch}</Words></span>}
+                    {chat.work.own_copy && <span>Own copy</span>}
+                    <Button look="quiet" size="small" onPress={review}>{chat.work.mode}…</Button>
+                  </div>
                 </Goes>
               ) : 'key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />

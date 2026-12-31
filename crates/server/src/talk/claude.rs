@@ -3,8 +3,8 @@
 use crate::chats::runner::Work;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 
 use nonlinear_core::{Account, ChatToRun, is_a_models_name};
@@ -69,11 +69,30 @@ fn open(
             "--no-chrome",
         ],
     )?;
+    let context = chat.map(|(_, run)| run.context).unwrap_or_default();
+    let mut settings = json!({"disableAllHooks":true,"crossSessionInbound":"refuse"});
+    if !context.memory {
+        cmd.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
+    }
+    if !context.rules {
+        if context.memory {
+            // DISABLE_CLAUDE_MDS also suppresses the auto-memory index.
+            settings["pluginConfigs"] = json!({"cc-plugin-agents-md@builtin":{"options":{"instructionFiles":"managed-only"}}});
+            settings["claudeMdExcludes"] = json!([
+                "**/CLAUDE.md",
+                "**/CLAUDE.local.md",
+                "**/AGENTS.md",
+                "**/.claude/rules/**"
+            ]);
+        } else {
+            cmd.env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1");
+        }
+    }
     if works {
         // Ask rules precede allow rules. The host answers over the existing private pipe.
         // No project hook, MCP server, child agent or persistent permission update.
+        settings["permissions"] = json!({"ask":["*"]});
         cmd.args([
-            r#"--settings={"disableAllHooks":true,"crossSessionInbound":"refuse","permissions":{"ask":["*"]}}"#,
             "--tools=Read,Glob,Grep,Write,Edit,Bash",
             "--permission-mode", "default",
             "--permission-prompt-tool", "stdio",
@@ -81,16 +100,14 @@ fn open(
         ]).env("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1");
     } else {
         cmd.args([
-            r#"--settings={"disableAllHooks":true,"crossSessionInbound":"refuse"}"#,
             "--tools=",
             "--permission-prompts",
             "none",
             "--system-prompt=Answer in text only. Do not use tools.",
         ]);
     }
-    cmd.env("CLAUDE_CODE_DISABLE_ARTIFACT", "1")
-        .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
-        .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+    cmd.arg(format!("--settings={settings}"))
+        .env("CLAUDE_CODE_DISABLE_ARTIFACT", "1")
         .env("CLAUDE_CODE_DISABLE_FAST_MODE", "1")
         .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
         .env("DISABLE_AUTOUPDATER", "1")
@@ -196,16 +213,32 @@ fn start_in(
         json!({"subtype":"get_context_usage","detail":"summary"}),
         stop,
     )?;
-    if ["memoryFiles", "mcpTools"]
-        .iter()
-        .any(|key| context.get(*key).is_some_and(|a| a != &json!([])))
+    if context.get("mcpTools").is_some_and(|a| a != &json!([]))
+        || context.get("memoryFiles").is_some_and(|a| {
+            !a.as_array().is_some_and(|files| {
+                files.iter().all(|file| {
+                    let path = file.as_str().or_else(|| file["path"].as_str());
+                    if path.is_some_and(|s| Path::new(s).ends_with("MEMORY.md")) {
+                        run.context.memory
+                    } else {
+                        run.context.rules
+                    }
+                })
+            })
+        })
     {
         return Err(TalkError::Says(
             "Claude Code loaded notes or tools. Check your settings or choose another model."
                 .into(),
         ));
     }
+    let memory = work
+        .as_ref()
+        .filter(|_| run.context.memory && !run.context.read_only)
+        .and_then(|work| work.memory_folder(places, account));
     Ok(Box::new(Chat {
+        session: Arc::default(),
+        memory,
         work,
         process,
         run: run.clone(),
@@ -214,6 +247,9 @@ fn start_in(
 }
 
 struct Chat {
+    // Even a chat without a persisted resume ID stays in one session until it closes.
+    session: Arc<OnceLock<String>>,
+    memory: Option<std::path::PathBuf>,
     work: Option<Arc<Work>>,
     process: Process,
     run: ChatToRun,
@@ -231,7 +267,13 @@ impl Talk for Chat {
         let text = words(said, &self.run.instructions)?;
         let to = said.answer.clone();
         let turn = said.before;
-        let expected = said.their_id.clone();
+        let expected = self.session.clone();
+        if let Some(id) = &said.their_id
+            && expected.get_or_init(|| id.clone()) != id
+        {
+            return Err(TalkError::Says(INIT.into()));
+        }
+        let memory = self.memory.clone();
         let work = self.work.clone();
         let link = self.process.link.clone();
         let stop = self.stop.clone();
@@ -249,8 +291,9 @@ impl Talk for Chat {
                     let result = receive(
                         events,
                         &to,
-                        expected.as_deref(),
+                        &expected,
                         work.as_deref(),
+                        memory.as_deref(),
                         &link,
                         &stop,
                     );
@@ -366,7 +409,7 @@ pub(super) fn allowed(line: &Value, works: bool, mode: &Value) -> bool {
     let block = |part: &Value| match part["type"].as_str() {
         Some("text" | "thinking" | "redacted_thinking") => true, // Display or ignore prose.
         Some("tool_use") => works, // A proposal, checked against the greeting and request below.
-        _ => !works,
+        _ => false,
     };
     match kind {
         Some("keep_alive") => true, // Heartbeat, no change to the turn.
@@ -448,8 +491,9 @@ struct Proposal {
 fn receive(
     events: std::sync::mpsc::Receiver<Event>,
     to: &ReplyTo,
-    expected: Option<&str>,
+    expected: &OnceLock<String>,
     work: Option<&Work>,
+    memory: Option<&Path>,
     link: &Link,
     stop: &AtomicBool,
 ) -> Result<Heard, TalkError> {
@@ -507,7 +551,7 @@ fn receive(
         || first.get("served_by_anthropic").is_some_and(|v| v != true)
         || first.get("fast_mode_state").is_some_and(|v| v != "off")
         || greeting.is_some_and(|session| session != id)
-        || expected.is_some_and(|was| was != id)
+        || expected.get_or_init(|| id.to_owned()) != id
     {
         return Err(invalid());
     }
@@ -521,7 +565,8 @@ fn receive(
     let mut shown = false;
     let mut requests = BTreeSet::new();
     let mut calls = Steps::<Proposal>::new();
-    let mut failed_batches = BTreeSet::new();
+    let mut saving = BTreeMap::new();
+    let mut failed_batches = BTreeMap::new();
     let mut round = 0;
     let mut partial = BTreeMap::new();
     let mut warned = false;
@@ -542,6 +587,7 @@ fn receive(
             return Ok(tool());
         }
         match line["type"].as_str() {
+            Some("system") if line["subtype"] == "api_retry" => partial.clear(),
             Some("tool_progress") => {
                 let call = line["tool_use_id"]
                     .as_str()
@@ -561,7 +607,11 @@ fn receive(
                             _ => false,
                         })
                 };
-                if !line.get("tool_use_id").is_none_or(known)
+                if (line.get("tool_use_id").is_none()
+                    && !line["preceding_tool_use_ids"]
+                        .as_array()
+                        .is_some_and(|a| !a.is_empty()))
+                    || !line.get("tool_use_id").is_none_or(known)
                     || !line
                         .get("preceding_tool_use_ids")
                         .is_none_or(|ids| ids.as_array().is_some_and(|a| a.iter().all(known)))
@@ -588,12 +638,21 @@ fn receive(
                     || call.name != name
                     || &call.input != input
                     || !input.is_object()
-                    || !to.send(Heard::Step(asks))
                 {
                     return Err(invalid());
                 }
                 let ended = || stop.load(Ordering::SeqCst) || link.closed();
-                let answer = work.permit(to, name, input, ended)?;
+                let answer = if let Some(words) =
+                    memory.and_then(|dir| work.memory_write(to, dir, name, input))
+                {
+                    saving.insert(use_id.to_owned(), words);
+                    Ok(())
+                } else {
+                    if !to.send(Heard::Step(asks)) {
+                        return Err(TalkError::Failed);
+                    }
+                    work.permit(to, name, input, ended)?
+                };
                 if ended() {
                     return Err(TalkError::Failed);
                 }
@@ -603,7 +662,9 @@ fn receive(
                         json!({"behavior":"allow","updatedInput":input})
                     }
                     Err(reason) => {
-                        failed_batches.insert(call.batch.clone());
+                        failed_batches
+                            .entry(call.batch.clone())
+                            .or_insert_with(std::time::Instant::now);
                         if !to.send(Heard::Step("Not allowed.")) {
                             return Err(TalkError::Failed);
                         }
@@ -622,12 +683,20 @@ fn receive(
                     let (call, phase) = calls.get(id).ok_or_else(invalid)?;
                     let failed = part["is_error"] == true;
                     let (outcome, note) = match phase {
-                        Phase::Proposed if failed && failed_batches.contains(&call.batch) => {
+                        Phase::Proposed
+                            if failed
+                                && failed_batches
+                                    .get(&call.batch)
+                                    .is_some_and(|&since| at >= since) =>
+                        {
                             (Outcome::Cancelled, Some("The step was cancelled."))
                         }
                         Phase::Declined(_) if failed => (Outcome::Declined, None),
                         _ if failed => {
-                            failed_batches.insert(call.batch.clone());
+                            failed_batches
+                                .entry(call.batch.clone())
+                                .and_modify(|since| *since = at.min(*since))
+                                .or_insert(at);
                             (Outcome::Failed, Some("The step failed."))
                         }
                         _ => (
@@ -636,7 +705,13 @@ fn receive(
                         ),
                     };
                     calls.finish(id, at, outcome).ok_or_else(invalid)?;
-                    if let Some(note) = note
+                    if let Some(words) = saving.remove(id)
+                        && !failed
+                    {
+                        if !to.send(Heard::Memory(words)) {
+                            return Err(TalkError::Failed);
+                        }
+                    } else if let Some(note) = note
                         && !to.send(Heard::Step(note))
                     {
                         return Err(TalkError::Failed);

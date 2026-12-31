@@ -48,7 +48,7 @@ for line in sys.stdin:
             assert p["approvalPolicy"] == "on-request" and p["sandbox"] == "workspace-write"
             assert c["service_tier"] == "default"
             assert c["features.shell_tool"] and not c["features.hooks"] and not c["features.plugins"]
-            assert c["approvals_reviewer"] == "user" and c["project_doc_max_bytes"] == 0
+            assert c["approvals_reviewer"] == "user" and "project_doc_max_bytes" not in c and "features.memories" not in c
             assert "experimentalRawEvents" not in p and "dynamicTools" not in p
             if case == "length" and "model_verbosity" in c:
                 print(json.dumps(dict(id=request["id"],error=dict(param="verbosity",message="unsupported verbosity"))))
@@ -62,6 +62,12 @@ for line in sys.stdin:
                 serviceTier="ultrafast" if case == "paid-start" else "default",
                 **({} if case == "missing-sources" else dict(instructionSources=[])))
             continue
+        if "memories.generate_memories" in c:
+            assert c["memories.generate_memories"] is False and "features.memories" not in c
+            (home / "read-only").touch()
+        else:
+            assert c["features.memories"] is False
+        assert c["project_doc_max_bytes"] == 0
         assert not c["developer_instructions"]
         assert all(c["features."+x] is False for x in ("hooks","plugins","shell_tool","sleep_tool","unified_exec","apps"))
         assert p["approvalPolicy"] == "never" and p["sandbox"] == "read-only"
@@ -81,10 +87,11 @@ for line in sys.stdin:
         ids = dict(threadId=thread,turnId=str(request["id"]))
         reply(turn=dict(id=ids["turnId"],status="inProgress",items=[]))
         text = p["input"][0]["text"]
-        if text in ("change", "missing file"):
+        if text in ("change", "missing file", "outside move"):
             item = dict(type="fileChange",id="a",changes=[dict(path=folder+"/example",kind=dict(type="add"),diff="+example")])
             if text == "missing file": del item["changes"][0]["path"]
             else: item["changes"].append(dict(path=folder+"/old",kind=dict(type="update",move_path=folder+"/new"),diff="+second"))
+            if text == "outside move": item["changes"][1]["kind"]["move_path"] = str(home / "outside")
         else:
             item = dict(type="commandExecution",id="a",command="echo test",cwd=folder)
         if text in ("child", "hook", "bad pipe", "old item"):
@@ -96,6 +103,12 @@ for line in sys.stdin:
             tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
             continue
         tell("item/started", item=dict(item,status="inProgress"), **ids)
+        if text in ("sandbox", "outside move"):
+            tell("item/"+item["type"]+"/outputDelta",itemId="a",delta="inside",**ids)
+            tell("item/completed",item=dict(item,status="completed"),**ids)
+            tell("item/completed",item=dict(id="m",type="agentMessage",text="inside"),**ids)
+            tell("turn/completed",threadId=thread,turn=dict(id=ids["turnId"],status="completed"))
+            continue
         prompt = dict(itemId=item["id"],**ids)
         if text == "network": prompt["networkApprovalContext"] = dict(protocol="https")
         if text == "other turn": prompt["turnId"] = "old"

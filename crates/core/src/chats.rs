@@ -37,6 +37,7 @@ pub struct ChatToRun {
     pub tuning: Tuning,
     pub instructions: String,
     pub their_id: Option<String>,
+    pub context: ChatContext,
 }
 
 impl Store {
@@ -87,6 +88,20 @@ impl Store {
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
                 params![chat, program, account, mac_model, model, tuning, tx.now],
             )?;
+            if let ChatPlace::Account { program: AiProgram::Claude | AiProgram::Codex, .. } = place {
+                // Copy choices, never the previous agent, folder or resolved permission.
+                for mode in ["work", "talk"] {
+                    for field in ["memory", "rules"] {
+                        let prefix = format!("chat-context.{mode}.{field}.chat.{}.", tuning_name(place));
+                        tx.conn.execute(
+                            "INSERT INTO prefs(key,value,updated_at)
+                             SELECT ?1,value,?2 FROM prefs WHERE key GLOB ?3
+                             ORDER BY updated_at DESC,rowid DESC LIMIT 1",
+                            params![format!("{prefix}{chat}"), tx.now, format!("{prefix}[0-9]*")],
+                        )?;
+                    }
+                }
+            }
             said_of(tx, "chat.new", chat)?;
             Ok(chat)
         })
@@ -279,15 +294,92 @@ impl Store {
 
     /// What the server needs of a chat to let its model answer.
     pub fn chat_to_run(&self, id: i64) -> Result<ChatToRun, CoreError> {
+        self.chat_to_run_in(id, None)
+    }
+
+    pub fn chat_to_run_in(&self, id: i64, project: Option<i64>) -> Result<ChatToRun, CoreError> {
         self.read(|conn| {
             let chat = there(conn, id)?;
+            let context = ChatContext::read(conn, id, chat.row.place, project)?;
             Ok(ChatToRun {
+                context,
                 place: chat.row.place,
                 model: chat.row.model,
                 tuning: from_text(&chat.tuning),
                 instructions: chat.instructions,
-                their_id: chat.their_id,
+                their_id: chat.their_id.filter(|_| context == ChatContext::default()),
             })
+        })
+    }
+}
+
+/// A chat can use an agent’s preferences without borrowing its identity or account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ChatContext {
+    pub memory: bool,
+    pub read_only: bool,
+    pub rules: bool,
+}
+
+impl ChatContext {
+    fn read(
+        conn: &Connection,
+        chat: i64,
+        place: ChatPlace,
+        project: Option<i64>,
+    ) -> Result<Self, CoreError> {
+        let ChatPlace::Account {
+            program: program @ (AiProgram::Claude | AiProgram::Codex),
+            ..
+        } = place
+        else {
+            return Ok(Self::default());
+        };
+        let works = project.is_some();
+        let mode = if works { "work" } else { "talk" };
+        let agent = crate::prefs::pref(conn, &format!("chat-context.agent.{chat}"))?
+            .and_then(|id| id.as_i64());
+        let agent = match agent {
+            Some(id)
+                if conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM crew WHERE id=?1 AND trashed_at IS NULL)",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )? =>
+            {
+                Some(id)
+            }
+            _ => None,
+        };
+        let scopes = [
+            Some(format!("chat.{}.{chat}", tuning_name(&place))),
+            agent.map(|id| format!("agent.{id}")),
+            project.map(|id| format!("project.{id}")),
+            Some("all".to_owned()),
+        ];
+        let resolve = |field: &str| -> Result<&str, CoreError> {
+            for scope in scopes.iter().flatten() {
+                let key = format!("chat-context.{mode}.{field}.{scope}");
+                if let Some(value) = crate::prefs::pref(conn, &key)? {
+                    return Ok(match value.as_str() {
+                        Some("above") => continue,
+                        Some("app") => "app",
+                        Some("read") => "read",
+                        _ => "off",
+                    });
+                }
+            }
+            Ok(if works { "app" } else { "off" })
+        };
+        let memory = resolve("memory")?;
+        Ok(Self {
+            memory: match memory {
+                "app" => works,
+                "read" => !works || program == AiProgram::Codex,
+                _ => false,
+            },
+            read_only: memory == "read" && (!works || program == AiProgram::Codex),
+            rules: resolve("rules")? == "app",
         })
     }
 }

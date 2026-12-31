@@ -32,7 +32,7 @@ import { SmallSetting } from './setting-rows.tsx'
 import { byMoney, Money } from './tune.tsx'
 import { Where } from './where.tsx'
 import { changed } from './wish.ts'
-import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, WITHOUT_TOOLS, WORK_NOTICE, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
+import { inPicker, inSmallWindow, JUST_TALKS, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, WITHOUT_TOOLS, WORK_NOTICE, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
 import './settings.css'
 
@@ -108,7 +108,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
             value={works(model) ? 'work' : 'talk'}
             onChange={(id) => { setWork(id === 'work' && model ? model.id : null) }}
             choices={[
-              { id: 'talk', name: 'Just talk', note: WITHOUT_TOOLS },
+              { id: 'talk', name: 'Just talk', note: model && 'account' in model.place ? WITHOUT_TOOLS : JUST_TALKS },
               { id: 'work', name: 'Work in a project', note: model?.can_work ? WORK_NOTICE : 'Unavailable for this model here', isDisabled: !model?.can_work },
             ]}
           />

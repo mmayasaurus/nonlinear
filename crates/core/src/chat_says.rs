@@ -843,6 +843,7 @@ pub(crate) fn said_before(
         let words: String = row.get(6)?;
         bytes += words.len();
         said.push(ChatSaid {
+            memory: None,
             bill: if let Some(key_id) = row.get(7)? {
                 use nonlinear_wire::{ChatBill, KeyCost};
                 let number = |i: usize| row.get::<_, Option<i64>>(i).map(|n| n.map(|n| n as u64));

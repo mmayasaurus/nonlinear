@@ -97,6 +97,8 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  contextSettings?: ReactNode
+  projectName?: string | undefined
   isLoading?: boolean | undefined
   textOnly?: boolean
   /** The chat with what has come since in it: see `withNews`. */

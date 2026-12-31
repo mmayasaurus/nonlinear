@@ -50,6 +50,7 @@ export function paidSays(model: ModelView | undefined, more: MoreOfModel | undef
 }
 
 interface TuneProps {
+  contextSettings?: ReactNode
   page: ChatPage
   tuner: Tuner
   /** Nothing if the server doesn't list this model any more. */
@@ -125,7 +126,7 @@ export function Tune(props: TuneProps) {
 
 type SheetProps = TuneProps & { onWork: () => void; hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
 
-function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, onWork, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
+function Sheet({ page, contextSettings, tuner, model, accounts, companyKeys, more, saving, does, onWork, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
   const { chat } = page
   const { tuning, instructions, refused, change, begin } = tuner
   const { free, money } = byMoney(model, more)
@@ -172,6 +173,7 @@ function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, 
             Everything there is to set… <small>{others} more</small>
           </Further>
         )}
+        {contextSettings}
         {page.chat.work && (
           <Further icon="folder" onPress={onWork}>
             Without asking <small>{page.chat.work.mode}…</small>

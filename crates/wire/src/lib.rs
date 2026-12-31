@@ -104,7 +104,7 @@ pub use own_models::{
 };
 pub use pages::*;
 pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
-pub use path::{plain, repository_at};
+pub use path::{branch_at, plain, repository_at};
 pub use practice::*;
 pub use process::{ChildProcess, Process};
 pub use programs::{AiProgram, ChatEngine, Facts, HookFormat, LOCAL_BIN, OTHER_BINS};

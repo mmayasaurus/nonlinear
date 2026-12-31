@@ -31,7 +31,12 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
   if (by === 'note') {
     return (
       <li className="said-note">
-        <Words>{words}</Words>
+        {one.memory === undefined ? <Words>{words}</Words> : (
+          <details>
+            <summary><Words>{words}</Words></summary>
+            <pre><Words>{one.memory}</Words></pre>
+          </details>
+        )}
       </li>
     )
   }

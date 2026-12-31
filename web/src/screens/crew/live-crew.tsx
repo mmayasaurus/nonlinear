@@ -25,6 +25,8 @@ import { AgentRetire } from './agent-retire.tsx'
 import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { ContextDefaults } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { useFoldersCard } from './live-folders.tsx'
@@ -40,6 +42,7 @@ interface SignOn {
   returnTo?: ReturnTo
 }
 type Open =
+  | { what: 'context'; crew: CrewView }
   | { what: 'pause'; crew: CrewView | undefined; returnTo: ReturnTo | undefined }
   | { what: 'undo'; crew: CrewView; returnTo: ReturnTo }
   | { what: 'add' }
@@ -165,6 +168,8 @@ export function LiveCrew() {
         retired={retired}
         accounts={accounts ?? []}
         links={links}
+        contextSettings={<section className="crew-context"><h2>Memory and rules for all agents</h2><ContextDefaults /></section>}
+        onContext={(one) => { setOpen({ what: 'context', crew: one }) }}
         folders={folders}
         off={off}
         writing={writing}
@@ -178,6 +183,11 @@ export function LiveCrew() {
         onBringBack={({ id }) => { bringBack(id) }}
         bringingBack={bringingBack}
       />
+      {open?.what === 'context' && (
+        <Dialog isOpen title={`Memory and rules for ${open.crew.name}`} close="Close" onClose={close} returnTo={lineOrNext(open.crew.id)}>
+          <ContextDefaults agent={open.crew.id} />
+        </Dialog>
+      )}
       {open?.what === 'add' && (
         <Adding
           form={form}

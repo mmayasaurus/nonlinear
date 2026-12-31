@@ -1733,6 +1733,37 @@ fn in_what_was_said_so_far_no_answer_can_pass_for_the_owners_words() {
 }
 
 #[test]
+fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one").id;
+    let work = |id| b.store.chat_to_run_in(id, Some(7)).unwrap().context;
+    let talk = |id| b.store.chat_to_run(id).unwrap().context;
+    let set = |key: &str, value: Value| {
+        b.store
+            .set_pref(&owner_ctx(), &format!("chat-context.{key}"), value)
+            .unwrap()
+    };
+    assert!(work(chat).memory && work(chat).rules);
+    assert!(!talk(chat).memory && !talk(chat).rules);
+    set("work.memory.all", json!("off"));
+    assert!(!work(chat).memory && work(chat).rules);
+    set("work.memory.project.7", json!("read"));
+    assert!(work(chat).read_only);
+    set(&format!("agent.{chat}"), json!(agent));
+    set(&format!("work.memory.agent.{agent}"), json!("app"));
+    assert!(work(chat).memory && !work(chat).read_only);
+    set(&format!("work.memory.chat.codex.{chat}"), json!("off"));
+    set(&format!("talk.memory.chat.codex.{chat}"), json!("read"));
+    assert!(!work(chat).memory && talk(chat).read_only && !talk(chat).rules);
+    let next = new_chat(&b);
+    assert!(!work(next).memory && talk(next).read_only);
+    set(&format!("work.memory.chat.codex.{next}"), json!("above"));
+    assert!(work(next).read_only); // The agent wasn't copied.
+    assert!(!work(chat).memory);
+}
+
+#[test]
 fn the_usual_settings_dont_change_a_chat_that_is_there() {
     let b = Bench::quick();
     let usual = |model: &str| b.store.tuning_usual(&ON_AN_ACCOUNT, model).unwrap();

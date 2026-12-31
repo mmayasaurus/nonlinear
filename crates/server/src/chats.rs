@@ -76,6 +76,7 @@ struct Book {
 }
 
 struct Running {
+    context: nonlinear_core::ChatContext,
     chat: i64,
     program: Box<dyn Talk>,
     account: Option<nonlinear_wire::WhichAccount>,
@@ -85,6 +86,7 @@ struct Running {
 }
 
 struct Answer {
+    context: nonlinear_core::ChatContext,
     id: i64,
     piece: u32,
     words: String,
@@ -396,7 +398,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             {
                 said.words.clone_from(&answer.words);
             }
+            let work = book.work.get(chat).cloned();
             drop(book);
+            if let Some(work) = work {
+                work.fill(&mut page);
+            }
             return Ok(json!(page));
         }
         ChatOp::WhoWorks => return Ok(json!(talks.book().running.keys().collect::<Vec<_>>())),
@@ -1103,13 +1109,17 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
     if !talks.book().current(app, chat) {
         return;
     }
+    let work = talks.book().work.get(&chat).cloned();
+    let read_run = || {
+        app.store
+            .chat_to_run_in(chat, work.as_ref().map(|w| w.project()))
+    };
+    let initial = read_run();
     let gone = {
         let mut book = talks.book();
-        if book
-            .running
-            .get(&chat)
-            .is_some_and(|r| r.program.has_ended())
-        {
+        if book.running.get(&chat).is_some_and(|r| {
+            r.program.has_ended() || initial.as_ref().is_ok_and(|now| now.context != r.context)
+        }) {
             book.take_program(chat)
         } else {
             None
@@ -1123,12 +1133,11 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         Some(run) => (false, run.program.needs_sign_in(), run.program.check_plan()),
         None => (true, false, None),
     };
-    let work = talks.book().work.get(&chat).cloned();
     let mut using_folder = None;
     let mut launching = None;
     let prepared = (|| {
         clock?;
-        let mut run = app.store.chat_to_run(chat).map_err(|_| problem())?;
+        let mut run = initial.map_err(|_| problem())?;
         let provider = app.settings.talk_with.as_ref();
         if provider.is_none() && matches!(run.place, ChatPlace::Account { .. }) {
             return Err(ChatWait::NoProgram);
@@ -1209,8 +1218,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         let current = |run: &ChatToRun| {
-            talks.book().current(app, chat)
-                && app.store.chat_to_run(chat).is_ok_and(|now| now == *run)
+            talks.book().current(app, chat) && read_run().is_ok_and(|now| now == *run)
         };
         if !current(&run) {
             return Err(problem());
@@ -1230,7 +1238,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 let provider = provider.ok_or(TalkError::NoProgram)?;
                 let account = account.as_ref().ok_or(TalkError::SignIn)?;
                 let mut working = run.clone();
-                working.their_id = work.session();
+                working.their_id = work.session(run.context);
                 provider.start_work(account, &working, &stop, work.clone())
             } else {
                 match (run.place, provider) {
@@ -1262,9 +1270,11 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             }
             other => other.map_err(wait)?,
         };
+        let context = run.context;
         Ok((
             run,
             Some(Running {
+                context,
                 chat,
                 program,
                 account: account.as_ref().map(|a| a.which()),
@@ -1337,7 +1347,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 return Err(ChatWait::Limit { until });
             }
         }
-        if !app.store.chat_to_run(chat).is_ok_and(|now| now == run) {
+        if !read_run().is_ok_and(|now| now == run) {
             return Err(problem());
         }
         if matches!(request, Request::Begin) {
@@ -1348,7 +1358,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         } else {
             let mut run = run;
             if let Some(work) = &work {
-                run.their_id = work.session();
+                run.their_id = work.session(run.context);
             }
             send(app, chat, request, run)
         }
@@ -1432,6 +1442,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     // Once taken, send it exactly once. A pause now waits for this gate.
     book.waiting.retain(|&item| item != (chat, request));
     let mut reply = Answer::new(answer);
+    reply.context = run.context;
     reply.sending = book.running.get(&chat).and_then(|run| run.account);
     book.answers.insert(chat, reply);
     book.set(app, chat, ChatState::Writes);
@@ -1455,6 +1466,7 @@ impl Answer {
     fn new(id: i64) -> Self {
         Self {
             id,
+            context: Default::default(),
             piece: 0,
             words: String::new(),
             letters: 0,
@@ -1744,6 +1756,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     let mut wait = None;
     let end = match heard {
         Heard::Started { their_id, model } => {
+            let context = book.answers[&chat].context;
             let retire = book.running.get(&chat).is_some_and(|r| r.retire);
             let work = book.work.get(&chat).cloned();
             drop(book);
@@ -1751,25 +1764,35 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 .store
                 .chat_started(
                     chat,
-                    (!retire && work.is_none()).then_some(their_id.as_str()),
+                    (!retire
+                        && work.is_none()
+                        && context == nonlinear_core::ChatContext::default())
+                    .then_some(their_id.as_str()),
                     Some((id, &model)),
                 )
                 .is_ok()
             {
                 if !retire && let Some(work) = work {
-                    work.remember(their_id);
+                    work.remember(context, their_id);
                 }
                 return true;
             }
             book = app.talks.book();
             SaidState::Stopped
         }
-        Heard::Step(words) => {
-            if !book.work.contains_key(&chat) {
+        Heard::Step(_) | Heard::Memory(_) => {
+            let Some(work) = book.work.get(&chat).cloned() else {
                 return false;
-            }
+            };
             drop(book);
-            if app.store.chat_note(chat, words).is_ok() {
+            let words = match &heard {
+                Heard::Step(words) => *words,
+                _ => "Saved a memory",
+            };
+            if let Ok(note) = app.store.chat_note(chat, words) {
+                if let Heard::Memory(text) = heard {
+                    work.preview(note, text);
+                }
                 app.live.name(Part::Chats);
                 return true;
             }
@@ -2909,6 +2932,7 @@ mod going_back {
         book.running.insert(
             chat,
             Running {
+                context: Default::default(),
                 chat,
                 program: Box::new(Gone(ending, wait)),
                 account: None,

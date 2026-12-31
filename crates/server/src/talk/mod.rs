@@ -174,4 +174,6 @@ pub enum Heard {
     Tool(String),
     /// Only the runner’s own words, never raw tool input or output.
     Step(&'static str),
+    /// Shown only in the live work pane, never saved with the note.
+    Memory(String),
 }

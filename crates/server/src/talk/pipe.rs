@@ -40,7 +40,7 @@ pub(super) enum Protocol {
 struct Inbox {
     closed: bool,
     dedicated: Option<String>,
-    replies: BTreeMap<u64, SyncSender<Value>>,
+    replies: BTreeMap<u64, Option<SyncSender<Value>>>,
     turns: BTreeMap<String, (i64, SyncSender<Event>)>,
 }
 
@@ -178,7 +178,9 @@ impl Link {
             let Some(to) = inbox.replies.remove(&id) else {
                 return false;
             };
-            let _ = to.try_send(line);
+            if let Some(to) = to {
+                let _ = to.try_send(line);
+            }
             return true;
         }
         let key = if let Protocol::Codex { works } = protocol {
@@ -248,8 +250,10 @@ impl Link {
     pub fn interrupt(&self, mut line: Value) -> Result<(), TalkError> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         line["id"] = id.into();
-        self.inbox().replies.insert(id, sync_channel(1).0);
-        self.send(line)
+        self.inbox().replies.insert(id, None);
+        self.send(line).inspect_err(|_| {
+            self.inbox().replies.remove(&id);
+        })
     }
 
     pub fn send(&self, line: Value) -> Result<(), TalkError> {
@@ -270,21 +274,25 @@ impl Link {
             line["id"] = id.into();
         }
         let (to, reply) = sync_channel(1);
-        self.inbox().replies.insert(id, to);
+        self.inbox().replies.insert(id, Some(to));
+        self.send(line).inspect_err(|_| {
+            self.inbox().replies.remove(&id);
+        })?;
         let since = Instant::now();
-        let result = self.send(line).and_then(|()| {
-            loop {
-                if stop.load(Ordering::Relaxed) || since.elapsed() >= Duration::from_secs(12) {
-                    break Err(TalkError::Failed);
-                }
-                match reply.recv_timeout(Duration::from_millis(50)) {
-                    Ok(message) => break Ok(message),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
-                    Err(_) => break Err(TalkError::Failed),
-                }
+        let result = loop {
+            if stop.load(Ordering::Relaxed) || since.elapsed() >= Duration::from_secs(12) {
+                break Err(TalkError::Failed);
             }
-        });
-        self.inbox().replies.remove(&id);
+            match reply.recv_timeout(Duration::from_millis(50)) {
+                Ok(message) => break Ok(message),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+                Err(_) => break Err(TalkError::Failed),
+            }
+        };
+        // One reply may still arrive after Stop or timeout on a shared pipe.
+        if let Some(slot) = self.inbox().replies.get_mut(&id) {
+            *slot = None;
+        }
         result
     }
 
@@ -314,4 +322,26 @@ impl Link {
             inbox.turns.remove(thread);
         }
     }
+}
+
+#[test]
+fn a_late_reply_to_a_stopped_request_belongs_to_that_request_alone() {
+    let (write, requests) = sync_channel(1);
+    let link = Link {
+        write,
+        next: AtomicU64::new(1),
+        inbox: Mutex::default(),
+    };
+    let stop = AtomicBool::new(false);
+    let protocol = Protocol::Codex { works: false };
+    let _other = link.listen("other", 1).unwrap();
+    thread::scope(|s| {
+        let asking = s.spawn(|| link.ask(serde_json::json!({"method":"config/read"}), &stop));
+        let request = requests.recv().unwrap();
+        stop.store(true, Ordering::SeqCst);
+        assert!(asking.join().unwrap().is_err());
+        let reply = serde_json::json!({"id":request["id"],"result":{}});
+        assert!(link.route(reply.clone(), protocol, Instant::now()));
+        assert!(!link.route(reply, protocol, Instant::now()));
+    });
 }
