@@ -4,7 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Title } from '../../parts/title.tsx'
-import { Lost } from '../../store/carrier.ts'
+import { Lost, Refused as CallRefused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useNotNow, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { DocsChoice } from '../../wire/DocsChoice.ts'
 import type { DocsEntry } from '../../wire/DocsEntry.ts'
@@ -157,6 +157,9 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const settingsHref = hrefOf(path) + '&settings=1'
   const onOpen = (to: string) => { go.to(hrefOf(to)) }
   const stamps = useRef(new Map<string, string>())
+  // The parent can watch an open file or a refused name without opening it again.
+  // A refusal has no stamp until the first check. A missing name has a null stamp.
+  const waiting = useRef(new Map<string, string | null | undefined>())
   const visible = useRef(new Set<HTMLElement>())
   const observer = useRef<IntersectionObserver>(null)
   const watch = useCallback((row: HTMLElement | null) => {
@@ -179,21 +182,42 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
     const more = current && listing?.next === offset
     const known = current ? file?.stamp ?? listing?.stamp : stamps.current.get(at)
     const rows = current && listing ? [...visible.current].map((row) => row.dataset['key']?.split('/').at(-1) ?? '') : []
-    const result = await store.call(read(id, at, more ? null : known, more ? offset : 0, '', false, rows))
+    const watched = [...waiting.current.keys()].filter((one) => one !== '' && folderOf(one) === at)
+    const names = watched.map((one) => one.slice(at ? at.length + 1 : 0))
+    const result = await store.call(read(id, at, more ? null : known, more ? offset : 0, '', false, [...names, ...rows])).catch((why: unknown) => {
+      if (active() && why instanceof CallRefused && why.status < 500) waiting.current.set(at, undefined)
+      throw why
+    })
     if (!active()) return
-    if (result === 'away') {
-      if (current) {
+    if (result === 'away' || result === 'different') {
+      if (current || waiting.current.has(path)) {
+        waiting.current.clear()
+        if (result === 'different') {
+          setAway(null)
+          setOpened({ path, answer: result })
+          return
+        }
         const since = Date.now()
         setAway((before) => before ?? { disk: place.name, seen_at: since })
         setOpened({ path, answer: result })
       }
       return
     }
+    waiting.current.delete(at)
     if (current) setAway(null)
-    if (result === 'unchanged') return
+    if (result === 'unchanged') {
+      if (current && file) waiting.current.set(at, file.stamp)
+      return
+    }
     if (typeof result === 'object' && 'times' in result) {
+      for (const [i, one] of watched.entries()) {
+        const before = waiting.current.get(one)
+        const now = result.times.find(([name]) => name === names[i])?.[2] ?? null
+        if (before === undefined) waiting.current.set(one, now)
+        else if (before !== now) waiting.current.delete(one)
+      }
       if (previous && result.times.length) {
-        const times = new Map(result.times)
+        const times = new Map(result.times.map(([name, time]) => [name, time]))
         const entries = previous.map((entry) => {
           const time = times.get(entry.path.split('/').at(-1) ?? '')
           return time === undefined || time === entry.at ? entry : { ...entry, at: time }
@@ -221,24 +245,34 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
       stamps.current.set(at, page.stamp)
       setSeen((old) => ({ ...old, [at]: page.entries }))
     }
-    if (current) setOpened({ path, answer: result })
+    if (current) {
+      if (typeof result === 'object' && 'file' in result) waiting.current.set(path, result.file.stamp)
+      setOpened({ path, answer: result })
+    }
   }
   const onLook = (at: string) => at === path ? Promise.resolve() : load(at, () => true)
   const refresh = useEffectEvent((active: () => boolean) => {
-    const current = load(path, active).catch((why: unknown) => {
+    const current = () => load(path, active).catch((why: unknown) => {
       if (active() && !(why instanceof Lost) && store.standing().is === 'here') {
         setAway(null)
         setOpened({ path, problem: why instanceof Error ? why.message : 'Try again in a moment.' })
       }
     })
     const parents = [...new Set(['', ...waysTo(path), ...expanded])].filter((at) => at !== path)
-    return Promise.allSettled([current, ...parents.map((at) => load(at, active))]).then(() => undefined)
+    const paused = waiting.current.has(path)
+    const requests = parents.filter((at) => !waiting.current.has(at)).map((at) => load(at, active))
+    if (!paused) requests.push(current())
+    return Promise.allSettled(requests).then(() => {
+      if (paused && active() && !waiting.current.has(path)) return current()
+      return undefined
+    })
   })
   const [again, check] = useState(0)
   const onLookAgain = () => { check((n) => n + 1); return Promise.resolve() }
   useEffect(() => {
     let here = true
     if (!online) return
+    waiting.current.clear()
     let busy = false
     const look = () => {
       if (busy || document.hidden) return
@@ -271,7 +305,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const onMore = next == null ? undefined : () => { setLimit({ path, offset: next }) }
   const different = answer === 'different'
   const folderLoading = !here && (!path || entry?.kind === 'folder')
-  const canOpen = path !== '' && !away && !different && !listing && answer !== 'protected' && entry?.kind !== 'keys' && entry?.kind !== 'folder' && (file || here?.problem)
+  const canOpen = file && file.kind !== 'keys'
   const contents = different ? (
     <div className="folder-column">
       <p role="alert">This looks like a different folder than the one you added.</p>
@@ -282,7 +316,12 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
     <Listing key={path} {...{ folder, name, hrefOf, settingsHref, onOpen, onLookAgain }}
       entries={Object.hasOwn(seen, path) ? seen[path] : undefined} problem={here?.problem} onLook={() => { check((n) => n + 1) }}
       watch={watch} onMore={onMore} />
-  ) : here?.problem ? <Refused what="Couldn’t open this file.">{here.problem}</Refused>
+  ) : here?.problem ? (
+    <div className="folder-column">
+      <Refused what="Couldn’t open this item.">{here.problem}</Refused>
+      <Button onPress={() => { check((n) => n + 1) }}>Check again</Button>
+    </div>
+  )
     : <Preview key={answer === 'protected' ? JSON.stringify([path, entry?.at]) : path} {...{ name, answer, reveal, hrefOf }} onClose={() => { onOpen(folderOf(path)) }} />
   return (
     <Folders

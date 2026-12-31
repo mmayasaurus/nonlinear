@@ -5,8 +5,8 @@ pub use export::PageForExport;
 mod tree;
 pub(crate) use tree::allowed_projects;
 mod write;
-pub(crate) use write::resolve_links;
 pub use write::linked_names;
+pub(crate) use write::resolve_links;
 
 mod around;
 pub(crate) use around::{index_issue_pages, issue_links, link_text};

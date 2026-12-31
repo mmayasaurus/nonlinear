@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Call } from '../src/wire/Call.ts'
 import { expect, test } from './nonlinear.ts'
 
 test('showing a protected file lasts only for that view in that window', async ({ nonlinear, openWindow }) => {
@@ -52,12 +53,31 @@ test('paging keeps the file in the tree and a second window sees new settings', 
   await listing.getByRole('button', { name: 'Show more' }).press('Enter')
   await expect(rows).toHaveCount(202)
   await expect(rows.nth(200)).toBeFocused()
+  let reads = 0
+  let checks = 0
+  page.on('request', (request) => {
+    if (!request.postData()?.includes('read_docs_folder')) return
+    const { op } = request.postDataJSON() as Call
+    if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object' || !('read_docs_folder' in op.window)) return
+    const { path, visible } = op.window.read_docs_folder
+    if (path === 'z-last.txt') reads++
+    if (path === '' && visible.includes('z-last.txt')) checks++
+  })
   await rows.last().getByRole('link', { name: 'z-last.txt' }).click()
+  const frame = page.locator('.file-frame')
+  await expect(frame).toContainText('z-last.txt')
+  await expect(frame).toContainText('1 byte')
+  await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Open in…' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Show in Finder' })).toBeVisible()
   const tree = page.getByRole('treegrid')
   await tree.getByRole('row').first().press('End')
   await expect(tree.locator('[aria-current="page"]')).toContainText('z-last.txt')
+
+  await expect.poll(() => checks).toBeGreaterThanOrEqual(2)
+  expect(reads).toBe(1)
+  writeFileSync(join(picked, 'z-last.txt'), 'Readable now')
+  await expect(frame).toContainText('Readable now')
 
   await page.getByRole('button', { name: 'More about this folder' }).click()
   await page.getByRole('menuitem', { name: 'Folder settings' }).click()

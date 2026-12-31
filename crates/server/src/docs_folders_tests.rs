@@ -139,6 +139,49 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     let items = last["listing"]["entries"].as_array().unwrap();
     assert_eq!(items.len(), 3);
     assert_eq!(items[2]["name"], "three");
+    let preview = |path: &str, known| WindowOp::ReadDocsFolder {
+        id,
+        path: path.into(),
+        words: String::new(),
+        offset: 0,
+        visible: vec![],
+        known,
+        reveal: false,
+    };
+    for (path, bytes) in [
+        ("binary.txt", vec![0]),
+        ("bad.png", b"not a picture".to_vec()),
+        ("bad.pdf", vec![255]),
+        ("large.txt", vec![b'a'; TEXT as usize + 1]),
+    ] {
+        fs::write(here.join(path), &bytes).unwrap();
+        let answer = ask(preview(path, None)).await.unwrap();
+        let file = &answer["file"];
+        assert_eq!(file["size"], bytes.len());
+        assert!(file["text"].is_null() && file["media"].is_null());
+        let stamp = file["stamp"].as_str().unwrap().to_owned();
+        assert_eq!(ask(preview(path, Some(stamp))).await.unwrap(), "unchanged");
+    }
+    let directory = ask(preview("", None)).await.unwrap();
+    let times = WindowOp::ReadDocsFolder {
+        id,
+        path: String::new(),
+        words: String::new(),
+        offset: 0,
+        visible: vec!["binary.txt".into()],
+        known: Some(directory["listing"]["stamp"].as_str().unwrap().into()),
+        reveal: false,
+    };
+    let file = ask(preview("binary.txt", None)).await.unwrap();
+    assert_eq!(
+        ask(times.clone()).await.unwrap()["times"][0][2],
+        file["file"]["stamp"]
+    );
+    fs::write(here.join("binary.txt"), "readable").unwrap();
+    assert_ne!(
+        ask(times).await.unwrap()["times"][0][2],
+        file["file"]["stamp"]
+    );
     std::os::unix::fs::symlink(temp.path(), here.join("out")).unwrap();
     for open_in in [true, false] {
         assert!(

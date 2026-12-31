@@ -106,12 +106,15 @@ pub enum DocsRead {
     },
     File {
         kind: DocsKind,
+        size: u64,
+        // When text and media are absent the window can still open the file on the Mac.
         text: Option<String>,
         media: Option<String>,
         stamp: String,
         links: Vec<(String, String)>,
     },
-    Times(Vec<(String, Ms)>),
+    /// Name, date for the listing and stamp for the open file.
+    Times(Vec<(String, Ms, String)>),
     Unchanged,
     Different,
     Away,

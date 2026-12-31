@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -9,7 +10,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import type { DocsRead } from '../../wire/DocsRead.ts'
 import { Source } from '../code/changes.tsx'
 import '../code/code.css'
-import { fileKind } from '../files/kinds.ts'
+import { fileKind, plainSize } from '../files/kinds.ts'
 import { PictureView, PlayView, TextView } from '../files/views.tsx'
 import '../files/files.css'
 import { useSending } from '../panes/sending.tsx'
@@ -31,13 +32,13 @@ interface Props {
 export function Preview({ answer, name, hrefOf, reveal, onClose }: Props) {
   if (answer === 'protected') return <Protected {...{ name, reveal, onClose }} />
   if (typeof answer !== 'object' || !('file' in answer)) return <p className="docs-waits" aria-busy="true">Opening file…</p>
-  const { kind, text, media, links } = answer.file
+  const { kind, text, media, links, size, stamp } = answer.file
   if (kind === 'note' && text !== null) return <Note name={name.replace(/\.(md|markdown)$/i, '') || name} {...{ text, links, hrefOf }} />
   return (
     <section className="file-frame" aria-label={name}>
       <div className="file-frame-head"><h2><Words>{name}</Words></h2><span className="file-frame-state">Read only</span></div>
-      {media !== null ? <Media {...{ name, media }} /> : kind === 'table' ? <Table name={name} text={text ?? ''} /> : (
-        <div className="file-view"><TextView name={name} text={text ?? ''} render={(piece) => <span className="code-cell"><Source text={piece} color /></span>} /></div>
+      {media !== null ? <Media key={stamp} {...{ name, media }} /> : text === null ? <NoPreview size={size} /> : kind === 'table' ? <Table name={name} text={text} /> : (
+        <div className="file-view"><TextView name={name} text={text} render={(piece) => <span className="code-cell"><Source text={piece} color /></span>} /></div>
       )}
     </section>
   )
@@ -107,12 +108,22 @@ function Protected({ name, reveal, onClose }: Pick<Props, 'name' | 'reveal' | 'o
   )
 }
 
+function NoPreview({ size }: { size: number }) {
+  return (
+    <div className="file-instead">
+      <Empty icon="file" title="No preview available">
+        {plainSize(size)}. Open this file in another app or show it in Finder.
+      </Empty>
+    </div>
+  )
+}
+
 function Media({ name, media }: { name: string; media: string }) {
   const blob = useMemo(() => new Blob([Uint8Array.from(atob(media), (c) => c.charCodeAt(0))]), [media])
   const [odd, failed] = useState(false)
   const onOdd = () => { failed(true) }
   const kind = fileKind(name)
-  if (odd) return <Refused what="Couldn’t preview the file.">Open the original on your Mac.</Refused>
+  if (odd) return <NoPreview size={blob.size} />
   if (kind === 'pdf') return <Suspense fallback={<p className="docs-waits">Opening PDF…</p>}><Pdf {...{ blob, name }} onFailure={onOdd} /></Suspense>
   const props = { name, blob, onKnown: () => undefined, onOdd }
   return <div className="file-view">{kind === 'film' || kind === 'sound' ? <PlayView {...props} kind={kind} /> : <PictureView {...props} isReal={false} />}</div>

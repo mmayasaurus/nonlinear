@@ -15,7 +15,7 @@ use nonlinear_core::{
 use nonlinear_wire::{
     DocsChoice, DocsEntry, DocsKind, DocsPlace, DocsRead, Hit, WindowOp, name_key,
 };
-use rustix::fs::{AtFlags, Dir, FileType, statat};
+use rustix::fs::{AtFlags, Dir, FileType, Stat, fstat, statat};
 use serde_json::{Value, json};
 
 use crate::{App, kinds, refusal::Refusal};
@@ -259,15 +259,15 @@ fn changed_at(info: &rustix::fs::Stat) -> i64 {
         .saturating_add(i64::from(info.st_mtime_nsec as u32) / 1_000_000)
 }
 
-fn modified(meta: &std::fs::Metadata) -> String {
+fn modified(info: &Stat) -> String {
     format!(
         "{}:{}:{}:{}:{}:{}",
-        meta.ino(),
-        meta.len(),
-        meta.mtime(),
-        meta.mtime_nsec(),
-        meta.ctime(),
-        meta.ctime_nsec()
+        info.st_ino,
+        info.st_size,
+        info.st_mtime,
+        info.st_mtime_nsec,
+        info.st_ctime,
+        info.st_ctime_nsec
     )
 }
 
@@ -382,7 +382,7 @@ impl Look {
             let mut stamp = String::new();
             if words.is_empty() {
                 let dir = root.directory(path).map_err(|_| missing())?;
-                let meta = dir.metadata().map_err(|_| missing())?;
+                let meta = fstat(&dir).map_err(|_| missing())?;
                 stamp = modified(&meta);
                 if self.window && self.known.as_ref() == Some(&stamp) {
                     // The directory has the same children. Only visible dates can have changed.
@@ -395,7 +395,7 @@ impl Look {
                             continue;
                         }
                         if let Ok(info) = statat(&dir, name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
-                            times.push((name.clone(), changed_at(&info)));
+                            times.push((name.clone(), changed_at(&info), modified(&info)));
                         }
                     }
                     return Ok(DocsRead::Times(times));
@@ -439,8 +439,9 @@ impl Look {
             });
         }
         let file = root.file(path).map_err(|_| missing())?;
-        let meta = file.metadata().map_err(|_| missing())?;
+        let meta = fstat(&file).map_err(|_| missing())?;
         let stamp = modified(&meta);
+        let size = meta.st_size as u64;
         if self.known.as_ref() == Some(&stamp) && self.window {
             return Ok(DocsRead::Unchanged);
         }
@@ -451,7 +452,8 @@ impl Look {
         let is_media = matches!(kind, DocsKind::Picture | DocsKind::Other);
         let limit = if is_media && self.window { MEDIA } else { TEXT };
         let mut bytes = Vec::new();
-        file.take(limit + 1)
+        // For an oversized file only the password check needs any bytes.
+        file.take(if size > limit { 4096 } else { limit + 1 })
             .read_to_end(&mut bytes)
             .map_err(|_| missing())?;
         if holds_passwords(path, &bytes) {
@@ -462,32 +464,36 @@ impl Look {
         } else if self.reveal {
             return Err(missing());
         }
-        if bytes.len() as u64 > limit {
-            return Err(Refusal::too_large(
-                "This file is too large to preview. Choose a smaller file.",
-            ));
-        }
         let mut links = Vec::new();
-        let (text, media) = if is_media
-            && kind != DocsKind::Keys
-            && self.window
-            && kinds::opens_as(path, &bytes).is_some()
-        {
-            (None, Some(STANDARD.encode(&bytes)))
-        } else {
-            let text = String::from_utf8(bytes)
-                .ok()
-                .filter(|s| !s.contains('\0'))
-                .ok_or_else(|| {
-                    Refusal::invalid("This file can’t be shown as text. Choose a UTF-8 file.")
-                })?;
-            if kind == DocsKind::Note && self.window && text.contains("[[") {
-                links = targets(&root, path, &text, folder.hidden);
+        let preview = self.window && kind != DocsKind::Keys;
+        let (text, media) = if size > limit || bytes.len() as u64 > limit {
+            if !preview {
+                return Err(Refusal::too_large(
+                    "This file is too large to preview. Choose a smaller file.",
+                ));
             }
-            (Some(text), None)
+            (None, None)
+        } else if is_media && preview {
+            (
+                None,
+                kinds::opens_as(path, &bytes).map(|_| STANDARD.encode(&bytes)),
+            )
+        } else {
+            let text = String::from_utf8(bytes).ok().filter(|s| !s.contains('\0'));
+            if let Some(text) = &text {
+                if kind == DocsKind::Note && self.window && text.contains("[[") {
+                    links = targets(&root, path, text, folder.hidden);
+                }
+            } else if !preview {
+                return Err(Refusal::invalid(
+                    "This file can’t be shown as text. Choose a UTF-8 file.",
+                ));
+            }
+            (text, None)
         };
         Ok(DocsRead::File {
             kind,
+            size,
             text,
             media,
             stamp,
