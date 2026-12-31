@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { crew, repeats as sampleRepeats, templates } from '../../gallery/planning-samples.ts'
 import type { Menu as RealMenu, MenuItem as RealMenuItem } from '../../parts/menu.tsx'
 import type { Switch as RealSwitch } from '../../parts/tick.tsx'
+import { ComeBack } from './come-back.tsx'
 import { Repeats } from './repeats.tsx'
 
 let isOwn: ((key: string) => boolean) | undefined
@@ -139,4 +140,18 @@ test('Repeats tracks Put it in the trash per line, and keeps refusals, switches 
   repeats = repeats.filter(({ id }) => id !== first.id)
   draw(view())
   expect(isOwn?.(key)).toBe(false)
+})
+
+test('a schedule that nobody has changed here follows what another window saves', () => {
+  const saved = (template: number, due_after_days: number) => ({ template, repeat: { every: 'day' as const, each: 1, at: '08:00' }, first_on: '2027-01-04', due_after_days, turns: [] })
+  const form = (first: ReturnType<typeof saved>, editing?: ReturnType<typeof saved>) => {
+    const html = draw(<ComeBack isOpen what={{ templates: [{ id: 1, name: 'Check' }, { id: 2, name: 'Report' }] }} crew={[]} today="2026-12-31" first={first}
+      schedule={{ wait: true, conflict: '', editing: editing && { draft: editing, wait: true, who: 'free' }, onChange: () => undefined, preview: () => null }}
+      onSave={() => Promise.resolve()} onClose={() => undefined} />)
+    return [/value="(\d)" selected/.exec(html)?.[1], /aria-label="How many days later".*? value="(\d+)"/.exec(html)?.[1]]
+  }
+  expect(form(saved(1, 4))).toEqual(['1', '4'])
+  expect(form(saved(2, 6))).toEqual(['2', '6'])
+  // What somebody has changed here stays.
+  expect(form(saved(1, 9), saved(2, 6))).toEqual(['2', '6'])
 })

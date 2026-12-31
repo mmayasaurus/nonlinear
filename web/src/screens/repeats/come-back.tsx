@@ -56,11 +56,13 @@ export interface ComeBackProps {
 
 /** Lets an issue come back on certain days. */
 export function ComeBack({ schedule, what, first, crew, today, onLook, onSave, onClose, isOpen, off }: ComeBackProps) {
-  const [local, setLocal] = useState<ScheduleDraft>(() => {
+  const unchanged = (): ScheduleDraft => {
     const draft = first ?? usualRepeat(today)
     return { draft, wait: schedule?.wait ?? false, who: draft.turns.length === 0 ? 'free' : draft.turns.length === 1 ? 'same' : 'turns' }
-  })
-  const { draft, wait, who } = schedule?.editing ?? local
+  }
+  const [local, setLocal] = useState(unchanged)
+  // Until somebody changes something here, a schedule shows what is saved now, also by another window.
+  const { draft, wait, who } = schedule ? schedule.editing ?? unchanged() : local
   const { begins, isStill } = useRestsForNewWords(schedule?.conflict ?? '')
   /** Fields for a number, with something in them that is none. */
   const [odd, setOdd] = useState<readonly string[]>([])
@@ -342,7 +344,13 @@ function DuePick({ segments, value, off, onChange, onOdd }: { segments: boolean;
 /** A whole number to type. What is none yet stays in the field, and is said. */
 function Count({ label, value, least, most, off, onChange, onOdd }: { label: string; value: number; least: number; most: number; off: string | undefined; onChange: (n: number) => void; onOdd: (is: boolean) => void }) {
   const [typed, setTyped] = useState(String(value))
+  const [last, setLast] = useState(value)
   const read = (text: string) => (/^\s*\d{1,4}\s*$/.test(text) && Number(text) >= least && Number(text) <= most ? Number(text) : null)
+  if (value !== last) {
+    setLast(value)
+    // Another window saved another number. What isn't a number yet is still being typed.
+    if (read(typed) !== null && read(typed) !== value) setTyped(String(value))
+  }
   const isOdd = read(typed) === null
   return (
     <Field

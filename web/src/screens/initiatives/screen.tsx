@@ -12,8 +12,9 @@ import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Tick } from '../../parts/tick.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
 import type { Initiative } from '../../wire/Initiative.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Roadmap as Data } from '../../wire/Roadmap.ts'
@@ -45,7 +46,8 @@ export function LiveRoadmap() {
   const [way, onWay] = useChoice('road', 'list', ['list', 'timeline'])
   const [show, setShow] = useState<number>()
   const [selected, select] = useWords('initiative')
-  const writing = useDrafts(`initiative-${selected}`)
+  /** Goes on after its form has closed: the Undo of words that were thrown away there goes with it. */
+  const last = useLast(selected || undefined)
   const [folded, fold] = useKept<number[]>('folded', [])
   const go = useGo()
   const off = useNotNow()
@@ -61,7 +63,6 @@ export function LiveRoadmap() {
   const goals: Goal[] = [...answer.initiatives, ...(others.length ? [{ ...empty, name: 'Projects without an initiative', projects: others }] : [])]
     .map((goal, position) => ({ ...goal, color: 'acc', state: 'planned', priority: 0, labels: [], due_on: null, due_by: 'day', position, said: null }))
   const line = show === undefined ? undefined : roadmap(goals, projects, new Set()).find((one) => !one.project && one.goal.id === show)
-  const editing = selected === '0' ? empty : answer.initiatives.find((one) => String(one.id) === selected)
   const open = (id: number) => { select(String(id)) }
   return <>
     {problem && <Problem>{problem}</Problem>}
@@ -77,14 +78,33 @@ export function LiveRoadmap() {
       <DatesAcross projects={visible} today={today} />
     </Screen>}
     {line && <GoalIssues name={line.goal.name} projects={line.projects} close={() => { setShow(undefined) }} />}
-    {selected && !editing && Object.keys(writing.drafts).length > 0 && (
-      <Dialog isOpen title="This initiative is in Trash or was removed" onClose={() => { select('') }}
-        actions={<Button href="/drafts">Open Drafts</Button>}>
-        <YouWereWriting {...writing} gone={(name) => `Initiative ${name}`} />
-      </Dialog>
-    )}
-    {editing && <EditGoal key={editing.id} writing={writing} from={editing} data={answer} close={() => { select('') }} />}
+    {last !== undefined && <OneGoal key={last} id={last} isOpen={selected === last} data={answer} close={() => { select('') }} />}
   </>
+}
+
+const isChoice = (field: string) => field === 'parent' || field === 'projects'
+
+/** What is written about one initiative: its form, or the words that are left if it has gone. */
+function OneGoal({ id, isOpen, data, close }: { id: string; isOpen: boolean; data: Data; close: () => void }) {
+  const writing = useDrafts(`initiative-${id}`)
+  const drop = useThrowAway({
+    ...writing,
+    between: () => ' ',
+    placeAgain: (field) => (isChoice(field) ? field : null),
+    write: (field, text, from) => {
+      // Two texts can stand together. Of two choices the newer one stays.
+      if (!isChoice(field)) writing.write(field, text, from)
+      else if (!writing.drafts[field]) writing.write(field, text, from, 'choice')
+    },
+  })
+  if (!isOpen) return null
+  const from = id === '0' ? empty : data.initiatives.find((one) => String(one.id) === id)
+  if (from) return <EditGoal writing={writing} drop={drop} from={from} data={data} close={close} />
+  if (!Object.values(writing.drafts).some(({ text }) => text.trim() !== '')) return null
+  return <Dialog isOpen title="This initiative is in Trash or was removed" onClose={close}
+    actions={<Button href="/drafts">Open Drafts</Button>}>
+    <YouWereWriting {...writing} drop={drop} gone={(name) => `Initiative ${name}`} />
+  </Dialog>
 }
 
 function GoalIssues({ name, projects, close }: { name: string; projects: readonly PlannedProject[]; close: () => void }) {
@@ -122,7 +142,7 @@ function DatesAcross({ projects, today }: { projects: ProjectView[]; today: stri
     empty={<Empty title="No projects yet" icon="goal">Add a project to see it here.</Empty>} />
 }
 
-function EditGoal({ from, data, close, writing }: { writing: ReturnType<typeof useDrafts>; from: Initiative; data: Data; close: () => void }) {
+function EditGoal({ from, data, close, writing, drop }: { writing: ReturnType<typeof useDrafts>; drop: (field: string) => void; from: Initiative; data: Data; close: () => void }) {
   const off = useNotNow()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
@@ -170,7 +190,7 @@ function EditGoal({ from, data, close, writing }: { writing: ReturnType<typeof u
     {conflict && <BothValues title="Review changes to this initiative" isOpen={compare} onClose={() => { setCompare(false) }}
       texts={[
         { title: 'Saved version', face: null, note: 'On the roadmap', text: describe(from), press: 'Use the saved version', onPress: () => {
-          for (const key of Object.keys(writing.drafts)) writing.throwAway(key)
+          for (const key of Object.keys(writing.drafts)) drop(key)
           sending.forget()
           setCompare(false)
         } },

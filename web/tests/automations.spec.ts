@@ -42,3 +42,44 @@ test('an automation draft survives closing and its run can be undone without rem
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await nonlinear.call({ automations: { team: 'TST' } }))[0]?.then).toContainEqual({ comment: 'Keep this draft.' })
 })
+
+test('the form of a schedule shows what is saved, and its words stay in sight after it goes to Trash', async ({ nonlinear, openWindow }) => {
+  const template = await nonlinear.call({ owner: { save_template: { from: null, to: { id: 0, team: 'TST', name: 'Weekly check', shape: {
+    title: 'Check the backups', description: '', kind: null, priority: 0, labels: [], project: null, done_means: [], owner: null, default_for: 'nobody',
+  } } } } })
+  const clock = { template: template.id, every: 'day' as const, at: '08:00', first_on: '2030-01-07', due_after_days: 3, turns: [], wait: true }
+  await nonlinear.call({ owner: { save_automation: { from: null, before: null, to: {
+    id: 0, team: 'TST', name: 'Weekly check', when: { clock }, only_if: [], then: [], on: true, minute: null, hour: null, next_at: null, why: null, stopped_at: null,
+  } } } })
+  const saved = async () => {
+    const [one] = await nonlinear.call({ automations: { team: 'TST' } })
+    if (!one) throw new Error('The saved schedule is missing.')
+    return one
+  }
+  const page = await openWindow({ path: '/team/TST/settings/automations' })
+  await page.getByRole('button', { name: /^Edit automation Weekly check/ }).click()
+  await expect(page.getByRole('button', { name: /^At: 8:00/ })).toBeVisible()
+  // Nothing was changed here, so another window's change is no clash.
+  const from = await saved()
+  await nonlinear.call({ owner: { save_automation: { from, to: { ...from, when: { clock: { ...clock, at: '09:30' } } }, before: null } } })
+  await expect(page.getByRole('button', { name: /^At: 9:30/ })).toBeVisible()
+  await page.getByRole('radio', { name: '5 days later' }).click()
+  await expect(page.getByRole('radio', { name: '5 days later' })).toBeChecked()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await nonlinear.call({ owner: { trash: [{ kind: 'automation', id: String(from.id) }] } })
+  await expect(page.getByRole('alert')).toContainText('This schedule is in Trash.')
+  await page.getByRole('button', { name: 'Back to automations' }).click()
+  const unsent = page.getByRole('region', { name: 'Unsent draft' })
+  await expect(unsent).toContainText('in the schedule “Weekly check” that is in Trash or was removed')
+  await expect(unsent).toContainText(/Every day at 9:30.AM · Starts January 7, 2030 · Due date: 5 days later/)
+  await unsent.getByRole('button', { name: 'Discard my draft' }).click()
+  await expect(unsent).toHaveCount(0)
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
+  await expect(unsent).toContainText('Due date: 5 days later')
+
+  const drafts = await openWindow({ path: '/drafts' })
+  const line = drafts.getByRole('listitem', { name: 'A change to the schedule “Weekly check”' })
+  await expect(line).toContainText('Due date: 5 days later')
+  await expect(line).toContainText('This automation is in Trash. Your draft is still here.')
+})

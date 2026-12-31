@@ -1,7 +1,8 @@
 import { renderHooks, resetHooks, runEffects, runLayouts } from '../../../scripts/hooks.tsx'
 import type { ReactElement } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import type { Drafting } from '../../parts/drafts.ts'
+import type { Draft, Drafting } from '../../parts/drafts.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import type { ToastWords } from '../../parts/toast.tsx'
 import type { PageView } from '../docs/made-of.ts'
 import type { Writing } from '../panes/store.ts'
@@ -437,4 +438,26 @@ test('OpenedNote: throwing away text or name twice before Undo that restores bot
   expect(undoNewest()).toBe(true)
   expect(textDraft).toBe('First body\n\nSecond body')
   expect(nameDraft).toBe('First name Second name')
+})
+
+test('Undo also gives back that a field was emptied, and never writes over newer words with it', () => {
+  let drafts: Record<string, Draft> = { goal: { from: 'Warm feet', text: '' }, note: { from: '', text: '' } }
+  const draw = () => runRender(() => useThrowAway({
+    drafts,
+    write: (name, text, from) => { drafts = { ...drafts, [name]: { from, text } } },
+    throwAway: (name) => { drafts = Object.fromEntries(Object.entries(drafts).filter(([one]) => one !== name)) },
+  }))
+  draw()('goal')
+  draw()('note')
+  expect(drafts).toEqual({})
+  draw()
+  expect(undoNewest()).toBe(true)
+  // A note that never had anything has nothing to give back.
+  expect(drafts).toEqual({ goal: { from: 'Warm feet', text: '' } })
+
+  draw()('goal')
+  drafts = { goal: { from: 'Warm feet', text: 'Dry feet' } }
+  draw()
+  expect(undoNewest()).toBe(true)
+  expect(drafts['goal']?.text).toBe('Dry feet')
 })
