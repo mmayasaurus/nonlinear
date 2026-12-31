@@ -599,7 +599,7 @@ test.describe('the page of an issue', () => {
     await expect(part(page, 'Unclaimed')).toBeVisible()
     // Only somebody who is on shift can be given an issue.
     await (await nonlinear.asAgent('agent-b')).call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
-    await button(page, 'Assign claim…').click()
+    await button(page, 'Assign…').click()
     await page.mouse.move(3, 3)
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expect.poll(async () => (await there(nonlinear, id)).claim?.crew).toBe('agent-b')
@@ -630,9 +630,9 @@ test.describe('the page of an issue', () => {
     await expect(said).toHaveCount(1)
 
     for (let i = 0; i < 60; i++) await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'priority', from: i % 4, to: (i + 1) % 4 }] }] })
-    await expect(page.getByText('You filed it')).toHaveCount(0)
+    await expect(page.getByText('You created this issue')).toHaveCount(0)
     await button(page, 'Show older changes').click()
-    await expect(page.getByText('You filed it')).toBeVisible()
+    await expect(page.getByText('You created this issue')).toBeVisible()
   })
 
   test('files go on it from the button and by dropping them, one after the other, and a second one with the same name is its next version', async ({ nonlinear, openWindow }) => {

@@ -1533,7 +1533,7 @@ test.describe('at the right', () => {
     // It is given to somebody else.
     await refuse(page)
     await box.getByRole('button', { name: 'Leave it as it was' }).press('Enter')
-    await button(page, 'Reassign claim…').press('Enter')
+    await button(page, 'Reassign…').press('Enter')
     await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
     await button(page, 'Reassign to agent-b').press('Enter')
     await expect(box.getByRole('status')).toContainText('Saving…')
@@ -1579,7 +1579,7 @@ test.describe('at the right', () => {
     await has('agent-a')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.mouse.move(5, 5)
-    await button(page, 'Reassign claim…').click()
+    await button(page, 'Reassign…').click()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expect(page.getByRole('dialog', { name: /End agent-a’s claim and reassign it to agent-b/ })).toBeVisible()
     await has('agent-b')
@@ -1613,7 +1613,7 @@ test.describe('at the right', () => {
     await page.evaluate(() => {
       window.madeUp.change(({ claim }) => ({ status: 'Needs a check', status_kind: 'needs_check', claim: claim && { ...claim, kind: 'check' } }))
     })
-    await expect(button(page, 'Reassign claim…')).toHaveCount(0)
+    await expect(button(page, 'Reassign…')).toHaveCount(0)
     await expect(part(page, 'agent-a is checking this')).toContainText('Work is finished. Only a check remains, so you can’t assign a work claim.')
     await page.mouse.move(5, 5)
     await button(page, 'End claim').click()
@@ -1623,23 +1623,23 @@ test.describe('at the right', () => {
       window.madeUp.change(() => ({ claim: null }))
     })
     await expect(part(page, 'Unclaimed')).toContainText('Work is finished. Only a check remains, so you can’t assign a work claim.')
-    await expect(button(page, 'Assign claim…')).toHaveCount(0)
+    await expect(button(page, 'Assign…')).toHaveCount(0)
   })
 
   test('it is given to somebody on shift, and whoever has it isn’t passed over', async ({ page }) => {
     await open(page, 'free')
-    await button(page, 'Assign claim…').click()
+    await button(page, 'Assign…').click()
     await expect(page.getByRole('menuitem', { name: /agent-d/ })).toBeDisabled()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expectCalls(page, ['give', 'agent-b', null])
 
     // Without a crew there is nobody to give it to, and no empty menu.
     await open(page, 'free', { crew: '0' })
-    await expect(button(page, 'Assign claim…')).toHaveCount(0)
+    await expect(button(page, 'Assign…')).toHaveCount(0)
     await expect(part(page, 'Unclaimed')).toContainText('No agents can take this claim yet.')
 
     await open(page)
-    await button(page, 'Reassign claim…').click()
+    await button(page, 'Reassign…').click()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expect(page.getByRole('dialog', { name: /End agent-a’s claim and reassign it to agent-b/ })).toBeVisible()
     await expectCalls(page)
@@ -1808,12 +1808,12 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   // The claim is ended: the box that said who has it, also if the server takes a moment.
   await answers(page, 'saving')
   await button(page, 'End claim').press('Enter')
-  await confirmEnd(page).press('Enter')
+  await page.getByRole('dialog', { name: /End agent-c’s claim/ }).getByRole('button', { name: 'End claim', exact: true }).press('Enter')
   await expect(button(page, 'End claim')).toBeFocused()
   await lands(page)
   await expect(part(page, 'Unclaimed')).toBeFocused()
   await answers(page, 'yes')
-  await button(page, 'Assign claim…').press('Enter')
+  await button(page, 'Assign…').press('Enter')
   await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
   await expect(part(page, 'Claimed by agent-b')).toBeFocused()
 })
@@ -1848,7 +1848,7 @@ test('what is on its way takes no second one', async ({ page }) => {
   await shows(page, null)
   await shows(page, 'page')
   await page.mouse.move(5, 5)
-  for (const name of [/End claim/, /Reassign claim…/]) {
+  for (const name of [/End claim/, /Reassign…/]) {
     await part(page, 'Claimed by agent-a').getByRole('button', { name }).press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('menu')).toHaveCount(0)

@@ -122,7 +122,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       issue={id}
       others={others}
       returnTo={() => holder.current}
-      button={<Button size="snug" isPending={isGoing}>{claim ? 'Reassign claim…' : 'Assign claim…'}</Button>}
+      button={<Button size="snug" isPending={isGoing}>{claim ? 'Reassign…' : 'Assign…'}</Button>}
       onPick={(name) => {
         // Whoever has it would lose it. So that is asked first.
         if (claim) setAsks({ crew: claim.crew, since: claim.since, to: name })
