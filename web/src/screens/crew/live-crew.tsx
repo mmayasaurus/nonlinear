@@ -239,7 +239,7 @@ function Adding({ form, onAdded }: FormProps & { onAdded: (id: number, agent: Ne
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
   const afterYes = useAfterYes(form.onClose)
-  useClosesWithYes(calls, ADDING, isWritingAbout(form.writing.drafts, undefined), afterYes)
+  useClosesWithYes(calls, ADDING, (drafts) => isWritingAbout(drafts, undefined), afterYes)
   const writing = useForgets(form.writing, refused, changed)
   const close = () => {
     if (refused !== undefined) forget()
@@ -270,7 +270,7 @@ function Changing({ id, form }: FormProps & { id: number }) {
   const calls = useUnsaved({ crew: id })
   const afterYes = useAfterYes(form.onClose)
   const changing: Op = { edit: [{ what: { crew: id }, changes: [] }] }
-  useClosesWithYes(calls, changing, isWritingAbout(form.writing.drafts, id), afterYes)
+  useClosesWithYes(calls, changing, (drafts) => isWritingAbout(drafts, id), afterYes)
   // Two values for one thing stand in this form, and not in the window's own question.
   useLayoutEffect(() => store.showsItself(({ op, state }) => state === 'changed' && isChanging(id)(op)), [store, id])
   const clash = calls.find(({ state, both }) => state === 'changed' && both)
