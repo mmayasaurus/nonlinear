@@ -6070,7 +6070,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Under an answer stands how many files it changed, with the lines, and each opens beside the chat.
 - Done: Above the text field stands what runs in the background and what fits next, and each of these can be switched off and moved.
 - Done: Suggestions come from rules on this Mac and ask no model.
-- Done: "Go ahead" is one press at a chat, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
+- Done: "Go ahead" is one press, for all conversations or one, for an hour, a time of one's own or always, says how long it holds, always shows, and is found as "Bypass permissions" and "Full Access".
 
 ### 12/16
 
