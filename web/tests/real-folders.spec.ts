@@ -88,7 +88,7 @@ test('paging keeps the file in the tree and a second window sees new settings', 
   const hidden = other.getByRole('switch', { name: 'Show hidden files' })
   await expect(hidden).not.toBeChecked()
   await page.getByRole('button', { name: /^More options/ }).click()
-  await page.getByRole('switch', { name: 'Show hidden files' }).click()
+  await page.getByRole('switch', { name: 'Show hidden files' }).press('Space')
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(other.getByText(/Folder settings changed in another window/)).toBeVisible()
   await expect(hidden).toBeChecked()
