@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::compare::{Compared, Fate, Names, Origin, Side, compare, only_line_end};
-use super::{PieceKind, Place, join, keep_spelling, pieces, tree::find};
+use super::{PieceKind, Place, join, keep_spelling, pieces, pieces::heading_words, tree::find};
 use crate::{Actor, CoreError, Ctx, Store, Tx, store::newest_event, views::shown};
 
 pub(super) struct Version {
@@ -91,8 +91,10 @@ pub(super) fn section(old: &str, name: &str) -> Result<std::ops::Range<usize>, C
     let parts = pieces(old);
     let mut found = None;
     for (i, p) in parts.iter().enumerate() {
+        let piece = &old[p.from..p.to];
+        // As it is written, or as it reads.
         if let PieceKind::Heading(level) = p.kind
-            && old[p.from..p.to].trim_start_matches('#').trim() == name
+            && (piece.trim_start_matches('#').trim() == name || heading_words(piece) == name)
         {
             if found.is_some() {
                 return Err(CoreError::Invalid(

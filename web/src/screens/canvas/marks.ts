@@ -20,6 +20,18 @@ const number = (one: unknown) => (typeof one === 'number' ? one : 0)
 /** Where a shape is, exactly as the server reckons it when a thing has moved. */
 export const placeOf = (shape: Shape): Area => ({ x: number(shape['x']), y: number(shape['y']), w: number(shape['width']), h: number(shape['height']) })
 
+/** An area that turns with a shape, or with -1 back to where it would be if the shape stood
+    straight. It stays upright itself, only its middle moves. The server reckons the same. */
+const turned = (area: Area, shape: Shape, by: 1 | -1): Area => {
+  const angle = by * number(shape['angle'])
+  if (angle === 0) return area
+  const at = placeOf(shape)
+  const [cx, cy] = [at.x + at.w / 2, at.y + at.h / 2]
+  const [dx, dy] = [area.x + area.w / 2 - cx, area.y + area.h / 2 - cy]
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+  return { ...area, x: cx + dx * cos - dy * sin - area.w / 2, y: cy + dx * sin + dy * cos - area.h / 2 }
+}
+
 const within = (area: Area, of: Area): Area | null => {
   const share = (at: number, from: number, size: number) => (size === 0 ? 0 : (at - from) / size)
   const [x, y] = [share(area.x, of.x, of.w), share(area.y, of.y, of.h)]
@@ -44,11 +56,11 @@ export function liesOn(mark: CanvasMark, shapes: readonly Shape[], things: Reado
   const all = shapes.flatMap((shape) => {
     const thing = things.get(shape.id)
     // The words in a box aren't what somebody points at, but the box.
-    return shape.isDeleted || !thing || (shape['containerId'] ?? null) !== null ? [] : [{ thing, at: placeOf(shape) }]
+    return shape.isDeleted || !thing || (shape['containerId'] ?? null) !== null ? [] : [{ thing, at: placeOf(shape), area: turned(area, shape, -1) }]
   })
-  const around = all.filter(({ at }) => holds(at, area)).sort((one, other) => one.at.w * one.at.h - other.at.w * other.at.h)
-  const those = around[0] ? [around[0]] : all.filter(({ at }) => covered(at, area) > 0.5).slice(0, MOST)
-  return those.flatMap(({ thing, at }) => {
+  const around = all.filter((one) => holds(one.at, one.area)).sort((one, other) => one.at.w * one.at.h - other.at.w * other.at.h)
+  const those = around[0] ? [around[0]] : all.filter((one) => covered(one.at, one.area) > 0.5).slice(0, MOST)
+  return those.flatMap(({ thing, at, area }) => {
     const its = within(area, at)
     return its ? [{ thing: thing.n, within: its }] : []
   })
@@ -60,10 +72,10 @@ export function markNow({ pin }: NoteView, shapes: ReadonlyMap<number, Shape>): 
   const { mark, on } = pin.canvas.spot
   const places = on.map((one) => {
     const shape = shapes.get(one.thing)
-    return shape && !shape.isDeleted ? { at: placeOf(shape), its: one.within } : null
+    return shape && !shape.isDeleted ? { shape, at: placeOf(shape), its: one.within } : null
   })
   if (places.length === 0 || places.includes(null)) return mark
-  const parts = places.filter((one) => one !== null).map(({ at, its }) => ({ x: at.x + at.w * its.x, y: at.y + at.h * its.y, w: at.w * its.w, h: at.h * its.h }))
+  const parts = places.filter((one) => one !== null).map(({ shape, at, its }) => turned({ x: at.x + at.w * its.x, y: at.y + at.h * its.y, w: at.w * its.w, h: at.h * its.h }, shape, 1))
   const [x, y] = [Math.min(...parts.map((one) => one.x)), Math.min(...parts.map((one) => one.y))]
   const now = { x, y, w: Math.max(...parts.map((one) => one.x + one.w)) - x, h: Math.max(...parts.map((one) => one.y + one.h)) - y }
   if ('point' in mark) return { point: { x, y } }
