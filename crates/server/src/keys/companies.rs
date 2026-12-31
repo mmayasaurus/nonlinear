@@ -52,6 +52,12 @@ pub(crate) struct Price {
     pub cached: u64,
 }
 
+/// An address, or a name that looks like one. In the finished program one text stands right behind
+/// another. The line ends keep them apart, so that `scripts/check-addresses.sh` can read it.
+const fn apart(text: &'static str) -> &'static str {
+    text.trim_ascii()
+}
+
 const fn price(model: &'static str, from: u64, input: u64, output: u64, cached: u64) -> Price {
     Price {
         model,
@@ -77,7 +83,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         id: "google",
         name: "Google (Gemini)",
         billing_url: None,
-        keys_url: Some("https://aistudio.google.com/apikey"),
+        keys_url: Some(apart("https://aistudio.google.com/apikey\n")),
         host: "generativelanguage.googleapis.com",
         paths: &[(Chat, "/v1beta/openai/chat/completions")],
         auth: Auth::NativeList,
@@ -97,7 +103,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         id: "xai",
         name: "xAI (Grok)",
         billing_url: None,
-        keys_url: Some("https://console.x.ai"),
+        keys_url: Some(apart("https://console.x.ai\n")),
         host: "api.grok.com",
         paths: &[
             (Responses, "/v1/responses"),
@@ -126,7 +132,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         id: "meta",
         name: "Meta (Muse)",
         billing_url: None,
-        keys_url: Some("https://dev.meta.ai/api-keys"),
+        keys_url: Some(apart("https://dev.meta.ai/api-keys\n")),
         host: "api.meta.ai",
         paths: &[
             (Chat, "/v1/chat/completions"),
@@ -150,9 +156,9 @@ pub(crate) static ALL: &[CompanyRow] = &[
     // the plan, full paths not checked (only their bases are documented).
     CompanyRow {
         id: "zai",
-        name: "Z.ai (GLM)",
+        name: apart("\nZ.ai (GLM)"),
         billing_url: None,
-        keys_url: Some("https://z.ai/manage-apikey/apikey-list"),
+        keys_url: Some(apart("https://z.ai/manage-apikey/apikey-list\n")),
         host: "api.z.ai",
         paths: &[
             (Chat, "/api/paas/v4/chat/completions"),
@@ -178,7 +184,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         id: "deepseek",
         name: "DeepSeek",
         billing_url: None,
-        keys_url: Some("https://platform.deepseek.com/api_keys"),
+        keys_url: Some(apart("https://platform.deepseek.com/api_keys\n")),
         host: "api.deepseek.com",
         paths: &[
             (Chat, "/chat/completions"),
@@ -202,7 +208,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         id: "moonshot",
         name: "Moonshot (Kimi)",
         billing_url: None,
-        keys_url: Some("https://platform.kimi.ai/console/api-keys"),
+        keys_url: Some(apart("https://platform.kimi.ai/console/api-keys\n")),
         host: "api.moonshot.ai",
         paths: &[
             (Chat, "/v1/chat/completions"),
@@ -227,8 +233,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "openrouter",
         name: "OpenRouter",
-        billing_url: Some("https://openrouter.ai/settings/credits"),
-        keys_url: Some("https://openrouter.ai/settings/keys"),
+        billing_url: Some(apart("https://openrouter.ai/settings/credits\n")),
+        keys_url: Some(apart("https://openrouter.ai/settings/keys\n")),
         host: "openrouter.ai",
         paths: &[
             (Chat, "/api/v1/chat/completions"),
@@ -248,8 +254,8 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "anthropic",
         name: "Anthropic",
-        billing_url: Some("https://platform.claude.com/settings/billing"),
-        keys_url: Some("https://platform.claude.com/keys/api-keys"),
+        billing_url: Some(apart("https://platform.claude.com/settings/billing\n")),
+        keys_url: Some(apart("https://platform.claude.com/keys/api-keys\n")),
         host: "api.anthropic.com",
         paths: &[(Messages, "/v1/messages")],
         auth: Auth::Versioned,
@@ -266,8 +272,10 @@ pub(crate) static ALL: &[CompanyRow] = &[
     CompanyRow {
         id: "openai",
         name: "OpenAI",
-        billing_url: Some("https://platform.openai.com/settings/organization/billing/overview"),
-        keys_url: Some("https://platform.openai.com/api-keys"),
+        billing_url: Some(apart(
+            "https://platform.openai.com/settings/organization/billing/overview\n",
+        )),
+        keys_url: Some(apart("https://platform.openai.com/api-keys\n")),
         host: "api.openai.com",
         paths: &[(Responses, "/v1/responses"), (Chat, "/v1/chat/completions")],
         auth: Auth::Bearer,
