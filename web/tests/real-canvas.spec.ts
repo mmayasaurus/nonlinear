@@ -82,7 +82,7 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   await expect(page.getByRole('row')).toHaveCount(5)
   await page.goBack()
   await expect(page.getByRole('link', { name: /Lock screen/ })).toBeVisible()
-  const there = await openWindow({ path: `/issue/${other}`, mayComplain: true })
+  const there = await openWindow({ path: `/issue/${other}`, mayComplain: true, causes: [/Blocked script execution in '.*\/frame'/] })
   await expect(there.getByRole('region', { name: 'Canvases' }).getByText(`Linked from ${id}`)).toBeVisible()
 
   // Pasted into another canvas, the screen brings its HTML along.
