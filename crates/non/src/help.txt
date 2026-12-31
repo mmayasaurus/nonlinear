@@ -31,6 +31,8 @@ Find and work on issues:
   projects     List your teams' projects and their numbers
   pages        Find pages by title or text
   page         Read, write, add to, create or check a page
+  folders      List the folders in Docs that you can read
+  folder       List or read what is in a folder of Docs
   mine         Show issues you own or have claimed
   search       Search issues, comments, pages, filenames, decisions and facts
   brief        Get a one-page overview to start work
