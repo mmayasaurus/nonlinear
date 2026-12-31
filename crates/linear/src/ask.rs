@@ -26,6 +26,9 @@ const TIMEOUT: Duration = if cfg!(test) {
     Duration::from_secs(60)
 };
 const TICK: Duration = Duration::from_millis(100);
+// In the finished program one text stands right behind another. The line ends keep them apart, so
+// that `scripts/check-addresses.sh` can read this address.
+const LINEAR_API: &str = "\nhttps://api.linear.app/graphql\n".trim_ascii();
 
 #[derive(Default, Clone)]
 pub struct Stop {
@@ -117,7 +120,7 @@ impl Linear {
         if let Some(port) = self.port {
             return format!("http://127.0.0.1:{port}/graphql");
         }
-        "https://api.linear.app/graphql".into()
+        LINEAR_API.into()
     }
 
     pub(crate) fn now_ms(&self) -> u64 {
