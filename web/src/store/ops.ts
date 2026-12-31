@@ -433,9 +433,9 @@ export function writtenIn(op: Op): Written[] {
   // The editor already kept the whole draft, including anything typed after this send.
   if (typeof op === 'object') {
     if ('write_page' in op) return []
-    if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) {
-      // A name is already kept in the page draft. Everything else is a choice.
-      return []
+    if ('owner' in op && typeof op.owner === 'object') {
+      // A name is already kept in the page draft. The other calls contain only choices.
+      if ('change_page' in op.owner || 'pause' in op.owner || 'go_on' in op.owner || 'undo_since' in op.owner) return []
     }
   }
   const changes = changesOf(op)

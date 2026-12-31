@@ -526,7 +526,8 @@ pub(crate) async fn answer(
                 ..
             },
         ) if !app.is_practice() => {
-            let answer = window::ask_pause(app, window, request_id, what, until, resume).await?;
+            let answer =
+                window::ask_pause(app, window, link, request_id, what, until, resume).await?;
             return Ok((answer, false, None, None));
         }
         (

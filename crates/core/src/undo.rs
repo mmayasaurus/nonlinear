@@ -357,7 +357,7 @@ pub(crate) fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, 
                 .push((None, crate::own_fields::take_back(tx, &event)?)),
             Way::Fill => said
                 .also
-                .push((None, crate::own_fields::unfill(tx, &event)?)),
+                .push((None, crate::own_fields::unfill(tx, &event, &mut went_too)?)),
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash | Way::Reason => {
                 let back =
@@ -1085,7 +1085,11 @@ impl Told {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        if let Some((actor, issue, again)) = check {
+        if let Some((actor, issue, again)) = check
+            && self.edited.is_empty()
+            && self.moved.is_empty()
+            && self.also.is_empty()
+        {
             let who = shown(conn, actor)?;
             let id = issue_name(conn, issue)?;
             let action = if again { "Put back" } else { "Took back" };

@@ -262,10 +262,10 @@ pub(crate) fn held_for_owner(
     held: &nonlinear_wire::HeldForOwner,
     in_an_area: bool,
 ) -> String {
-    if let Some(paused) = &held.paused {
-        return paused.clone();
-    }
-    let mut text = nonlinear_wire::waiting_for_owner(held.waiting);
+    let mut text = held
+        .paused
+        .clone()
+        .unwrap_or_else(|| nonlinear_wire::waiting_for_owner(held.waiting));
     if let Some(first) = items.first() {
         let id = &first.issue.id;
         let why = match first.why {
@@ -287,6 +287,9 @@ pub(crate) fn held_for_owner(
             "\nYou still have {}. To continue: non brief {}",
             row.id, row.id
         ));
+    }
+    if held.paused.is_some() {
+        return text;
     }
     text.push_str("\nTake no new work. Work that has begun goes on. ");
     if in_an_area && items.is_empty() {

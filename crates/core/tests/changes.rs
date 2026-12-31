@@ -1802,6 +1802,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         );
     }
 
+    let all = nonlinear_wire::PauseWhat::All;
+    says(
+        &|| done(b.store.pause(&owner(), &all, None).unwrap()),
+        &[(
+            "owner",
+            "owner.pause",
+            "Resumed for Everybody",
+            "Paused for Everybody",
+        )],
+    );
+    says(
+        &|| done(b.store.go_on(&owner(), &all).unwrap()),
+        &[(
+            "owner",
+            "owner.pause",
+            "Paused for Everybody",
+            "Resumed for Everybody",
+        )],
+    );
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();

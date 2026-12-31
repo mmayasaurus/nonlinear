@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 
 use nonlinear_wire::name_key;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::access::{find_to_change, may_change};
@@ -248,6 +248,30 @@ fn goes_by_others(kind: Kind, field: Field) -> bool {
     }
 }
 
+/// The owner can pick an intermediate value, even by undoing a later edit.
+/// Once this batch has undone an edit from before that choice, the owner
+/// already agreed to replace it. Custom fields share a kind but not a value.
+pub(crate) fn later_choice(tx: &Tx, event: i64) -> Result<Option<(String, i64)>, CoreError> {
+    let Some(call) = tx.call.filter(|call| call.op == "undo_since") else {
+        return Ok(None);
+    };
+    Ok(tx
+        .conn
+        .prepare_cached(
+            "SELECT later.actor, later.at FROM events later JOIN events first ON first.id=?1
+         WHERE later.issue_id=first.issue_id AND later.id>?1 AND later.id<?2
+           AND later.kind=first.kind AND later.actor<>first.actor
+           AND (first.kind!='issue.own' OR later.after->>'own_field'=first.after->>'own_field')
+           AND NOT EXISTS (SELECT 1 FROM events taken WHERE taken.id>=?2
+             AND taken.issue_id=first.issue_id AND taken.kind=first.kind
+             AND (first.kind!='issue.own' OR taken.after->>'own_field'=first.after->>'own_field')
+             AND taken.undoes<later.id)
+         ORDER BY later.id DESC LIMIT 1",
+        )?
+        .query_row([event, call.step], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
 /// Refuses a change that expects to find something else than what is there.
 fn compare(
     tx: &Tx,
@@ -291,28 +315,18 @@ fn compare(
         }
     };
     if as_seen {
-        // An owner can choose an intermediate value after several edits. Skipping
-        // the last edit must not let an earlier one overwrite that choice.
-        // If this batch already undid an edit before that choice, the owner
-        // agreed to replace it and the intermediate value is ours.
         if let Purpose::TakeBack { event, .. } = purpose
-            && let Some(call) = tx.call
-            && call.op == "undo_since"
             && thing.kind == Kind::Issue
-            && tx
-                .conn
-                .prepare_cached(
-                    "SELECT EXISTS(SELECT 1 FROM events later JOIN events first ON first.id=?1
-                  WHERE later.issue_id=first.issue_id AND later.id>?1 AND later.id<?2
-                    AND later.kind=first.kind AND later.actor<>first.actor AND later.undoes IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM events taken WHERE taken.id>=?2
-                      AND taken.issue_id=first.issue_id AND taken.kind=first.kind
-                      AND taken.undoes<later.id))",
-                )?
-                .query_row([event, call.step], |r| r.get::<_, bool>(0))?
+            && later_choice(tx, event)?.is_some()
         {
             let there = now_there(tx.conn, thing, change)?;
-            if there == change.from && there != change.to {
+            let changes = if field == Field::Labels {
+                let diff = crate::edit_forms::object(&change.to).unwrap_or_default();
+                !edit_issue::labels(tx, thing)?.asked(&diff)?.is_nothing()
+            } else {
+                there == change.from && there != change.to
+            };
+            if changes {
                 return changed(thing, field, there, purpose);
             }
         }

@@ -723,13 +723,34 @@ async fn what_is_next() {
         .await
         .refused(403);
     assert!(desk.asked().is_empty());
-    other.call(&other.reader(), ask.clone()).await.refused(403);
+    other
+        .call(
+            &other.reader(),
+            json!({"ask_pause":{"what":{"account":"missing"},"until":null,"resume":false}}),
+        )
+        .await
+        .refused(404);
+    assert!(desk.asked().is_empty());
+    let no = Uuid::new_v4();
+    let id: i64 = other.one("SELECT id FROM crew WHERE name='agent-a'");
+    let one = json!({"ask_pause":{"what":{"crew":id},"until":null,"resume":false}});
+    other
+        .repeat(&other.reader(), no, one.clone())
+        .await
+        .refused(403);
+    other.repeat(&other.reader(), no, one).await.refused(403);
+    assert!(
+        matches!(desk.asked().as_slice(), [AskedOfMac::Yes { words, .. }] if words.contains("agent-a"))
+    );
     assert!(other.store.pauses().unwrap().is_empty());
     desk.prepare(Answers {
         yes: true,
         ..Default::default()
     });
-    other.call(&other.reader(), ask).await.ok();
+    let yes = Uuid::new_v4();
+    let saved = other.repeat(&other.reader(), yes, ask.clone()).await.ok();
+    assert_eq!(other.repeat(&other.reader(), yes, ask).await.ok(), saved);
+    assert_eq!(desk.asked().len(), 2);
     let paused = other.call(&window, json!({"window":"pauses"})).await.ok();
     assert_eq!(paused[0]["what"], "all");
     other
@@ -2705,6 +2726,12 @@ async fn what_the_window_shows() {
         since: 1234,
         filled: nonlinear_wire::PracticeFrom::Linear,
     });
+    s.call(
+        &window,
+        json!({"window":{"preview_undo":{"crew":1,"since":0,"before":null}}}),
+    )
+    .await
+    .ok();
     let (everyday, real, _) = with_a_window(CopyKind::Test);
     let fit = WindowOp::Fit {
         folder: everyday.folder("no repository"),

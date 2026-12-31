@@ -2037,6 +2037,7 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("pauses", "scope"),
         ("snoozed", "whose until"),
         ("reactions", "author"),
         ("own_fields", "kind"),

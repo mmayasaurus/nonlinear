@@ -611,14 +611,35 @@ fn write(
     crate::search::refresh_issue(conn, issue.id)
 }
 
-pub(crate) fn unfill(tx: &Tx, event: &Event) -> Result<String, CoreError> {
+pub(crate) fn unfill(
+    tx: &Tx,
+    event: &Event,
+    over: &mut Vec<crate::ChangedSince>,
+) -> Result<String, CoreError> {
     let id = event.issue.ok_or_else(changed)?;
     let issue = crate::issues::find_issue(tx.conn, &crate::issues::issue_name(tx.conn, id)?)?;
     let field = definitions(tx.conn, Some(issue.team))?
         .into_iter()
         .find(|f| Some(f.id) == event.after["own_field"].as_i64())
         .ok_or_else(changed)?;
-    if values(tx.conn, id)?[field.id.to_string()] != event.after["value"] {
+    let now = &values(tx.conn, id)?[field.id.to_string()];
+    if let Some((by, at)) = crate::edit::later_choice(tx, event.id)? {
+        let text = |value: &Value| {
+            (!value.is_null())
+                .then(|| words(tx.conn, &field, value))
+                .transpose()
+        };
+        over.push(crate::ChangedSince {
+            what: issue.name.clone(),
+            field: Some(crate::Field::Own),
+            called: format!("“{}” field", field.name),
+            now: text(now)?,
+            back: text(&event.before["value"])?,
+            by: Some(crate::views::shown(tx.conn, by)?),
+            at: Some(at),
+            also: None,
+        });
+    } else if *now != event.after["value"] {
         return Err(changed());
     }
     write(

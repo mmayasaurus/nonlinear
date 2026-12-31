@@ -18,11 +18,7 @@ impl Store {
     ) -> Result<Vec<i64>, CoreError> {
         owner(ctx)?;
         self.write(ctx, "pause", &(what, until), |tx| {
-            if until
-                .is_some_and(|at| at <= tx.now || jiff::Timestamp::from_millisecond(at).is_err())
-            {
-                return Err(CoreError::Invalid("Choose a time in the future.".into()));
-            }
+            check_time(tx.now, until)?;
             set(tx, &scope(tx.conn, what)?, (Some(tx.now), until))
         })
     }
@@ -34,9 +30,66 @@ impl Store {
         })
     }
 
+    /// Resolve the words for the Mac and keep the account number through the question.
+    pub fn pause_target(
+        &self,
+        what: &PauseWhat,
+        until: Option<Ms>,
+    ) -> Result<(PauseWhat, String), CoreError> {
+        check_time(self.now(), until)?;
+        self.read(|conn| target(conn, what))
+    }
+
+    /// Keep a no as well as a yes. Repeating the request returns the original answer.
+    pub fn answer_pause(
+        &self,
+        ctx: &Ctx,
+        what: &PauseWhat,
+        until: Option<Ms>,
+        resume: bool,
+        confirmed: Option<(PauseWhat, String)>,
+    ) -> Result<Option<Vec<i64>>, CoreError> {
+        owner(ctx)?;
+        self.write(ctx, "ask_pause", &(what, until, resume), |tx| {
+            let Some(approved) = confirmed else {
+                return Ok(None);
+            };
+            check_time(tx.now, until)?;
+            if target(tx.conn, what)? != approved {
+                return Err(missing());
+            }
+            let after = if resume {
+                (None, None)
+            } else {
+                (Some(tx.now), until)
+            };
+            set(tx, &approved.0, after).map(Some)
+        })
+    }
+
     pub fn pauses(&self) -> Result<Vec<PauseView>, CoreError> {
         self.read(|conn| active(conn, self.now()))
     }
+}
+
+fn check_time(now: Ms, until: Option<Ms>) -> Result<(), CoreError> {
+    if until.is_some_and(|at| at <= now || jiff::Timestamp::from_millisecond(at).is_err()) {
+        return Err(CoreError::Invalid("Choose a time in the future.".into()));
+    }
+    Ok(())
+}
+
+fn target(conn: &Connection, what: &PauseWhat) -> Result<(PauseWhat, String), CoreError> {
+    let key = scope(conn, what)?;
+    let (_, name) = named(conn, key.clone())?.ok_or_else(missing)?;
+    let words = match &key {
+        PauseWhat::All => "everyone".into(),
+        PauseWhat::Team(prefix) => format!("team {name} ({prefix})"),
+        PauseWhat::Account(_) => format!("account {name}"),
+        PauseWhat::Project(_) => format!("project {name}"),
+        PauseWhat::Crew(_) => format!("agent {name}"),
+    };
+    Ok((key, words))
 }
 
 fn owner(ctx: &Ctx) -> Result<(), CoreError> {
@@ -134,6 +187,10 @@ fn set(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
     Ok(vec![event])
 }
 
+pub(crate) fn removed_account(tx: &Tx, key: String) -> Result<(), CoreError> {
+    set(tx, &PauseWhat::Account(key), (None, None)).map(drop)
+}
+
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let what = serde_json::from_value(event.before["scope"].clone())?;
     let before: State = serde_json::from_value(event.before["state"].clone())?;
@@ -151,8 +208,10 @@ pub(crate) fn words(conn: &Connection, side: &Value) -> Result<Option<String>, C
     let Some(scope) = side.get("scope") else {
         return Ok(None);
     };
-    let Some((_, name)) = named(conn, serde_json::from_value(scope.clone())?)? else {
-        return Ok(None);
+    let name = match named(conn, serde_json::from_value(scope.clone())?)? {
+        Some((_, name)) => name,
+        None if scope.get("account").is_some() => "the removed account".into(),
+        None => return Ok(None),
     };
     let state: State = serde_json::from_value(side["state"].clone())?;
     Ok(Some(match state {

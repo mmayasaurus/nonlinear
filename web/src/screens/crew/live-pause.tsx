@@ -36,10 +36,10 @@ function usePauses() {
   const [id, setId] = useState(0)
   const resume = (one: PauseView) => {
     if (saving.isSaving) return
-    setId(one.id)
-    saving.send({ owner: { go_on: { what: one.what } } }, (events) => {
+    const sent = saving.send({ owner: { go_on: { what: one.what } } }, (events) => {
       undoing.changed(`Resumed new claims for ${one.name}.`, events ?? [], [])
     })
+    if (sent) setId(one.id)
   }
   const off = useNotNow()
   return { pauses: answer ?? [], problem, resume, saving, id, off }
@@ -102,6 +102,7 @@ export function LiveTakeBack({ crew, onClose }: { crew: CrewView; onClose: () =>
   }
   return <TakeBack crew={crew} since={from.since} all={all} trouble={problem} off={off} onClose={onClose}
     onSince={(since) => { look(since, null) }} onAgain={() => { look(from.since, from.before) }}
+    onNewest={from.before === null ? undefined : () => { look(from.since, null) }}
     onOlder={() => { if (all) look(from.since, all.before) }}
     saving={{ ...saving, refused: saving.refused ?? (changed ? 'The list changed. Review it before undoing anything.' : undefined) }}
     onTakeBack={(events) => {

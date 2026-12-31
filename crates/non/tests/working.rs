@@ -1349,7 +1349,9 @@ fn it_says_so_to_the_agent_and_exits_0() {
             .unwrap();
     }
     a.does(&["sign-on"]);
+    a.does(&["claim", "TST-2"]);
     team.owner(json!({"owner":{"pause":{"what":"all","until":null}}}));
+    assert!(a.does(&["next"]).contains("non brief TST-2"));
     let why = a.fails(2, &["claim", "TST-4"]);
     assert_eq!(why.trim().lines().count(), 1, "{why}");
     assert!(why.contains("owner paused") && a.does(&["next"]).contains("owner paused"));

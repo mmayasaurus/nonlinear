@@ -190,7 +190,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 // A session runs out by the clock, and no event tells that.
                 let mut crew = basics.crew.clone();
                 crew.iter_mut().for_each(|one| one.on_shift = false);
-                format!("{crew:?} {:?} {:?}", basics.retired, basics.owner_name)
+                format!(
+                    "{crew:?} {:?} {:?} {:?}",
+                    basics.retired,
+                    basics.owner_name,
+                    b.store.pauses().unwrap()
+                )
             }
             Part::Names => rows("SELECT id, name FROM crew ORDER BY id"),
             Part::Prefs => format!("{:?} {}", basics.prefs, b.store.name_folders().unwrap().ask),

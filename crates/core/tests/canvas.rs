@@ -87,6 +87,51 @@ fn late_steps_are_atomic_and_every_version_can_come_back() {
         Err(CoreError::ChangedSince { .. })
     ));
     assert_eq!(view(None).things.len(), 2);
+
+    // Restoring one shape must not invalidate the choice for another.
+    b.pass(1000);
+    let since = s.now();
+    let mut choices = Vec::new();
+    for (i, name) in ["Box", "Caption"].into_iter().enumerate() {
+        let at = 4 + i as i64 * 2;
+        let edit = |x| json!([{"change":{"thing":name,"to":{"x":x}}}]);
+        choices.push(s.draw(&a.ctx(), drawing(id, at, edit(50))).unwrap().event);
+        s.draw(&owner_ctx(), drawing(id, at + 1, edit(60))).unwrap();
+    }
+    let preview = s.undo_since(&owner_ctx(), a.id, since, None, None).unwrap();
+    let done = s
+        .undo_since(
+            &owner_ctx(),
+            a.id,
+            since,
+            None,
+            Some((&preview.shown, &choices)),
+        )
+        .unwrap();
+    assert_eq!(view(None).things[0].body["x"], 10);
+    s.undo(&owner_ctx(), done.events[0], None).unwrap();
+    assert!(view(None).things.iter().all(|one| one.body["x"] == 60));
+
+    // Two changes to the same shape can reveal an earlier owner edit.
+    b.pass(1000);
+    let since = s.now();
+    let older = s.draw(&a.ctx(), drawing(id, 12, moved(70))).unwrap();
+    s.draw(&owner_ctx(), drawing(id, 13, moved(80))).unwrap();
+    let newer = s.draw(&a.ctx(), drawing(id, 14, moved(90))).unwrap();
+    s.draw(&owner_ctx(), drawing(id, 15, moved(100))).unwrap();
+    let choices = [newer.event, older.event];
+    let apply = |shown: &str| {
+        s.undo_since(&owner_ctx(), a.id, since, None, Some((shown, &choices)))
+            .unwrap()
+    };
+    let first = s.undo_since(&owner_ctx(), a.id, since, None, None).unwrap();
+    let revised = apply(&first.shown);
+    assert!(revised.events.is_empty());
+    b.pass(1000);
+    let back = apply(&revised.shown);
+    assert_eq!(view(None).things[0].body["x"], 60);
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(view(None).things[0].body["x"], 100);
 }
 
 #[test]

@@ -26,26 +26,51 @@ impl Store {
             ctx.request_id = None;
         }
         self.write(&ctx, "undo_since", &(crew, since, before, accept), |tx| {
-            let mut steps = Vec::new();
-            let mut all = tx.record(false, || preview(tx, crew, since, before, &mut steps))?;
-            let Some((_, also)) = accept.filter(|(shown, _)| *shown == all.shown) else {
-                return Ok(all);
-            };
+            let (shown, also) = accept.unwrap_or_default();
             crate::sizes::at_once(also.len(), "changes")?;
             let at = crate::store::newest_event(tx.conn)?;
             let checks = crate::inbox::to_check(tx.conn, false)?;
-            for (event, mark) in steps {
-                if mark.is_some() && !also.contains(&event) {
-                    continue;
+            let mut steps = Vec::new();
+            // First try the list as shown. A choice can reveal an earlier edit by the
+            // owner. In that case roll everything back and show the question it raises.
+            let mut all = tx.record(false, || preview(tx, crew, since, before, &[], &mut steps))?;
+            let apply = |steps: &[(i64, Option<String>)]| {
+                tx.try_record(|| {
+                    for (event, mark) in steps {
+                        if mark.is_some() && !also.contains(event) {
+                            continue;
+                        }
+                        let done = undo(tx, *event, mark.as_deref())?;
+                        if done.events.is_empty() {
+                            return Err(CoreError::Invalid(done.message));
+                        }
+                    }
+                    Ok(())
+                })
+            };
+            let refresh = if shown != all.shown {
+                true
+            } else {
+                match apply(&steps) {
+                    Ok(()) => false,
+                    Err(CoreError::ChangedSince { .. } | CoreError::Invalid(_))
+                        if !also.is_empty() && !tx.conn.is_autocommit() =>
+                    {
+                        true
+                    }
+                    Err(e) => return Err(e),
                 }
-                // Even a choice above can change what an earlier undo would replace.
-                // Never answer a new question on the owner's behalf.
-                let done = undo(tx, event, mark.as_deref())?;
-                if done.events.is_empty() {
-                    return Err(CoreError::Invalid(
-                        "These choices affect each other. Review the changes and try again.".into(),
-                    ));
+            };
+            if refresh {
+                if also.is_empty() {
+                    return Ok(all);
                 }
+                steps.clear();
+                all = tx.record(false, || preview(tx, crew, since, before, also, &mut steps))?;
+                if shown != all.shown {
+                    return Ok(all);
+                }
+                apply(&steps)?;
             }
             all.events = crate::undo_rules::events_of_step(tx.conn, at)?;
             if !all.events.is_empty() {
@@ -61,6 +86,7 @@ fn preview(
     crew: i64,
     since: Ms,
     before: Option<i64>,
+    also: &[i64],
     steps: &mut Vec<(i64, Option<String>)>,
 ) -> Result<UndoAll, CoreError> {
     let (lines, left) = crate::history::by_agent(tx.conn, crew, since, before)?;
@@ -100,6 +126,17 @@ fn preview(
                 continue;
             }
             Err(CoreError::ChangedSince { changed, shown }) => {
+                if also.contains(&event) {
+                    let done = tx.try_record(|| undo(tx, event, Some(&shown)))?;
+                    if done.events.is_empty() {
+                        all.cant.extend(
+                            group
+                                .iter()
+                                .map(|line| (line.clone(), done.message.clone())),
+                        );
+                        continue;
+                    }
+                }
                 for (index, change) in changed.into_iter().enumerate() {
                     let target = group
                         .iter()

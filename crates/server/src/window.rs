@@ -100,6 +100,7 @@ pub(crate) async fn answer(
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
                 | WindowOp::Pauses
+                | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
                 | WindowOp::HasEvent(_)
@@ -1018,56 +1019,64 @@ fn takes_its_time(link: Option<&Link>) {
 pub(crate) async fn ask_pause(
     app: &Arc<App>,
     window: &Window,
+    link: Option<&Link>,
     request_id: uuid::Uuid,
     what: nonlinear_wire::PauseWhat,
     until: Option<i64>,
     resume: bool,
 ) -> Result<Value, Refusal> {
-    use nonlinear_wire::PauseWhat;
-    let target = match &what {
-        PauseWhat::All => "everyone".into(),
-        PauseWhat::Team(prefix) => format!("team {prefix}"),
-        PauseWhat::Account(label) => format!("account {label}"),
-        PauseWhat::Project(id) => format!("project {id}"),
-        PauseWhat::Crew(id) => format!("agent {id}"),
+    takes_its_time(link);
+    let ctx = Ctx {
+        actor: Actor::Owner,
+        session: None,
+        request_id: Some(request_id),
     };
-    if target.len() > 500 || !is_readable_line(&target) {
-        return Err(Refusal::invalid(
-            "Check the name or choose it in Crew and accounts.",
-        ));
-    }
-    let button = if resume { "Resume" } else { "Pause" };
-    let end = if resume {
-        String::new()
-    } else {
-        until.map_or_else(
-            || " until you resume".into(),
-            |at| format!(" until {}", nonlinear_wire::Times::here().at(at)),
-        )
-    };
-    let words =
-        format!("A command asked to change new claims. {button} new claims for {target}{end}?");
-    let turn = app.busy.with_dialog("change new claims")?;
-    let yes = ask(app, window, turn, nothing_first, move |desk, ()| {
-        Ok(json!(desk.yes(&words, button)))
+    // Keep the turn until the reply is saved, so a retry cannot open a second dialog.
+    let turn = Arc::new(app.busy.with_dialog("change new claims")?);
+    let (by, asked) = (ctx.clone(), what.clone());
+    let target = at_the_store(Arc::clone(app), move |app| {
+        if app.store.has_answered(&by)? {
+            return Ok(None);
+        }
+        Ok(Some(app.store.pause_target(&asked, until)?))
     })
     .await?;
-    if yes != json!(true) {
-        return Err(Refusal::forbidden(
-            "The change wasn’t confirmed. Nothing changed.",
-        ));
+    let mut confirmed = None;
+    if let Some((key, name)) = target {
+        if !is_readable_line(&name) {
+            return Err(Refusal::invalid("Choose the name in Crew and accounts."));
+        }
+        let button = if resume { "Resume" } else { "Pause" };
+        let end = if resume {
+            String::new()
+        } else {
+            until.map_or_else(
+                || " until you resume".into(),
+                |at| format!(" until {}", nonlinear_wire::Times::here().at(at)),
+            )
+        };
+        let words =
+            format!("A command asked to change new claims. {button} new claims for {name}{end}?");
+        let yes = ask(
+            app,
+            window,
+            Arc::clone(&turn),
+            nothing_first,
+            move |desk, ()| Ok(json!(desk.yes(&words, button))),
+        )
+        .await?;
+        if yes == json!(true) {
+            confirmed = Some((key, name));
+        }
     }
     at_the_store(Arc::clone(app), move |app| {
-        let ctx = Ctx {
-            actor: Actor::Owner,
-            session: None,
-            request_id: Some(request_id),
-        };
-        if resume {
-            value(app.store.go_on(&ctx, &what))
-        } else {
-            value(app.store.pause(&ctx, &what, until))
-        }
+        let answer = app
+            .store
+            .answer_pause(&ctx, &what, until, resume, confirmed)?;
+        drop(turn);
+        answer
+            .map(|events| json!(events))
+            .ok_or_else(|| Refusal::forbidden("The change wasn’t confirmed. Nothing changed."))
     })
     .await
 }
@@ -1082,7 +1091,7 @@ fn nothing_first(_: &App) -> Result<(), Refusal> {
 async fn ask<T: Send + 'static>(
     app: &Arc<App>,
     window: &Window,
-    turn: AtIt,
+    turn: impl Into<Arc<AtIt>>,
     first: impl FnOnce(&App) -> Result<T, Refusal> + Send + 'static,
     then: impl FnOnce(&dyn Desk, T) -> Result<Value, String> + Send + 'static,
 ) -> Result<Value, Refusal> {
@@ -1094,6 +1103,7 @@ async fn ask<T: Send + 'static>(
         })
         .await??
     };
+    let turn = turn.into();
     let desk = Arc::clone(&window.desk);
     let asked = task::spawn_blocking(move || {
         let answer = then(&*desk, known);

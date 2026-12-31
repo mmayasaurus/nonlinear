@@ -80,6 +80,7 @@ pub(crate) struct Cli {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Ask the Mac to pause new claims. Only the owner can confirm.
+    #[command(after_help = "Example:\n  non pause --all")]
     Pause {
         #[command(flatten)]
         scope: PauseScope,
@@ -88,6 +89,7 @@ pub(crate) enum Command {
         until: Option<nonlinear_wire::Ms>,
     },
     /// Ask the Mac to resume new claims. Only the owner can confirm.
+    #[command(after_help = "Example:\n  non resume --all")]
     Resume {
         #[command(flatten)]
         scope: PauseScope,

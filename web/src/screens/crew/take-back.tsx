@@ -6,7 +6,7 @@ import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
-import type { Sending } from '../../parts/drafts.ts'
+import { letGoOfNo, type Sending } from '../../parts/drafts.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
@@ -37,6 +37,7 @@ export interface TakeBackProps {
   /** Looks again. */
   onAgain: () => void
   onOlder?: () => void
+  onNewest?: (() => void) | undefined
   saving: Sending
   /** The numbers of the changes that go back: only those that were shown. */
   onTakeBack: (events: number[]) => void
@@ -48,7 +49,8 @@ export interface TakeBackProps {
 const OWN = 'own'
 
 /** Show the changes first. Only a press on Undo takes them back. */
-export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder, saving: { isSaving, refused }, onTakeBack, onClose, returnTo, off }: TakeBackProps) {
+export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder, onNewest, saving, onTakeBack, onClose, returnTo, off }: TakeBackProps) {
+  const { isSaving, refused } = saving
   const now = useNow()
   const [own, setOwn] = useState<OwnTimeValue | null>(null)
   /** Those that somebody has changed since, and that shall go back anyway. */
@@ -56,16 +58,25 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
   const [last, setLast] = useState(all)
   if (last !== all) {
     setLast(all)
-    setAlso(new Set())
+    setAlso(new Set(all?.moved_on.map(({ event }) => event).filter((event) => also.has(event))))
   }
   const inside = useRef<HTMLDivElement>(null)
   const { name } = crew
   const back = all?.back ?? []
-  const events = [...new Set([...back.map(({ event }) => event), ...(all?.moved_on ?? []).filter(({ event }) => also.has(event)).map(({ event }) => event)])]
+  // Undo takes a whole call back. Its fields and shapes share one choice.
+  const choices = new Map<number, UndoAll['moved_on']>()
+  for (const one of all?.moved_on ?? []) {
+    const group = choices.get(one.event)
+    if (group) group.push(one)
+    else choices.set(one.event, [one])
+  }
+  const events = [...back.map(({ event }) => event), ...[...choices.keys()].filter((event) => also.has(event))]
   // The yes is about what is shown. Agents go on working, and the list changes with that.
   const { begins, isStill } = useRestsForNewWords(JSON.stringify([since, all, events]))
   const close = () => {
-    if (!isSaving || off !== undefined) onClose()
+    if (isSaving && off === undefined) return
+    letGoOfNo(saving)
+    onClose()
   }
   const isNothing = all !== undefined && back.length + all.moved_on.length + all.cant.length === 0
   return (
@@ -95,6 +106,7 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
     >
       <div className="take-back" ref={inside} tabIndex={-1}>
         <Since name={name} portrait={crew.portrait} since={since} now={now} own={own} onOwn={setOwn} onSince={onSince} off={off} />
+        {onNewest && <Button look="text" isDisabled={isSaving} onPress={onNewest}>Back to newest</Button>}
         <div role="status" className="take-back-says">
           {all === undefined && trouble === undefined && <p>{`Looking at what ${name} changed…`}</p>}
           {isNothing && <p>{`${name} has changed nothing since then.`}</p>}
@@ -106,26 +118,37 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
         {all && back.length > 0 && <GoesBack lines={back} />}
         {all && all.moved_on.length > 0 && (
           <section>
-            <h3>{`Changed again since then, ${String(all.moved_on.length)}`} <small>You choose</small></h3>
+            <h3>{`Changed again since then, ${String(choices.size)}`} <small>You choose</small></h3>
             <ul className="there-card take-back-moved">
-              {all.moved_on.map((one, index) => {
-                const { what, said, keep, back: put } = movedOn(one, name, now)
+              {[...choices].map(([event, group]) => {
+                const first = group[0]
+                if (!first) return null
+                const { what, keep, back: put } = movedOn(first, name, now)
+                const several = group.length > 1
                 return (
-                  <li key={`${String(one.event)}-${String(index)}`}>
-                    <span className="take-back-issue">{one.issue}</span>
+                  <li key={event}>
+                    <span className="take-back-issue">{first.issue}</span>
                     <div>
-                      <p><Words>{what}</Words></p>
-                      <small><Words>{said}</Words></small>
-                      {one.together && <p>These changes go back together.</p>}
-                      {one.together?.map((line) => (
+                      {group.map((one, index) => {
+                        const words = movedOn(one, name, now)
+                        return <div key={index}>
+                          <p><Words>{one.changed.field === null ? one.changed.what : words.what}</Words></p>
+                          <small><Words>{words.said}</Words></small>
+                        </div>
+                      })}
+                      {(several || first.together) && <p>These changes go back together.</p>}
+                      {first.together?.map((line) => (
                         <p key={line.event}><Words>{[line.issue, pastInWords(line)].filter(Boolean).join(' · ')}</Words></p>
                       ))}
                     </div>
                     <Segments
-                      label={`${what}${one.issue === null ? '' : ` of ${one.issue}`}`}
-                      choices={[{ id: 'keep', name: keep }, { id: 'back', name: put }]}
-                      value={also.has(one.event) ? 'back' : 'keep'}
-                      onChange={(to) => { setAlso(new Set(to === 'back' ? [...also, one.event] : [...also].filter((event) => event !== one.event))) }}
+                      label={`${several ? 'Changes' : what}${first.issue === null ? '' : ` of ${first.issue}`}`}
+                      choices={[{ id: 'keep', name: several ? 'Keep changes' : keep }, { id: 'back', name: several ? 'Restore changes' : put }]}
+                      value={also.has(event) ? 'back' : 'keep'}
+                      onChange={(to) => {
+                        saving.changed?.()
+                        setAlso(new Set(to === 'back' ? [...also, event] : [...also].filter((id) => id !== event)))
+                      }}
                     />
                   </li>
                 )

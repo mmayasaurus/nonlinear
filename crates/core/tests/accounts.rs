@@ -489,7 +489,27 @@ fn the_usual_sign_in_goes_out_of_the_list_and_comes_back() {
         let new = new(label, program, own_key);
         b.store.add_account(&owner_ctx(), &new, "x")
     };
+    let label = b
+        .store
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.which() == GEMINI)
+        .unwrap()
+        .label;
+    b.store
+        .pause(
+            &owner_ctx(),
+            &nonlinear_wire::PauseWhat::Account(label),
+            None,
+        )
+        .unwrap();
+    let paused = newest_event(&b);
     remove(&b, GEMINI, &[]).unwrap();
+    assert_eq!(
+        kinds(&events_after(&b, paused)),
+        ["owner.pause", "account.remove"]
+    );
     remove(&b, CLAUDE, &[]).unwrap();
     assert_eq!(b.store.removed_accounts().unwrap(), []);
     assert_eq!(labels(&b), [(None, "Codex".into())]);
@@ -503,6 +523,7 @@ fn the_usual_sign_in_goes_out_of_the_list_and_comes_back() {
         None
     );
     assert_eq!(kinds(&events_after(&b, at)), ["account.add"]);
+    assert!(b.store.pauses().unwrap().is_empty());
     assert!(invalid(add_new("Two", AiProgram::Antigravity, false)).contains("whole Mac"));
     assert_eq!(add_new("GLM", AiProgram::Claude, true).unwrap(), Some(1));
     // The list has one of that program again, so the next one is a new one.

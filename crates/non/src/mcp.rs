@@ -307,9 +307,8 @@ fn work(
     until: Instant,
 ) -> Came {
     let mut came = asked(all, agent, name, given, said, until).unwrap_or_else(Came::from);
-    // A command says it with its exit code. The sentence for somebody who was retired says
-    // it itself.
-    if came.code == STAND_DOWN && !came.retired {
+    // A command says it with its exit code. A pause or retirement says it in the reply.
+    if came.code == STAND_DOWN && !came.retired && !came.text.starts_with("STAND DOWN. ") {
         came.text.insert_str(0, "STAND DOWN\n");
     }
     came

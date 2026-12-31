@@ -161,7 +161,7 @@ pub(crate) fn as_seen(
     }
 }
 
-fn labels(tx: &Tx, issue: &Thing) -> Result<Labels, CoreError> {
+pub(crate) fn labels(tx: &Tx, issue: &Thing) -> Result<Labels, CoreError> {
     Labels::on(tx.conn, On::Issue(issue.id), issue.as_issue().team)
 }
 

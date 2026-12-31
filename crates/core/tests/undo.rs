@@ -1377,9 +1377,12 @@ fn a_waiting_pass_did_not_change_the_lines() {
         .unwrap();
     assert_eq!(row(&b, &other).priority, 0);
     assert_eq!(comments() + 1, before, "{all:?}");
-    undo(&b, back.events[0]).unwrap();
+    let undone = undo(&b, back.events[0]).unwrap();
     assert_eq!(row(&b, &other).priority, 1);
     assert_eq!(comments(), before);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(row(&b, &other).priority, 0);
+    assert_eq!(comments() + 1, before);
 }
 
 #[test]
@@ -1437,7 +1440,15 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     undo(&b, done.events[0]).unwrap();
     assert_eq!(row(&b, &first).priority, 2);
     let again = preview();
-    let both = apply(&again.shown, &[again.moved_on[0].event]);
+    let both = apply(
+        &again.shown,
+        &[again
+            .moved_on
+            .iter()
+            .find(|one| one.issue.as_ref() == Some(&second))
+            .unwrap()
+            .event],
+    );
     assert_eq!(row(&b, &second).priority, 0);
     undo(&b, both.events[0]).unwrap();
     assert_eq!(row(&b, &first).priority, 2);
@@ -1454,4 +1465,45 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     assert_eq!(row(&b, &first).priority, 0);
     undo(&b, taken.events[0]).unwrap();
     assert_eq!(row(&b, &first).priority, 4);
+
+    let fourth = b.issue("Fourth");
+    b.store.claim(&a.ctx(), &fourth, false, &[]).unwrap();
+    let priority = change(a.ctx(), &fourth, 0, 1);
+    undo(&b, change(a.ctx(), &fourth, 1, 2)).unwrap();
+    let label = |ctx: Ctx, diff| {
+        b.store
+            .edit(
+                &ctx,
+                &[edit(issue(&fourth), Field::Labels, json!(null), diff)],
+            )
+            .unwrap()[0]
+    };
+    let added = label(a.ctx(), add(json!(["bug"])));
+    label(a.ctx(), common::edits::remove(json!(["bug"])));
+    label(owner_ctx(), add(json!(["bug"])));
+    let again = preview();
+    let offered = |id| again.moved_on.iter().any(|one| one.event == id);
+    assert_eq!((offered(priority), offered(added)), (true, true));
+    let back = apply(&again.shown, &[priority, added]);
+    assert_eq!(row(&b, &fourth).priority, 0);
+    assert!(row(&b, &fourth).labels.is_empty());
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(row(&b, &fourth).priority, 1);
+    assert_eq!(row(&b, &fourth).labels.len(), 1);
+
+    // The second choice reveals another value the owner picked in between.
+    let fifth = b.issue("Fifth");
+    b.store.claim(&a.ctx(), &fifth, false, &[]).unwrap();
+    let older = change(a.ctx(), &fifth, 0, 1);
+    change(owner_ctx(), &fifth, 1, 2);
+    let newer = change(a.ctx(), &fifth, 2, 3);
+    change(owner_ctx(), &fifth, 3, 4);
+    let choices = [older, newer];
+    let revised = apply(&preview().shown, &choices);
+    assert!(revised.events.is_empty());
+    assert_eq!(row(&b, &fifth).priority, 4);
+    let taken = apply(&revised.shown, &choices);
+    assert_eq!(row(&b, &fifth).priority, 0);
+    undo(&b, taken.events[0]).unwrap();
+    assert_eq!(row(&b, &fifth).priority, 4);
 }

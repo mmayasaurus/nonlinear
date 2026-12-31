@@ -481,6 +481,7 @@ impl Store {
                 }
                 (None, _) => kept.set_usual(which.program, &account.label, false),
             }
+            crate::pause::removed_account(tx, key(which))?;
             kept.save(tx.conn)?;
             let was = said(which, &account.label);
             tx.event("account.remove", None, was, Value::Null)?;

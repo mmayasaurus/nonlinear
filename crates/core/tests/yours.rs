@@ -201,6 +201,18 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
     b.store
         .set_field(&agent.ctx(), &id, "Size", Some("small"))
         .unwrap();
+    let preview = || {
+        b.store
+            .undo_since(&owner_ctx(), agent.id, 0, None, None)
+            .unwrap()
+    };
+    let shown = preview();
+    assert!(shown.back.iter().any(|one| one.what == "issue.own"));
+    let taken = b
+        .store
+        .undo_since(&owner_ctx(), agent.id, 0, None, Some((&shown.shown, &[])))
+        .unwrap();
+    b.store.undo(&owner_ctx(), taken.events[0], None).unwrap();
     let edit = |from: &str, to: &str| {
         serde_json::from_value(json!({"what":{"issue":id},"changes":[{"field":"own","from":{(key.to_string()):from},"to":{(key.to_string()):to}}]})).unwrap()
     };
@@ -221,6 +233,29 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
             .contains("unmistakable")
     );
     assert_eq!(b.store.search("unmistakable", 10).unwrap().len(), 1);
+    b.store
+        .edit(&owner_ctx(), &[edit("unmistakable", "small")])
+        .unwrap();
+    let again = preview();
+    let choice = again.moved_on[0].event;
+    let taken = b
+        .store
+        .undo_since(
+            &owner_ctx(),
+            agent.id,
+            0,
+            None,
+            Some((&again.shown, &[choice])),
+        )
+        .unwrap();
+    b.store.undo(&owner_ctx(), taken.events[0], None).unwrap();
+    assert_eq!(
+        b.store.view_issue(&id).unwrap().fields.unwrap()[&key.to_string()].by,
+        "owner"
+    );
+    b.store
+        .edit(&owner_ctx(), &[edit("small", "unmistakable")])
+        .unwrap();
     let key = key.to_string();
     let kind = TrashKind::OwnField;
     trash(&b, kind, &key);
