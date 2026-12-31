@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
-import { crewOf, emptyDraft, intoTeam, isEmpty, oneLine, pastedLines, toNewIssue, type IssueDraft } from './draft.ts'
+import { crewOf, emptyDraft, intoTeam, isEmpty, oneLine, pastedLines, toNewIssue, withTemplate, type IssueDraft } from './draft.ts'
 
 const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
 const team = (id: number, prefix: string, statuses: TeamView['statuses']): TeamView => ({
@@ -45,6 +45,19 @@ test('the server gets the words without the spaces around them, and labels by th
     parent: 'TST-1', labels: ['label 1', 'Size › label 3'], done_means: ['It is said'], touches: [], outside: false,
     status: full.status, owners: full.owners, starts_on: full.startsOn, due_on: full.dueOn, files: full.files,
   })
+})
+
+test('switching templates replaces only untouched defaults and keeps the author’s work', () => {
+  const known = { labels, crew: [], projects: [] }
+  const one = { id: 1, name: 'First', team: 'TST', shape: {
+    title: 'Default', description: 'Steps', kind: 'Defect', priority: 2, project: null, owner: 'owner',
+    labels: ['label 2'], done_means: ['First check'], default_for: 'both' as const,
+  } }
+  const first = withTemplate({ ...full, description: '' }, one, known)
+  const edited = { ...first.after, description: 'Steps I wrote' }
+  const next = withTemplate(edited, { ...one, id: 2, shape: { ...one.shape, kind: 'Fix', done_means: ['Second check'] } }, known, first)
+  expect(next.after).toMatchObject({ title: full.title, description: edited.description, kind: 'Fix', files: full.files, owners: full.owners })
+  expect(toNewIssue(next.after, labels).done_means).toEqual(['It is said', 'Second check'])
 })
 
 test('a draft with two labels of a pick-one group sends the last choice, in either order', () => {

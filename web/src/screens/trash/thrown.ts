@@ -79,6 +79,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
       return `File${there}${holds.versions > 1 ? `, ${counted(holds.versions, 'version')}` : ''}`
     case 'comment':
       return `Comment${there}${author === null ? '' : `, by ${who(author) ?? ''}`}`
+    case 'template':
+      return 'Issue template'
     case 'label': {
       // Issues have it, and projects can have it too.
       const has = [issues > 0 && counted(issues, 'issue'), holds.projects > 0 && counted(holds.projects, 'project')].filter(

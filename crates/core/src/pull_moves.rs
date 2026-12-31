@@ -221,6 +221,13 @@ fn moved_by_hand(conn: &Connection, issue: i64) -> Result<(Option<Ms>, bool), Co
     Ok(at.optional()?.unwrap_or_default())
 }
 
+pub(crate) fn merged_in_triage(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    let (by_hand, restored) = moved_by_hand(conn, issue)?;
+    Ok(those_that_count(conn, issue, by_hand, restored)?
+        .iter()
+        .any(|(what, _)| *what == Counts::Merged))
+}
+
 /// How each pull request that finishes an issue counts, and its number, in the repositories that
 /// move it.
 ///

@@ -110,7 +110,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const copy = madeUp ?? basics.copy
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
-  const offered = useMemo(() => (isStill ? built.filter(({ makes }) => makes !== true) : built), [built, isStill])
+  const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const offered = useMemo(() => built.filter(({ makes, address }) => (!isStill || !makes) && (address !== '/triage' || hasTriage)), [built, isStill, hasTriage])
 
   // ---- The team that the sidebar shows ----
 
@@ -418,10 +419,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     // From a screen that stands alone, such as the first start, only the screen leads on.
     if (isAlone) return false
-    const line = offered.find(({ key }) => key === does)
+    const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
-    go.to(leads)
+    go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
     return true
   }
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)

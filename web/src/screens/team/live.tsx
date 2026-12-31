@@ -19,6 +19,10 @@ import { isAt, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
+import { LiveTemplates, useTemplates } from '../templates/live.tsx'
+import { TriageSettings } from '../triage/live.tsx'
+import { More } from './planning.tsx'
+import { Problem } from '../panes/sending.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
 import { nameOfGone } from './gone.ts'
@@ -34,15 +38,16 @@ import './settings.css'
 // The settings of a team, and adding one, with what the store has.
 
 /** The pages, in the order of their tabs. The list of screens names them too. */
-export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' } as const
+export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', templates: 'Templates', proof: 'Proof', github: 'GitHub' } as const
 
 export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   if (!team) return null
-  const tabs = Object.entries(teamPages).map(([id, name]) => ({
+  const tabs = Object.entries(teamPages).filter(([id]) => id !== 'templates').map(([id, name]) => ({
     id,
     name,
     href: addressOf('/team/:team/settings/:page?', { team: team.prefix, ...(id !== 'general' && { page: id }) }),
   }))
+  if (page === 'templates') return <TemplatesPage key={team.prefix} team={team} tabs={tabs} />
   return (
     <div className="screen">
       <div className="screen-inside">
@@ -91,6 +96,10 @@ function Page({ team, page }: { team: TeamView; page: string }) {
   return <GeneralPage team={team} />
 }
 
+function TemplatesPage({ team, tabs }: Pick<React.ComponentProps<typeof LiveTemplates>, 'team' | 'tabs'>) {
+  return <LiveTemplates team={team} tabs={tabs} counts={useCounts(team.prefix)} />
+}
+
 function ProofPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const off = useNotNow()
@@ -105,24 +114,34 @@ function ProofPage({ team }: { team: TeamView }) {
     const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
-  return <Proof team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
+  return <Proof triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {
-  return useAnswer({ window: { in_settings: { team } } }, { anyIssue: true, parts: ['teams', 'labels'] }).answer
+  return useAnswer({ window: { in_settings: { team } } }, { anyIssue: true, parts: ['teams', 'labels', 'trash'] })
 }
 
 function GeneralPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const go = useGo()
   const off = useNotNow()
+  const { answer, problem } = useTemplates(team.prefix)
+  const counts = useCounts(team.prefix)
   const [isAsking, setAsking] = useState(false)
   const close = () => {
     setAsking(false)
   }
   return (
     <>
-      <General {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
+      <General planning={<>
+        <TriageSettings team={team} counts={counts} />
+        {answer && <More templates={{
+          href: addressOf('/team/:team/settings/:page?', { team: team.prefix, page: 'templates' }),
+          count: answer.length,
+          for_agents: answer.filter(({ shape }) => shape.default_for === 'agents' || shape.default_for === 'both').length,
+        }} />}
+        {problem && <li><Problem>{problem}</Problem></li>}
+      </>} {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
       {isAsking && (
         <PuttingInTrash
           what={{ kind: 'team', id: team.prefix }}
@@ -140,7 +159,7 @@ function GeneralPage({ team }: { team: TeamView }) {
 function StatusesPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const off = useNotNow()
-  const counts = useCounts(team.prefix)
+  const counts = useCounts(team.prefix).answer
   return <Statuses {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
 }
 
@@ -148,7 +167,7 @@ function LabelsPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const off = useNotNow()
   const basics = useBasics()
-  const counts = useCounts(team.prefix)
+  const counts = useCounts(team.prefix).answer
   const labels = useMemo(() => basics.labels.filter((one) => one.team === null || one.team === team.prefix), [basics.labels, team.prefix])
   /** By number: its name and its group can be others while the question is open. */
   const [asking, setAsking] = useState<{ what: 'join' | 'trash'; label: number } | null>(null)

@@ -13,6 +13,10 @@ export type Notice = {
  */
 notes?: Array<[number, number]>, 
 /**
+ * Triage comments to acknowledge after the reply arrives.
+ */
+triage?: Array<number>, 
+/**
  * One line for the agent. Empty if the answer that it comes with says all of it
  * already: then it is only there to be marked as heard.
  */

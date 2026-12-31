@@ -91,6 +91,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
+        Op::Templates { .. } => ("templates", Looks),
+        Op::Owner(OwnerOp::SaveTemplate { .. }) => ("save template", Owner),
+        Op::Triage { .. } => ("triage", Looks),
+        Op::Judge { .. } => ("judge", Works),
+        Op::Submit { .. } => ("submit", Works),
+        Op::Owner(OwnerOp::TriageRule { .. }) => ("set triage rule", Owner),
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
@@ -1039,6 +1045,27 @@ impl Asked<'_> {
                 *held = next.held;
                 value(Ok(next.items))
             }
+            Op::Templates { team } => value(store.templates(team.as_deref())),
+            Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
+            Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
+            Op::Submit {
+                issue,
+                anyway,
+                blocked_by,
+                template,
+            } => {
+                for file in &issue.files {
+                    store.outside_chats(&file.sha, Some(ctx.actor))?;
+                }
+                value(store.file_with_template(
+                    ctx,
+                    issue,
+                    anyway,
+                    &blocked_by,
+                    template.as_deref(),
+                    None,
+                ))
+            }
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
@@ -1216,6 +1243,12 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         let keys = &self.app.keys;
         match op {
+            OwnerOp::SaveTemplate { from, to } => {
+                value(store.save_template(ctx, from.as_ref(), &to))
+            }
+            OwnerOp::TriageRule { team, from, to } => {
+                value(store.set_triage_rule(ctx, &team, &from, &to))
+            }
             OwnerOp::AddTeam { prefix, name } => value(store.add_team(ctx, &prefix, &name)),
             OwnerOp::AddTeamLike { prefix, name, like } => {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
@@ -1291,6 +1324,7 @@ impl Asked<'_> {
                 value(store.join_labels(ctx, from, into, seen.as_deref()))
             }
             OwnerOp::FileIssue {
+                template,
                 issue,
                 anyway,
                 blocked_by,
@@ -1300,7 +1334,7 @@ impl Asked<'_> {
                         store.outside_chats(&file.sha, Some(ctx.actor))?;
                     }
                 }
-                value(store.file(ctx, issue, anyway, &blocked_by))
+                value(store.file_with_template(ctx, issue, anyway, &blocked_by, None, template))
             }
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),

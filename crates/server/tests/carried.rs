@@ -64,7 +64,11 @@ fn seen_by(op: &Op) -> fn() {
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
-        Op::Create { .. } => a_new_issue,
+        Op::Templates { .. }
+        | Op::Triage { .. }
+        | Op::Judge { .. }
+        | Op::Submit { .. }
+        | Op::Create { .. } => a_new_issue,
         Op::CreateMany { .. } => a_pasted_list,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
         Op::Comment { .. } | Op::Handoff { .. } | Op::Stuck { .. } | Op::Resolve { .. } => {
@@ -98,6 +102,7 @@ fn seen_by(op: &Op) -> fn() {
                 what_is_added_to_a_team
             }
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
+            OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
             OwnerOp::FileIssue { .. } => a_new_issue,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
@@ -506,7 +511,21 @@ async fn a_new_issue() {
     assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 2);
     // The window files it with the owner's own call, and hears which event to take back.
     // What it waits for comes with it.
+    let template = nonlinear_wire::IssueTemplate {
+        team: Some("OTH".into()),
+        name: "Report".into(),
+        ..Default::default()
+    };
+    let saved: nonlinear_wire::SavedTemplate = owner(
+        &s,
+        OwnerOp::SaveTemplate {
+            from: None,
+            to: template,
+        },
+    )
+    .await;
     let op = OwnerOp::FileIssue {
+        template: Some(saved.id),
         issue: NewIssue {
             title: "For the window".into(),
             files: Vec::new(),
@@ -516,6 +535,11 @@ async fn a_new_issue() {
         blocked_by: vec![id.clone()],
     };
     let filed: Filed = owner(&s, op).await;
+    assert_eq!(filed.template, Some(saved.id));
+    assert_eq!(
+        s.one::<i64>("SELECT template_id FROM issues WHERE template_id IS NOT NULL"),
+        saved.id
+    );
     assert_eq!(view(&s, &filed.id).await.blocked_by, [id.as_str()]);
     let event: i64 = s.one("SELECT max(id) FROM events WHERE kind = 'issue.create'");
     assert_eq!(
@@ -556,6 +580,48 @@ async fn a_new_issue() {
     assert_eq!(refused(&s, &a, again(false)).await, "likely_duplicate");
     let made: String = ask(&s, &a, again(true)).await;
     assert_eq!(view(&s, &made).await.title, "The title");
+
+    // The reviewer acts on another agent's finding, using the same queue as the window.
+    let reviewer = s.agent("agent-b").await;
+    change(&s, "UPDATE statuses SET hidden=0 WHERE kind='triage'");
+    let team = Some("OTH".to_string());
+    let queue: nonlinear_wire::Triage = ask(&s, &reviewer, Op::Triage { team: team.clone() }).await;
+    let from = queue.rules["OTH"].clone();
+    let _: Vec<i64> = owner(
+        &s,
+        OwnerOp::TriageRule {
+            team: "OTH".into(),
+            to: nonlinear_wire::TriageRule {
+                sorted_by: Some(s.one("SELECT id FROM crew WHERE name='agent-b'")),
+                ..from.clone()
+            },
+            from,
+        },
+    )
+    .await;
+    let all: Vec<nonlinear_wire::IssueTemplate> =
+        ask(&s, &a, Op::Templates { team: team.clone() }).await;
+    let finding: Filed = ask(
+        &s,
+        &a,
+        Op::Submit {
+            issue: NewIssue {
+                team,
+                ..plain("A finding")
+            },
+            template: Some(all[0].name.clone()),
+            anyway: true,
+            blocked_by: vec![],
+        },
+    )
+    .await;
+    assert!(finding.in_triage);
+    let review = Op::Judge {
+        ids: vec![finding.id.clone()],
+        verdict: nonlinear_wire::TriageAnswer::Take { to: "To do".into() },
+    };
+    let _: Vec<i64> = ask(&s, &reviewer, review).await;
+    assert_eq!(view(&s, &finding.id).await.status_kind, "todo");
 }
 
 #[tokio::test]
@@ -1494,6 +1560,7 @@ async fn a_question_and_its_answers() {
     // One about something else leaves it due.
     let nothing = Notice {
         notes: Vec::new(),
+        triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
@@ -2669,6 +2736,7 @@ async fn what_the_owner_is_told() {
         ask(&s, &window, Op::Window(inbox)).await
     };
     let two = Numbers {
+        triage: 0,
         waiting: 2,
         unread: 2,
     };
@@ -2725,6 +2793,7 @@ async fn what_the_owner_is_told() {
     let marked: u32 = ask(&s, &window, read(ReadLines::All { page_at })).await;
     assert_eq!(marked, 1);
     let none = Numbers {
+        triage: 0,
         waiting: 2,
         unread: 0,
     };

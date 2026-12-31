@@ -33,6 +33,8 @@ import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
+import { crewOf } from '../new/draft.ts'
+import { useSaveTemplate } from '../templates/live.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
@@ -102,7 +104,7 @@ const types = ['bug', 'feature', 'chore', 'docs']
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 const unique = (all: readonly (string | null)[]) => [...new Set(all)].filter((one) => one !== null)
 
-function useChoices({ team: prefix }: IssueView): Choices {
+export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
   const { teams, labels, projects } = useBasics()
   const rows = useRows({ team: prefix })
   return useMemo(() => {
@@ -145,7 +147,7 @@ const PAGE = 50
 const MOST_LINES = 1_000
 
 /** Issues to tie this one to. `null` while they are looked for. */
-function useFound(typed: string): readonly FoundIssue[] | null {
+export function useFound(typed: string, initial?: readonly FoundIssue[] | null): readonly FoundIssue[] | null {
   const store = useStore()
   const words = typed.trim()
   const [found, setFound] = useState<{ for: string; all: readonly FoundIssue[] }>()
@@ -170,6 +172,7 @@ function useFound(typed: string): readonly FoundIssue[] | null {
     }
   }, [store, words])
   const rows = useRows()
+  if (words === '' && initial !== undefined) return initial
   if (words === '') return rows.filter(({ finished_at }) => finished_at === null).toSorted((one, other) => other.updated_at - one.updated_at).slice(0, 20)
   return found?.for === words ? found.all : null
 }
@@ -204,6 +207,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const go = useGo()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
+  const saveTemplate = useSaveTemplate()
   const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
@@ -409,6 +413,13 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           else changeTie(tie(id, kind as TieKind | 'duplicated_by', other, 'unrelate'))
         }}
         onMoveTeam={teams.length > 1 ? () => { setMoving(true) } : undefined}
+        onSaveTemplate={issue.outside ? undefined : (name) => saveTemplate(null, {
+          id: 0, team: issue.team, name, shape: {
+            title: issue.title, description: issue.description, done_means: issue.done_means.map((line) => line.text),
+            kind: issue.type, priority: issue.priority, project: issue.project, labels: issue.labels,
+            owner: issue.owners.find((name) => name === 'owner' || crewOf(everybody, issue.team).some((one) => one.name === name)) ?? null, default_for: 'nobody',
+          },
+        })}
         onCopyMarkdown={() => {
           copyLater(id, store.call({ window: { as_text: { id } } }))
         }}

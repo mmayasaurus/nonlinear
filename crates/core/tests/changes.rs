@@ -369,7 +369,7 @@ fn changes_name_each_issue_once() {
     below.parent = Some(one.clone());
     let mut child = String::new();
     let made = after(&b, || child = create(&b, below));
-    assert_eq!(made, only(&[&one, &child]));
+    assert_eq!(made, with_inbox(&[&one, &child]));
     assert_eq!(
         after(&b, || set(&child, "done")),
         with_inbox(&[&one, &child])
@@ -1686,6 +1686,103 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     seen.insert("backup.not_copied".into());
     seen.insert("backup.second_folder".into());
 
+    let rule = nonlinear_wire::TriageRule {
+        needs: vec![],
+        agents_wait: true,
+        sorted_by: None,
+    };
+    let lines = said(b, || {
+        drop(
+            b.store
+                .set_triage_rule(
+                    &owner_ctx(),
+                    "TST",
+                    &rule,
+                    &nonlinear_wire::TriageRule {
+                        needs: vec![],
+                        agents_wait: false,
+                        sorted_by: None,
+                    },
+                )
+                .unwrap(),
+        )
+    });
+    assert_eq!(lines[0].1, "team.triage");
+    seen.insert(lines[0].1.clone());
+    seed(
+        b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let waiting = b.issue("Waiting");
+    b.store
+        .set_status(&owner_ctx(), &waiting, "triage")
+        .unwrap();
+    let lines = said(b, || {
+        drop(
+            b.store
+                .judge(
+                    &owner_ctx(),
+                    &[waiting],
+                    &nonlinear_wire::TriageAnswer::PutAway {
+                        until: None,
+                        from: None,
+                    },
+                )
+                .unwrap(),
+        )
+    });
+    assert_eq!(lines[0].3.as_deref(), Some("Until the next update"));
+    seen.insert(lines[0].1.clone());
+
+    let agent = Ctx {
+        actor: Actor::Crew(1),
+        session: None,
+        request_id: None,
+    };
+    let mut new = new_issue("Question in Triage");
+    new.outside = true;
+    let id = b.store.create_issue(&agent, new, true).unwrap();
+    b.store
+        .judge(
+            &owner(),
+            &[id],
+            &nonlinear_wire::TriageAnswer::AskBack {
+                question: "Which day?".into(),
+                from: None,
+            },
+        )
+        .unwrap();
+    let notice = b.store.notice_for(1).unwrap().unwrap();
+    assert!(notice.line.contains("Which day?"));
+    let lines = said(b, || b.store.told(1, &notice).unwrap());
+    assert_eq!(lines[0].1, "triage.told");
+    seen.insert(lines[0].1.clone());
+    let template = nonlinear_wire::IssueTemplate {
+        name: "Bug".into(),
+        ..Default::default()
+    };
+    let lines = said(b, || {
+        drop(
+            b.store
+                .save_template(&owner_ctx(), None, &template)
+                .unwrap(),
+        )
+    });
+    seen.insert(lines[0].1.clone());
+    let id = b.store.templates(None).unwrap()[0].id.to_string();
+    let lines = said(b, || {
+        b.store
+            .trash(&owner_ctx(), TrashKind::Template, &id)
+            .unwrap()
+    });
+    seen.insert(lines[0].1.clone());
+    let lines = said(b, || {
+        b.store
+            .put_back(&owner_ctx(), TrashKind::Template, &id)
+            .unwrap()
+    });
+    seen.insert(lines[0].1.clone());
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

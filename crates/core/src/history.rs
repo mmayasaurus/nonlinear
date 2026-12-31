@@ -640,6 +640,40 @@ fn words(
             .zip(text("kind"))
             .map(|(n, k)| format!("Kept {n} of {k}")),
         "link.add" => return link(conn, number("link")),
+        "issue.snooze" if !side.is_null() => Some(text("until").map_or_else(
+            || "Until the next update".into(),
+            |day| format!("Until {day}"),
+        )),
+        "template.save" => return its(text("name"), Text::Own),
+        "team.triage" => {
+            let rule = &side["rule"];
+            let intake = if rule["agents_wait"] == true {
+                "Agent findings wait"
+            } else {
+                "Agent findings skip Triage"
+            };
+            let who = match rule["sorted_by"].as_i64() {
+                Some(id) => format!("you and {}", name_of(conn, id)?),
+                None => "only you".into(),
+            };
+            let needs = rule["needs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|field| match field.as_str()? {
+                    "type" => Some("Type"),
+                    "priority" => Some("Priority"),
+                    "project" => Some("Project"),
+                    "done_means" => Some("Done means"),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let mut words = format!("{intake} · {who}");
+            if !needs.is_empty() {
+                words.push_str(&format!(" · Required for To do: {}", needs.join(", ")));
+            }
+            Some(words)
+        }
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
@@ -711,7 +745,7 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
+        "triage.told" | "ask.told" | "claim.told" | "room.told" | "crew.key" => crew()?,
         "room.say" => number("message").map(|id| format!("Message m{id}")),
         "room.list" => text("issue"),
         "room.read" => number("count")

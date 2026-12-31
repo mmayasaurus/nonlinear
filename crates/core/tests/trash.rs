@@ -234,6 +234,21 @@ fn the_trash_says_what_a_person_wants_to_know() {
     assert_eq!((holds.open_issues, holds.finished_issues), (1, 1));
 }
 
+fn template(b: &Bench, name: &str) -> i64 {
+    b.store
+        .save_template(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::IssueTemplate {
+                team: Some("TST".into()),
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id
+}
+
 #[test]
 fn putting_back_restores_every_link() {
     let b = Bench::quick();
@@ -293,6 +308,7 @@ fn putting_back_restores_every_link() {
     let plain = common::plain_look();
     let look = b.store.save_look(&owner_ctx(), "Mine", &plain).unwrap();
     let font = common::own_font(&b);
+    let form = template(&b, "Bug");
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -325,6 +341,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Note, note.to_string()),
         (TrashKind::Look, look.to_string()),
         (TrashKind::Font, font.to_string()),
+        (TrashKind::Template, form.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -1885,6 +1902,7 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("snoozed", "whose until"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -2012,6 +2030,7 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(stays.is_subset(&found));
 
     // One of everything, in one team.
+    template(&b, WORD);
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];

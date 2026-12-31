@@ -1,4 +1,5 @@
 import { CanvasScreen } from './canvas/live.tsx'
+import { LiveTriage, useTriageCount } from './triage/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
 import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
@@ -43,6 +44,7 @@ export const screens: readonly Line[] = [
   { address: '/rooms', name: 'Rooms', place: 'news', icon: 'rooms', useCount: useUnreadRooms, screen: LiveRooms },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
+  { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {

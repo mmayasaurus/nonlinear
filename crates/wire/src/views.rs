@@ -369,6 +369,9 @@ pub struct Notice {
     /// A note and the last reply heard, or zero for the original note.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<(i64, i64)>,
+    /// Triage comments to acknowledge after the reply arrives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triage: Vec<i64>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,

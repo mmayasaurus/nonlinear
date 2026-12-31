@@ -190,6 +190,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Link => ["link", "links", "link"],
         TrashKind::File => ["attachment", "attachments", "file"],
         TrashKind::Project => ["project", "projects", "project"],
+        TrashKind::Template => ["template", "templates", "template"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
         TrashKind::Crew => ["crew", "crew", "crew member"],
@@ -256,7 +257,7 @@ impl Binned {
             TrashKind::Link => "title, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::File => "name, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::Project => "name, NULL, NULL, team_id, NULL, emptied_at",
-            TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
+            TrashKind::Template | TrashKind::Label => "name, NULL, NULL, team_id, NULL, emptied_at",
             TrashKind::Fact => "'', NULL, project_id, team_id, NULL, emptied_at",
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
@@ -288,6 +289,7 @@ impl Binned {
                     TrashKind::Link => format!("link number {id}"),
                     TrashKind::File => format!("the file \"{name}\""),
                     TrashKind::Project => format!("the project \"{name}\""),
+                    TrashKind::Template => format!("the template \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
@@ -614,6 +616,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Label
         | TrashKind::Canvas
         | TrashKind::Note
+        | TrashKind::Template
         | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
@@ -630,6 +633,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Comment => "comment.trash",
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
+        TrashKind::Template => "template.trash",
         TrashKind::Label => "label.trash",
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
@@ -695,6 +699,10 @@ pub(crate) fn take_out(
     let mut said = one.said();
     let kind = match one.kind {
         TrashKind::Crew => return retired::bring_back(tx, one.id),
+        TrashKind::Template => {
+            crate::templates::can_restore(conn, one.id)?;
+            "template.put_back"
+        }
         TrashKind::Label => {
             said = comes_back(tx, one.id, said, over)?;
             "label.put_back"
@@ -782,6 +790,7 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
         .unwrap_or(TrashKind::Issue);
     let id = match kind {
         TrashKind::Issue => event.issue,
+        TrashKind::Comment if event.kind == "comment.add" => event.after[name].as_i64(),
         TrashKind::Team if event.kind == "team.add" => event.after[name].as_i64(),
         _ => event.before[name].as_i64(),
     };

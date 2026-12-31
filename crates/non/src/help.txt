@@ -2,7 +2,6 @@ Find, claim and finish issues in Nonlinear, an issue tracker and workspace for
 agentic AI work.
 Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
   non --practice list     Use the open practice copy. At first you can only look.
-What to do first:
   1. non sign-on           Start your shift in the folder you'll work in.
   2. non next              See what you could do now, the best first.
   3. non claim ABC-12      Take one, so that nobody else does the same work.
@@ -27,14 +26,15 @@ Your shift:
   run          Start an agent program on your shift, without any paid keys
   hooks        What makes Claude Code or Codex say that an agent is at work
   mcp          These commands as MCP tools, for the program that starts this
-Find work:
+Find and read issues:
   next         What you could claim now: answers and checks first, then new work
+  templates    List issue templates for non create --template NAME
+  triage       List issues in Triage or review one for your team
   list         The open issues
   areas        The areas that open issues are in
   projects     The projects of your teams, each with its number
   mine         What you have claimed or own
   search       Look through issues, comments, names of files, decisions and facts
-Read an issue:
   brief        Everything needed to start on it, in about a page
   view         Its state, files, questions and newest comments
   comments     All of its comments

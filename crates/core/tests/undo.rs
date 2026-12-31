@@ -192,6 +192,73 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let mut form = nonlinear_wire::IssueTemplate {
+        name: "Bug".into(),
+        ..Default::default()
+    };
+    form.id = b.store.save_template(&owner_ctx(), None, &form).unwrap().id;
+    let renamed = nonlinear_wire::IssueTemplate {
+        name: "Defect".into(),
+        ..form.clone()
+    };
+    says(
+        &|| {
+            drop(
+                b.store
+                    .save_template(&owner_ctx(), Some(&form), &renamed)
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+    let rule = nonlinear_wire::TriageRule {
+        needs: vec![],
+        agents_wait: true,
+        sorted_by: None,
+    };
+    says(
+        &|| {
+            drop(
+                b.store
+                    .set_triage_rule(
+                        &owner_ctx(),
+                        "TST",
+                        &rule,
+                        &nonlinear_wire::TriageRule {
+                            needs: vec![],
+                            agents_wait: false,
+                            sorted_by: None,
+                        },
+                    )
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+    seed(
+        &b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    b.store.set_status(&owner_ctx(), &second, "triage").unwrap();
+    says(
+        &|| {
+            drop(
+                b.store
+                    .judge(
+                        &owner_ctx(),
+                        std::slice::from_ref(&second),
+                        &nonlinear_wire::TriageAnswer::PutAway {
+                            until: None,
+                            from: None,
+                        },
+                    )
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
+
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -207,17 +274,17 @@ const GO_BACK: &str = "canvas.change account.rename brain.check_again_on brain.c
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
-    issue.proof_level issue.relate issue.starts_on issue.status issue.stuck issue.team issue.title
+    issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.waits_for_me look.wear look.name font.name project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
-    team.name team.proof_rules team.related_by_name team.repos team.who_checks";
+    team.name team.proof_rules team.related_by_name team.repos template.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
+    template.trash template.put_back issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -225,7 +292,7 @@ const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_bac
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "canvas.new note.add note.answer note.seen note.settle account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+const STAY: &str = "canvas.new note.add note.answer note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add

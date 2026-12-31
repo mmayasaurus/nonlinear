@@ -689,6 +689,10 @@ impl Going {
                 "SELECT id FROM projects WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::Template,
+                "SELECT id FROM templates WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
                 TrashKind::Label,
                 "SELECT id FROM labels WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -843,6 +847,7 @@ fn empty(
         issues: going.list(TrashKind::Issue),
         projects: going.list(TrashKind::Project),
         labels: going.list(TrashKind::Label),
+        templates: going.list(TrashKind::Template),
     };
     gone.note_what_stays_without_it(tx)?;
     imported_words(tx.conn, &going)?;
@@ -932,6 +937,15 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Link,
         "UPDATE links SET url='',title='',subtitle=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM snoozed WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "UPDATE issues SET found_at = NULL
+         WHERE found_at IN (SELECT value FROM json_each(:these)) OR id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Issue,
@@ -1033,7 +1047,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Comment,
-        "UPDATE comments SET body = '', check_mark = NULL, emptied_at = :now,
+        "UPDATE comments SET body = '', check_mark = NULL, triage_for = NULL, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1083,6 +1097,11 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::Template,
+        "UPDATE templates SET name = '', body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Label,
         "UPDATE labels SET name = '', grp = NULL, color = NULL, pick_one = 0, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
@@ -1105,7 +1124,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', emptied_at = :now,
+        "UPDATE teams SET name = '', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1672,7 +1691,11 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
 
 /// Takes the words out of the events that a condition holds for. Who, what and when stays,
 /// and the database refuses every other change.
-fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result<(), CoreError> {
+pub(crate) fn blank(
+    conn: &Connection,
+    condition: &str,
+    of: impl rusqlite::ToSql,
+) -> Result<(), CoreError> {
     let sql =
         format!("UPDATE events SET before = ?1, after = ?1 WHERE {condition} AND before <> ?1");
     conn.execute(&sql, params![GONE, of])?;
@@ -2135,6 +2158,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     // These are on no issue, so all the others are gone through once for all of a kind.
     for kind in [
         TrashKind::Project,
+        TrashKind::Template,
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
@@ -2180,7 +2204,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 
 /// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
 /// them has something of this in it, so all go that have any words. A filing keeps only
-/// the issue ID and the event number. Neither gives away what was removed.
+/// the issue ID, event and template numbers and whether it went into Triage.
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')

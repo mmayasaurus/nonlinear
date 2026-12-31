@@ -7,6 +7,7 @@ import type { FromStore } from '../panes/store.ts'
 import { isBeingSaved } from './name-in-place.tsx'
 
 export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved' | 'edit'> {
+  planning?: React.ReactNode
   team: TeamView
   /** Asks first. */
   onTrash: () => void
@@ -14,7 +15,7 @@ export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved' 
 }
 
 /** A team's name, what its issues begin with, and the way into the trash. */
-export function General({ team, onTrash, off, useField, useUnsaved, edit }: GeneralProps) {
+export function General({ planning, team, onTrash, off, useField, useUnsaved, edit }: GeneralProps) {
   const what = { team: team.prefix }
   const name = useField(what, 'name', team.name)
   const isSaving = isBeingSaved(useUnsaved(what))
@@ -41,6 +42,7 @@ export function General({ team, onTrash, off, useField, useUnsaved, edit }: Gene
           />
           <p className="opened-note">When off, mentions appear only under “Mentioned in” on the issue.</p>
         </SettingsLine>
+        {planning}
         <SettingsLine name="Trash">
           <div><Button icon="trash" off={off} onPress={onTrash}>Move team to Trash…</Button></div>
           <p className="opened-note">Its projects, issues, and files move to Trash with it. You can restore the team.</p>

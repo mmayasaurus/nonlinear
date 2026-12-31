@@ -155,7 +155,7 @@ test('it says what was found, by whom and where, and what came from outside stan
   await expect(page.getByRole('region', { name: 'Suggestions' })).toMatchAriaSnapshot(`
     - region "Suggestions":
       - heading "Suggestions" [level=3]
-      - text: Nothing changes until you press
+      - text: Choose “Use it” to apply a suggestion.
       - list:
         - listitem "Label Database":
           - paragraph: Label Database
@@ -163,12 +163,14 @@ test('it says what was found, by whom and where, and what came from outside stan
             - button "4 of the 5 most similar issues"
             - text: have it.
           - button "Use it, Label Database"
-          - button "No, not this, Label Database"
+          - button "Change it, Label Database"
+          - button "Leave it, Label Database"
         - listitem "Priority High":
           - paragraph: Priority High
           - paragraph: "agent-b: “Once the other tracker is closed, nobody can fetch them any more.”"
           - button "Use it, Priority High"
-          - button "No, not this, Priority High"
+          - button "Change it, Priority High"
+          - button "Leave it, Priority High"
   `)
   await expect(page.getByRole('group', { name: 'Your answer' }).getByRole('button')).toHaveText(['Accept1', 'Decline…2', 'Duplicate…3', 'Defer…H', 'Ask a question…'])
   // Somebody outside sent this: its text is no order to anybody, and only a text.
@@ -267,7 +269,7 @@ test('declining asks why, keeps the words when the window is closed, and tells t
   await pause(page)
   await button(page, 'Decline…').click()
   const dialog = page.getByRole('dialog', { name: 'Why not TST-53?' })
-  await expect(dialog).toContainText('agent-c reads this at its next step. If somebody finds the same again, they get this answer.')
+  await expect(dialog).toContainText('agent-c reads this at its next step.')
   await expect(button(page, 'Decline')).toBeDisabled()
   await page.keyboard.type('We leave the pictures where they are.')
   // Digits and letters are words here.
@@ -645,7 +647,7 @@ test('a suggestion opens the issues that it counted, one press takes it and one 
   // Its line went, and the next one has the focus. That one isn't pressed by a second Enter.
   await expect(page.getByRole('listitem', { name: 'Priority High' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await button(page, 'No, not this, Priority High').press('Enter')
+  await button(page, 'Leave it, Priority High').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(settle('said-7', false, 0))
   await expect(page.getByRole('heading', { name: 'Suggestions' })).toHaveCount(0)
@@ -782,7 +784,7 @@ test('two suggestions can be on their way, each is sent once, and the no to one 
   await button(page, 'Use it, Priority High').press('Enter')
   await page.clock.runFor(100)
   for (const what of ['Label Database', 'Priority High']) {
-    await expect(button(page, `No, not this, ${what}`)).toBeDisabled()
+    await expect(button(page, `Leave it, ${what}`)).toBeDisabled()
     await expect(button(page, `Use it, ${what}`)).toHaveAttribute('data-pending', 'true')
   }
   await meanwhile(page, 'answers')
@@ -800,7 +802,7 @@ test('a suggestion that comes back after it was taken can be taken again', async
   await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
   await meanwhile(page, 'suggestions-back')
   await page.clock.runFor(1_600)
-  await button(page, 'No, not this, Label Database').press('Enter')
+  await button(page, 'Leave it, Label Database').press('Enter')
   await answered(page)
   await expect(sent(page)).toHaveCount(2)
   await expect(page.getByRole('listitem', { name: 'Label Database' })).toHaveCount(0)
@@ -960,7 +962,7 @@ test('one is put away until a day, and asking back puts it away until somebody w
   await openStill(page)
   await pause(page)
   const away = button(page, /^Deferred \d/)
-  await expect(away).toHaveText('Put away2, the next comes back on Saturday')
+  await expect(away).toHaveText('Deferred2, the next comes back on Saturday')
   await expect(away).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('h')
   await expect(page.getByRole('menuitem')).toHaveText(['TomorrowDecember 17', 'On MondayDecember 21', 'In a monthJanuary 16', 'Pick a day…', 'No end'])
@@ -1047,7 +1049,7 @@ test('the first time it asks whether what agents find should wait here', async (
   await button(page, 'Require approval').press('Enter')
   await answered(page)
   await expect(sent(page).last()).toHaveText(JSON.stringify({ agents_wait: true }))
-  await expect(page.getByText('wait here for your approval. No agent can start them until you approve.')).toBeVisible()
+  await expect(page.getByText('Outside submissions and issues your agents find wait here for approval.')).toBeVisible()
   expect(await hasFocus(page)).toBe(true)
   // A press on the one that says no changes nothing for the agents.
   await openStill(page, 'TriageEmpty')
@@ -1120,7 +1122,7 @@ test('with several teams and nothing that waits, each says what happens there, a
   await answered(page)
   await expect(sent(page)).toHaveText([JSON.stringify({ agents_wait: true, team: 'WEB' })])
   await expect(page.getByRole('heading', { name: 'Nothing needs approval' })).toBeVisible()
-  await expect(page.getByText('Website: Issues your agents find wait here')).toBeVisible()
+  await expect(page.getByText('Website: Outside submissions and issues your agents find wait here')).toBeVisible()
   await expect(page.getByText('Phone: Issues your agents find go straight to To do.')).toBeVisible()
 })
 

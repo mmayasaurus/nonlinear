@@ -518,7 +518,7 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<Person>, CoreError> {
     Ok(owners)
 }
 
-fn set_owners(
+pub(crate) fn set_owners(
     tx: &Tx,
     issue: &Thing,
     rule: &Rule,

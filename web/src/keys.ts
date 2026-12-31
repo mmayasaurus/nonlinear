@@ -64,6 +64,7 @@ const all = [
     side: 'left',
     lines: [
       { words: 'Find a command or issue', does: [{ id: 'command', area: 'anywhere', keys: ['⌘K'], typing: true }] },
+      { words: 'New issue from a template', does: [{ id: 'new-template', area: 'anywhere', keys: ['⌥C'] }] },
       { words: 'New issue', does: [{ id: 'new', area: 'anywhere', keys: ['C'] }] },
       { words: 'Search everything', does: [{ id: 'search', area: 'anywhere', keys: ['/'] }] },
       // While somebody types, this is the field's own: it takes back what was typed.
@@ -135,7 +136,6 @@ const all = [
   {
     title: 'In Triage',
     side: 'right',
-    waits: true,
     lines: [
       {
         words: 'Accept, decline, duplicate, defer',
@@ -219,7 +219,8 @@ export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(
     the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
-  const raw = said(press)
+  // Option-C produces ç on a US Mac keyboard.
+  const raw = altKey && press.code === 'KeyC' ? 'c' : said(press)
   const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)

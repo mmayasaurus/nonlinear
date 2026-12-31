@@ -47,7 +47,9 @@ fn short(lines: &[InboxLine]) -> Vec<(InboxKind, &str, &str, &str)> {
 }
 
 fn numbers(b: &Bench) -> (u32, u32) {
-    let Numbers { waiting, unread } = b.store.numbers().unwrap();
+    let Numbers {
+        waiting, unread, ..
+    } = b.store.numbers().unwrap();
     (waiting, unread)
 }
 

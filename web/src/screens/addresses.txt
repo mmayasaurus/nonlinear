@@ -43,6 +43,7 @@
 /team/A1B2C3D/settings/labels
 /team/A1B2C3D/settings/proof
 /team/A1B2C3D/settings/statuses
+/team/A1B2C3D/settings/templates
 /team/T/issues
 /team/T/settings
 /team/T/settings/general
@@ -50,8 +51,10 @@
 /team/T/settings/labels
 /team/T/settings/proof
 /team/T/settings/statuses
+/team/T/settings/templates
 /teams/new
 /trash
+/triage
 /usage
 /usage/plans
 /usage/work

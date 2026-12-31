@@ -141,6 +141,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Hook { .. }
         | Command::Mcp
         | Command::Next { .. }
+        | Command::Templates { .. }
+        | Command::Triage { what: None, .. }
         | Command::List { .. }
         | Command::Areas { .. }
         | Command::Projects
@@ -173,6 +175,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Prove { .. }
         | Command::Check { .. }
         | Command::Ask { .. }
+        | Command::Triage { what: Some(_), .. }
         | Command::Create { .. }
         | Command::Edit { .. }
         | Command::Learn { .. } => true,
@@ -702,6 +705,93 @@ impl Ready {
                     },
                 )
             }
+            Command::Templates { team } => self.look(
+                command,
+                Op::Templates { team: team.clone() },
+                |_, all: Vec<nonlinear_wire::IssueTemplate>| {
+                    if all.is_empty() {
+                        return "No issue templates. Add one in team settings.".into();
+                    }
+                    all.into_iter()
+                        .map(|one| {
+                            let team = one.team.as_deref().unwrap_or("All teams");
+                            let used = if matches!(
+                                one.shape.default_for,
+                                nonlinear_wire::DefaultFor::Agents
+                                    | nonlinear_wire::DefaultFor::Both
+                            ) {
+                                " (agent default)"
+                            } else {
+                                ""
+                            };
+                            quoted("", &format!("{team} — {} (#{}){used}", one.name, one.id))
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                },
+            ),
+            Command::Triage { team, what } => {
+                use args::TriageCommand::*;
+                use nonlinear_wire::{Triage, TriageAnswer};
+                let op = Op::Triage { team: team.clone() };
+                let Some(action) = what else {
+                    return self.look(command, op, |show, queue: Triage| {
+                        if queue.waiting.is_empty() {
+                            return "Nothing is waiting in Triage.".into();
+                        }
+                        let mut lines = Vec::new();
+                        for item in queue.waiting {
+                            let mut line = show.list(&[item.issue]);
+                            if let Some(away) = item.away {
+                                line.push_str(&format!(
+                                    "\nSnoozed until {}.",
+                                    away.until.as_deref().unwrap_or("the next update")
+                                ));
+                            }
+                            lines.push(line);
+                        }
+                        lines.join("\n")
+                    });
+                };
+                let (id, verdict) = match action {
+                    Take { id, to } => (id, TriageAnswer::Take { to: to.clone() }),
+                    Decline { id, why } => (id, TriageAnswer::Decline { why: why.clone() }),
+                    Duplicate { id, of } => (id, TriageAnswer::Duplicate { of: of.clone() }),
+                    Snooze { id, .. } | Ask { id, .. } => {
+                        let queue: Triage = self.before(command, op)?;
+                        let from = queue
+                            .waiting
+                            .into_iter()
+                            .find(|line| line.issue.id.eq_ignore_ascii_case(id))
+                            .ok_or_else(|| Failed::new("Check the issue ID with non triage."))?
+                            .away;
+                        (
+                            id,
+                            if let Snooze { until, .. } = action {
+                                TriageAnswer::PutAway {
+                                    until: until.clone(),
+                                    from,
+                                }
+                            } else if let Ask { question, .. } = action {
+                                TriageAnswer::AskBack {
+                                    question: question.clone(),
+                                    from,
+                                }
+                            } else {
+                                return Err(Failed::new("Choose a Triage action."));
+                            },
+                        )
+                    }
+                };
+                self.change(
+                    command,
+                    Op::Judge {
+                        ids: vec![id.clone()],
+                        verdict,
+                    },
+                    |_, _: Vec<i64>| format!("Updated {id}."),
+                )
+            }
             Command::List {
                 team,
                 area,
@@ -1093,6 +1183,7 @@ impl Ready {
 
     fn create(&mut self, command: &Command) -> Result<Done, Failed> {
         let Command::Create {
+            template,
             outside,
             title,
             from,
@@ -1200,19 +1291,33 @@ impl Ready {
                 text
             });
         }
-        let op = Op::Create {
+        let op = Op::Submit {
+            template: template.clone(),
             issue,
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };
-        self.change(command, op, |_, id: String| {
+        let mut result = self.change(command, op, |_, filed: nonlinear_wire::Filed| {
+            let id = filed.id;
+            let mut used = filed.template.map(|number| format!("Used template #{number}.\n")).unwrap_or_default();
+            if filed.incomplete_template {
+                used.push_str("Some template choices are no longer available. Review the issue.\n");
+            }
+            if filed.in_triage {
+                return format!("{used}{id} is in Triage. Continue with your other work.");
+            }
             if blocked_by.is_empty() {
                 return format!(
-                    "{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}"
+                    "{used}{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}"
                 );
             }
-            format!("{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
-        })
+            format!("{used}{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
+        })?;
+        // Keep the command's JSON answer an issue ID.
+        if let Some(id) = result.ok.get("id") {
+            result.ok = id.clone();
+        }
+        Ok(result)
     }
 
     /// The folder where the agent works, and whether it is on shift there. That is where the shift

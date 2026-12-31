@@ -410,6 +410,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("notes", &[], "id"),
         ("note_replies", &[], "id"),
         ("note_seen", &[], "note_id, who"),
+        ("templates", &[], "id"),
         ("looks", &[], "id"),
         ("fonts", &[], "id"),
         ("font_files", &[], "id"),

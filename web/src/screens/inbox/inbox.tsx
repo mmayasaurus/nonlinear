@@ -235,7 +235,7 @@ function Line({ line, row }: { line: NewsLine; row: IssueRow | undefined }) {
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.room ? 'Rooms' : 'No issue'))}</Title></span>
+          <span className="news-about"><Title>{line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -248,6 +248,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
     case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
+    case 'triage': return <Icon name="triage" size={17} />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
     case 'named_you':
     case 'went_in_circles': return <Icon name="rooms" size={17} color="prog" />
@@ -298,10 +299,11 @@ function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref,
           })}
         </div>
       )}
+      {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
       {issue !== null && <div className="opened-acts">
         <Button icon="mine" href={hrefOf(issue)}>{`Open ${issue}`}</Button>
-        {onGive && row && row.finished_at === null && row.status_kind !== 'needs_check' && (
+        {onGive && row && row.status_kind !== 'triage' && row.finished_at === null && row.status_kind !== 'needs_check' && (
           <GiveIssue
             key={issue}
             row={row}

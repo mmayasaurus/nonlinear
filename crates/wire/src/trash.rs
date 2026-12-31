@@ -21,6 +21,7 @@ pub enum TrashKind {
     /// Its issues go along.
     Project,
     Label,
+    Template,
     /// An entry of the shared brain.
     Fact,
     /// It is retired then. It never stands in the list of the trash and can't be removed for
@@ -37,7 +38,7 @@ pub enum TrashKind {
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 14] = [
+    pub const ALL: [TrashKind; 15] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -46,6 +47,7 @@ impl TrashKind {
         TrashKind::Link,
         TrashKind::Project,
         TrashKind::Label,
+        TrashKind::Template,
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,

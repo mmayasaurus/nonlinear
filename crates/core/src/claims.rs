@@ -975,6 +975,7 @@ pub(crate) fn holding(
         TrashKind::Link
         | TrashKind::Comment
         | TrashKind::File
+        | TrashKind::Template
         | TrashKind::Label
         | TrashKind::Fact
         | TrashKind::Canvas
@@ -1391,12 +1392,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         Value::Null,
         json!({ "claim": claim, "crew": crew, "session": session, "kind": kind_name(check) }),
     )?;
-    if !check
-        && matches!(
-            status_kind(tx.conn, issue)?.as_str(),
-            "triage" | "backlog" | "todo"
-        )
-    {
+    if !check && matches!(status_kind(tx.conn, issue)?.as_str(), "backlog" | "todo") {
         move_to(tx, issue, "progress")?;
     }
     Ok(claim)
@@ -2225,9 +2221,10 @@ pub(crate) fn wrong_team(
     ))
 }
 
-/// Refuses an issue that is finished.
+/// An agent cannot start or report work until Triage has accepted it.
 pub(crate) fn not_finished(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     let why = match status_kind(tx.conn, issue.id)?.as_str() {
+        "triage" if tx.ctx.actor != Actor::Owner => return Err(in_triage(issue)),
         "done" => {
             // Whoever had it until then has said nothing of the kind.
             if let Some(ended) = ended_by_a_merge(tx, issue)? {
@@ -2242,8 +2239,22 @@ pub(crate) fn not_finished(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     Err(CoreError::Invalid(format!("{} {why}.", issue.name)))
 }
 
-/// Refuses an issue that is finished, or that only needs a check.
+fn in_triage(issue: &Found) -> CoreError {
+    CoreError::StandDown {
+        code: StandDownCode::Triage,
+        message: format!(
+            "{} is in Triage. Wait for a decision before starting work.",
+            issue.name
+        ),
+        detail: json!({ "issue": issue.name }),
+    }
+}
+
+/// Nobody can claim work in Triage, even on behalf of another agent.
 fn can_be_worked_on(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
+    if tx.ctx.actor == Actor::Owner && status_kind(tx.conn, issue.id)? == "triage" {
+        return Err(in_triage(issue));
+    }
     not_finished(tx, issue)?;
     if status_kind(tx.conn, issue.id)? == NEEDS_CHECK {
         return Err(CoreError::Invalid(format!(

@@ -1645,7 +1645,6 @@ pub(crate) enum FileTable {
 }
 
 /// The first version of the database that has fonts: the number of the table file that makes them.
-/// `backup_needs.rs` goes by it too, so whoever gives that file another number changes only this.
 pub(crate) const FONTS_SINCE: i64 = 6;
 
 impl FileTable {

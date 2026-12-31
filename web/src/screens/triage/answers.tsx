@@ -52,6 +52,10 @@ export function Answers(props: ShownProps) {
   /** Whether it was put away when the days were opened. Somebody can do it meanwhile. */
   const [seenAway, setSeenAway] = useState(issue.away)
   const ask = (what: Asking) => {
+    if (what === 'duplicate') {
+      setTyped('')
+      onSearch?.('')
+    }
     if (what === 'away' || what === 'back') setSeenAway(issue.away)
     setAsking(what)
   }
@@ -117,7 +121,7 @@ export function Answers(props: ShownProps) {
           off={off}
           isSaving={isSaving}
           returnTo={() => declineButton.current ?? returnTo()}
-          hint={`${reader === null ? 'It is kept on the issue.' : `${reader} reads this at its next step.`} If somebody finds the same again, they get this answer.`}
+          hint={reader === null ? 'The reason stays on the issue.' : `${reader} reads this at its next step.`}
           act="Decline"
           button={<Button ref={declineButton} keys="2" off={off}>{isWritten(WHY) ? 'Resume declining…' : 'Decline…'}</Button>}
           onSay={(why, then) => {
@@ -134,7 +138,7 @@ export function Answers(props: ShownProps) {
           search="Issue ID or text"
           onSearch={(now) => {
             setTyped(now)
-            onSearch(now)
+            onSearch?.(now)
           }}
           filter={false}
           nothing={found === null ? 'Searching…' : 'No issues match that number or text.'}

@@ -27,9 +27,11 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, parent, status, priority, labels, owners, startsOn, dueOn, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, template, kind, project, parent, status, priority, labels, owners, startsOn, dueOn, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
+    template !== undefined && `template ${String(template)}`,
+    kind !== undefined && `kind ${kind}`,
     project !== null && `project ${String(project)}`,
     parent !== null && `parent ${parent}`,
     status !== null && `status ${String(status)}`,
@@ -128,6 +130,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     title,
     description,
     doneMeans: linesIn(done_means, before),
+    ...(one('kind') && { kind: one('kind') }),
+    ...(one('template') && { template: number(one('template') ?? '') }),
     team: team ?? begins.team,
     project: team === undefined ? begins.project : (number(one('project') ?? '') ?? null),
     priority: team === undefined ? begins.priority : (priority ?? (0 satisfies Priority)),

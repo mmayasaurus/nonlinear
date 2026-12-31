@@ -153,7 +153,7 @@ pub(crate) fn texts(value: &Value) -> Option<Vec<String>> {
 
 /// A day, written in the one way that sorts and compares as it should. Years before 0 have
 /// a sign and more digits, and would be sorted the wrong way round.
-fn is_day(value: &Value) -> bool {
+pub(crate) fn is_day(value: &Value) -> bool {
     value.as_str().is_some_and(|text| {
         text.parse::<Date>()
             .is_ok_and(|date| date.year() >= 0 && date.to_string() == text)

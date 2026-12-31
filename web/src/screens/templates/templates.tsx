@@ -33,9 +33,10 @@ import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './
 import { besideName, forWhom, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
 
-/** In the store a draft of a template is about `template-1-3`: the number of its team, and its
-    own. One that isn't there yet is about `template-1-new`. */
+/** A shared draft uses "all" in place of the team number, even before its first save. */
 export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
+  scope?: ReactNode
+  shared?: boolean
   team: TeamView
   known: Pick<Basics, 'projects' | 'labels' | 'crew'>
   types: readonly string[]
@@ -63,7 +64,7 @@ const kinds: Record<Kind, { head: string; icon: IconName }> = {
 }
 const kindOf = ({ body }: TemplateView): Kind => ('issue' in body ? 'issue' : 'form' in body ? 'form' : 'project')
 
-const aboutTemplate = (team: TeamView, template: number | 'new' | '') => `template-${String(team.id)}-${String(template)}`
+const aboutTemplate = ({ team, shared }: Pick<TemplatesProps, 'team' | 'shared'>, template: number | 'new' | '') => `template-${shared ? 'all' : String(team.id)}-${String(template)}`
 
 /** Where something was written, by the name of its draft. */
 const places: Record<string, string> = {
@@ -71,8 +72,9 @@ const places: Record<string, string> = {
 }
 
 /** What was begun in the templates of this team, each by what it is about and its name. */
-function useBegun({ team, templates, useAllDrafts, write }: TemplatesProps) {
-  const about = aboutTemplate(team, '')
+function useBegun(props: TemplatesProps) {
+  const { templates, useAllDrafts, write } = props
+  const about = aboutTemplate(props, '')
   const mine = useAllDrafts().filter((one) => one.about.startsWith(about) && Object.hasOwn(places, one.name))
   const of = (key: string) => JSON.parse(key) as [string, string]
   return useKept({
@@ -85,15 +87,16 @@ function useBegun({ team, templates, useAllDrafts, write }: TemplatesProps) {
     },
     gone: (key) => {
       const [its, name] = of(key)
-      return its === aboutTemplate(team, 'new') || templates.some(({ id }) => aboutTemplate(team, id) === its) ? null : `${places[name] ?? ''} a template that isn’t there any more`
+      return its === aboutTemplate(props, 'new') || templates.some(({ id }) => aboutTemplate(props, id) === its) ? null : `${places[name] ?? ''} a template that isn’t there any more`
     },
   })
 }
 const keyOf = (about: string, name: string) => JSON.stringify([about, name])
 
 /** The drafts of one template. */
-function useStepWriting({ team, useDrafts, write }: Pick<TemplatesProps, 'team' | 'useDrafts' | 'write'>, template: number | 'new'): StepWriting {
-  const about = aboutTemplate(team, template)
+function useStepWriting(props: Pick<TemplatesProps, 'team' | 'shared' | 'useDrafts' | 'write'>, template: number | 'new'): StepWriting {
+  const { useDrafts, write } = props
+  const about = aboutTemplate(props, template)
   return {
     ...useDrafts(about),
     writeOver: (name, text, was) => {
@@ -154,6 +157,7 @@ export function Templates(props: TemplatesProps) {
     <TeamStep team={team} tabs={tabs} name="Templates" width={960} said={said} kept={kept}>
       <div className="templates">
         <nav ref={list} aria-label="Templates" className="templates-list">
+          {props.scope}
           {(Object.keys(kinds) as Kind[]).map((kind) => {
             const its = templates.filter((one) => kindOf(one) === kind)
             const { head, icon } = kinds[kind]
@@ -181,7 +185,7 @@ export function Templates(props: TemplatesProps) {
             returnTo={toList}
             isThere={() => latest.current.some(({ id }) => id === shown.id)}
             onDrop={(name) => {
-              kept.drop(keyOf(aboutTemplate(team, shown.id), name))
+              kept.drop(keyOf(aboutTemplate(props, shown.id), name))
             }}
             onGone={(gone) => {
               removedParts(shown.id, shown.name, gone)
@@ -288,7 +292,7 @@ function useRemovedParts(props: TemplatesProps) {
     const no = (these: Removed['batches'], why: string) => {
       offer([...these, ...removed.current.batches], why)
     }
-    const { team, templates, onSave, off } = now.current
+    const { templates, onSave, off } = now.current
     if (off !== undefined) {
       no(batches, off)
       return
@@ -309,7 +313,7 @@ function useRemovedParts(props: TemplatesProps) {
         }
         return { ...one, body: { issue: { ...one.body.issue, parts } } }
       }
-      saveTemplateInTurn(aboutTemplate(team, id), its, put, (one) => one, onSave).catch((why: unknown) => {
+      saveTemplateInTurn(aboutTemplate(now.current, id), its, put, (one) => one, onSave).catch((why: unknown) => {
         no(ofTemplate, why instanceof Error ? why.message : String(why))
       })
     }
@@ -368,6 +372,7 @@ function useIsNow(isSo: boolean) {
 }
 
 interface NameAskProps {
+  returnTo?: () => HTMLElement | null
   title: string
   act: string
   name: string
@@ -382,7 +387,7 @@ interface NameAskProps {
   off: string | undefined
 }
 
-function NameAsk({ title, act, name, onName, onDone, onCancel, isSending, problem, off, ...hung }: NameAskProps & ({ button: ReactElement } | { anchor: RefObject<HTMLElement | null> })) {
+export function NameAsk({ title, act, name, onName, onDone, onCancel, isSending, problem, off, ...hung }: NameAskProps & ({ button: ReactElement } | { anchor: RefObject<HTMLElement | null> })) {
   return (
     <FieldAsk
       {...hung}
@@ -433,7 +438,7 @@ interface OneTemplateProps extends Omit<TemplatesProps, 'onTrash'> {
 /** The template that is open. Where it is used it has a `key`. */
 function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onDrop, onGone, ...props }: OneTemplateProps) {
   const { onSave, off } = props
-  const about = aboutTemplate(props.team, given.id)
+  const about = aboutTemplate(props, given.id)
   const writing = useStepWriting(props, given.id)
   const { send, stateOf } = useSendingTold()
   /** What was changed here and the server doesn't have yet. It shows at once. */
@@ -563,8 +568,8 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       {'form' in body && <Questions asks={body.form.asks} />}
       {'project' in body && <Steps shape={body.project} />}
       <p className="template-foot">
-        {kind === 'issue' && 'Fill in the dashed boxes each time you use the template. Until then, they say “Still to fill in”. '}
-        A change here changes no {kind === 'project' ? 'project' : 'issue'} that is there already.
+        {kind === 'issue' && 'Replace the text in brackets when you create an issue. '}
+        Changes here won’t affect existing {kind === 'project' ? 'projects' : 'issues'}.
       </p>
     </article>
   )
@@ -578,7 +583,7 @@ function Renamed({ returnTo, children }: { returnTo: () => HTMLElement | null | 
 
 type InShape = (shape: IssueShape) => IssueShape
 
-interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
+interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off' | 'scope'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
   shape: IssueShape
   /** What it is about, for its drafts and for the line of its saves. */
   about: string
@@ -627,7 +632,7 @@ function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, on
           {(text) => list(text, todo)}
         </InPlace>
       </section>
-      <section>
+      {!given.scope && <section>
         <h4>Sub-issues</h4>
         <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => {
           onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), ({ parts }) => {
@@ -639,7 +644,7 @@ function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, on
         }}>
           {(text) => list(text, todo)}
         </InPlace>
-      </section>
+      </section>}
       <Picks {...given} shape={shape} onPick={(field, change, seen) => { onChange(`pick ${field}`, change, undefined, seen) }} />
       {Object.entries(picks).map(([field, name]) => <Refused key={field} what={`The ${name} wasn’t changed.`}>{stateOf(`pick ${field}`).problem}</Refused>)}
     </div>
@@ -661,7 +666,10 @@ type PicksProps = Pick<ShapeProps, 'team' | 'known' | 'types' | 'estimates' | 'o
 function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps) {
   const { kind, priority, labels, project, owner, estimate } = shape
   const ofTeam = known.labels.filter((one) => one.team === null || one.team === team.prefix)
-  const labelled = ofTeam.filter((one) => labels.includes(labelName(one))).map(({ id }) => id)
+  // Keep unavailable labels until you remove them, even if no other label is left.
+  const missing = labels.filter((name) => !ofTeam.some((one) => labelName(one) === name))
+    .map((name, index) => ({ id: -1 - index, name }))
+  const labelled = [...missing, ...ofTeam.filter((one) => labels.includes(labelName(one)))].map(({ id }) => id)
   const seen = {
     kind: useAsSeen(kind), priority: useAsSeen(priority), labels: useAsSeen(labels),
     project: useAsSeen(project), owner: useAsSeen(owner), estimate: useAsSeen(estimate),
@@ -673,24 +681,23 @@ function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps
   const opens = (field: keyof typeof seen) => ({ off, onOpenChange: seen[field].onOpenChange })
   return (
     <div className="template-picks">
-      <Picker label="Type" none="Type" icon="shape" {...opens('kind')} value={kind}
+      {(kind !== null || types.length > 0) && <Picker label="Type" none="Type" icon="shape" {...opens('kind')} value={kind}
         choices={[{ id: NONE, name: 'No type' }, ...[...new Set([...(kind === null ? [] : [kind]), ...types])].map((name) => ({ id: name, name, icon: 'shape' as const }))]}
-        onChange={(to) => { pick('kind', to === NONE ? null : to) }} />
+        onChange={(to) => { pick('kind', to === NONE ? null : to) }} />}
       <Picker label="Priority" none="Priority" icon={<PriorityMark level={3} size={14} silent />} {...opens('priority')} value={priorities.find((level) => level === priority && level !== 0) ?? null}
         choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} size={14} silent /> }))}
         onChange={(to) => { pick('priority', to) }} />
-      <Picker label="Label" none="Label" icon="tag" several search="Find a label" {...opens('labels')} value={labelled}
-        choices={ofTeam.map(({ id, name, color, group }) => ({ id, name, icon: <LabelDot color={color} />, ...(group !== null && { group }) }))}
+      {(ofTeam.length > 0 || missing.length > 0) && <Picker label="Label" none="Label" icon="tag" several search="Find a label" {...opens('labels')} value={labelled}
+        choices={[...missing.map(({ id, name }) => ({ id, name: `${name} (unavailable)` })), ...ofTeam.map(({ id, name, color, group }) => ({ id, name, icon: <LabelDot color={color} />, ...(group !== null && { group }) }))]}
         onChange={(now) => {
           const picked = pickedLabels(known.labels, now, labelled)
-          // One that is in the trash has no line here, and stays.
-          const to = [...labels.filter((name) => !ofTeam.some((label) => labelName(label) === name)), ...picked.flatMap((id) => ofTeam.filter((label) => label.id === id).map(labelName))]
+          const to = [...missing.filter(({ id }) => picked.includes(id)).map(({ name }) => name), ...picked.flatMap((id) => ofTeam.filter((label) => label.id === id).map(labelName))]
           pick('labels', to)
           seen.labels.chose(to)
-        }} />
-      <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
+        }} />}
+      {(project !== null || known.projects.some((one) => one.team === team.prefix)) && <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
         choices={[{ id: NO_NUMBER, name: 'No project' }, ...known.projects.filter((one) => one.team === team.prefix).map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))]}
-        onChange={(to) => { pick('project', to === NO_NUMBER ? null : to) }} />
+        onChange={(to) => { pick('project', to === NO_NUMBER ? null : to) }} />}
       <Picker label="Owner" none="Owner" icon="person" {...opens('owner')} value={owner}
         choices={[
           { id: NONE, name: 'No owner' }, { id: OWNER, name: 'You', icon: <Portrait name="You" owner size={18} silent /> },
