@@ -2263,7 +2263,7 @@ test('the talk of two agents about the issue is there to read, folds away by key
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   await expect(talk.getByRole('listitem').first()).toBeVisible()
   await expect(talk).toContainText('You can see this conversation. Other agents can’t.')
-  await expect(talk.getByRole('link', { name: 'Open their talk' })).toHaveAttribute('href', '#talk')
+  await expect(talk.getByRole('link', { name: 'Open conversation' })).toHaveAttribute('href', '#talk')
   // It is to read: nobody writes to the two from here.
   await expect(talk.getByRole('textbox')).toHaveCount(0)
   await fold.focus()
