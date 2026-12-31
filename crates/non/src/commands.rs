@@ -424,9 +424,7 @@ impl Ready {
             .filter(|_| signed_in == SignedIn::Crew)
             .map(|named| client.current_name(named.name));
         let mut show = Show::new(name.as_deref());
-        if explicit {
-            show.non = crate::words::non_for(name.as_deref());
-        }
+        show.non = crate::words::non_for(name.as_deref().filter(|_| explicit));
         let ready = Ready {
             client,
             place,

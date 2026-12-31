@@ -760,8 +760,14 @@ fn path_for_run(program: &str) -> OsString {
         && let Some(bin) = non.parent()
         && bin.is_absolute()
     {
-        folders.retain(|folder| folder != bin);
-        folders.insert(0, bin.into());
+        let first = folders.iter().map(|folder| folder.join("non"));
+        match first.into_iter().find(|one| one.is_file()) {
+            Some(one) if one.canonicalize().ok() == non.canonicalize().ok() => (),
+            // Another one would answer to the name.
+            Some(_) => folders.insert(0, bin.into()),
+            // Last, so that no other program in that folder goes before one of theirs.
+            None => folders.push(bin.into()),
+        }
     }
     if !program.contains('/') && AiProgram::from_command(program).is_some() {
         if let Some(home) = env::home_dir().filter(|home| home.is_absolute()) {

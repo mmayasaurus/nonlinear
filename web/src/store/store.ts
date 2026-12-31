@@ -514,8 +514,10 @@ export class Store {
     for (const { op } of this.#line.unsaved()) {
       if (prefOf(op)) continue
       // A form for something new keeps its own drafts, and they are there when it opens again. A
-      // second one would only stand among the drafts, and lead nowhere.
-      const isKept = (about: string, text: string) => about === callName(op) && this.allDrafts().some((one) => one.text.trim() === text.trim())
+      // second one would only stand among the drafts, and lead nowhere. What is written about something
+      // that is there, such as a comment, has a number in its name and is no form's.
+      const isKept = (about: string, text: string) => about === callName(op)
+        && this.allDrafts().some((one) => one.text.trim() === text.trim() && !/-[1-9]\d*$/.test(one.about))
       for (const { about, name, draft } of draftsOf(op)) if (!isKept(about, draft.text)) this.#keepDraft(about, name, draft)
     }
     this.#line.keepReasons()

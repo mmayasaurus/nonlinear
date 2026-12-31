@@ -134,9 +134,6 @@ pub(crate) const SPELLING: &str =
 /// Repeat a name that the next command can't get from its surroundings.
 /// Keep a full path from the app's instructions, too.
 pub(crate) fn non_for(agent: Option<&str>) -> String {
-    let Some(name) = agent else {
-        return "non".into();
-    };
     let path = crate::hooks::this_non();
     let here = std::path::Path::new(&path);
     let non = if std::env::args_os().next().is_some_and(|word| word != "non")
@@ -146,7 +143,10 @@ pub(crate) fn non_for(agent: Option<&str>) -> String {
     } else {
         "non".into()
     };
-    format!("{non} --agent={}", for_a_shell(name))
+    match agent {
+        Some(name) => format!("{non} --agent={}", for_a_shell(name)),
+        None => non,
+    }
 }
 
 /// Adds an option to a command that somebody may copy.
